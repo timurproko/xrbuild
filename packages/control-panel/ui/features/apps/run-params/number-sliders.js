@@ -5,6 +5,7 @@ import { refreshDropdown } from '../../../design-system/design-system.js';
 import { wiredSliders } from '../run-params.js';
 import { redrawSettingsCard } from './settings-card.js';
 import { cursorScaleRange, showCursorPreviewScale } from './cursor.js';
+import { headsetRenderValues } from './rendering-model.js';
 
 export function wireNumberSlider(slider) {
   if (wiredSliders.has(slider)) return;
@@ -36,6 +37,7 @@ export function currentNumberValue(number) {
   if (!p?.manifest) return;
   const live = runOverrides(p);
   if (number.name === 'cursorScale') return live?.cursor?.cursorScale ?? p.manifest.cursorScale ?? cursorScaleRange().default;
+  if (number.name === 'rendering.foveation') return headsetRenderValues(p).foveation;
   const id = number.name.slice('appSettings.'.length);
   return live?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings?.find(s => s.id === id)?.default;
 }

@@ -49,7 +49,7 @@ export interface GovernorStepperModel {
  * under the dropdowns; `syncRender`: Sync render with tracking's switch and steppers.
  */
 export interface RenderModel {
-  selects: Array<SelectModel & { label: string }>; upscaler?: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[];
+  selects: Array<SelectModel & { label: string }>; foveation?: Extract<AppControl, { kind: 'range' }>; upscaler?: Array<SelectModel & { label: string }>; switches?: RunSwitchModel[];
   syncRender?: { toggle: RunSwitchModel; steppers: GovernorStepperModel[] } | null;
 }
 

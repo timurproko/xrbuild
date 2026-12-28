@@ -12,14 +12,14 @@
 import * as THREE from 'three';
 export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
-import { eyeWidthShare, renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type EyeWidthReport, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+import { eyeWidthShare, renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type XrReadback, type EyeWidthReport, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 import { createEyePasses, createEyeScenePass, needsPasses, supportsScenePass } from './render-passes.ts';
 import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 import type { AppSetting } from './app-settings.ts';
 export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 export { appSettingDeclarationErrors, appSettingValueErrors, resolveAppSettings, appSettingsDocument, appSettingsLaunchParameters, type AppSetting, type AppSettingValue, type AppSettingValues } from './app-settings.ts';
-export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, EYE_WIDTH_DEFAULT, EYE_WIDTH_LABELS, EYE_WIDTH_MODES, eyeWidthShare, isEyeWidthMode, isEyeWidthReport, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_APPLIED, UPSCALE_LABELS, UPSCALE_MODES, isAmbientOcclusionMode, isAntialiasMode, isQualityPreset, isRenderScale, isUpscaleMode, isUpscalerType, upscaledSceneSize, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type EyeWidthMode, type EyeWidthReport, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, EYE_WIDTH_DEFAULT, EYE_WIDTH_LABELS, EYE_WIDTH_MODES, eyeWidthShare, FOVEATION, isFoveation, isEyeWidthMode, isEyeWidthReport, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_APPLIED, UPSCALE_LABELS, UPSCALE_MODES, isAmbientOcclusionMode, isAntialiasMode, isFoveationReport, isXrReadback, isQualityPreset, isRenderScale, isUpscaleMode, isUpscalerType, upscaledSceneSize, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type EyeWidthMode, type EyeWidthReport, type FoveationReport, type XrReadback, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
 export { registerInputCancellation } from './debug-close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
@@ -188,13 +188,13 @@ export function pageRendering(fallback?: RenderingOption): RenderingSettings {
 
 /**
  * Recommended WebGLRenderer options. The app's Anti-aliasing: `auto` uses the browser's multisampling in a 2D view and
- * none side by side (the biggest GPU cost on a 3D display); every other choice turns it off, because the runtime then
+ * none side by side (the biggest GPU cost on a 3D display); On turns it on whatever the view; every other choice turns it off, because the runtime then
  * multisamples or filters each eye itself.
  */
 export function rendererOptions(rendering?: RenderingOption): THREE.WebGLRendererParameters {
   const host = getHostInfo();
   const { antialias } = pageRendering(rendering);
-  return { antialias: antialias === 'auto' ? !host?.stereo : false, powerPreference: 'high-performance' };
+  return { antialias: antialias === 'on' || (antialias === 'auto' && !host?.stereo), powerPreference: 'high-performance' };
 }
 
 /** The page's view: 3D (two eyes side by side, woven by the display) or 2D (one view, a plain picture). */
@@ -735,6 +735,8 @@ export class Runtime {
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local');
     this.xrPanel.reset();
+    // three.js reads the scale only while it creates the session's layer, so it must be set before setSession.
+    this.renderer.xr.setFramebufferScaleFactor(this._rendering.renderScale);
     try {
       this.xrBinding = this.renderer.xr.setSession(session as unknown as XRSession);
       await this.xrBinding;
@@ -746,6 +748,7 @@ export class Runtime {
     } finally { this.xrBinding = null; }
     if (!current() || this.xrEndRequests.has(session)) { await this.endXrSession(session).catch(() => {}); this.renderer.xr.enabled = false; return; }
     this.immersiveRun?.report('session');
+    this.applyFoveation();
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
     if (this.xrInputs.controllers) this.xrControllers.attach(session);
@@ -1388,10 +1391,11 @@ export class Runtime {
     const builtIn = this.renderer.getContextAttributes?.()?.antialias ?? false;
     const next: RenderingSettings = Object.freeze(resolved.antialias === 'auto' && !this._stereo && !builtIn ? { ...resolved, samples: 4 } : resolved);
     const previous = this._rendering;
-    if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale
+    if (next.antialias === previous.antialias && next.samples === previous.samples && next.filter === previous.filter && next.renderScale === previous.renderScale && next.foveation === previous.foveation
       && next.quality === previous.quality && next.ambientOcclusion === previous.ambientOcclusion
       && next.upscale === previous.upscale && next.upscaler === previous.upscaler && next.eyeWidth === previous.eyeWidth) return;
     this._rendering = next;
+    if (next.foveation !== previous.foveation) this.applyFoveation();
     const share = eyeWidthShare(next.eyeWidth, this.shownEye);
     if (next.renderScale !== this.view.resolutionScale || share !== eyeWidthShare(previous.eyeWidth, this.shownEye)) {
       this.view.resolutionScale = next.renderScale; this.view.setWidthShare(share); this.view.applyCanvasSize();
@@ -1405,6 +1409,36 @@ export class Runtime {
       || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildScenePass();
     this.noteSceneSize();
     for (const listener of this.renderingListeners) listener(next);
+  }
+
+  /** Whether the open session's layer has a foveation the page can change (a projection layer or the base layer both can). */
+  private foveationSupported(): boolean {
+    const state = (this.renderer.xr.getSession() as unknown as { renderState?: { baseLayer?: object | null; layers?: readonly object[] } } | null)?.renderState;
+    return [state?.baseLayer, ...(state?.layers ?? [])].some(layer => !!layer && 'fixedFoveation' in layer);
+  }
+
+  /** Set the session's foveation from the Render choice and tell the panel whether the browser takes it and what the session reads back. */
+  private applyFoveation(): void {
+    if (!this.presenting) return;
+    const supported = this.foveationSupported();
+    if (supported) this.renderer.xr.setFoveation(this._rendering.foveation);
+    const readback = this.xrReadback();
+    this.managedRendering?.reporter.reportFoveation({ supported, ...(readback ? { readback } : {}) }, this.authoredRendering);
+  }
+
+  /**
+   * What the open headset session really uses, read back from the browser and not from the saved choice: the context's
+   * anti-aliasing, the session layer and its size, and the foveation it holds. Null outside a headset session.
+   */
+  xrReadback(): XrReadback | null {
+    if (!this.presenting) return null;
+    const state = (this.renderer.xr.getSession() as unknown as { renderState?: { baseLayer?: { framebufferWidth?: number; framebufferHeight?: number } | null; layers?: ReadonlyArray<{ textureWidth?: number; textureHeight?: number }> } } | null)?.renderState;
+    const projection = state?.layers?.[0], base = state?.baseLayer;
+    const attributes = this.renderer.getContextAttributes?.();
+    return { contextAntialias: attributes?.antialias ?? false, layer: projection ? 'projection' : base ? 'base' : null,
+      width: projection?.textureWidth ?? base?.framebufferWidth ?? 0, height: projection?.textureHeight ?? base?.framebufferHeight ?? 0,
+      foveation: this.renderer.xr.getFoveation?.() ?? null, foveationSupported: this.foveationSupported(), framebufferScale: this._rendering.renderScale,
+      chosen: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale, foveation: this._rendering.foveation } };
   }
 
   /** Who applies Upscale in this run and which Upscaler types that route can run. */

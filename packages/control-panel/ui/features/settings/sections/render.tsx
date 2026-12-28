@@ -1,4 +1,5 @@
 import { CompactFields, Field, Grid, NumberInput, SelectField, packFields, tip } from '../../../design-system/components/index.ts';
+import { PropertyField } from '../../../design-system/composites/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { GovernorStepperModel, RenderModel } from '../../../state/types.ts';
 import { RunSwitch } from './general.tsx';
@@ -46,12 +47,13 @@ function Upscaler({ selects }: { selects: NonNullable<RenderModel['upscaler']> }
  * sections; while the app runs the same controls apply to that run only. Sync render with tracking is a Run switch.
  */
 function Render({ model }: SectionProps) {
-  const { selects, upscaler = [], switches = [], syncRender } = model.render!;
+  const { selects, foveation, upscaler = [], switches = [], syncRender } = model.render!;
   return (
     <>
       <Grid className="settings-grid">
         {packFields([
           ...selects.map(select => ({ key: select.name, compact: false, node: <SelectField {...select} /> })),
+          ...(foveation ? [{ key: foveation.name, compact: false, node: <PropertyField property={foveation} /> }] : []),
           ...switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })),
         ])}
       </Grid>
