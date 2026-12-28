@@ -11,8 +11,8 @@ Let people bring provider API keys into XR Build once and let panel features and
 Each provider and key store SHALL be an adapter that declares its identity, settings fields and capabilities. A provider adapter SHALL test a key, list models and chat with text, JSON schema, input images and streaming, and SHALL make images where the provider offers them. Core SHALL NOT name a provider.
 
 #### Scenario: Add a provider
-- **WHEN** a provider is chosen in the Add provider list
-- **THEN** a section with that adapter's fields appears and the provider cannot be chosen again
+- **WHEN** a provider is chosen in Add provider
+- **THEN** the adapter's section appears and its checked option is disabled until the provider is removed
 
 ### Requirement: A key is saved only once the provider accepts it
 
@@ -32,39 +32,39 @@ A key SHALL NOT appear in plugin settings, `xrb-plugins.json`, any page or API a
 
 ### Requirement: Key storage is a list
 
-The Key storage list SHALL offer a cloud key store first and This PC second. The cloud key store SHALL sign in with OAuth and PKCE through XR Build's own OAuth client, never a client id the person enters, keep only its refresh token locally in Windows Credential Manager, save each tested key to its write-only secret store as a gateway provider key and call through the gateway. Creating anything in the cloud account SHALL need the person's consent.
+AI settings SHALL let the person view This PC and the cloud key store separately, defaulting to This PC for a fresh workspace. The cloud key store SHALL use the product's OAuth client with PKCE and keep its refresh token in the PC's credential store. It SHALL store tested keys as write-only secrets and gateway configurations, and obtain consent before creating cloud resources.
 
 #### Scenario: Not signed in
-- **WHEN** the cloud key store is selected and not signed in
-- **THEN** Add key is off and says to sign in first
+- **WHEN** the cloud view is selected and not signed in
+- **THEN** sign-in stays in the storage row and the provider controls are not offered
 
 #### Scenario: Build without an OAuth client
-- **WHEN** the cloud key store is selected in a build that ships no OAuth client id
-- **THEN** its sign-in button is off, one hint line says sign-in is not set up in this version, and no client id field shows
+- **WHEN** the cloud view is selected in a build that ships no OAuth client id
+- **THEN** its sign-in button is disabled with an explanation and no client id field shows
 
 ### Requirement: Changing the key store never loses keys by surprise
 
-Signing out SHALL keep the saved keys. Switching from This PC SHALL move its keys to the cloud store. The plugin SHALL tell the page what leaving the cloud store does, and the page SHALL ask for confirmation only when leaving removes keys. Leaving while signed in SHALL delete the keys from the account. Leaving while signed out SHALL delete nothing, keep the account's records and say the keys stay in the account.
+Selecting a storage view SHALL NOT move, delete or reassign keys. Signing out SHALL require confirmation and SHALL leave saved cloud keys in the account. A configured app's selected storage SHALL remain independent of the settings view.
 
 #### Scenario: Sign out
-- **WHEN** the person signs out of the cloud key store
-- **THEN** the keys stay saved and are unused until the next sign-in
+- **WHEN** the person confirms signing out of the cloud store
+- **THEN** the keys stay saved but are unavailable for local calls until sign-in
 
 #### Scenario: Leave while signed out
-- **WHEN** the person switches to This PC while signed out of the cloud key store
-- **THEN** nothing is deleted, no confirmation is asked, and the notice says the keys stay in the account
+- **WHEN** the person switches to the This PC view while signed out of the cloud store
+- **THEN** the local keys are shown and no cloud keys are moved or deleted
 
 #### Scenario: Remove a key while signed out
-- **WHEN** the person removes a key while signed out of the cloud key store
-- **THEN** the removal is refused with a message to sign in first and the key stays
+- **WHEN** a cloud key removal is requested while signed out
+- **THEN** the removal is refused and the key stays
 
 ### Requirement: Moves and removals never orphan or lose a key
 
-A key or provider removal SHALL keep its record until the account confirms the delete, and SHALL be refused while signed out. A move from This PC that stops partway SHALL keep every unmoved key and SHALL NOT send an already moved key again on retry.
+A key or provider removal SHALL preserve its record until the account confirms the delete or confirms the resource is already gone. Migration SHALL keep keys associated with the store that owns them without copying or deleting credentials.
 
 #### Scenario: A move stops partway
-- **WHEN** one key cannot be saved to the cloud store during the move
-- **THEN** every key stays saved, the notice says some could not be moved, and the retry sends only the unmoved keys
+- **WHEN** older settings are loaded after a legacy move stopped partway
+- **THEN** each recorded key stays with its actual storage and confirmed cloud identities and local credential targets are preserved
 
 ### Requirement: Usage is counted, content is not
 
@@ -76,41 +76,39 @@ The plugin SHALL count tokens per provider, per key and per month. It SHALL NOT 
 
 ### Requirement: A relay in the person's account lets packaged apps use AI
 
-Settings > Agents SHALL set up a relay in the person's Cloudflare account only after a consent that names the price, and only while Key storage is Cloudflare and signed in. The relay SHALL alone hold the gateway token. A package SHALL carry only the relay address and the app id. The relay SHALL send each call with the key its app chose and SHALL know saved keys only by id. An older relay SHALL be updated in place.
+AI Settings SHALL provision the relay in the person's cloud account only with consent and the required permission. Its setup controls SHALL explain the price. The relay alone holds its gateway token. Packages carry only relay connection metadata, not provider keys. The relay SHALL route to the app's chosen key by id, and SHALL update older supported deployments in place.
 
 #### Scenario: Consent first
 - **WHEN** setup is requested without consent
 - **THEN** nothing is created in the account
 
 #### Scenario: Key storage is This PC
-- **WHEN** Key storage is This PC
-- **THEN** the Relay field says to set Key storage to Cloudflare first, the relay switch is disabled and setup is refused
+- **WHEN** This PC is selected
+- **THEN** relay setup controls are not shown and setup is refused for the local store
 
 #### Scenario: Enable the relay
-- **WHEN** the person turns the Packaged apps switch on
-- **THEN** Agents requests any missing permissions and shows the existing price confirmation before provisioning the relay
+- **WHEN** the person enables Packaged apps in the signed-in cloud view with a saved key
+- **THEN** existing permission allows setup directly; otherwise the permission explanation asks for consent and begins authorization separately from storage sign-in
 
 #### Scenario: Disable the relay
 - **WHEN** the person turns the switch off and confirms removal
-- **THEN** Agents removes the relay and shows the switch off once removal is confirmed
+- **THEN** the relay is removed and the switch goes off after removal is confirmed
 
 #### Scenario: Setup or removal does not finish
-- **WHEN** the person cancels setup or removal, or the operation fails
-- **THEN** the switch and status continue to reflect the last confirmed state
+- **WHEN** the person cancels setup, authorization or removal, or the operation fails
+- **THEN** the last confirmed state is retained; cancelling relay authorization does not sign out the storage account
 
 #### Scenario: A packaged app uses its chosen key
-- **WHEN** a packaged app whose AI settings chose the Showroom key calls the relay after its Build or Publish
-- **THEN** the relay sends the call with the Showroom key's alias
+- **WHEN** a packaged app configured with the Showroom key calls the relay after its Build or Publish
+- **THEN** the relay uses the Showroom key's alias
 
 #### Scenario: A packaged app's chosen key was deleted
-- **WHEN** the key an app chose has been deleted and the app calls the relay
-- **THEN** the relay refuses the call with a reason saying to choose another key and build or publish again
-- **AND** it forwards nothing to the provider
+- **WHEN** the selected key has been deleted and the app calls the relay
+- **THEN** the relay refuses the call with guidance to choose another key and build or publish again, and forwards nothing
 
 #### Scenario: Update a relay set up by an earlier version
-- **WHEN** Settings > Agents finds a relay running older code
-- **THEN** it updates the relay's code in place, keeping its gateway token, admin token and devices
-- **AND** a failed update shows its reason under Packaged apps, and an app that chose a named key is not synced to that relay
+- **WHEN** AI Settings finds a supported relay running older code
+- **THEN** it updates in place, keeping its gateway token, admin token and devices; on failure it shows the reason and does not sync named-key apps to the older relay
 
 ### Requirement: Every call is signed and replays are refused
 
@@ -122,137 +120,131 @@ A call SHALL be signed with the device's key over its body, time and a nonce. Th
 
 ### Requirement: Provisioning and limits are visible settings
 
-Settings > Agents SHALL show every relay setting with its current value and what it does, and SHALL show a counted Devices table with columns Device, Type, Tokens and Status before a three-dot menu for its permitted actions. Rows SHALL keep the last call detail and show tokens for the current month. A published page SHALL always wait for approval. The relay SHALL keep no prompt, answer, key or private key.
+AI Settings SHALL show relay settings with their current values and explanations. The cloud view SHALL show a counted Devices tab when a configured relay has devices, with device, app, platform, monthly usage and status, and last-used information. Published pages always wait for approval. The relay SHALL keep no prompt, answer, key or private key.
 
 #### Scenario: Revoke
 - **WHEN** a device is revoked
 - **THEN** its next call is refused
 
 #### Scenario: Review device actions
-- **WHEN** a person opens a device's menu
-- **THEN** a waiting device offers Allow and Deny, an allowed device offers Revoke, and a denied or revoked device offers Allow
+- **WHEN** a person reviews an enrolled device
+- **THEN** a waiting row offers a direct Allow and a Deny action, an allowed device offers Revoke, and a denied or revoked device offers Allow
 
 #### Scenario: A device is waiting for approval
-- **WHEN** a device waiting for approval has a matching code
-- **THEN** its row shows the code next to its device details
+- **WHEN** a device is waiting and has a matching code
+- **THEN** it appears before non-waiting devices, its row shows the code and the Devices tab displays a warning dot
 
 ### Requirement: The Agents page uses the panel's settings fields
 
-Agents SHALL use the panel's settings sections and fields. Key storage, Providers, each added provider and Packaged apps SHALL have headings. Key storage SHALL show a standard-sized picker and a responsive row for the selected store. Packaged apps SHALL put relay status and its switch in its header. Other fields SHALL keep the two-column layout with hints and errors below controls. Fields SHALL stay drawn during refresh.
+The AI plugin page SHALL keep its shared settings fields drawn through refreshes, with Settings, and Keys and Devices when their lists are available. Storage actions sit beside the picker. Enabled providers expose Add key and their supported settings. A configured relay's temporary reachability status SHALL NOT turn off its switch.
 
 #### Scenario: Choose where keys are stored
-- **WHEN** no store is selected
-- **THEN** only Key storage shows, with a standard-size Select storage provider, Not signed in and a disabled Sign in button
-- **WHEN** the person chooses an account-based store
-- **THEN** its name appears on a row below the picker, with a status pill and a small Sign in button on the right, without repeating the store name in the button
+- **WHEN** the person chooses the cloud storage view
+- **THEN** its account actions appear alongside the storage picker, without repeating the store name in the action
 
 #### Scenario: No provider added
-- **WHEN** no provider has been added
-- **THEN** only the one-column Add provider dropdown shows, with no line saying the list is empty
+- **WHEN** the selected store is ready but has no provider
+- **THEN** Add provider is offered without an empty provider-group heading
 
 #### Scenario: Signed in
-- **WHEN** the cloud key store is signed in
-- **THEN** the storage row shows a green Signed in pill and a small Sign out button on the right, without an account name
+- **WHEN** cloud storage is signed in
+- **THEN** the picker marks it signed in and offers Sign out
 
 #### Scenario: Provider switched off
-- **WHEN** an added provider's switch is turned off
-- **THEN** its section keeps only its name and switch; any saved key stays in the table
+- **WHEN** an added provider is turned off
+- **THEN** its provider controls collapse and its saved keys remain in the table
 
 #### Scenario: No model chosen
-- **WHEN** a provider has a saved key and no default model
-- **THEN** its Default model dropdown says Choose a model
+- **WHEN** a saved key has no valid explicit default chat model
+- **THEN** the plugin chooses a basic usable chat model from the key's inventory, or shows No chat model available if none qualifies
 
 #### Scenario: Relay before sign-in
-- **WHEN** the cloud key store is not signed in
-- **THEN** the Packaged apps header shows Not set up and a disabled switch without repeating the sign-in prompt from Key storage
+- **WHEN** the cloud store is not signed in and has no configured relay
+- **THEN** relay setup is not offered
 
 #### Scenario: An existing relay's status is shown
 - **WHEN** a relay exists
-- **THEN** the panel uses the header status and switch without showing the relay address
+- **THEN** the panel keeps its switch and does not show the relay address
 
 #### Scenario: No device yet
-- **WHEN** the relay is ready and no device has registered
-- **THEN** no Devices heading or table shows and no line says the list is empty
+- **WHEN** the relay has no devices
+- **THEN** there is no Devices tab or placeholder table; if the last device disappears while selected, the view returns to Settings
 
 #### Scenario: Page loads
 - **WHEN** the page waits for its first answer
-- **THEN** the normal storage dropdown is drawn, disabled, and says Refreshing
+- **THEN** it draws the storage picker and retains any known settings rather than substituting an empty provider state
 
 #### Scenario: Signed out
-- **WHEN** the cloud store is selected and the person is signed out
-- **THEN** the same compact row shows Not signed in and a generic Sign in action without the store's name
+- **WHEN** the cloud store is selected and signed out
+- **THEN** the storage row offers Sign in and hides provider controls
 
 #### Scenario: Choose a store for the first time
-- **WHEN** no key store has been chosen
-- **THEN** only Key storage is shown; the normal-size Select storage provider dropdown has no helper text and keeps its selected option checked once chosen
+- **WHEN** no storage view preference exists for the workspace
+- **THEN** This PC is the initial view and the tab can switch to cloud storage without changing any app's route
 
 #### Scenario: An existing relay is unreachable
-- **WHEN** an existing relay does not answer
-- **THEN** the Packaged apps header shows Not answering with its switch still on and its error below
+- **WHEN** a configured relay fails a temporary reachability read
+- **THEN** its switch stays on; recent deployments show startup guidance, repeated failures outside that window show retry guidance, and successful reads clear the guidance without setup
 
 ### Requirement: The selected cloud account confirms saved keys
 
-While signed in, Agents SHALL reconcile its tracked keys on settings reads and after a gateway failure that may indicate a missing key. Only confirmed missing resources SHALL invalidate a saved key. The check SHALL NOT read a key value, mutate the cloud account or discard a surviving resource's reference.
+While signed in, AI SHALL reconcile owned key metadata using a verified parent and complete successful inventories or definitive deleted status. It SHALL keep the last known state on ambiguous reads, never read secret values and preserve a surviving secret when only the provider configuration disappears.
 
 #### Scenario: An external deletion makes a key unusable
-- **WHEN** Settings > Agents opens or refreshes and the account confirms that a tracked secret or its gateway configuration is gone
-- **THEN** the key is no longer saved or ready in the panel, and the added provider and its preferences remain
+- **WHEN** reconciliation confirms that an owned secret or its gateway configuration is gone
+- **THEN** it is no longer offered as usable, while its provider and preferences remain and an app's explicit selection becomes unavailable
 
 #### Scenario: A gateway call fails because the key disappeared
 - **WHEN** a gateway call fails and a metadata check confirms that its key or configuration is gone
-- **THEN** Agents stops reporting the key as usable without retrying the original call
+- **THEN** the plugin stops reporting the key as usable without retrying the original call
 
 #### Scenario: An account check is inconclusive
-- **WHEN** the cloud account cannot confirm whether a resource exists
-- **THEN** Agents keeps its last known key state instead of treating the check failure as a deletion
+- **WHEN** the parent is unverified or the inventory is incomplete, denied or contradictory
+- **THEN** no key is pruned based on that read
 
 #### Scenario: Save a key after external deletion
-- **WHEN** a newly accepted key replaces one whose cloud resources are missing
-- **THEN** Agents creates the missing resources instead of updating a missing one, reuses a surviving secret if only its configuration is missing and reports the key as saved once both are in place
+- **WHEN** a newly accepted key is saved under a name whose cloud resources are missing
+- **THEN** missing resources are created, a surviving secret may be reused, and the key is reported saved only when both resources are present
 
 #### Scenario: Label a new provider secret in Cloudflare
-- **WHEN** Agents creates a provider-key secret in Cloudflare Secrets Store
-- **THEN** the secret's comment is `XR Build`
+- **WHEN** AI creates a provider-key secret in the cloud secret store
+- **THEN** the comment identifies XR Build
 
 ### Requirement: Saved key actions live in the Agents table
 
-Settings > Agents SHALL show one row per saved key in a table immediately below Add provider, under a counted Saved keys heading. Rows SHALL show Name, Provider, Date, Tokens and Status in that order, followed by a three-dot menu using shared panel patterns. Status SHALL use plain text. Key values SHALL NOT appear in the table. Provider settings SHALL remain separate from key actions. An enabled provider SHALL keep its Add key button while it has keys.
+The counted Keys tab SHALL show saved keys for the selected store in a table with name, provider, date, usage, status and row actions. Key values SHALL NOT appear in the table. Provider settings SHALL remain separate and an enabled provider SHALL keep its Add key action after saving a key.
 
 #### Scenario: Identify a Cloudflare secret in the panel
-- **WHEN** a Cloudflare key appears in the table
-- **THEN** Name matches Secrets Store and Date shows the creation date if available
-- **AND** Tokens shows usage this month
+- **WHEN** a cloud key appears in the table
+- **THEN** Name matches the secret name, Date shows the creation date when available, and Tokens shows this month's usage
 
 #### Scenario: Several keys for one provider
 - **WHEN** a provider has two saved keys
-- **THEN** the table shows a row for each key with its own tokens and menu
-- **AND** the provider's first key says Provider default under its name
+- **THEN** the table shows separate rows, usage, and actions, and identifies the provider default
 
 #### Scenario: Manage an existing key
 - **WHEN** the person opens a saved key's menu
-- **THEN** it offers Test, Replace and Delete for that key, using the existing test and replacement flows
+- **THEN** it offers Test, Replace and Delete for that key, and the key switch independently changes its usability
 
 #### Scenario: Add or replace a provider key
 - **WHEN** the person opens Add key or Replace
-- **THEN** the dialog shows brief instructions, a plain provider link when available and a masked key field with an eye button labelled Show key or Hide key
-- **AND** Add key requires a name, Replace keeps the existing name, and Save still tests the key before storing it
+- **THEN** the dialog shows instructions, a provider link when available and a masked key that can be shown; Add requires a name, Replace keeps it, and Save tests the key before storing it
 
 #### Scenario: Confirm deletion of a Cloudflare secret
-- **WHEN** the person chooses Delete for a Cloudflare key
-- **THEN** XR Build's confirmation dialog names the secret and warns that its AI requests will fail and deletion cannot be undone
-- **AND** the person can use Cancel or Delete without retyping the name
+- **WHEN** the person chooses Delete for a cloud key
+- **THEN** the confirmation names the key and describes the effect without requiring the name to be retyped
 
 #### Scenario: Delete a key without removing its provider
-- **WHEN** the person confirms Delete in the key menu and the selected store confirms removal
-- **THEN** the row disappears, its provider remains with its Add key button, and the key is gone from the selected store
+- **WHEN** the person confirms Delete and the selected store confirms removal or definitive absence
+- **THEN** the row goes away and the provider retains its section and Add key action
 
 #### Scenario: There are no saved keys
-- **WHEN** no saved key remains
-- **THEN** the Saved keys table is not shown and no placeholder row takes its place
+- **WHEN** no saved keys remain
+- **THEN** the Keys tab is hidden without a placeholder row, and a selected Keys view returns to Settings
 
 #### Scenario: A metadata refresh is in progress
-- **WHEN** Settings > Agents is refreshing after it has a state to show
-- **THEN** it keeps the normal layout and last known rows without replacing them with loading placeholders
+- **WHEN** background or manual metadata refresh starts from a known state
+- **THEN** the table keeps its existing rows and layout; Keys and Devices offer explicit Refresh, and only explicit confirmed cloud refresh failures raise a refresh toast
 
 ### Requirement: The Cloudflare sign-in tab shows its result
 
@@ -268,24 +260,23 @@ The standalone Cloudflare callback tab SHALL show the result in a centered XR Bu
 
 ### Requirement: The app AI tab identifies the provider key
 
-The app AI tab SHALL show Provider, Provider key, Model and token limits in that order. Provider key SHALL offer Provider default, which names the provider's default key, and each saved key of the provider by name, and the app's calls SHALL use the chosen key. A chosen key that is no longer saved SHALL stay selected as not available, with an error, until another key is chosen.
+The app AI tab SHALL route through the selected storage, provider, named key and model. The key picker offers usable named keys for that provider and store. A chosen key that is no longer usable SHALL stay selected as unavailable; calls SHALL NOT silently switch to another payer. The key's model inventory determines the effective basic default when the app has not chosen a usable model.
 
 #### Scenario: An app has no configured provider
-- **WHEN** no provider is configured for the app
-- **THEN** the tab says Not configured and shows empty values for unavailable provider key and model fields
+- **WHEN** no provider is usable for the app
+- **THEN** unavailable choices are empty, and a Configure action is offered when no usable provider exists
 
 #### Scenario: Choose a key for an app
 - **WHEN** the person chooses the Showroom key in an app's AI tab
-- **THEN** the app's runs started in the panel use the Showroom key, and so do its packages after its next Build or Publish
+- **THEN** panel-launched runs use that key and eligible delivered apps use it after the next Build or Publish
 
 #### Scenario: The chosen key was deleted
-- **WHEN** the key an app chose is deleted
-- **THEN** Provider key shows Deleted key (not available) with an error saying to choose another key
-- **AND** the app's AI calls are refused instead of using another key
+- **WHEN** the key explicitly chosen by the app is deleted
+- **THEN** that choice remains unavailable and calls are refused rather than using another key
 
 #### Scenario: Choose another provider
-- **WHEN** the person chooses another provider in an app's AI tab
-- **THEN** Provider key returns to Provider default
+- **WHEN** the person chooses another provider in the app's AI tab
+- **THEN** an incompatible previous key selection does not carry over to the new provider
 
 ### Requirement: A provider holds several named keys
 

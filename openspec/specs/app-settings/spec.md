@@ -22,7 +22,7 @@ An app SHALL be able to declare an ordered list of settings in its manifest. Eac
 
 ### Requirement: One conditional App settings section
 
-The Apps page SHALL show one card titled Application below compact or expanded Runtime, even without an app declaration. Only a valid non-empty declaration SHALL generate app-defined controls, in declaration order. App-owned bindings and exposed component controls SHALL be grouped within Application and remain outside the Run preset. Read-only and live edit rules SHALL remain in effect.
+The Apps page SHALL show one Application card below compact or expanded Runtime. Only a valid non-empty declaration generates app-defined controls, in declaration order. App-owned bindings and exposed component controls stay in Application and outside Run presets. Bundled product sources remain read-only, with their settings editable through the app's managed working or live state.
 
 #### Scenario: Switch between apps
 - **WHEN** the person switches to an app with different, empty or absent settings declarations
@@ -35,11 +35,11 @@ The Apps page SHALL show one card titled Application below compact or expanded R
 
 #### Scenario: Headset app
 - **WHEN** Headset is the current Run platform and the app declares settings
-- **THEN** the settings remain accessible in Application independently of absent Render or other inapplicable tabs
+- **THEN** its settings remain accessible in Application independently of the applicable Runtime tabs
 
 #### Scenario: Read-only bundled app
-- **WHEN** a read-only bundled app declares settings
-- **THEN** the values are visible but locked, and saved and live writes are refused
+- **WHEN** a person edits declared settings on an installed bundled app
+- **THEN** an idle save uses a writable working copy and a live edit uses the active run's temporary settings, without changing bundled source files
 
 ### Requirement: Idle edits save only to the selected app
 
