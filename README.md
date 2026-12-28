@@ -287,8 +287,8 @@ A lightweight check for new commits on either repository's remote default branch
 The panel lists the selected project root's projects while loading plugins and generated state from the integration workspace. It builds projects, runs them with their providers and live status, switches a 3D display between 2D
 and 3D, shows the input provider's camera view and renders app icons.
 
-**Update** freshly fetches and fast-forwards both the running core checkout and the selected workspace to each
-`origin`'s default branch. Current repositories succeed even with local work; safe non-overlapping source edits stay
+**Update** freshly fetches `origin`'s default branch and brings both the running core checkout and the selected workspace
+up to it: a fast-forward, or a move past local commits a merged pull request already carries. Current repositories succeed even with local work; safe non-overlapping source edits stay
 in place. Workspace settings, untracked projects and deliberate deletions always stay local; skipped defaults are
 reported for explicit adoption, while tracked project files you have not changed take incoming changes and ones you
 edited are merged cleanly or held. A workspace on a live branch takes origin's default into that branch: it

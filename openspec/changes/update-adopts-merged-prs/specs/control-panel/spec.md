@@ -133,7 +133,7 @@ When local commits and the fetched default each have commits the other lacks, Up
 #### Scenario: Live branch
 
 - **WHEN** a live branch has commits that a merged pull request carries
-- **THEN** it moves to the fetched commit instead of receiving a merge commit that repeats the same lines
+- **THEN** it moves to the fetched commit, replaying only the commits the pull request lacks, instead of receiving a merge commit that repeats the same lines
 
 ### Requirement: An adopted move is backed up, journaled and quiet
 
@@ -156,9 +156,19 @@ When every local commit is adopted, Update SHALL write `refs/xrb-update/backup/<
 
 ### Requirement: Commits outside a merged pull request follow the reach setting
 
-A local commit outside every proven pull request SHALL follow the reach setting. `merged-only` SHALL refuse naming the commits. `carry` SHALL replay them onto the fetched commit with `git merge-tree --merge-base` and `git commit-tree`, holding on a clash. `full`, the default, SHALL also let the default branch take a merge commit, as a live branch does, when none of its commits is merged yet. A local merge commit outside every proven pull request SHALL stop Update naming it, since its resolution may exist nowhere else. A hold SHALL say why: merge, save or undo an unsaved line, or resolve a local commit. In the core a conflict SHALL fail Update naming the files instead of holding.
+A local commit outside every proven pull request SHALL follow the reach setting. `merged-only` SHALL refuse naming the commits. `carry` SHALL replay them onto the fetched commit with `git merge-tree --merge-base` and `git commit-tree`, holding on a clash. `full`, the default, SHALL also let the default branch take a merge commit, as a live branch does, when none of its commits is merged yet. A local merge commit outside every proven pull request SHALL stop Update naming it, since its resolution may exist nowhere else, in every reach. Logs SHALL say how many commits were replayed rather than already in the pull request. A hold SHALL say why: merge, save or undo an unsaved line, or resolve a local commit. In the core a conflict SHALL fail Update naming the files instead of holding.
 
 #### Scenario: Commit outside the pull request
 
 - **WHEN** a local commit is not in any merged pull request
 - **THEN** `merged-only` refuses naming it, and `carry` and `full` replay it onto the fetched commit or hold naming the files when it clashes
+
+#### Scenario: Local merge commit outside the pull request
+
+- **WHEN** a local merge commit is not carried by any proven pull request
+- **THEN** Update refuses in every reach and names it, and moves nothing
+
+#### Scenario: Unsaved clash after a merge in a checkout that is both core and workspace
+
+- **WHEN** `full` made a merge commit and an unsaved edit clashes with the incoming change on the same line
+- **THEN** the core refusal names the file and asks to save or undo that line, and no merge commit is kept

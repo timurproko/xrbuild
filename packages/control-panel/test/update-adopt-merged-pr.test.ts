@@ -136,6 +136,7 @@ test('a local commit outside the pull request: merged-only names it, carry and f
     assert.equal(git(dir, 'rev-parse', backupOf(extra)), extra);
     assert.equal(result.to, f.workspace.head());
     assert.equal(git(dir, 'status', '--porcelain'), '');
+    assert.match(logs(f), /already in merged #41\. 1 more was not in it and was replayed on top\./, 'the log does not claim the replayed commit was in the pull request');
     void mine;
   });
 });
@@ -191,17 +192,18 @@ test('full lets main take a merge commit when none of its commits is merged yet;
 test('full adopts a squash that came after a merge commit on main', async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
   await seed(f);
-  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  const first = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
   const upstream = await f.workspace.publish('other.txt', 'two\n');
   await forward(f, 'full');
-  assert.equal(git(dir, 'rev-list', '--parents', '-n1', 'HEAD').split(' ').length, 3, 'main now has a merge commit');
+  const merge = git(dir, 'rev-parse', 'HEAD');
+  assert.equal(git(dir, 'rev-list', '--parents', '-n1', 'HEAD').split(' ').slice(1).join(' '), `${first} ${upstream}`, 'Update made a merge of the local commit and the upstream one');
   await commit(f, 'notes.txt', 'second local commit\n', 'more app work');
   const mine = f.workspace.head();
   const target = await squash(f, { subject: 'feat: more app work (#140)', pull: 140 });
   await forward(f, 'full');
   assert.equal(f.workspace.head(), target);
   assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine);
-  assert.equal(git(dir, 'merge-base', '--is-ancestor', upstream, target) || 'ancestor', 'ancestor', 'the earlier upstream commit is still part of the adopted result');
+  assert.equal(git(dir, 'rev-parse', `${mine}^`), merge, 'the backed-up tip sat directly on the merge Update made');
 });
 
 test('a live branch with commits a pull request merged moves to the fetched commit instead of merging the same lines', async t => {
@@ -229,25 +231,57 @@ test('the command line, which has no cancellation signal, moves the branch throu
   assert.match(logs(f), /Checkout: recoverable fast-forward/);
 });
 
-test('an interrupted adopted checkout resumes from its journal, writes the backup ref once and ends on the fetched commit', async t => {
+test('an interrupted adopted checkout resumes from its journal between either ref write, keeps one backup and ends on the fetched commit', async t => {
+  for (const point of ['before the backup', 'between the backup and the branch'] as const) await t.test(point, async t => {
+    const f = await fixture(t), dir = f.workspace.checkout;
+    await seed(f);
+    const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+    const target = await squash(f, { later: true });
+    let dropped = false;
+    const flaky: GitRunner = async (args, cwd, opts) => {
+      const crashes = args[0] === 'update-ref' && args.some(arg => point === 'before the backup' ? arg.startsWith('refs/xrb-update/backup/') : arg === 'refs/heads/main');
+      if (!dropped && crashes) { dropped = true; throw new Error('simulated crash'); }
+      return f.runner(args, cwd, opts);
+    };
+    await assert.rejects(forward(f, 'full', flaky), /simulated crash|Update checkout/);
+    assert.ok(dropped);
+    assert.equal(f.workspace.head(), mine, 'the branch had not moved');
+    if (point === 'before the backup') assert.equal(refs(f), '');
+    else assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine, 'the backup is already written when the branch write is lost');
+    await forward(f, 'full');
+    assert.equal(f.workspace.head(), target);
+    assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine);
+    assert.equal(git(dir, 'for-each-ref', 'refs/xrb-update').split('\n').length, 1);
+    assert.match(logs(f), new RegExp(`already in merged #41.*kept at ${backupOf(mine)}.*git reset --keep ${backupOf(mine)}`), 'the resume names the pull request, backup and undo too');
+    assert.equal(git(dir, 'status', '--porcelain'), '');
+  });
+});
+
+test('a pull request head that moved after it was listed is proven by the head Update fetched', async t => {
+  const f = await fixture(t);
+  await seed(f);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  const target = await squash(f, { later: true });
+  const stale = 'e'.repeat(40);
+  const racing: GitRunner = async (args, cwd, opts) => {
+    const result = await f.runner(args, cwd, opts);
+    return args[0] === 'ls-remote' ? { ...result, output: result.output.replace(/^[0-9a-f]{40}(?=\trefs\/pull\/41\/head)/m, stale) } : result;
+  };
+  await forward(f, 'full', racing);
+  assert.equal(f.workspace.head(), target, 'the advertised head was gone, the fetched one carried the proof');
+  assert.match(logs(f), /already in merged #41/);
+});
+
+test('one checkout serving both roles holds an unsaved clash after a full merge as a core refusal that asks to save or undo the line', async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
   await seed(f);
-  const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
-  const target = await squash(f, { later: true });
-  let dropped = false;
-  const flaky: GitRunner = async (args, cwd, opts) => {
-    if (!dropped && args[0] === 'update-ref' && args.includes('--stdin')) { dropped = true; throw new Error('simulated crash before the branch moved'); }
-    return f.runner(args, cwd, opts);
-  };
-  await assert.rejects(forward(f, 'full', flaky), /simulated crash|Update checkout/);
-  assert.equal(f.workspace.head(), mine, 'the branch had not moved');
-  assert.equal(refs(f), '', 'the backup and the move are one transaction: neither exists yet');
-  assert.ok(dropped);
-  await forward(f, 'full');
-  assert.equal(f.workspace.head(), target);
-  assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine);
-  assert.match(logs(f), new RegExp(`already in merged #41.*kept at ${backupOf(mine)}.*git reset --keep ${backupOf(mine)}`), 'the resume names the pull request, backup and undo too');
-  assert.equal(git(dir, 'status', '--porcelain'), '');
+  const mine = await commit(f, 'mine.txt', 'local only\n', 'local work');
+  await f.workspace.publish(file, 'A-upstream\nb\nc\nd\ne\n');
+  await write(f, file, 'A-unsaved\nb\nc\nd\ne\n');
+  await assert.rejects(fastForward(dir, f.ctx, { role: 'core', lfs: 'optional', marker: 'xrb-core-update', git: f.runner, reach: 'full', workspaceData: true }),
+    (error: Error & { blockingFiles?: string[] }) => { assert.deepEqual(error.blockingFiles, [file]); assert.match(error.message, /Save or undo that line/); assert.doesNotMatch(error.message, /merge it/i); return true; });
+  assert.equal(f.workspace.head(), mine, 'no merge commit was kept');
+  assert.equal(await read(f, file), 'A-unsaved\nb\nc\nd\ne\n');
 });
 
 test('a journal for a non-fast-forward move is refused unless it names a backup ref', async t => {
@@ -265,12 +299,13 @@ test('a journal naming anything but the backup its own branch and old tip derive
     ['an unknown field', (journal: Record<string, unknown>) => { journal.surprise = true; }],
     ['a foreign backup ref', (journal: Record<string, unknown>) => { journal.adopted = 'refs/xrb-update/backup/other-000000000000'; }],
     ['an older version', (journal: Record<string, unknown>) => { journal.version = 3; }],
+    ['a legacy phase field on the adoption version', (journal: Record<string, unknown>) => { journal.phase = 'checkout'; }],
   ] as const) await t.test(name, async t => {
     const f = await fixture(t), dir = f.workspace.checkout;
     await seed(f);
     const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
     await squash(f, { later: true });
-    const crash: GitRunner = async (args, cwd, opts) => { if (args[0] === 'update-ref' && args.includes('--stdin')) throw new Error('simulated crash'); return f.runner(args, cwd, opts); };
+    const crash: GitRunner = async (args, cwd, opts) => { if (args[0] === 'update-ref' && args.some(arg => arg.startsWith('refs/xrb-update/backup/'))) throw new Error('simulated crash'); return f.runner(args, cwd, opts); };
     await assert.rejects(forward(f, 'full', crash), /simulated crash/);
     const journal = path.join(dir, git(dir, 'rev-parse', '--git-path', 'xrb-update-checkout'), 'journal.json');
     const value = JSON.parse(await fs.readFile(journal, 'utf8')) as Record<string, unknown>;

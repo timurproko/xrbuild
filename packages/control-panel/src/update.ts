@@ -609,7 +609,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   if (!plan && !held && ahead === 0 && behind > 0 && (options.workspaceData ?? options.role === 'workspace')) {
     // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
     const projects = await planWorkingCopy(dir, git, before, landing, true).catch(mergeFailure);
-    if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = taken.adopted ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
+    if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = taken.adopted || createdMerge ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
   }
 
   if (behind > 0) {
@@ -619,7 +619,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     await markSourceChange();
     try {
       const kept = await checkoutFetchedCommit(dir, { git, before, target: landing, branch, followed: plan?.followed, merged: plan?.merges,
-        workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', journaled: !!ctx.signal || !!taken.adopted, adopted: taken.adopted ? { ref: backupRef(branch, before), prs: taken.adopted.prs } : undefined, ensureUnchanged, line: out });
+        workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', journaled: !!ctx.signal || !!taken.adopted, adopted: taken.adopted ? { ref: backupRef(branch, before), prs: taken.adopted.prs, carried: taken.adopted.carried } : undefined, ensureUnchanged, line: out });
       retained = [...new Set([...retained, ...kept])];
       if (createdMerge) {
         mergedInto = branch;

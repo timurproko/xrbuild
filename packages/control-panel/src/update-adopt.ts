@@ -2,6 +2,8 @@
 // have commits on both sides although nothing of the local work is missing there: Update proves that with Git alone and moves
 // the branch to the fetched commit instead of refusing or merging the same lines twice. Nothing here writes a ref or the
 // working copy; the recoverable checkout in update-checkout.ts moves the branch and writes the backup ref.
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { commands } from './update-checkout.ts';
 import type { GitRunner } from './update.ts';
 
@@ -44,16 +46,24 @@ export async function adoptMergedWork(input: AdoptInput): Promise<Adoption> {
   const numbered = new Set(incoming.flatMap(commit => commit.pull && heads.has(commit.pull) ? [commit.pull] : []));
   const unnumbered = [...heads.keys()].filter(number => !mergeRefs.has(number) && !numbered.has(number)).sort((a, b) => Number(b) - Number(a)).slice(0, UNNUMBERED_PULLS);
   const wanted = [...numbered, ...unnumbered];
+  // What the fetch actually brought, per pull request: the advertised head may have moved since it was listed, and the proof must use the one fetched.
+  const fetchedHeads = new Map<string, string>();
   if (wanted.length) {
     const fetched = await run(['fetch', '--no-tags', '--no-recurse-submodules', 'origin', ...wanted.map(number => `refs/pull/${number}/head`)]);
-    if (fetched.code) { line('Could not fetch origin pull request heads; looking only at local history.'); wanted.length = 0; }
+    if (fetched.code) line('Could not fetch origin pull request heads; looking only at local history.');
+    else {
+      const file = path.resolve(dir, (await run(['rev-parse', '--git-path', 'FETCH_HEAD'])).output.trim());
+      for (const entry of (await fs.readFile(file, 'utf8').catch(() => '')).split('\n')) {
+        const match = /^([0-9a-f]{40,64})\t.*refs\/pull\/(\d+)\/head/.exec(entry);
+        if (match) fetchedHeads.set(match[2]!, match[1]!);
+      }
+    }
   }
 
   const proven: Array<{ number: string; head: string }> = [];
   for (const number of wanted) {
-    const head = heads.get(number)!;
-    // The advertised head may have moved since it was listed and so not been fetched: such a candidate is skipped, not fatal.
-    if ((await run(['cat-file', '-e', `${head}^{commit}`])).code) continue;
+    const head = fetchedHeads.get(number);
+    if (!head || (await run(['cat-file', '-e', `${head}^{commit}`])).code) continue;
     // A head that holds none of the local commits cannot be the pull request of this work.
     const missing = await run(['rev-list', '--no-merges', before, '--not', target, head]);
     if (missing.code || lines(missing.output).length === local.length) continue;
