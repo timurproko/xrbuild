@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps, WAKE_WAIT_S } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -37,7 +37,8 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['13']), /There is no check 13\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\)\./);
+  assert.throws(() => parseCommand(['14']), /There is no check 14\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(wake\)\./);
+  assert.equal(parseCommand(['13']).check, 'wake');
   assert.equal(parseCommand(['11']).check, 'headset');
   assert.equal(parseCommand(['12']).check, 'shake');
   assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
@@ -1313,4 +1314,60 @@ test('the headset check does not count a reload that began before its edit and d
       assert.ok(!notes.some(line => line.includes('confirmed a fresh immersive draw after the source edit')), scenario);
     } finally { await new Promise(resolve => server.close(resolve)); }
   }
+});
+
+// The captain's ask on XR2-763 part g-wake-on-play: a check that lets the headset sleep, presses Play and reports whether it woke.
+test('the wake check lets the Quest sleep before each Play, over cable then Wi-Fi, and reports the app after it slept again', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'pc-wake' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  let phase = 'idle', connection, copy, id, unplugged = false;
+  const requests = [], receipt = { platform: 'headset', revision: 'r'.repeat(64) };
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', receipt });
+    if (route?.startsWith('/api/headset/device')) {
+      const cable = route.endsWith('cable');
+      if (cable && requests.includes('stop cable')) unplugged = true;
+      return send({ quest: cable && unplugged ? null : { name: 'Meta Quest 3', transport: cable ? 'usb' : 'wifi' }, reason: null });
+    }
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      requests.push(`start ${body.connection}`); connection = body.connection; phase = 'running';
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    if (route === '/api/run/state') return send({ phase, projectId: id });
+    if (route === '/api/run') {
+      const log = ['[panel] Headset app drew its first immersive frame (XR Build Dev: frame after 2.3s)', '[Headset timing] headset asleep, put-on simulated +10ms', '[Headset timing] headset awake +1200ms'];
+      return send({ state: { phase, projectId: id, startedMs: 1, headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } }, log });
+    }
+    if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  Object.assign(WAKE_WAIT_S, { asleep: 0, again: 0 });
+  const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
+  const [file] = await runCheck({ ...parseCommand(['wake', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
+  assert.deepEqual(requests, ['start cable', 'stop cable', 'start wifi', 'stop wifi']);
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /Leave the headset asleep: Play wakes it/);
+  assert.match(log, /After the headset slept again the panel shows the run running and still drawing/);
+  assert.match(log, /Cable: Meta Quest 3 woke on Play and drew\. The app survived the headset sleeping again after hand-back: panel says yes\./);
+  assert.match(log, /Wi-Fi: Meta Quest 3 woke on Play and drew\./);
+  assert.match(log, /cable: \[Headset timing\] headset asleep, put-on simulated/);
+  assert.equal(fs.existsSync(copy), false, 'the disposable copy is removed');
 });

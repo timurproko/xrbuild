@@ -120,6 +120,24 @@ const withoutDaemonNotices = (text: string) => text.split(/\r?\n/).map(line => l
 const absentPackage = (result: AdbResult, output: string, diagnostics: string) => !result.transportFailure && (result.code === 1 || result.code === 0) && !output && !diagnostics;
 export class HeadsetError extends Error {}
 
+/** Whether the headset can take an app now. `unknown` is any reading that does not settle it: Play then starts as before. */
+export type HeadsetPower = 'awake' | 'asleep' | 'unknown';
+/**
+ * Android's `mWakefulness` and Meta's power state words in one `dumpsys power` text. A single sleeping signal wins: Meta's
+ * STANDBY showed in logs on the way from SLEEP to RUNNING and was not enough for the browser, so only RUNNING (or Android
+ * Awake with no Meta state) counts as awake.
+ */
+export function parseHeadsetPower(text: string): HeadsetPower {
+  const wakefulness = /\bmWakefulness=(\w+)/.exec(text)?.[1]?.toLowerCase();
+  const meta = /(?:vr)?power[ _]?state\W+(sleep|standby|running)\b/i.exec(text)?.[1]?.toLowerCase();
+  if (meta === 'sleep' || meta === 'standby' || (wakefulness && wakefulness !== 'awake')) return 'asleep';
+  if (meta === 'running' || wakefulness === 'awake') return 'awake';
+  return 'unknown';
+}
+/** Meta's documented commands for the proximity sensor. Both are broadcasts the headset's power service reads. */
+const PROXIMITY_CLOSE = 'com.oculus.vrpowermanager.prox_close';
+const PROXIMITY_AUTOMATIC = 'com.oculus.vrpowermanager.automation_disable';
+
 const META_BROWSER_PROCESS = 'com.oculus.browser';
 const XR_CUSTOM_TAB = `${META_BROWSER_PROCESS}/${META_BROWSER_PROCESS}.WebXRCustomTabActivity`;
 
@@ -329,6 +347,20 @@ export class HeadsetLink {
     }
     throw new HeadsetError('The Quest did not save a screenshot in time. Put the headset on and try again.');
   }
+
+  /** Read-only. Anything that does not read cleanly is `unknown`, never a reason to wait. */
+  async power(serial: string): Promise<HeadsetPower> {
+    const reply = await this.run(['-s', serial, 'shell', 'dumpsys', 'power'], { timeoutMs: 2_000 }).catch(() => null);
+    return reply && reply.code === 0 ? parseHeadsetPower(reply.stdout) : 'unknown';
+  }
+  private async broadcast(serial: string, action: string): Promise<boolean> {
+    const reply = await this.run(['-s', serial, 'shell', 'am', 'broadcast', '-a', action], { timeoutMs: 2_500 }).catch(() => null);
+    return !!reply && reply.code === 0 && /Broadcast completed/i.test(reply.stdout);
+  }
+  /** Tells the headset it is being worn, so it wakes. True once the headset accepted the broadcast. */
+  simulateWorn(serial: string): Promise<boolean> { return this.broadcast(serial, PROXIMITY_CLOSE); }
+  /** Gives the headset back to its proximity sensor. */
+  handBackProximity(serial: string): Promise<boolean> { return this.broadcast(serial, PROXIMITY_AUTOMATIC); }
 
   /** Makes the PC's ports the Quest's own `127.0.0.1` ports, so the page is a local, secure address there. */
   async reverse(serial: string, ports: readonly number[]): Promise<void> {

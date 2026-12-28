@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { HeadsetPower } from './headset-adb.ts';
 
 const MAX_STARTUP_MS = 30_000;
 const LEASE_MS = 5_000;
@@ -189,4 +190,80 @@ export function headsetPreviewHead(dev = false): string {
       }).catch(()=>{});
     }
   </script>` : '');
+}
+
+export interface HeadsetWakeSource {
+  power(): Promise<HeadsetPower>;
+  simulateWorn(): Promise<boolean>;
+  handBack(): Promise<boolean>;
+}
+export interface HeadsetWakeOptions {
+  /** False once the run was stopped or lost its connection. */
+  live(): boolean;
+  /** The proximity sensor is ours from now on. The caller records it so a crash cannot leave it ours for good. */
+  taken(): void | Promise<void>;
+  /** The hold ended; `handedBack` is false when the headset could not be reached, so the record stays for the next connect. */
+  released(handedBack: boolean): void | Promise<void>;
+  /** Names a step for the timing log only: never a status or message for the person. */
+  event?(name: string): void;
+  pollMs?: number;
+}
+const WAKE_POLL_MS = 1_000;
+/** While the broadcast is refused it is sent again this often, counted in polls. */
+const WAKE_RESEND_POLLS = 5;
+
+/**
+ * Keeps an app from opening on a sleeping headset, where Meta's browser crashes before the PC sees a request. An awake or
+ * unreadable headset passes after one read; a sleeping one is made to think it is worn and polled until it is awake.
+ * Starting twice is impossible here: callers await `untilAwake` and open once on true.
+ */
+export class HeadsetWake {
+  private readonly source: HeadsetWakeSource;
+  private readonly o: HeadsetWakeOptions;
+  private holding = false;
+  private worn = false;
+  private closed = false;
+  /** Broadcasts and hand-back never overlap, so a late wake cannot land after the hand-back. */
+  private chain: Promise<unknown> = Promise.resolve();
+
+  constructor(source: HeadsetWakeSource, options: HeadsetWakeOptions) { this.source = source; this.o = options; }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(work, work);
+    this.chain = next.catch(() => {});
+    return next;
+  }
+  private async power(): Promise<HeadsetPower> { return this.source.power().catch(() => 'unknown' as const); }
+
+  /** True when the app may open now; false when the run ended first. */
+  async untilAwake(): Promise<boolean> {
+    if (await this.power() !== 'asleep') return this.o.live() && !this.closed;
+    await this.enqueue(async () => {
+      if (!this.o.live() || this.closed) return;
+      if (!this.holding) { this.holding = true; await this.o.taken(); }
+      this.worn = await this.source.simulateWorn().catch(() => false);
+      this.o.event?.(this.worn ? 'headset asleep, put-on simulated' : 'headset asleep, put-on refused');
+    });
+    for (let poll = 1; this.o.live() && !this.closed; poll++) {
+      await new Promise<void>(resolve => { const timer = setTimeout(resolve, this.o.pollMs ?? WAKE_POLL_MS); timer.unref(); });
+      if (!this.o.live() || this.closed) break;
+      // An unreadable reading while we know it slept is not awake: a connection that is truly gone ends the run instead.
+      if (await this.power() === 'awake') { this.o.event?.('headset awake'); return true; }
+      if (!this.worn && poll % WAKE_RESEND_POLLS === 0) this.worn = await this.enqueue(() => this.source.simulateWorn().catch(() => false));
+    }
+    return false;
+  }
+
+  /** Hands the proximity sensor back. Safe to call more than once. */
+  release(): Promise<void> {
+    return this.enqueue(async () => {
+      if (!this.holding) return;
+      this.holding = false;
+      const handedBack = await this.source.handBack().catch(() => false);
+      this.o.event?.(handedBack ? 'proximity sensor handed back' : 'proximity hand-back failed');
+      await this.o.released(handedBack);
+    });
+  }
+  /** Ends the hold for good: used when the run ends. */
+  close(): Promise<void> { this.closed = true; return this.release(); }
 }
