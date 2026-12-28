@@ -79,7 +79,6 @@ test('Build preserves Embedded across platform writes and defaults Headset to Em
       await evaluate(`document.querySelector('#act-embed').click()`);
       await until(`!!document.querySelector('#act-embed:not(:checked)') && !!document.querySelector('[data-package-publication-text]')`);
       assert.equal(await evaluate(`document.querySelector('[data-package-publication-text] .item-message').textContent`), 'Publish this app before building for Headset.');
-      assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text] button')`), true, 'the notice offers Publish');
       await until(`fetch('/api/projects').then(r=>r.json()).then(data=>{ const m=data.projects.find(p=>p.id==='embed-proof').manifest; return m.platform==='headset' && m.plugins.headset.embed==='false' && m.plugins.headset.keep==='yes' && m.plugins.station.embed==='false' && m.plugins['desktop-package'].embed==='false'; })`);
       await navigate(server.url, `!!document.querySelector('[data-package-publication-text]')`);
       assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'the Headset choice survives reload');

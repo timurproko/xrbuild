@@ -64,7 +64,7 @@ export async function headsetPackageCheck(run, step, api, sleep) {
     const activities=(dump,onlyResumed)=>{
       const task=new RegExp(`Task\\{[^\\n]*#(\\d+)[^\\n]*\\bA=[^\\s]*:${ID.replaceAll('.', '\\.')}(?:\\s|\\})`);
       const ids=new Set([...dump.matchAll(new RegExp(task.source,'g'))].map(match=>match[1]));
-      return dump.split(/\r?\n/).filter(line=>(!onlyResumed || /topResumedActivity|mResumedActivity/.test(line)) && line.includes('com.oculus.browser.WebXRCustomTabActivity')).map(line=>{
+      return dump.split(/\r?\n/).filter(line=>(!onlyResumed || /topResumedActivity|mResumedActivity/.test(line)) && /com\.oculus\.browser\/(?:com\.oculus\.browser)?\.WebXRCustomTabActivity\b/.test(line)).map(line=>{
         const record=/ActivityRecord\{([^\s]+)/.exec(line)?.[1], taskId=/\bt(\d+)\b/.exec(line)?.[1];
         return record && ids.has(taskId) ? record : null;
       }).filter(Boolean);

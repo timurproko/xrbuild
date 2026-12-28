@@ -6,19 +6,21 @@ import android.widget.Toast;
 import com.meta.androidbrowserhelper.trusted.TwaLauncher;
 
 public final class EmbeddedLauncher extends com.meta.androidbrowserhelper.trusted.LauncherActivity {
+    private boolean started;
     @Override protected void launchTwa() {
         try {
             EmbeddedServer.start(name -> getAssets().open(name));
+            started = true;
             startForegroundService(new Intent(this, EmbeddedService.class));
             super.launchTwa();
         } catch (Exception e) {
-            EmbeddedServer.stop();
+            if (started) EmbeddedServer.stop();
             Toast.makeText(this, "Could not start the embedded app.", Toast.LENGTH_LONG).show();
             finish();
         }
     }
     @Override protected void onDestroy() {
-        if (isFinishing()) {
+        if (started && isFinishing()) {
             stopService(new Intent(this, EmbeddedService.class));
             EmbeddedServer.stop();
         }
