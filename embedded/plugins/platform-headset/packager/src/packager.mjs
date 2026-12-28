@@ -47,7 +47,7 @@ export async function createPackager(context,dependencies={}){
   async prepareBuild({identity,log,signal}){
    const errors=identityErrors(identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
    // Cache-only digest check shared with Setup, so a confirmed replacement refuses before the previous APK is removed.
-   if(!await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper}))throw Error("Install or repair Meta's Android Browser Helper in Setup first");
+   if(!await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper}))throw Error("Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand");
    const toolchain=await load(context);
    await (dependencies.ensureIdentity??ensureIdentity)(paths,identity.id,toolchain,{log,signal});
   },
@@ -61,7 +61,7 @@ export async function createPackager(context,dependencies={}){
    const launch=launcherRoute(launchUrl),toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
    const out=await writable(paths,o.out);
    for(const tree of[o.built,o.source])if(inside(tree.root,out)||inside(out,tree.root))throw Error('Headset output aliases a verified input');
-   const recordedHelper=await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper});if(!recordedHelper)throw Error("Install or repair Meta's Android Browser Helper in Setup first");const helper=recordedHelper.helper;
+   const recordedHelper=await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper});if(!recordedHelper)throw Error("Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand");const helper=recordedHelper.helper;
    const key=await signingKey(paths,id),keyBefore=await read(key.keystore,8*1024*1024),secretFile=path.join(signingDir(paths,id),'secret.json'),secretBefore=await read(secretFile);
    const lock=path.join(signingDir(paths,id),'operation.lock');
    // Only the reviewed native operation sees these resources. Build receives no key, password,
