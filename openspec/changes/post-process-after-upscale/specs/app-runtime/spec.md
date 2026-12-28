@@ -4,7 +4,7 @@
 
 ### Requirement: Post-processing always runs after Upscale
 
-The runtime SHALL let apps register post-processing effects (grade, film grain, vignette, lens flares, glow and similar) as `runtime.postProcess`, and SHALL run them in its render pipeline after Upscale has enlarged the scene and after colour conversion, at full output resolution, once per eye, in its last draw into the eye viewport. That draw is the Upscale enlarge draw, or the anti-aliasing and ambient occlusion output when Upscale is Off. No effect SHALL be placed by effect-specific code: every registered effect takes the same place. `runtime.postProcess.setGrain(strength)` SHALL register film grain of that peak-to-peak spread per channel in output colour, a static per-pixel hash, ordered after the other effects; a strength of 0 removes it. Later Upscaler types SHALL run the chain after their own sharpening.
+The runtime SHALL let apps register post-processing effects (grade, film grain, vignette, flares, glow) as `runtime.postProcess`, and SHALL run them after Upscale and colour conversion, at full output resolution, once per eye, in its last draw into the eye viewport. Every effect takes the same place; none is placed by effect-specific code.
 
 #### Scenario: Grain stays at output scale through Upscale
 
@@ -34,3 +34,12 @@ The runtime SHALL let apps register post-processing effects (grade, film grain, 
 
 - **WHEN** an effect, such as a flare, samples `postInput` at another position
 - **THEN** it reads the finished image at output resolution, not the previous effect's result
+
+### Requirement: Film grain is a post-processing effect
+
+`runtime.postProcess.setGrain(strength)` SHALL register static per-pixel film grain of that peak-to-peak spread per channel in output colour, ordered after the other effects; 0 removes it. Later Upscaler types SHALL run the chain after their own sharpening.
+
+#### Scenario: Grain is removed
+
+- **WHEN** an app calls `setGrain(0)`
+- **THEN** the runtime adds no grain
