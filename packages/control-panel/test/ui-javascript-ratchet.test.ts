@@ -21,6 +21,6 @@ async function javaScriptUnder(dir: string, prefix = ''): Promise<string[]> {
 }
 
 test('the JavaScript under ui/ is exactly the recorded list, which only shrinks', async () => {
-  const recorded = (await readFile(path.join(root, 'test/fixtures/ui-javascript.txt'), 'utf8')).split('\n').filter(Boolean);
+  const recorded = (await readFile(path.join(root, 'test/fixtures/ui-javascript.txt'), 'utf8')).split(/\r?\n/).filter(Boolean);
   assert.deepEqual(await javaScriptUnder(ui), recorded);
 });
