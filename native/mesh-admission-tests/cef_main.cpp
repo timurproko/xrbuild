@@ -10,6 +10,8 @@
 #include "include/cef_version.h"
 #include "include/cef_permission_handler.h"
 #include "include/cef_x509_certificate.h"
+#include "include/base/cef_callback.h"
+#include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "packaged_mesh.h"
 #include "host_page_channel.h"
