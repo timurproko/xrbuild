@@ -365,7 +365,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const [savedView] = useState(() => savedAgentsSettings(workspace, owner, storage));
   const state = liveState ?? ((paused || gap || !enabled) ? savedView : null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
-  const [problem, setProblem] = useState(''), [readProblem, setReadProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
+  const [problem, setProblem] = useState(''), [readProblem, setReadProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite && !lastState.has(cacheKey));
   const [dialog, setDialog] = useState<{ id: string; replacing?: ProviderKey } | null>(null);
   const tabsId = useId(), [tab, setTab] = useState(() => agentsTab(workspace, owner));
   const [manualRefreshing, setManualRefreshing] = useState(false);
@@ -429,7 +429,8 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     }
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
   }, [owner, storage, cacheKey, paused, accept, refresh]);
-  useEffect(() => { if (enabled && !relayWrites.has(owner)) void refresh(true); }, [enabled, owner, refresh]);
+  // The plugin card is drawn again after each plugin list reload. A view that already holds its last answer re-reads quietly, so the header never shows a spinner for it.
+  useEffect(() => { if (enabled && !relayWrites.has(owner)) void refresh(!lastState.has(cacheKey)); }, [enabled, owner, cacheKey, refresh]);
   useEffect(() => {
     if (!enabled || paused || gap || storage !== 'cloudflare') return;
     let checking = false;
