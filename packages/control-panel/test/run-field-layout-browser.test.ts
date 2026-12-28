@@ -39,7 +39,8 @@ test('General keeps half columns and a following switches line; busy ends at wri
     await until(`!!document.querySelector('#component-settings [name="headsetInputs"]')&&window.__headsetViewRead`);
     assert.deepEqual(await structure(), { ...inert, display: false }, 'Headset: inert structure');
     const geometry = () => evaluate(`(()=>{const root=document.querySelector('#component-settings'),input=root.querySelector('[name="headsetInputs"]').closest('.dropdown').getBoundingClientRect(),model=root.querySelector('[name="headsetControllerModels"]')?.closest('.dropdown').getBoundingClientRect(),ray=root.querySelector('[data-headset-input="handRay"]')?.closest('.ds-field-label').getBoundingClientRect(),grid=root.querySelector('.runtime-settings').getBoundingClientRect();return {width:input.width,x:input.left-grid.left,model:!!model,modelWidth:model?.width,ray:!!ray,rayX:ray?ray.left-input.left:null,rayTop:ray?.top,inputBottom:input.bottom,rayWidth:ray?.width};})()`);
-    let rayTop: number | null = null;
+    // Input and Mode fill the first dropdown row, so Controller models opens a second one and moves the switches line down once.
+    const rayTop: Record<string, number> = {};
     for (const values of [[], ['hand'], ['controller'], ['hand','controller']]) {
       await evaluate(`(()=>{const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value=${JSON.stringify(JSON.stringify(values))};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       // run-settings-shown also fires for per-platform previews, so the edit may still wait for the Headset platform save
@@ -48,7 +49,7 @@ test('General keeps half columns and a following switches line; busy ends at wri
       const g = await geometry(); assert.ok(Math.abs(g.width-desktop)<=1); assert.equal(g.x,0); assert.equal(g.model,values.includes('controller')); assert.equal(g.ray,values.includes('hand'));
       if (g.model) assert.ok(Math.abs(g.modelWidth-desktop)<=1);
       // Asked for: switches share a settings column two or three to it, so a lone one keeps a column of its own, under Inputs.
-      if (g.ray) { assert.ok(g.rayTop>g.inputBottom); assert.equal(g.rayX,0); assert.ok(Math.abs(g.rayWidth-g.width)<=1, 'Hand ray keeps a column as wide as Inputs'); if(rayTop!==null)assert.equal(g.rayTop,rayTop); rayTop=g.rayTop; }
+      if (g.ray) { assert.ok(g.rayTop>g.inputBottom); assert.equal(g.rayX,0); assert.ok(Math.abs(g.rayWidth-g.width)<=1, 'Hand ray keeps a column as wide as Inputs'); const rows=values.includes('controller')?'two':'one'; if(rayTop[rows]!==undefined)assert.equal(g.rayTop,rayTop[rows]); rayTop[rows]=g.rayTop; }
       await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(v=>JSON.stringify(v.values.general?.inputs)===${JSON.stringify(JSON.stringify(values))})`);
     }
     // Publish and Build show the same structure: Run fields are never in their top rows.
