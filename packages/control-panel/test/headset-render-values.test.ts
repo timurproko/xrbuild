@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FOVEATION, renderingLaunchParameters } from '@app/runtime';
 import { parsePortableRunValues } from '../src/portable-run-values.ts';
+import { PortableRunValueError } from '../src/portable-run-plugins.ts';
 import { validateManifest } from '../src/projects.ts';
 import { projectPortableValues } from '../ui/shared/models/portable-run-adapter.js';
 import { patchSavedRender, renderForRuntime, UPSCALE_DEFAULTS } from '../ui/shared/models/render-settings.js';
@@ -13,7 +14,7 @@ test('a Headset preset stores Anti-aliasing, Render scale and Foveation, and not
   const render = { antialias: 'on', renderScale: 1.5, foveation: 0.3 };
   assert.deepEqual(parsePortableRunValues('headset', { render }), { render });
   for (const refused of [{ ambientOcclusion: 'half' }, { eyeWidth: 'panel' }, { upscale: '50' }, { preset: 'high' }, { foveation: 1.5 }, { foveation: 0.25 }]) {
-    assert.throws(() => parsePortableRunValues('headset', { render: refused }), /invalid|not stored|unknown/i, JSON.stringify(refused));
+    assert.throws(() => parsePortableRunValues('headset', { render: refused }), PortableRunValueError, JSON.stringify(refused));
   }
 });
 

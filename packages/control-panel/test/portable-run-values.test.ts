@@ -81,7 +81,8 @@ test('fields outside the portable payload are refused, not stripped', () => {
   }
   for (const plugins of [{ desktop: { monitor: 1 } }, { tracker: { serial: 'x' } }, 'x', null]) refused('desktop', { plugins });
   refused('browser', { general: { display: 'desktop' } }); refused('browser', { debug: { layoutIds: [] } });
-  for (const key of ['mouse', 'hands', 'debug', 'render']) refused('headset', { [key]: (FULL.desktop as any)[key] });
+  for (const key of ['mouse', 'hands', 'debug']) refused('headset', { [key]: (FULL.desktop as any)[key] });
+  for (const bad of [{ ambientOcclusion: 'off' }, { upscale: '50' }, { eyeWidth: 'panel' }, { quality: 'high' }, { preset: 'low' }]) refused('headset', { render: bad });
   for (const key of ['monitor', 'fullscreen', 'perspective']) refused('headset', { general: { [key]: (FULL.desktop.general as any)[key] } });
   for (const key of ['handRay', 'controllerModels']) refused('desktop', { general: { [key]: (FULL.headset.general as any)[key] } });
 });

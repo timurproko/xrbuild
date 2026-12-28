@@ -149,7 +149,7 @@ test('WebGL paints both eyes and mono with each AA mode and compiles transmissiv
             const previousPass = draw.view.passes;
             draw.setRendering({ antialias });
             // Wait for dynamic module import and SMAA's lookup images before readback.
-            const passes = antialias !== 'auto';
+            const passes = antialias !== 'auto' && antialias !== 'on';
             const ready = () => passes ? draw.view.passes && draw.view.passes !== previousPass : !draw.view.passes;
             for (let tries = 0; tries < 120 && !ready(); tries++) await new Promise(r => setTimeout(r,5));
             if (!ready()) throw new Error('AA pass did not transition to '+antialias);
@@ -169,7 +169,7 @@ test('WebGL paints both eyes and mono with each AA mode and compiles transmissiv
     assert.equal(results.length, 14);
     for (const { stereo, antialias, passes, error, pixels } of results) {
       assert.equal(error, 0, `${stereo}/${antialias}`);
-      assert.equal(passes, antialias !== 'auto', `pass path for ${stereo}/${antialias}`);
+      assert.equal(passes, antialias !== 'auto' && antialias !== 'on', `pass path for ${stereo}/${antialias}`);
       for (const [red, green, blue, alpha] of pixels) assert.ok(red > 32 && red > green && red > blue && alpha > 64, `${stereo}/${antialias}: ${pixels}`);
     }
   });

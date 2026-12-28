@@ -29,7 +29,9 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
     };
     const type = (field: string, value: string) => evaluate(`{const n=document.querySelector('input[type="number"][name="rendering.${field}"]'); n.value=${JSON.stringify(value)}; n.dispatchEvent(new Event('change',{bubbles:true}))}`);
     await navigate(f.server.url, `!!document.querySelector('[data-id="launcher"]')`);
-    await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
+    await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+    await until(`!!document.querySelector('.settings-section-tabs [data-tab="render"]')`);
+    await evaluate(`document.querySelector('.settings-section-tabs [data-tab="render"]').click()`);
     await until(`!!document.querySelector('[name="rendering.antialias"]')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).sort()`),
       ['rendering.antialias', 'rendering.foveation', 'rendering.renderScale'], 'no Quality, Ambient Occlusion, Eye width or Resolution controls');
