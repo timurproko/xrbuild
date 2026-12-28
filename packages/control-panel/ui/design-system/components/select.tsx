@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { drawDropdown } from '../design-system.js';
-import { drawInto } from '../../shared/draw.tsx';
-import { SearchField } from '../composites/search-field.tsx';
+import { drawInto } from './draw.tsx';
+import { SearchField } from './search-field.tsx';
 import { Field } from './field.tsx';
 import { tip } from './tooltip.tsx';
 import { join, type Attrs } from './types.ts';

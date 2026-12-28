@@ -44,9 +44,9 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
   const status = { hidden: true, textContent: '', className: '' };
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const state = { managedPlugins: [options.plugin] };
-  const code = declaration('savePluginSettings');
-  const ui = new Function('state', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', `${code}\nreturn { savePluginSettings };`)(
-    state, options.request, { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}),
+  const code = ['pluginPaused', 'savePluginSettings'].map(declaration).join('\n');
+  const ui = new Function('state', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', 'extensionGap', `${code}\nreturn { savePluginSettings };`)(
+    state, options.request, { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}), () => null,
   ) as { savePluginSettings(form: unknown): Promise<void> };
   return {
     render(scope: 'settings' | 'panelSettings' = 'settings', divided = false): string {

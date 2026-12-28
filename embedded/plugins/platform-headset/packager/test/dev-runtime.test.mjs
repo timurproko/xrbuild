@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { developmentRuntime, META_HELPER, PACKAGE_ID, runtimeProject } from '../src/dev-runtime.mjs';
 
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 const fingerprint = Array(32).fill('09').join(':');
 test('the launcher accepts only the owned localhost Run and never opens a browser fallback', () => {
   const files = runtimeProject();
@@ -22,8 +25,7 @@ test('the launcher accepts only the owned localhost Run and never opens a browse
 });
 
 test('read-only status does not need the toolchain; no prepare without this user accepting the licence', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'xrb-headset-runtime-test-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, { prefix: 'headset-runtime' });
   const state = path.join(root, 'runtime');
   let loads = 0;
   const runtime = developmentRuntime(async () => { loads++; throw Error('Toolchain missing'); });

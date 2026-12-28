@@ -6,13 +6,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createAgents } from '../src/service.mjs';
 import { anthropicServer, fakeCredentials, GOOD_KEY, json, openAiServer, OTHER_KEY, serve, tempFolder } from './standin.mjs';
 
 const BAD_KEY = 'sk-test-WRONG-0123456789abcdef';
 const REFRESH = 'refresh-token-DISTINCT-9d41';
 const secretsPath = '/accounts/acc1/secrets_store/stores/store1/secrets';
+function ownerTesting() {
+  if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+  return import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing')).href);
+}
 /** The keys Credential Manager holds for a provider, whatever each key's credential name. */
 const onThisPc = (context, provider = 'openai') => [...context.credentials.map].filter(([target]) => target.startsWith(`xr-build/agents/key/${provider}`)).map(([, key]) => key);
 const gatewayIdOf = async context => JSON.parse(await fs.readFile(path.join(context.workspace, 'config', 'plugins', 'agents', 'state.json'), 'utf8')).storage.cloudflare.gatewayId;
@@ -741,9 +747,7 @@ test('a replacement recovers even if the retiring process persists its rotation 
 });
 
 test('new panel shutdown and same-panel Agents retirement both drain a rotating refresh', async t => {
-  const { PanelExtensions } = await import('../../../../packages/control-panel/src/panel-extensions.ts');
-  const { resolvePluginCatalog } = await import('../../../../packages/control-panel/src/extension-catalog.ts');
-  const core = path.resolve(import.meta.dirname, '../../../..');
+  const { extensionOwnerFixture } = await ownerTesting();
   const context = await signedInContext(t), { workspace, credentials, fetchImpl, endpoints, cloudflare } = context;
   await context.call('key/save', { id:'openai', key:GOOD_KEY });
   await context.service.close();
@@ -752,9 +756,8 @@ test('new panel shutdown and same-panel Agents retirement both drain a rotating 
   const testing = Symbol.for('app.agents.testing');
   globalThis[testing] = { credentials, service: { fetch: fetchImpl, endpoints } };
   t.after(() => { delete globalThis[testing]; });
-  const catalog = await resolvePluginCatalog(workspace, core);
-  const withoutAgents = { ...catalog, selected: catalog.selected.filter(owner => owner.key !== 'bundled:agents') };
-  const makeHost = () => { const host = new PanelExtensions(core, workspace); t.after(() => host.close()); return host; };
+  const { createHost, catalog, withoutOwner } = await extensionOwnerFixture(workspace, 'bundled:agents');
+  const makeHost = () => { const host = createHost(); t.after(() => host.close()); return host; };
   let host = makeHost();
   const server = await serve(async (_, req, res) => {
     try { await host.handle(req, res, { reconcile: false }); }
@@ -773,7 +776,7 @@ test('new panel shutdown and same-panel Agents retirement both drain a rotating 
     let retired = false;
     const old = host, previous = host.agents(), outstanding = state();
     await waiting;
-    const stop = (samePanel ? host.refresh(withoutAgents) : host.close()).then(() => { retired = true; });
+    const stop = (samePanel ? host.refresh(withoutOwner) : host.close()).then(() => { retired = true; });
     try {
       await new Promise(resolve => setImmediate(resolve));
       assert.equal(retired, false, 'retirement waits for the rotating credential to be saved');
@@ -962,9 +965,8 @@ test('a legacy Cloudflare name with a space still loads, replaces and deletes wi
 
 test('the standalone callback uses exact design-system icons and colors for all results', async t => {
   const context = await setup(t);
-  const design = new URL('../../../../packages/control-panel/ui/design-system/', import.meta.url);
-  const icons = await fs.readFile(new URL('enhancers/icons.js', design), 'utf8');
-  const css = await fs.readFile(new URL('design-system.css', design), 'utf8');
+  const { designSystemReference } = await ownerTesting();
+  const { icons, css } = await designSystemReference();
   async function check(response, icon, tone, title, copy) {
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('referrer-policy'), 'no-referrer');

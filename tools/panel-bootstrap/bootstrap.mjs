@@ -215,6 +215,7 @@ export async function createCoordinator(options = {}) {
     ['/design-system/enhancers/run-status.js', [path.join(system,'design-system/enhancers/run-status.js'),'text/javascript; charset=utf-8']],
     ['/design-system/enhancers/sidebar-splitter.js', [path.join(system,'design-system/enhancers/sidebar-splitter.js'),'text/javascript; charset=utf-8']],
     ['/shared/react-root.js', [path.join(system,'shared/react-root.js'),'text/javascript; charset=utf-8']],
+    ['/shared/job-lines.js', [path.join(system,'shared/job-lines.js'),'text/javascript; charset=utf-8']],
     ['/design-system/enhancers/scrollbars.js', [path.join(system,'design-system/enhancers/scrollbars.js'),'text/javascript; charset=utf-8']],
     ['/design-system/enhancers/workspace-layout.js', [path.join(system,'design-system/enhancers/workspace-layout.js'),'text/javascript; charset=utf-8']],
     ['/design-system/theme.js', [path.join(system,'design-system/theme.js'),'text/javascript; charset=utf-8']],

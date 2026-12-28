@@ -29,6 +29,8 @@ export const REVIEWED = [
   { file: 'packages/control-panel/src/hosted-artifact.ts', api: 'mkdtemp', count: 1, reason: 'verified artifact generation inside the selected output folder' },
   { file: 'packages/control-panel/src/native-dependencies.ts', api: 'mkdtemp', count: 1, reason: 'native dependency generation inside its managed root' },
   { file: 'packages/control-panel/src/panel.ts', api: 'tmpdir', count: 1, reason: 'fixed bounded consumer cache: one xrb-icons default icon cache' },
+  { file: 'packages/control-panel/src/panel.ts', api: 'mkdtemp', count: 1, reason: 'installed development launcher verification under the panel-user runtime state root; removed in finally after the APK readback' },
+  { file: 'packages/control-panel/src/headset-dev-prewarm.ts', api: 'mkdtemp', count: 1, reason: 'one owned IPC worker cache under panel-user state; cleared on cancellation and child close' },
   { file: 'packages/control-panel/src/plugin-config.ts', api: 'mkdtemp', count: 2, reason: 'atomic config write staging beside the config file' },
   { file: 'packages/control-panel/src/preview-browser.ts', api: 'tmpdir', count: 1, reason: 'one browser preview profile per open, moved here from panel.ts with the browser launch' },
   { file: 'packages/control-panel/src/project-build.ts', api: 'mkdtemp', count: 1, reason: 'project build generation inside the workspace (outcome 4 retention)' },

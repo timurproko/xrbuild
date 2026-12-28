@@ -2,7 +2,9 @@
 // never kept in the page, and each app's App card has an AI tab that saves on change. The captain's ask for several named
 // keys per provider, so an app can use a specific key: a provider lists each key and an app chooses one. The Agents plugin
 // and the app's AI route are stood in for by a page-level stub that answers the contract's shapes; the keys below are fixtures.
-import { keyNameRule } from '../../../embedded/plugins/agents/src/key-name.mjs';
+// Fixture policy returned by the stand-in service. The real adapter's rule is tested by its owner.
+const keyNameRule = { pattern: '^[A-Za-z0-9_-]+(?![\\s\\S])', maxLength: 100,
+  characters: 'Use letters A–Z, numbers, - and _.', length: 'Enter a key name of up to 100 characters.' };
 
 export const STUB = `(() => {
   const catalog = [
