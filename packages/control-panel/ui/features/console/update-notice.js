@@ -13,12 +13,17 @@ const CARRY_MS = 30 * 60_000;
 export const repoLabel = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
 
 /** Every repository's full revisions and problem, then unfinished steps: the copyable block of an Update result. */
+/** Why a held branch needs the person, in the words of the recorded hold reason: a merge, an unsaved clash or a local commit. */
+const heldProblem = (repo, files) => repo.heldReason === 'unsaved' ? `moving it to origin/${repo.defaultBranch ?? 'main'} clashes with your unsaved edits in ${files}. Save or undo that line in each file, then run Update again.`
+  : repo.heldReason === 'commit' ? `one of your local commits clashes with origin/${repo.defaultBranch ?? 'main'} in ${files}. Resolve that commit yourself, then run Update again.`
+  : `origin/${repo.defaultBranch ?? 'main'} conflicts with it in ${files}. Merge it into the branch yourself, then run Update again.`;
+
 export function updateDetails(result, error = '') {
   const repos = result?.repositories ?? [];
   const pending = result?.steps?.filter(step => ['failed', 'deferred', 'pending-activation'].includes(step.state)) ?? [];
   const lines = repos.flatMap(repo => {
-    const revision = repo.state === 'up-to-date' ? 'already up to date' : `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
-    const problem = repo.blockingFiles?.length ? 'local changes would be overwritten' : repo.error?.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '');
+    const revision = repo.held?.length ? 'left as it was' : repo.state === 'up-to-date' ? 'already up to date' : `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
+    const problem = repo.held?.length ? heldProblem(repo, repo.held.join(', ')) : repo.blockingFiles?.length ? 'local changes would be overwritten' : repo.error?.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '');
     return [`${repoLabel(repo)}: ${revision}${problem ? `; ${problem}` : ''}`,
       ...(repo.blockingFiles ?? []).map(file => `  ${JSON.stringify(file)}`),
       ...(repo.retained?.length ? ['  Kept local defaults:', ...repo.retained.map(file => `  ${JSON.stringify(file)}`)] : [])];
@@ -58,7 +63,7 @@ function showNotice(notice, doc, origin) {
 export function heldWorkspaceEntry(job) {
   if (job?.kind !== 'update' || job.state !== 'done') return null;
   const held = job.result?.repositories?.find(repo => repo.held?.length);
-  return held ? `Workspace branch left as it was: origin/${held.defaultBranch ?? 'main'} conflicts with it in ${held.held.join(', ')}. Merge it into the branch yourself, then run Update again.` : null;
+  return held ? `Workspace branch left as it was: ${heldProblem(held, held.held.join(', '))}` : null;
 }
 
 const postHeld = (text, doc, origin) => doc.defaultView.fetch(new URL('/api/activity', origin), { method: 'POST', headers: { 'content-type': 'application/json' },

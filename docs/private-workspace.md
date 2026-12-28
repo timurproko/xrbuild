@@ -123,12 +123,10 @@ asks you to save or undo that line.
 
 The old branch tip stays at the hidden ref `refs/xrb-update/backup/<branch>-<first 12 characters of the old commit>`,
 written only when the move happens and never pruned. Logs name the pull request, that ref and the undo command
-(`git reset --keep <ref>`); nothing else appears. Commits outside every merged pull request follow the reach setting of
-Update (`full` by default): `merged-only` stops and names those commits, `carry` replays them on top of the fetched commit
-(holding the branch when one clashes), and `full` also lets the default branch take a merge commit, as a live branch does,
-when none of its commits is merged yet. A merge commit of your own that no merged pull request carries is never replayed or
-dropped: Update stops and names it, since its resolution may exist nowhere else. When the commits were replayed, Logs say how
-many were not in the pull request.
+(`git reset --keep <ref>`); nothing else appears. When a pull request is found, commits it does not carry are replayed on top of the fetched commit (holding the branch when
+one clashes). When none is found, the default branch takes a merge commit, as a live branch does, and keeps its history. A merge
+commit of your own that a found pull request does not carry is never replayed or dropped: Update stops and names it, since its
+resolution may exist nowhere else. When commits were replayed, Logs say how many were not in the pull request.
 
 This cleanliness check is only for branch recovery. On a correctly tracked default branch, non-overlapping tracked,
 staged, untracked and deleted source files survive a safe fast-forward; collisions name the first few paths. A matching

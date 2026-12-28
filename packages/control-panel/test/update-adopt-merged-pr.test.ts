@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { fastForward, runUpdate, runUpdateCommand, workspaceUpdateStatus, WORKSPACE_MARKER, type GitRunner } from '../src/update.ts';
 import { checkoutFetchedCommit } from '../src/update-checkout.ts';
 import type { Reach } from '../src/update-adopt.ts';
+import { heldWorkspaceEntry, updateDetails } from '../ui/features/console/update-notice.js';
 import { fixture, git } from './helpers/update-fixture.ts';
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -36,11 +37,12 @@ const seed = async (f: Fixture, branch?: string) => {
   if (branch) git(f.workspace.checkout, 'switch', '-q', '--track', '-c', branch, 'origin/main');
 };
 /** The pull request: its head holds `ahead` (what the person committed) plus optional later commits; main gets one squash of it. */
-const squash = async (f: Fixture, options: { later?: boolean; subject?: string; pull?: number; altered?: boolean } = {}) => {
+const squash = async (f: Fixture, options: { later?: boolean; lateFile?: string; subject?: string; pull?: number; altered?: boolean } = {}) => {
   const dir = f.workspace.checkout, pull = options.pull ?? 41, current = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
   if (options.later) {
     git(dir, 'switch', '-qc', 'pr-later');
-    await commit(f, file, (await read(f, file)).replace('e\n', 'E-later\n'), 'later commit on the pull request');
+    const late = options.lateFile ?? file;
+    await commit(f, late, (await read(f, late)).replace('e\n', 'E-later\n'), 'later commit on the pull request');
   }
   git(dir, 'push', '-q', 'origin', `HEAD:refs/pull/${pull}/head`);
   if (options.later) { git(dir, 'switch', '-q', current); git(dir, 'branch', '-qD', 'pr-later'); }
@@ -387,4 +389,85 @@ test('a merge conflict on the core default branch fails Update naming the files 
   const held = await forward(f, 'full');
   assert.deepEqual(held.held, ['shared.txt'], 'the workspace role keeps holding quietly');
   assert.equal(held.heldReason, 'merge');
+});
+
+// Intent (review of this change): an adopted move plans unsaved source and staged project edits like a live branch does.
+const source = 'shared.txt';
+const seedSource = async (f: Fixture) => { await seed(f); await f.workspace.publish(source, base); git(f.workspace.checkout, 'pull', '-q', '--ff-only'); };
+
+test('an adopted move merges an unsaved edit in a source file on other lines and holds one on the same line naming the file', async t => {
+  for (const [name, edit, merges] of [['other lines', 'A-unsaved\nB-first\nc\nd\ne\n', true], ['the same line', 'a\nB-first\nc\nd\nE-unsaved\n', false]] as const) await t.test(name, async t => {
+    const f = await fixture(t);
+    await seedSource(f);
+    const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+    await commit(f, source, base.replace('b\n', 'B-first\n'), 'touch the source');
+    const own = f.workspace.head();
+    const target = await squash(f, { later: true, lateFile: source });
+    await write(f, source, edit);
+    const result = await forward(f, 'full');
+    if (merges) {
+      assert.equal(f.workspace.head(), target);
+      assert.equal(await read(f, source), 'A-unsaved\nB-first\nc\nd\nE-later\n', 'the unsaved line and the incoming line are both in the file');
+      assert.equal(git(f.workspace.checkout, 'rev-parse', backupOf(own)), own);
+    } else {
+      assert.deepEqual(result.held, [source]);
+      assert.equal(result.heldReason, 'unsaved');
+      assert.equal(f.workspace.head(), own);
+      assert.equal(await read(f, source), edit);
+      assert.equal(refs(f), '');
+    }
+    void mine; void target;
+  });
+});
+
+test('an adopted move holds a staged project edit that clashes and keeps a clean one apart from the incoming lines', async t => {
+  for (const [name, edit, clash] of [['clean', 'A-staged\nLOCAL\nc\nd\ne\n', false], ['clash', 'a\nLOCAL\nc\nd\nE-staged\n', true]] as const) await t.test(name, async t => {
+    const f = await fixture(t), dir = f.workspace.checkout;
+    await seed(f);
+    const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+    const target = await squash(f, { later: true });
+    await write(f, file, edit); git(dir, 'add', file);
+    const result = await forward(f, 'full');
+    if (clash) {
+      assert.deepEqual(result.held, [file]);
+      assert.equal(result.heldReason, 'unsaved');
+      assert.equal(f.workspace.head(), mine);
+      assert.ok(git(dir, 'diff', '--cached', '--', file).includes('+E-staged'), 'the staged edit is untouched');
+    } else {
+      assert.equal(f.workspace.head(), target);
+      assert.equal(await read(f, file), 'A-staged\nLOCAL\nc\nd\nE-later\n');
+      const staged = git(dir, 'diff', '--cached', '--', file);
+      assert.match(staged, /\+A-staged/);
+      assert.doesNotMatch(staged, /^-E-later/m, 'committing the index never reverts the incoming line');
+    }
+  });
+});
+
+test('the activity entry and the details name the recorded hold reason and never tell an unsaved clash to merge', async t => {
+  const f = await fixture(t);
+  await seed(f);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await squash(f, { later: true });
+  await write(f, file, 'a\nLOCAL\nc\nd\nE-unsaved\n');
+  const result = await update(f);
+  const repo = result.repositories.find(item => item.role === 'workspace')!;
+  const entry = heldWorkspaceEntry({ kind: 'update', state: 'done', result: { repositories: [repo] } });
+  assert.match(entry!, /clashes with your unsaved edits in projects\/app\/edited\.txt\. Save or undo that line/);
+  assert.doesNotMatch(entry!, /Merge it into the branch/);
+  const details = updateDetails({ repositories: [{ ...repo, roles: ['workspace'] }] }).join('\n');
+  assert.match(details, /left as it was; moving it to origin\/main clashes with your unsaved edits/);
+  assert.doesNotMatch(details, /already up to date/);
+  assert.match(result.summary, /save or undo that line/);
+});
+
+test('a local commit whose change the fetched commit already holds is skipped, not counted as replayed', async t => {
+  const f = await fixture(t);
+  await seed(f);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await squash(f);
+  await commit(f, 'notes.txt', 'x\n', 'notes');
+  await f.workspace.publish('notes.txt', 'x\n');
+  await forward(f, 'full');
+  assert.doesNotMatch(logs(f), /replayed on top/);
+  assert.match(logs(f), /already in merged #41\./);
 });

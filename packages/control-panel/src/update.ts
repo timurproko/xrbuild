@@ -508,7 +508,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
         commit = merged.commit;
       }
     } else ctx.line(`${prefix}${branch} has no commits of its own; moving it to origin/${defaultBranch}.`);
-    const projects = await planWorkingCopy(dir, git, before, commit);
+    const projects = await planWorkingCopy(dir, git, before, commit, false, !!taken.adopted);
     if (projects.conflicts.length) return taken.adopted ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts);
     return { landing: commit, plan: projects, held: null, merge: commit !== target && !taken.adopted };
   };
@@ -606,10 +606,12 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   if (ahead > 0 && behind > 0) throw fail('fetch', `Local and remote branches have diverged; reconcile ${defaultBranch} with origin/${defaultBranch} manually before retrying Update.`);
   if (ahead > 0) ctx.line(`${prefix}${ahead} local commit${ahead === 1 ? '' : 's'} not on the remote; nothing to pull.`);
   // Planned once nothing local is ahead any more: a plain fast-forward, an adopted move or a merge commit. Commits of its own still refused are not planned, as planning would read them as incoming changes.
+  const movedPast = !!taken.adopted || createdMerge;
   if (!plan && !held && ahead === 0 && behind > 0 && (options.workspaceData ?? options.role === 'workspace')) {
     // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
-    const projects = await planWorkingCopy(dir, git, before, landing, true).catch(mergeFailure);
-    if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = taken.adopted || createdMerge ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
+    // An adopted move or a merge commit plans source files too, as a live branch does; a plain fast-forward keeps the checkout's own refusal for them.
+    const projects = await planWorkingCopy(dir, git, before, landing, !movedPast, !!taken.adopted).catch(mergeFailure);
+    if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = movedPast ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
   }
 
   if (behind > 0) {
@@ -919,7 +921,8 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
     const label = repo.roles.map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
     const range = `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
     return `${label}: ${range}; ${repo.state === 'failed' ? repo.error?.replace(/\.$/, '') : repo.state === 'up-to-date'
-      ? repo.held?.length ? `left as it is: origin/${repo.defaultBranch} conflicts with it in ${repo.held.join(', ')}` : `nothing to pull after fresh fetch of origin/${repo.defaultBranch}` : `fetched origin/${repo.defaultBranch}, ${repo.commits} commit(s) in update${repo.pending ? ', setup/build pending' : ''}`}.`;
+      ? repo.held?.length ? `left as it is: ${repo.heldReason === 'unsaved' ? `your unsaved edits clash with the move to origin/${repo.defaultBranch} in ${repo.held.join(', ')}; save or undo that line`
+        : repo.heldReason === 'commit' ? `a local commit clashes with origin/${repo.defaultBranch} in ${repo.held.join(', ')}; resolve that commit yourself` : `origin/${repo.defaultBranch} conflicts with it in ${repo.held.join(', ')}`}` : `nothing to pull after fresh fetch of origin/${repo.defaultBranch}` : `fetched origin/${repo.defaultBranch}, ${repo.commits} commit(s) in update${repo.pending ? ', setup/build pending' : ''}`}.`;
   });
   const setupSummary = `Core dependencies: ${coreDependencies}.`;
   const buildSummary = followUp.length ? `Follow-up: ${steps.map(step => `${step.label} ${step.state}`).join('; ')}.`

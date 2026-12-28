@@ -95,7 +95,7 @@ export async function adoptMergedWork(input: AdoptInput): Promise<Adoption> {
   // Carry: replay each commit the pull request lacks on top of the fetched commit, object by object.
   const ident = await run(['var', 'GIT_COMMITTER_IDENT']);
   const fallback = ident.code === 0 ? {} : { GIT_COMMITTER_NAME: 'XR Build Update', GIT_COMMITTER_EMAIL: 'update@xrbuild.invalid' };
-  let tip = target;
+  let tip = target, replayed = 0;
   for (const sha of leftovers) {
     const parent = (await run(['rev-parse', `${sha}^`])).output.trim();
     const replay = await run(['-c', 'core.quotepath=off', 'merge-tree', '--write-tree', '--name-only', '--no-messages', `--merge-base=${parent}`, tip, sha]);
@@ -108,7 +108,7 @@ export async function adoptMergedWork(input: AdoptInput): Promise<Adoption> {
     const made = await input.git(['commit-tree', tree, '-p', tip, '-m', message], dir, { raw: true,
       env: { GIT_OPTIONAL_LOCKS: '0', ...fallback, GIT_AUTHOR_NAME: meta[0] ?? '', GIT_AUTHOR_EMAIL: meta[1] ?? '', GIT_AUTHOR_DATE: meta[2] ?? '' } });
     if (made.code || !SHA.test(made.output.trim())) throw new Error('Git could not record a replayed commit.');
-    tip = made.output.trim();
+    tip = made.output.trim(); replayed++;
   }
-  return { kind: 'adopt', landing: tip, prs, adopted: local.length - leftovers.length, carried: leftovers.length };
+  return { kind: 'adopt', landing: tip, prs, adopted: local.length - replayed, carried: replayed };
 }

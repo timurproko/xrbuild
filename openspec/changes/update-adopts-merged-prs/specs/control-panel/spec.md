@@ -128,7 +128,7 @@ When local commits and the fetched default each have commits the other lacks, Up
 #### Scenario: Squash tree differs from the pull request head
 
 - **WHEN** no incoming commit's tree equals the merge of its parent with the pull request head
-- **THEN** that pull request is not used, and the branch is refused (carry, merged-only) or takes a merge commit (full) without a backup ref
+- **THEN** that pull request is not used, and the branch takes a merge commit without a backup ref
 
 #### Scenario: Live branch
 
@@ -154,21 +154,26 @@ When every local commit is adopted, Update SHALL write `refs/xrb-update/backup/<
 - **WHEN** an adopted move is interrupted after its journal is published
 - **THEN** the next Update resumes it, writes the backup ref once and ends on the fetched commit
 
-### Requirement: Commits outside a merged pull request follow the reach setting
+### Requirement: Commits outside a merged pull request are replayed or merged
 
-A local commit outside every proven pull request SHALL follow the reach setting. `merged-only` SHALL refuse naming the commits. `carry` SHALL replay them onto the fetched commit with `git merge-tree --merge-base` and `git commit-tree`, holding on a clash. `full`, the default, SHALL also let the default branch take a merge commit, as a live branch does, when none of its commits is merged yet. A local merge commit outside every proven pull request SHALL stop Update naming it, since its resolution may exist nowhere else, in every reach. Logs SHALL say how many commits were replayed rather than already in the pull request. A hold SHALL say why: merge, save or undo an unsaved line, or resolve a local commit. In the core a conflict SHALL fail Update naming the files instead of holding.
+Update SHALL treat a local commit outside every proven pull request as follows; the panel and the command line both ship the full behavior, and no setting is exposed. When a pull request is proven, Update SHALL replay each such commit onto the fetched commit with `git merge-tree --merge-base` and `git commit-tree`, holding on a clash and skipping a commit whose change the fetched commit already holds. When no pull request is proven, the default branch SHALL take a merge commit, as a live branch does, keeping its history. A local merge commit outside a proven pull request SHALL stop Update naming it, since its resolution may exist nowhere else. Logs SHALL say how many commits were replayed rather than already in the pull request. A hold SHALL say why: merge, save or undo an unsaved line, or resolve a local commit. In the core a conflict SHALL fail Update naming the files instead of holding.
 
-#### Scenario: Commit outside the pull request
+#### Scenario: Commit outside a proven pull request
 
-- **WHEN** a local commit is not in any merged pull request
-- **THEN** `merged-only` refuses naming it, and `carry` and `full` replay it onto the fetched commit or hold naming the files when it clashes
+- **WHEN** a pull request is proven and a local commit is not in it
+- **THEN** Update replays it onto the fetched commit, or holds naming the files when it clashes
 
-#### Scenario: Local merge commit outside the pull request
+#### Scenario: No pull request is proven
 
-- **WHEN** a local merge commit is not carried by any proven pull request
-- **THEN** Update refuses in every reach and names it, and moves nothing
+- **WHEN** no pull request carries any local commit and the fetched default has commits the branch lacks
+- **THEN** the default branch takes a merge commit and keeps its history, and its unsaved edits stay
+
+#### Scenario: Local merge commit outside a proven pull request
+
+- **WHEN** a pull request is proven and a local merge commit is not carried by it
+- **THEN** Update refuses naming the merge, and moves nothing
 
 #### Scenario: Unsaved clash after a merge in a checkout that is both core and workspace
 
-- **WHEN** `full` made a merge commit and an unsaved edit clashes with the incoming change on the same line
+- **WHEN** Update made a merge commit and an unsaved edit clashes with the incoming change on the same line
 - **THEN** the core refusal names the file and asks to save or undo that line, and no merge commit is kept

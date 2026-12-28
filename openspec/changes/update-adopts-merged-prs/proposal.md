@@ -5,7 +5,7 @@ Update refuses a diverged default branch and merges a live branch with a Git mer
 ## What Changes
 
 - Before the diverged refusal and before a live-branch merge, Update proves with Git alone that local commits are already merged by a pull request and moves the branch to the fetched commit, keeping a hidden backup ref and the person's unsaved edits.
-- Local commits outside any merged pull request follow a reach setting, default `full`: carried over by replay, or merged into the default branch as a live branch does.
+- Local commits outside a proven merged pull request are replayed on top of the fetched commit; with no pull request proven, the default branch takes a merge commit as a live branch does.
 - The Update tooltip explains histories that differ.
 
 ## Impact
