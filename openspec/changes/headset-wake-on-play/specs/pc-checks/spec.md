@@ -11,8 +11,8 @@
 
 #### Scenario: Unknown check
 
-- **WHEN** a person types `14` at the menu
-- **THEN** the script names the checks 1 to 13 and asks again, running nothing
+- **WHEN** a person types `16` at the menu
+- **THEN** the script names the checks 1 to 15 and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 
@@ -23,7 +23,7 @@
 
 ### Requirement: The wake check reports only what the run log shows
 
-Check 13, `wake`, SHALL let the headset sleep, press Play over the cable without touching the headset, and measure whether an app survives the headset sleeping again after the proximity sensor is handed back. Each result line SHALL be qualified by the run log: an asleep reading before Play, the put-on, an awake reading, the hand-back, and whether Enter had to be pressed by hand. A run that ends SHALL NOT discard the survival result, and the panel's run state SHALL be kept apart from the wearer's answer.
+Check 15, `wake`, SHALL let the headset sleep, press Play over the cable without touching the headset, and measure whether an app survives the headset sleeping again after the proximity sensor is handed back. Each result line SHALL be qualified by the run log: an asleep reading before Play, the put-on, an awake reading, the hand-back, and whether Enter had to be pressed by hand. A run that ends SHALL NOT discard the survival result, and the panel's run state SHALL be kept apart from the wearer's answer.
 
 #### Scenario: Headset read as awake before Play
 

@@ -36,7 +36,7 @@ test('read-only status does not need the toolchain; no prepare without this user
   assert.equal(loads, 1);
   await mkdir(state);
   await writeFile(path.join(state, 'runtime.json'), JSON.stringify({ packageId: PACKAGE_ID, version: 1, fingerprint, apk: 'must-not-be-exposed' }));
-  assert.deepEqual(await runtime.identity(state), { packageId: PACKAGE_ID, fingerprint });
+  assert.deepEqual(await runtime.identity(state), { packageId: PACKAGE_ID, fingerprint, version: 1 });
   assert.equal(loads, 1);
 });
 

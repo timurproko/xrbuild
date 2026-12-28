@@ -1490,13 +1490,17 @@ On supported platforms, Debug Settings SHALL show Overlay enablement from revisi
 - **WHEN** the person explicitly saves Off while the app is idle with a nonempty layout selection
 - **THEN** another client and subsequent supported Run and Build use Off without erasing the selected layouts
 
-### Requirement: Headset apps omit the Hands settings
+### Requirement: Headset apps show the Hands preset tab
 
-The Hands group SHALL be shown only when the current Run platform uses an applicable Hands preset and hand input. It SHALL NOT appear for self-tracking Headset or a Browser unable to use the chosen tracker. Hiding the group SHALL NOT remove the saved Hand intent.
+The Hands group SHALL be shown only when the current Run platform uses an applicable Hands preset and hand input. Headset SHALL show it as a Hands tab while Hands is ticked in Input, listing every Hands preset. A Browser unable to use the chosen tracker SHALL NOT show it. Hiding the group SHALL NOT remove the saved Hand intent.
 
 #### Scenario: Headset selected
 - **WHEN** a hand-input app's Run platform becomes Headset
-- **THEN** Settings omits the Hands preset group and only applicable Headset input controls are offered
+- **THEN** the platform card shows a Hands tab with the same Hands preset menu other platforms have, the choice is saved with the Headset Run values and reaches the headset page in Dev server, Publish and Build, and a preset part that does not apply on a headset is named by the status pill and hint
+
+#### Scenario: Headset with Hands unticked
+- **WHEN** Hands is unticked in Input on Headset
+- **THEN** the Hands tab is not shown and the saved preset is kept
 
 #### Scenario: Browser with native-only hands
 - **WHEN** a Browser app retains Hand input with a native-only tracker
@@ -6012,3 +6016,35 @@ A tile SHALL open a full-window preview with the title at the left, previous and
 #### Scenario: Stereo capture
 - **WHEN** the person opens a Station capture and picks Right eye
 - **THEN** the right half of the image shows, and the next preview opens on the right eye
+
+### Requirement: Browser preview screenshots in any browser
+
+The camera SHALL capture a Browser preview in whichever browser the panel is open in. The panel SHALL tell the browser's engine, Chromium or Firefox's Gecko, from its program files and never from its name. The panel SHALL keep the browser process it started, so Stop closes the preview window. When a preview cannot be captured, the camera SHALL show a message that says why and asks to stop and start the preview again.
+
+#### Scenario: Capture a Firefox preview
+- **WHEN** the person presses the camera while an app runs in a Firefox preview
+- **THEN** a Browser tile appears with the app page as its picture
+
+#### Scenario: Capture in a Firefox-based browser of another name
+- **WHEN** the person opens the panel in LibreWolf, starts an app on Browser and presses the camera
+- **THEN** the preview opens in LibreWolf and a Browser tile appears with the app page as its picture
+
+#### Scenario: Capture in a Chromium-based browser
+- **WHEN** the person presses the camera while an app runs in a Chrome preview
+- **THEN** a Browser tile appears with the app page as its picture
+
+#### Scenario: Firefox refuses the capture
+- **WHEN** another program already holds the preview's remote session and the person presses the camera
+- **THEN** a message says another program holds it and asks to stop and start the preview again
+
+### Requirement: Run bar camera while an app runs
+
+The Screenshots camera SHALL stay in the Apps run bar on every painted frame after Start and while an app launches and runs, through each Headset stage, and SHALL turn on there when the app can be captured. Its icon SHALL be drawn at 90% of the run bar icon size.
+
+#### Scenario: Camera after Start
+- **WHEN** the person starts an app on Browser
+- **THEN** the camera stays in the run bar and turns on
+
+#### Scenario: Camera through a Headset launch
+- **WHEN** a Headset run goes from Launching to Running and the person takes the headset off and on again
+- **THEN** the run bar shows the camera on every frame

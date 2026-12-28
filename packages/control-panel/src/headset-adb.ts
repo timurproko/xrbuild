@@ -31,7 +31,7 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
  */
 export interface HeadsetStatus {
   tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
-  runtime?: { installed: boolean; termsUrl: string; reason?: string };
+  runtime?: { installed: boolean; termsUrl: string; reason?: string; outdated?: boolean };
 }
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
 
@@ -442,6 +442,21 @@ export class HeadsetLink {
       if (/UPDATE_INCOMPATIBLE|ALREADY_EXISTS/i.test(reply.stdout + reply.stderr)) throw new HeadsetError(FOREIGN_RUNTIME);
       throw new HeadsetError('Could not install XR Build Dev on the selected Quest. Meta Browser Run is still available.');
     }
+  }
+
+  /** The installed copy's build number from Android's package dump; null when the dump does not show one. */
+  async runtimeVersion(serial: string, verifiedPath: string): Promise<number | null> {
+    if (await this.runtimePackage(serial) !== verifiedPath) throw new HeadsetError('The installed XR Build Dev changed; try again');
+    const reply = await this.run(['-s', serial, 'shell', 'dumpsys', 'package', HEADSET_RUNTIME_ID], { timeoutMs: 2_500 });
+    const found = /\bversionCode=(\d+)/.exec(withoutDaemonNotices(reply.stdout));
+    return reply.code === 0 && found ? Number(found[1]) : null;
+  }
+
+  /** Removes only the verified copy of XR Build Dev; its data goes with it, as Android uninstall does. */
+  async uninstallRuntime(serial: string, verifiedPath: string): Promise<void> {
+    if (await this.runtimePackage(serial) !== verifiedPath) throw new HeadsetError('The installed XR Build Dev changed; try again');
+    const reply = await this.run(['-s', serial, 'uninstall', HEADSET_RUNTIME_ID], { timeoutMs: 20_000 });
+    if (!/^Success\s*$/m.test(reply.stdout) || reply.code !== 0) throw new HeadsetError('Could not remove XR Build Dev from the selected Quest');
   }
 
   async resetRuntime(serial: string, verifiedPath: string): Promise<void> {

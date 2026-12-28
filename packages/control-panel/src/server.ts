@@ -699,6 +699,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!isHeadsetConnection(body?.connection)) throw new HttpError(400, 'Choose cable or Wi-Fi');
       return sendJson(res, 202, await panel.headsetRuntimeSetup(body.connection, body.acceptTerms === true));
     }
+    if (url.pathname === '/api/headset/runtime/remove' && method === 'POST') {
+      const body = await readJson<{ connection?: unknown }>(req);
+      if (!isHeadsetConnection(body?.connection)) throw new HttpError(400, 'Choose cable or Wi-Fi');
+      return sendJson(res, 200, await panel.headsetRuntimeRemove(body.connection));
+    }
     if (url.pathname === '/api/headset/tools' && method === 'POST') {
       const body = await readJson<{ acceptTerms?: unknown }>(req);
       return sendJson(res, 202, await panel.headsetToolsSetup(body?.acceptTerms === true));
@@ -734,6 +739,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (parts[0] === 'preview') {
       // /preview/[archive/]<project>/<file...>: a project's entry folder, for browser Run and the icon studio.
       if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
+      const controllerAsset = panel.headsetControllerAssets(url.pathname);
+      if (controllerAsset) return serveStatic(res, controllerAsset.folder, controllerAsset.file);
       const managedHeadset = url.searchParams.has('app-immersive-run');
       const ended = () => {
         res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });

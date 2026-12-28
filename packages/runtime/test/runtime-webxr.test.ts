@@ -18,6 +18,8 @@ g.innerHeight ??= 720;
 
 class FakeSession extends EventTarget {
   inputSources: unknown[] = [];
+  /** the layer the browser made: three.js reads a projection layer's `fixedFoveation`, an old browser's base layer has none */
+  renderState: { layers?: object[]; baseLayer?: object } = { layers: [{ fixedFoveation: 1, textureWidth: 1680, textureHeight: 1760 }] };
   async end() {
     this.dispatchEvent(new Event('end'));
   }
@@ -66,6 +68,12 @@ function fakeRenderer(poses = new Map<unknown, FakePose>()) {
       referenceSpaceType: '',
       get isPresenting() { return !!session; },
       setReferenceSpaceType(t: string) { this.referenceSpaceType = t; },
+      /** every call with whether a session was already bound: the scale only counts when it comes first */
+      scaleCalls: [] as { value: number; afterSession: boolean }[],
+      foveationCalls: [] as number[],
+      setFramebufferScaleFactor(value: number) { this.scaleCalls.push({ value, afterSession: !!session }); },
+      setFoveation(value: number) { this.foveationCalls.push(value); },
+      getFoveation: () => 1,
       async setSession(s: FakeSession) {
         session = s;
         s.addEventListener('end', () => (session = null));
@@ -1040,4 +1048,38 @@ test('off: no model and no beam, the hit cursor shows and the trigger still clic
   const d = simple.controller(); d.aim(0.005); simple.frame();
   assert.ok(simple.runtime.controllersObject.children[0].visible, 'simple keeps the beam');
   await simple.runtime.exitXR();
+});
+
+test('a headset session takes Render scale before it starts and Foveation after, and Foveation follows a live change', async () => {
+  setXr(['immersive-vr']);
+  const renderer = fakeRenderer();
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false }, rendering: { renderScale: 1.5, foveation: 0.3 } });
+  await tick();
+  try {
+    await runtime.enterXR();
+    assert.deepEqual(renderer.xr.scaleCalls, [{ value: 1.5, afterSession: false }]);
+    assert.deepEqual(renderer.xr.foveationCalls, [0.3]);
+    runtime.setRendering({ foveation: 0.8 });
+    assert.deepEqual(renderer.xr.foveationCalls, [0.3, 0.8]);
+    assert.equal(runtime.xrReadback()?.foveationSupported, true);
+    assert.deepEqual(runtime.xrReadback()?.chosen, { antialias: 'auto', renderScale: 1.5, foveation: 0.8 });
+    assert.equal(runtime.xrReadback()?.layer, 'projection');
+    assert.deepEqual([runtime.xrReadback()?.width, runtime.xrReadback()?.height], [1680, 1760]);
+  } finally { runtime.dispose(); }
+});
+
+test('a browser whose session layer has no fixed foveation is left alone', async () => {
+  const requests = setXr(['immersive-vr']);
+  const renderer = fakeRenderer();
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+  await tick();
+  try {
+    const original = (globalThis.navigator.xr as unknown as FakeXr).requestSession.bind(globalThis.navigator.xr);
+    (globalThis.navigator.xr as unknown as FakeXr).requestSession = async (mode, init) => { const s = await original(mode, init); s.renderState = { baseLayer: {} }; return s; };
+    await runtime.enterXR();
+    assert.equal(requests.length, 1);
+    assert.deepEqual(renderer.xr.foveationCalls, [], 'nothing is set where the layer cannot take it');
+    assert.equal(runtime.xrReadback()?.foveationSupported, false);
+    assert.equal(runtime.xrReadback()?.layer, 'base');
+  } finally { runtime.dispose(); }
 });

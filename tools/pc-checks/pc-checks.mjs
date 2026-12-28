@@ -21,6 +21,8 @@ const SETTLE_S = 10;
 const EYE_WIDTH_S = 40;
 // Each Scene detail level is held this long, with the same settling and 30 s of readings.
 const SCENE_S = 40;
+// Each Hands preset is held this long, with the same settling and 30 s of readings.
+const HAND_PRESET_S = 40;
 // Each camera view state is held as long as the hands check records; its run's 60-second hand timeline ends meanwhile.
 const CAMERA_VIEW_S = 60;
 // A hand tracker's first start on TensorRT builds its models' engines for 1.5 to 4 minutes, and closing the app meanwhile
@@ -45,6 +47,8 @@ export const CHECKS = [
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
   { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest over cable and Wi-Fi, checking a reload and holding each run for ${s} s`, minutes: 5 },
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
+  { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
+  { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then measures whether the app survives the headset sleeping again; holds the run for ${s} s`, minutes: 15 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
@@ -275,6 +279,8 @@ export class AppRun {
     // While the check runs the app on Desktop in place of its saved Run platform: that platform and the slot revision the
     // switch saved, which tells a later choice in the panel from the check's own.
     this.platformSwitch = null;
+    // While the check runs the app with a Hands preset of its own: the saved Run values it replaced, and the preset it chose.
+    this.handSwitch = null;
   }
 
   note(text) { this.log.say(`[${clock()}] ${text}`); }
@@ -453,10 +459,79 @@ export class AppRun {
   }
 
   /**
+   * One Render variant on the Quest, by itself: the variant's values are saved for the disposable app, the app starts over the
+   * cable, and the page's own readback of its session is read once it has drawn. `live` then changes Foveation in the running
+   * app and reads the session again. Resolves to `{ before, after }`, each a readback or null when the page sent none.
+   */
+  async runHeadsetRender(render, live, seconds, step) {
+    await this.stopAny();
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, render } });
+    view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    this.started = true;
+    const readback = async () => (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.foveation?.readback ?? null;
+    try {
+      await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
+      let before = null;
+      for (const deadline = Date.now() + 240000; Date.now() < deadline; await sleep(1000)) {
+        const { state } = await api(this.port, 'GET', '/api/run');
+        if (state.projectId === this.project.id && state.phase === 'running' && state.headset?.frameReady && (before = await readback())) { this.startedMs = state.startedMs; break; }
+      }
+      await sleep(seconds * 1000);
+      before = (await readback()) ?? before;
+      let after = null;
+      if (live && before) {
+        step(`changing Foveation to ${live.foveation} while the app runs.`);
+        await this.setRendering(live);
+        for (let i = 0; i < 20 && after?.chosen?.foveation !== live.foveation; i++) { await sleep(500); after = await readback(); }
+        await sleep(seconds * 1000);
+        after = (await readback()) ?? after;
+      }
+      return { before, after };
+    } finally {
+      const active = await this.state();
+      if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
+      this.started = false;
+    }
+  }
+
+  /**
+   * Saves a Hands preset as the app's own for the next start, on Desktop where hands run, and keeps the values it replaced for
+   * restoreHandPreset. Nothing else of the app's Run values changes.
+   */
+  async chooseHandPreset(preset) {
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'desktop') view = await this.runOnDesktop(view);
+    if (!this.handSwitch) this.handSwitch = { values: structuredClone(view.values ?? {}) };
+    this.handSwitch.chosen = preset.id;
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'desktop', revision: view.workingRevision, values: { ...view.values, hands: { presetId: preset.id } } });
+    this.note(`${this.label} will start with the Hands preset ${preset.name}.`);
+  }
+
+  /** Puts back the Run values chooseHandPreset replaced, unless a Hands preset was chosen in the panel meanwhile, which stays. */
+  async restoreHandPreset(timeoutMs) {
+    const was = this.handSwitch;
+    if (!was) return;
+    this.handSwitch = null;
+    try {
+      const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`, undefined, timeoutMs);
+      if (view.platform !== 'desktop' || view.values?.hands?.presetId !== was.chosen) { this.note(`The Hands preset of ${this.label} was changed in the panel during the check, so the check left it as chosen.`); return; }
+      await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'desktop', revision: view.workingRevision, values: was.values }, timeoutMs);
+      this.note(`Put ${this.label}'s Hands preset back.`);
+    } catch (error) {
+      this.note(`The check could not put ${this.label}'s Hands preset back (${error.message}). Choose it again in the panel under Hands.`);
+    }
+  }
+
+  /**
    * Puts back the Run platform runOnDesktop switched, unless someone chose a platform in the panel meanwhile, which stays.
    * Resolves to the line the window should end with when the person has to put it back, else null.
    */
   async restorePlatform(timeoutMs) {
+    await this.restoreHandPreset(timeoutMs);
     const was = this.platformSwitch;
     if (!was) return null;
     this.platformSwitch = null;
@@ -1223,6 +1298,35 @@ export function shakeResults(variants) {
   return lines;
 }
 
+/**
+ * The headset Render variants, one run each. `render` is what the disposable app saves; `live` is a Foveation change made
+ * while it runs. Foveation 0.5 and Render scale 100% are what an app with nothing saved runs with.
+ */
+export const RENDER_VARIANTS = [
+  { name: 'Defaults (Anti-aliasing Auto, Render scale 100%, Foveation 0.5)', render: {} },
+  { name: 'Anti-aliasing On', render: { antialias: 'on' } },
+  { name: 'Anti-aliasing Off', render: { antialias: 'off' } },
+  { name: 'Render scale 150%', render: { renderScale: 1.5 } },
+  { name: 'Foveation 0, then 1 while running', render: { foveation: 0 }, live: { foveation: 1 } },
+  { name: 'Foveation 1', render: { foveation: 1 } },
+];
+
+/** One line per variant of what the session really used, then what the readings say about jagged edges. */
+export function renderResults(variants) {
+  const read = r => !r ? 'the page sent no readback' : `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer ?? 'no'} layer ${r.width}x${r.height}, foveation ${r.foveation ?? 'not readable'}${r.foveationSupported ? '' : ' (this browser cannot change it)'}, scale ${r.framebufferScale}`;
+  const lines = ['Headset Render variants (what the session read back, not what was saved):'];
+  for (const v of variants) {
+    lines.push(`  ${v.name}: ${read(v.before)}`);
+    if (v.live) lines.push(`    after Foveation ${v.live.foveation} while running: ${read(v.after)}`);
+  }
+  const auto = variants[0]?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
+  lines.push('');
+  if (!auto) lines.push('Auto gave no readback, so nothing can be said about the jagged edges.');
+  else if (auto.contextAntialias) lines.push(`Auto already creates the context with anti-aliasing${off && !off.contextAntialias ? ' and Off turns it off' : ''}: the jagged edges are not from the Auto choice. Compare the Foveation and Render scale lines above.`);
+  else lines.push('Auto creates the context without anti-aliasing in this headset: that is a cause of jagged edges. On should fix it.');
+  return lines;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The checks. Each one starts the app, holds its phases and returns the lines of its Results section.
 // docs/pc-checks.md says how to add one.
@@ -1390,6 +1494,16 @@ const RUNNERS = {
 
   // Each variant is a fresh start, so its 60-second hand timeline holds only that variant. The layers and Sync render's
   // values are set for the run alone; the 10 s the readings skip cover the layers settling.
+  // Every variant starts the app again, so each one is read from a session that began with exactly its values.
+  async render(run, options, step) {
+    const seconds = secondsOf('render', options), variants = [];
+    for (const variant of RENDER_VARIANTS) {
+      step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at edges, then at the whole view.`);
+      variants.push({ ...variant, ...await run.runHeadsetRender(variant.render, variant.live, seconds, step) });
+    }
+    return { phases: [], results: renderResults(variants) };
+  },
+
   async shake(run, options, step) {
     const readings = [];
     for (const variant of SHAKE_VARIANTS) {
@@ -1520,6 +1634,21 @@ const RUNNERS = {
     return { phases: results.map(r => r.phase), results: sceneResults(results) };
   },
 
+  // Each preset runs in its own start of the app: the panel reads an app's Hands preset when it starts it. The saved choice is
+  // put back when the check ends.
+  async handpresets(run, options, step) {
+    const listed = (await api(run.port, 'GET', '/api/hands/presets')).presets.filter(preset => preset.id !== 'default');
+    if (listed.length < 2) throw new Error(`XR Build lists ${listed.length === 1 ? 'one Hands preset' : 'no Hands presets'}, and this check runs the app with the first two. Add presets under Hands, then run this again.`);
+    const seconds = options.holdSeconds ?? HAND_PRESET_S, runs = [];
+    for (const preset of listed.slice(0, 2)) {
+      step(`Hands preset ${preset.name} for ${seconds} seconds: starting ${run.label} with it, which restarts for each preset. The first start after an update can take a few minutes. ${MOVE}`);
+      await run.chooseHandPreset(preset);
+      await run.start({ handTimeline: false });
+      runs.push({ preset, phase: await run.hold(preset.name, seconds) });
+    }
+    return { phases: runs.map(item => item.phase), results: handPresetResults(runs) };
+  },
+
   // Each camera view state runs in its own start of the app: a camera's frames come only from the hand timeline, which
   // covers 60 s from the start of a run. Each run is stopped and its host.log read before the next start replaces it.
   async cameraview(run, options, step) {
@@ -1544,6 +1673,15 @@ const RUNNERS = {
     };
   },
 };
+
+/** The results of the handpresets check: each preset's page and hand tracking rates after settling, and how the second differs from the first. */
+export function handPresetResults(runs) {
+  const rates = ({ phase }) => { const settled = phase.samples.filter(s => s.t >= SETTLE_S); return { page: median(settled.map(s => s.pageFps)), hands: median(settled.map(s => s.handsHz)) }; };
+  const out = runs.map(item => phaseSummary({ ...item.phase, name: item.preset.name }));
+  const [first, second] = runs.map(rates);
+  out.push('', `Second preset against the first: page ${signed(second.page - first.page)} fps | hands ${signed(second.hands - first.hands)} fps`);
+  return out;
+}
 
 const CAMERA_VIEWS = [{ name: 'View off', on: false }, { name: 'View on', on: true }];
 // Camera frames a second are read over the last 30 s of each run's hand timeline, when its camera view is switched and
@@ -2063,7 +2201,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, shake: 13, wake: 4 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, wake: 4 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -2108,7 +2246,7 @@ export async function runCheck(options) {
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
-    if (check.id === 'headset' || check.id === 'wake') {
+    if (check.id === 'headset' || check.id === 'render' || check.id === 'wake') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
@@ -2127,7 +2265,7 @@ export async function runCheck(options) {
   }
   step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-  const putBack = !['headset', 'wake'].includes(check.id) && run ? await run.restorePlatform() : null;
+  const putBack = !['headset', 'render', 'wake'].includes(check.id) && run ? await run.restorePlatform() : null;
   try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
   for (const signal of INTERRUPTS) process.off(signal, interrupted);
   step('results');

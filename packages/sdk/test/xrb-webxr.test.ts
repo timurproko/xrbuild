@@ -57,6 +57,8 @@ function fakeRenderer() {
       referenceSpaceType: '',
       get isPresenting() { return !!session; },
       setReferenceSpaceType(t: string) { this.referenceSpaceType = t; },
+      setFramebufferScaleFactor() {},
+      setFoveation() {},
       async setSession(s: FakeSession) {
         session = s;
         s.addEventListener('end', () => (session = null));

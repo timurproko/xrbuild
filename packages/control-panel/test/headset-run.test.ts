@@ -13,7 +13,7 @@ import { createServer as httpServer } from 'node:http';
 import { connect } from 'node:net';
 import { prepareHeadsetDev } from '../src/headset-dev-prewarm.ts';
 import { HostRunner, freePort } from '../src/host-runner.ts';
-import { devHead } from '../src/dev-core.vite.mjs';
+import { devHead, devControllerAssets } from '../src/dev-core.vite.mjs';
 import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
@@ -24,7 +24,11 @@ import { ManualHeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from '../src/headset-runtime-gateway.ts';
 import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
-import { dataDir } from '../src/env.ts';
+import { dataDir, REPO } from '../src/env.ts';
+import { stageControllerModels } from '../src/controller-models.ts';
+import { handProfile } from '@app/runtime/core';
+import { readHandPresetsState, writeHandPresetsState } from '../src/hands-presets-state.ts';
+import { meshChoice } from '../src/hand-mesh-state.ts';
 import { takeExclusiveLock } from '../src/private-storage.ts';
 import { spawnSync } from 'node:child_process';
 
@@ -38,6 +42,7 @@ const holdLock = async (file: string) => (await takeExclusiveLock(file, { waitMs
 
 async function headsetFixture(t: test.TestContext) {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url), panel = f.server.panel as any;
+  await cp(path.join(REPO, 'third_party/controller-profiles'), path.join(f.core, 'third_party/controller-profiles'), { recursive: true });
   const packager = { name: 'headset', label: 'Headset', target: 'webxr', standalone: false, needs: { built: true }, identityFields: [],
     validate: () => [], build: async () => { throw new Error('No builds in this fixture'); } };
   panel.packagers = { found: [{ dir: f.core, packager, run: HEADSET_DECLARATION }], problems: [] };
@@ -118,6 +123,76 @@ async function admitRuntime(adb: StandInAdb, page: URL) {
   assert.equal((await report('loaded')).status, 204);
   return { report, cookie: response.cookie, html: response.text };
 }
+
+test('approved headset run serves verified controller files in built mode and removes them on Stop', { timeout: 40_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const opened = nextLaunch(adb), starting = startHeadset(f), page = await opened;
+  const { report } = await admitRuntime(adb, page);
+  const root = panel.controllerAssets.folder as string;
+  const url = new URL(page.pathname + 'xr-controllers/manifest.json', f.f.server.url);
+  const manifestResponse = await fetch(url);
+  assert.equal(manifestResponse.status, 200);
+  assert.match(manifestResponse.headers.get('content-type') ?? '', /application\/json/);
+  const manifest = await manifestResponse.json() as { profiles: { path: string; hands: string[] }[] };
+  const profile = manifest.profiles[0], modelPath = `${profile.path}/${profile.hands[0]}.glb`;
+  const model = await fetch(new URL(modelPath, url));
+  assert.equal(model.status, 200);
+  assert.deepEqual(Buffer.from(await model.arrayBuffer()), await readFile(path.join(root, 'xr-controllers', ...modelPath.split('/'))));
+  assert.equal((await fetch(new URL('missing.glb', url))).status, 404);
+  assert.equal((await report('session')).status, 204);
+  assert.equal((await report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  const stopping = stop(f);
+  await until(async () => (await report('lease')).status === 404, 'Stop revokes the runtime lease');
+  await report('left'); await stopping;
+  await until(() => readFile(path.join(root, 'xr-controllers/manifest.json')).then(() => false, () => true), 'Stop removes staged assets');
+});
+
+test('approved headset Dev middleware serves staged models instead of the HTML fallback', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'controller-dev-app' });
+  const assets = await temporaryDirectory(t, { prefix: 'controller-dev-assets' });
+  await writeFile(path.join(root, 'index.html'), '<!doctype html><title>Fixture</title>');
+  await stageControllerModels(assets);
+  const server = await viteServer({ root, base: '/app/', configFile: false, logLevel: 'error', plugins: [devControllerAssets(assets)], server: { host: '127.0.0.1', port: 0 } });
+  await server.listen();
+  onTeardown(t, () => server.close());
+  const port = (server.httpServer!.address() as { port: number }).port;
+  const url = `http://127.0.0.1:${port}/app/xr-controllers/manifest.json`;
+  const response = await fetch(url);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /application\/json/);
+  const manifest = await response.json() as { profiles: { path: string; hands: string[] }[] };
+  const profile = manifest.profiles[0], modelPath = `${profile.path}/${profile.hands[0]}.glb`;
+  const model = await fetch(new URL(modelPath, url));
+  assert.equal(model.status, 200);
+  assert.deepEqual(Buffer.from(await model.arrayBuffer()), await readFile(path.join(assets, 'xr-controllers', ...modelPath.split('/'))));
+  assert.equal((await fetch(new URL('missing.glb', url))).status, 404);
+});
+
+test('approved headset run supplies staged controller files to the prewarmed Dev worker', { timeout: 40_000 }, async t => {
+  const { dir } = await viteApp(t, 'controller-prewarm', 'export default { base: "/app/" };');
+  const assets = await temporaryDirectory(t, { prefix: 'controller-assets' });
+  await stageControllerModels(assets);
+  const abort = new AbortController(), runner = new HostRunner();
+  const req = { projectDir: dir, devScript: 'dev', devHead: '<!-- Play -->', controllerAssets: assets };
+  const warmed = await prepareHeadsetDev(req, abort.signal);
+  assert.ok(warmed);
+  const closing = new Promise(resolve => warmed.child.once('close', resolve));
+  try {
+    const url = await (runner as any).startDev({ ...req, headsetDev: warmed }) as string;
+    const manifestUrl = new URL('/app/xr-controllers/manifest.json', url);
+    const response = await fetch(manifestUrl);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /application\/json/);
+    const manifest = await response.json() as { profiles: { path: string; hands: string[] }[] };
+    const profile = manifest.profiles[0], modelPath = `${profile.path}/${profile.hands[0]}.glb`;
+    const model = await fetch(new URL(modelPath, manifestUrl));
+    assert.equal(model.status, 200);
+    assert.deepEqual(Buffer.from(await model.arrayBuffer()), await readFile(path.join(assets, 'xr-controllers', ...modelPath.split('/'))));
+    assert.equal((await fetch(new URL('missing.glb', manifestUrl))).status, 404);
+  } finally { abort.abort(); runner.stopDev(); warmed.close(); await closing; }
+});
 
 test('owned XR Build Dev uses a fresh immersive VIEW and exact association over Wi-Fi without USB', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb } = f;
@@ -1379,4 +1454,58 @@ test('acceptance run-waits-then-launches: Run stays starting while the Quest sle
   assert.equal((await starting).status, 200);
   assert.equal(launches(adb).length, 1, 'launched once, without a rerun');
   await stop(fixture);
+// Asked for: "headset gets hands tab with presets that other platforms get ... so i can apply presets for headset apps for hands".
+// The page a headset opens carries the profile of the Hands preset the app chose, in Built and in Dev.
+async function chooseBigPreset(fixture: Fixture) {
+  const { f, client } = fixture, state = await readHandPresetsState(f.core, f.workspace);
+  await writeHandPresetsState(f.core, f.workspace, state.revision, next => {
+    next.presets.push({ id: 'p-big', name: 'Big hands', provider: { owner: 'workspace:trackers', id: 'camera' }, profile: handProfile({ sizeFactor: 1.25 }), postprocessing: meshChoice(undefined) } as any);
+  });
+  await client.choose('launcher', { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' }, hands: { presetId: 'p-big' } });
+}
+const pageProfile = (html: string) => JSON.parse(/__APP_HAND_PROFILE__=(\{.*?\});/.exec(html)![1]);
+test('a Built Headset page carries the chosen Hands preset\'s profile', { timeout: 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb } = fixture;
+  const devtools = await standInDevTools(adb);
+  onTeardown(t, () => devtools.close());
+  await chooseBigPreset(fixture);
+  assert.deepEqual(await device(fixture), readyQuest);
+  adb.reversed.add(49999);
+  const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened;
+  assert.equal((await request).status, 200);
+  const html = await (await fetch(page)).text(), doc = randomUUID();
+  assert.match(html, /__APP_XR_INPUTS__=\{"hands":true,/);
+  assert.equal(pageProfile(html).sizeFactor, 1.25);
+  assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
+  const stopping = stop(fixture);
+  await until(async () => (await frame(fixture, page, 'lease', doc)).status === 404, 'Stop retires the run');
+  await frame(fixture, page, 'left', doc);
+  assert.equal((await stopping).json.phase, 'idle');
+});
+test('a Dev Headset page head carries the chosen Hands preset\'s profile', { timeout: 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb, panel } = fixture;
+  await withRuntime(fixture);
+  panel.ensureDevInstalled = async () => {};
+  await chooseBigPreset(fixture);
+  const stamp = path.join(fixture.f.local, 'profile-head.txt');
+  await writeFile(stamp, '');
+  const dev = await viteServer({ root: fixture.f.local, configFile: false, logLevel: 'error', plugins: [devHead(stamp)], server: { host: '127.0.0.1', port: 0 } });
+  onTeardown(t, () => dev.close());
+  await dev.listen();
+  let head = '';
+  panel.runner.startDev = async (options: { devHead: string }) => {
+    head = options.devHead; await writeFile(stamp, head);
+    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+  };
+  const opened = nextLaunch(adb), starting = startHeadset(fixture, 'dev'), page = await opened;
+  const admitted = await admitRuntime(adb, page);
+  assert.equal((await admitted.report('session')).status, 204);
+  assert.equal((await admitted.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  assert.equal(pageProfile(head).sizeFactor, 1.25);
+  const stopping = stop(fixture);
+  await until(async () => (await admitted.report('lease')).status === 404, 'Stop retires the run');
+  await runtimeRequest(adb, '/__xrb-headset/reload', { cookie: admitted.cookie, body: {} }).catch(() => null);
+  await admitted.report('left');
+  assert.equal((await stopping).json.phase, 'idle');
 });

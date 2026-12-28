@@ -156,7 +156,9 @@ The first private implementation uses a content branch named `apps`:
 6. Commit the complete transaction and push normally.
 7. On non-fast-forward rejection, fetch current state, revalidate ownership, reapply and retry; never force-push.
 8. Wait for hosting completion and verify the origin root, route and association document.
-9. On failure after push, revert the publication commit and verify the restored site.
+9. On a failed build or verification after push, revert the publication commit and verify the restored site. A build
+   the hosting has not finished when its wait ends is not a failure: keep the commit, which goes live when the build
+   finishes, and say so.
 
 Git history is the durable inventory and rollback log. Generated content belongs only on the content branch, never the core development branch. A private publication repository or atomic object-store plugin can replace this implementation later without changing the panel contract.
 

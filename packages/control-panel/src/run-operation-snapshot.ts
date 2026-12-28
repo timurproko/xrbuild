@@ -7,7 +7,7 @@ import { applicableValues, buildChoice, buildPlatform, effectivePortableValues, 
 import { platformChoiceOf, selectPlatform } from '../ui/shared/models/platform-choice.js';
 import type { RunRegistry } from '../ui/shared/models/run-model.js';
 import { composeDebugLayouts, type DebugOperationState } from './debug-layouts.ts';
-import { handProviderKey, type HandProvider, type HandProviderKey, type HandRegistry } from './hand-providers.ts';
+import { handProviderKey, webxrHandProvider, type HandProvider, type HandProviderKey, type HandRegistry } from './hand-providers.ts';
 import { resolveOperationHands, type OperationHands } from './hands-presets-state.ts';
 import { HttpError } from './http.ts';
 import type { Monitor } from './monitors.ts';
@@ -68,7 +68,14 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
   const entry = working.entries[platform], values: PortableRunValues = entry?.values ?? {}, references: ReferenceRevisions = {};
   const host = values as PortableRunValuesByPlatform['desktop'];
   let hands: OperationHands | null | undefined, debug: DebugOperationState | null = null, binding: MonitorBinding | undefined;
-  if (platform !== 'headset') {
+  if (platform === 'headset') {
+    // A headset's hands come from WebXR: the chosen preset still supplies its appearance, drawing and correction layers.
+    const general = (values as PortableRunValuesByPlatform['headset']).general;
+    if (general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands) {
+      hands = await resolveOperationHands(core, workspace, (values as PortableRunValuesByPlatform['headset']).hands?.presetId);
+      references.hands = hands ? { libraryRevision: hands.libraryRevision, ...(hands.baseRevision ? { baseRevision: hands.baseRevision } : {}) } : { libraryRevision: 'missing-preset' };
+    }
+  } else {
     const delivered = (surface === 'build' ? [buildChoice(manifest)] : [runSettingsChoice(manifest, platform)]).map(choice => manifestOn(manifest, choice));
     if (host.general?.inputs?.includes('hand') || delivered.some(takesHand)) {
       hands = await resolveOperationHands(core, workspace, host.hands?.presetId);
@@ -176,6 +183,11 @@ async function resolveOperation(sources: RunOperationSources, intent: RunIntent,
     if (!managed && (operation !== 'publish' || !found.mismatch)) throw new HttpError(409, found.reason, { reason: 'hand-unavailable' });
     selection.inputs = selection.inputs.filter(input => input !== 'hand');
     notices.push(managed ? `Hands: ${found.reason}; running without hand input.` : `Hand is off in the published page: ${found.reason}.`);
+  });
+  if (platform === 'headset' && headsetInputsOf(manifest).hands) await check('hand', async () => {
+    const reference = intent.hands;
+    if (!reference) throw unavailable('Selected Hands preset', 'it was deleted; choose another one in Runtime > Hands', 'hands');
+    hands = { ...reference, ...handSource(webxrHandProvider()) };
   });
   let debug: ResolvedRunDebug | undefined;
   if (platform === 'desktop' && native) await check('debug', () => { debug = debugSelection(intent); });

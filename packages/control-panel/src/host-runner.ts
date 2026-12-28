@@ -7,8 +7,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from './launch-aliases.ts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { Readable, Writable } from 'node:stream';
-import { CdpPipe } from './cdp-pipe.ts';
+import { previewPageCapture } from './preview-browser.ts';
 import type { ScreenshotPlatform } from './screenshots.ts';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
@@ -119,6 +118,8 @@ export interface PreviewRequest {
   headsetTiming?: import('./headset-run-timing.ts').HeadsetRunTiming;
   /** Start optional read-only device checks while waiting for Vite. Fenced to this runner epoch. */
   headsetPrepare?: (current: () => boolean) => void;
+  controllerAssets?: string;
+  headsetAssetsPrepare?: (current: () => boolean) => Promise<string>;
   headsetDev?: import('./headset-dev-prewarm.ts').PreparedHeadsetDev;
   captureInputKinds?: string[];
   projectId: string;
@@ -606,6 +607,8 @@ export class HostRunner extends EventEmitter {
     if (links.length) {
       for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
     }
+    if (req.controllerAssets) env.XRB_CONTROLLER_ASSETS = req.controllerAssets;
+    else delete env.XRB_CONTROLLER_ASSETS;
     if (req.devHead) {
       const head = path.join(dataDir(), `dev-head-${randomUUID()}.html`);
       await fs.writeFile(head, req.devHead);
@@ -682,6 +685,8 @@ export class HostRunner extends EventEmitter {
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     try {
       req.headsetPrepare?.(current);
+      if (req.headsetAssetsPrepare) req.controllerAssets = await req.headsetAssetsPrepare(current);
+      if (!current()) throw new Error('The preview was stopped');
       const dev = () => this.startDev(req, current);
       const devUrl = mode === 'dev' ? await (req.headsetTiming ? req.headsetTiming.step('Dev server ready', dev) : dev()) : null;
       if (!current()) throw new Error('The preview was stopped');
@@ -1064,16 +1069,13 @@ export class HostRunner extends EventEmitter {
     });
   }
 
-  private cdp = new WeakMap<ChildProcess, CdpPipe>();
-  /** The running browser preview's page as a PNG, read through the debugging pipe the browser was started with. */
+  /** The running browser preview's page as a PNG, read through the connection its browser was started with. */
   async capturePreviewPage(): Promise<Buffer> {
     const child = this.preview;
     if (!child || this.s.phase !== 'running' || this.s.platform !== 'browser') throw new Error('No browser preview is running');
-    const [, , , toBrowser, fromBrowser] = child.stdio;
-    if (!toBrowser || !fromBrowser) throw new Error('This browser was not started with a screenshot connection; Screenshots work in Chrome and Edge');
-    let pipe = this.cdp.get(child);
-    if (!pipe) this.cdp.set(child, pipe = new CdpPipe(toBrowser as Writable, fromBrowser as Readable));
-    return pipe.capturePage();
+    const capture = previewPageCapture(child);
+    if (!capture) throw new Error('This browser was not started with a screenshot connection. Stop the preview and start it again.');
+    return capture();
   }
 
   /** Publishes the accepted browser projection so the panel follows the live preview, not its launch preference. */

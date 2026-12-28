@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createDeployment } from '../src/deploy.mjs';
 import { createProductionPublisher } from '../src/production.mjs';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
@@ -55,9 +56,22 @@ export async function fixture(t, options = {}) {
     storageRoot, remoteUrl: remote, associationsFile, fetch, sleep: async () => {},
     hostingReady: async () => { if (!ready) throw new Error('branch deployment not ready'); },
     beforePush: options.beforePush ? () => options.beforePush({ root, remote, seed }) : undefined,
-    deployment: { deploy: async (sha) => { deployments.push(sha); if ((options.failFirstDeploy && deployments.length === 1) || options.failDeploy?.(deployments.length)) throw new Error('Pages deployment failed'); return { link: `https://example.test/builds/${deployments.length}` }; } },
+    deployment: options.deployment?.({ root, remote, config: fixtureConfig }) ?? { deploy: async (sha) => { deployments.push(sha); if ((options.failFirstDeploy && deployments.length === 1) || options.failDeploy?.(deployments.length)) throw new Error('Pages deployment failed'); return { link: `https://example.test/builds/${deployments.length}` }; } },
   });
   return { root, remote, seed, app, associationsFile, plugin, deployments, fetch, setReady(value) { ready = value; }, setVisible(value) { visible = value; } };
 }
 
 export const log = () => {};
+
+/** The real Pages wait, on a fake clock, against a Pages API whose build of each pushed commit never finishes. */
+export function stillBuildingPages({ root, remote, config: siteConfig }) {
+  let time = 0, head = null;
+  const hosting = { build_type: 'legacy', source: { branch: siteConfig.branch, path: siteConfig.sitePath ?? '/' }, cname: new URL(siteConfig.origin).host, html_url: `${siteConfig.origin}/`, https_enforced: true };
+  const api = async (method, route) => {
+    // Every wait reads the hosting first, so the pushed head is read once per wait rather than once per poll.
+    if (route.endsWith('/pages')) { head = null; return hosting; }
+    head ??= git(root, '--git-dir', remote, 'rev-parse', siteConfig.branch);
+    return [{ commit: head, status: 'building', created_at: new Date(time).toISOString() }];
+  };
+  return createDeployment(siteConfig, { api, now: () => time, sleep: async (ms) => { time += ms; } });
+}

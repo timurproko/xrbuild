@@ -399,13 +399,16 @@ struct PackagedMesh::Impl {
     showProgress(runtimeShare + (1 - runtimeShare) * value.get<double>(), step);
   }
   bool modern() const noexcept { return metadata.protocol == 2; }
+  // A published page only proves it received the negotiation when its first valid frame arrives.
+  bool activeConsumer() const { return connected && (!bridgeMode || sequence >= 0); }
+  bool initialConsumerExpired(uint64_t time) const { return !activeConsumer() && time - consumerSince > 30000; }
   // Stable priority if several independent budgets expire on the same inspection.
   const char* timeoutCause(uint64_t time) const {
     if (phase == "Failed" || !running || phase == "AwaitingPrerequisite") return nullptr;
     if (phase == "Verifying" && time - started > verificationLimit()) return "verification";
     if (!ready && phase == "Preparing" && time - preparingAt > uint64_t(metadata.preparationMs)) return "preparation";
-    if (!connected && time - consumerSince > 30000) return "initial-consumer";
-    if (connected && time - lastRequest > 2000) return "active-consumer";
+    if (initialConsumerExpired(time)) return "initial-consumer";
+    if (activeConsumer() && time - lastRequest > 2000) return "active-consumer";
     if (executing && time - dispatched > 2000) return "frame";
     return nullptr;
   }
@@ -413,7 +416,7 @@ struct PackagedMesh::Impl {
     return {{"verifiedFiles", verifiedFiles}, {"verifiedBytes", verifiedBytes},
       {"verificationMs", phase == "Verifying" ? time - started : verificationMs},
       {"preparationMs", phase == "Preparing" ? time - preparingAt : preparationMs},
-      {"consumerMs", phase == "AwaitingPrerequisite" ? 0 : consumerSince ? time - (connected ? lastRequest : consumerSince) : 0}, {"consumerAdmitted", connected},
+      {"consumerMs", phase == "AwaitingPrerequisite" ? 0 : consumerSince ? time - (activeConsumer() ? lastRequest : consumerSince) : 0}, {"consumerAdmitted", connected},
       {"frameMs", executing ? time - dispatched : 0}, {"supervisorLaunchMs", supervisorLaunchMs},
       {"failurePhase", nullptr}, {"timeoutCause", nullptr}};
   }
@@ -525,12 +528,13 @@ struct PackagedMesh::Impl {
   }
   Response exchange(bool connect, const json& request) {
     std::unique_lock lock(mutex);
-    if (!running || !current()) return {403};
+    if (!running || !current() || (bridgeMode && phase != "AwaitingPrerequisite" && initialConsumerExpired(now()))) return {403};
     if (!request.is_object() || request.dump().size() > 16384) return {400};
     if (connect) {
-      if (!request.contains("epoch") || !request["epoch"].is_string() || bridgeMode && connected) return {409};
+      if (!request.contains("epoch") || !request["epoch"].is_string()) return {409};
       const auto nextEpoch = request["epoch"].get<std::string>();
       if (nextEpoch.empty() || nextEpoch.size() > 80 || nextEpoch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != std::string::npos) return {400};
+      if (bridgeMode && connected && (nextEpoch != epoch || activeConsumer())) return {409};
       // Invalid negotiations must not retire the current page. Retired pages cannot
       // regain ownership by reconnecting, even with the otherwise valid run credential.
       if (modern() && request.value("protocolVersion", 0) != 2 || retiredEpochs.count(nextEpoch) || nextEpoch != epoch && retiredEpochs.size() >= 64) return {409};
@@ -541,14 +545,16 @@ struct PackagedMesh::Impl {
         reportVerification = !caps.empty();
       }
       if (request.contains("thumbRestFrames") && request["thumbRestFrames"] != true) return {400};
-      if (connected && epoch != nextEpoch) retiredEpochs.insert(epoch);
-      verificationState = modern() && reportVerification;
-      jointFramesConsumer = false;
-      if (modern() && request.contains("capabilities") && request["capabilities"].is_array())
-        for (const auto& offered : request["capabilities"]) if (offered.is_string() && offered.get<std::string>() == "joint-frames-v1") jointFramesConsumer = true;
-      thumbRestFramesConsumer = metadata.jointFrames && jointFramesConsumer && request.contains("thumbRestFrames");
-      epoch = nextEpoch; connected = true; sequence = -1; lastRequest = now();
-      result.clear(); deliveredAt = 0;
+      if (!bridgeMode || !connected) {
+        if (connected && epoch != nextEpoch) retiredEpochs.insert(epoch);
+        verificationState = modern() && reportVerification;
+        jointFramesConsumer = false;
+        if (modern() && request.contains("capabilities") && request["capabilities"].is_array())
+          for (const auto& offered : request["capabilities"]) if (offered.is_string() && offered.get<std::string>() == "joint-frames-v1") jointFramesConsumer = true;
+        thumbRestFramesConsumer = metadata.jointFrames && jointFramesConsumer && request.contains("thumbRestFrames");
+        epoch = nextEpoch; connected = true; sequence = -1; lastRequest = now();
+        result.clear(); deliveredAt = 0;
+      }
       if (modern()) {
         // An older page does not know joint-frames-v1 and would reject the whole negotiation if it were answered.
         json answered = json::array();

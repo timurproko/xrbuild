@@ -7,7 +7,7 @@
 
 ## 2. PC check
 
-- [x] 2.1 Add check 13 `wake` over the cable with results qualified by the log
+- [x] 2.1 Add check 15 `wake` over the cable with results qualified by the log
 
 ## 3. Documents
 

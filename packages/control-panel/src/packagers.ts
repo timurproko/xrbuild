@@ -229,7 +229,7 @@ export interface PackagerBuildResult {
 
 export interface HeadsetDevelopmentRuntime {
   termsUrl: string;
-  identity(root: string): Promise<{ packageId: string; fingerprint: string } | null>;
+  identity(root: string): Promise<{ packageId: string; fingerprint: string; version: number } | null>;
   inspect(apk: string, signal?: AbortSignal): Promise<string>;
   prepare(root: string, options: { acceptTerms: boolean; log(msg: string): void; signal?: AbortSignal }): Promise<{ packageId: string; fingerprint: string; apk: string }>;
 }

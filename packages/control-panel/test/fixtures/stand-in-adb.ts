@@ -30,6 +30,7 @@ export class StandInAdb {
   rejectLaunch = false;
   metaInstalled = true;
   runtimeInstalled = false;
+  runtimeVersionCode = 1;
   runtimeSigner = 'local';
   runtimeDigestSupported = true;
   rejectRuntimeLaunch = false;
@@ -139,6 +140,7 @@ export class StandInAdb {
       const [program, ...flags] = tail;
       if (program === 'pm' && flags[0] === 'path' && flags[1] === 'com.oculus.browser') return this.metaInstalled ? ok('package:/system/app/Browser/Browser.apk\r\n') : fail('');
       if (program === 'pm' && flags[0] === 'path' && flags[1] === HEADSET_RUNTIME_ID) return this.runtimeInstalled ? ok('package:' + this.runtimePath + '\r\n') : fail('');
+      if (program === 'dumpsys' && flags[0] === 'package' && flags[1] === HEADSET_RUNTIME_ID) return this.runtimeInstalled ? ok(`Packages:\r\n  Package [${HEADSET_RUNTIME_ID}]\r\n    versionCode=${this.runtimeVersionCode} minSdk=24\r\n`) : fail('');
       if (program === 'toybox' && flags[0] === 'sha256sum') {
         if (!this.runtimeDigestSupported || !this.runtimeInstalled || flags[1] !== `'${this.runtimePath}'`) return fail('digest unavailable');
         return ok(`${createHash('sha256').update(this.runtimeSigner).digest('hex')}  ${this.runtimePath}\r\n`);

@@ -15,7 +15,7 @@ type Host = any;
 const PLATFORMS = ['browser', 'desktop', 'station', 'headset'];
 const LABELS: Record<string, string> = { all: 'All platforms', browser: 'Browser', desktop: 'Desktop', station: 'Station', headset: 'Headset' };
 const EYE_KEY = 'panel.screenshotEye';
-const EMPTY = 'No screenshots yet. Press the camera while an app runs.';
+const EMPTY = 'No screenshots yet.';
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const stamp = (at: number) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -93,7 +93,7 @@ function Panel({ host, shots, filter, setFilter, center, src }: { host: Host; sh
     {createPortal(<Select compact name="screenshots-filter" value={filter} options={['all', ...PLATFORMS]} labels={LABELS} onChange={setFilter} />, center)}
     <div className="shots">
       {shown.length === 0
-        ? <EmptyState>{EMPTY}</EmptyState>
+        ? <EmptyState variant="plain">{EMPTY}</EmptyState>
         : <Grid columns="fill" minWidth={200}>{shown.map(shot =>
           <button type="button" key={shot.id} className="shot-tile" onClick={() => setOpen(shot.id)} onContextMenu={event => choose(event, shot)}>
             <Frame shot={shot} src={src(shot)} eye="left" />
@@ -120,27 +120,34 @@ export default {
       stopPanel = drawInto(tab.body, <Panel host={host} shots={shots} filter={filter} setFilter={value => { filter = value; draw(); }} center={tab.center} src={shot => host.assetUrl(`image?id=${shot.id}`)} />);
     };
 
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'ds-run-button'; button.setAttribute('aria-label', 'Take screenshot'); button.dataset.tooltip = 'Take screenshot';
-    button.innerHTML = host.ui.iconSvg('camera');
-    const syncButton = () => { button.disabled = !capture.available || capture.busy || taking; };
-    // The run bar hides this button with the tab: the extension host follows the Panels checkbox.
-    host.runControls.register((slot: { element: HTMLElement }) => { slot.element.replaceChildren(button); return () => button.remove(); });
-
+    const buttons = new Set<HTMLButtonElement>();
+    const syncButton = () => { for (const button of buttons) button.disabled = !capture.available || capture.busy || taking; };
     const refresh = async () => {
       const next = await host.request('list');
       const changed = JSON.stringify(next.screenshots) !== JSON.stringify(shots);
       shots = next.screenshots; capture = next.capture; syncButton();
       if (changed) draw();
     };
-    button.addEventListener('click', async () => {
+    const take = async () => {
       taking = true; syncButton();
       try { await host.request('capture', { method: 'POST', body: {} }); await refresh(); }
       catch (error) { host.ui.notify({ id: 'screenshots-error', title: 'Screenshots', message: (error as Error).message || 'Could not take the screenshot', tone: 'warn' }); }
       finally { taking = false; syncButton(); }
+    };
+    // Each run control gets a camera of its own: the Apps run bar and the header's run control (the one shown on Plugins
+    // and Settings) are both live, and one shared button would end up in whichever was mounted last, often the hidden one.
+    // The run bar hides these buttons with the tab: the extension host follows the Panels checkbox.
+    host.runControls.register((slot: { element: HTMLElement }) => {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'ds-run-button shot-camera'; button.setAttribute('aria-label', 'Take screenshot'); button.dataset.tooltip = 'Take screenshot';
+      button.innerHTML = host.ui.iconSvg('camera');
+      button.addEventListener('click', () => void take());
+      buttons.add(button); syncButton();
+      slot.element.replaceChildren(button);
+      return () => { buttons.delete(button); button.remove(); };
     });
     draw();
     await refresh().catch(() => {});
     host.session.poll(refresh, { interval: 2000 });
-    return () => { stopPanel(); sheet.remove(); button.remove(); };
+    return () => { stopPanel(); sheet.remove(); for (const button of buttons) button.remove(); buttons.clear(); };
   },
 };

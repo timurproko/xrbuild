@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { createDeployment } from './deploy.mjs';
+import { createDeployment, PAGES_STILL_DEPLOYING } from './deploy.mjs';
 import { readJson as readOwnedJson } from './ownership.mjs';
 
 
@@ -606,7 +606,7 @@ export function createProductionPublisher(rawConfig, dependencies = {}) {
         if (previous && previous.slug !== record.slug)
           await waitForState(`removal of old route ${url(previous.slug)}`, () => publicState(previous, '', links, false), log);
       } catch (error) {
-        await rollback(commitSha, previous, record, log);
+        if (error?.code !== PAGES_STILL_DEPLOYING) await rollback(commitSha, previous, record, log);
         throw error;
       }
       log(`published ${url(publication.slug)}`);
@@ -641,7 +641,7 @@ export function createProductionPublisher(rawConfig, dependencies = {}) {
         run = await deployment.deploy(commitSha, log);
         await waitForState(`removal of ${url(previous.slug)}`, () => publicState(previous, '', links, false), log);
       } catch (error) {
-        await rollback(commitSha, previous, previous, log);
+        if (error?.code !== PAGES_STILL_DEPLOYING) await rollback(commitSha, previous, previous, log);
         throw error;
       }
       log(`unpublished ${url(previous.slug)}`);
@@ -650,7 +650,10 @@ export function createProductionPublisher(rawConfig, dependencies = {}) {
     throw new Error('content branch kept changing; removal was not pushed');
   }
 
-  /** Deploys a pushed commit and proves the route public; failure restores and verifies the previous decision. */
+  /**
+   * Deploys a pushed commit and proves the route public; failure restores and verifies the previous decision.
+   * A Pages build still running when the wait ends is not a failure: its commit stays and goes live when Pages finishes.
+   */
   async function deployVerified(commitSha, record, previous, links, log) {
     try {
       const run = await deployment.deploy(commitSha, log);
@@ -658,7 +661,7 @@ export function createProductionPublisher(rawConfig, dependencies = {}) {
       if (previous && previous.slug !== record.slug) await waitForState(`removal of old route ${url(previous.slug)}`, () => publicState(previous, '', links, false), log);
       return run;
     } catch (error) {
-      await rollback(commitSha, previous, record, log);
+      if (error?.code !== PAGES_STILL_DEPLOYING) await rollback(commitSha, previous, record, log);
       throw error;
     }
   }

@@ -49,7 +49,7 @@ class Admission {
   explicit Admission(Policy p) : policy(std::move(p)) {}
   const Policy policy;
   void bind(int browser, const std::string& frame) { if (!browser_) { browser_ = browser; frame_ = frame; } }
-  void retire() { ++generation_; available_ = false; issued_ = false; token_.clear(); nonce_.clear(); epoch_.clear(); sequence_ = -1; }
+  void retire() { ++generation_; available_ = false; issued_ = false; streaming_ = false; token_.clear(); nonce_.clear(); epoch_.clear(); sequence_ = -1; }
   void loaded(int browser, const std::string& frame, const std::string& url) {
     retire(); frame_ = frame; available_ = browser == browser_ && url == policy.url;
   }
@@ -68,9 +68,14 @@ class Admission {
     if (!accepts(browser, frame, url, nonce, token) || sequence < 0 || sequence <= sequence_ || sequence > 9007199254740991LL
       || epoch.empty() || epoch.size() > 80 || epoch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != std::string::npos) return false;
     if (route == "/channel") { sequence_ = sequence; return true; }
-    if (route == "/connect") { if (!epoch_.empty()) return false; }
-    else if (route != "/frame" || epoch != epoch_) return false;
-    epoch_ = epoch; sequence_ = sequence; return true;
+    if (route == "/connect") {
+      if (streaming_ || (!epoch_.empty() && epoch != epoch_)) return false;
+      epoch_ = epoch;
+    } else {
+      if (route != "/frame" || epoch != epoch_) return false;
+      streaming_ = true;
+    }
+    sequence_ = sequence; return true;
   }
   uint64_t generation() const { return generation_; }
  private:
@@ -78,6 +83,6 @@ class Admission {
   std::string frame_, nonce_, token_, epoch_;
   int64_t sequence_ = -1;
   uint64_t generation_ = 0;
-  bool available_ = false, issued_ = false;
+  bool available_ = false, issued_ = false, streaming_ = false;
 };
 }  // namespace meshpage

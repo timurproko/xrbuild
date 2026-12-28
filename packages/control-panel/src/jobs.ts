@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { appendJobLine, isMaintenanceAttempt, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/shared/job-lines.js';
 
-export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
+export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'headset-runtime' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 export type JobOperation = 'publish' | 'update' | 'activate' | 'delete-release' | 'unpublish';
 export type JobFailureCode = 'inputs-changed' | 'prerequisite-failed';
@@ -201,7 +201,7 @@ export function workerJobContext(): { ctx: JobContext; dispose: () => void } {
  */
 export const JOB_CANCEL_POLICY: Record<JobKind, true | string> = {
   'run': true, 'preview-run': true, 'web-build': true, 'source-export': true, 'package': true, 'packager-setup': true,
-  'tool-setup': true, 'host-rebuild': true, 'icon-render': true, 'cache-cleanup': true, 'mesh-setup': true,
+  'tool-setup': true, 'headset-runtime': true, 'host-rebuild': true, 'icon-render': true, 'cache-cleanup': true, 'mesh-setup': true,
   // Update retains its immutable checkout journal and unfinished-work receipts for a safe retry.
   'update': true, 'project-refresh': true,
   // Sign-in waits for a browser login and Install for a package manager; both stop with their process.

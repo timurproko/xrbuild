@@ -21,8 +21,8 @@ test('Headset declares Input, Hand ray and Controller models (summary order) wit
  assert.deepEqual(d.parameters[2].options.map(o=>o.value),['off','realistic','simple']);
  assert.deepEqual(d.parameters[2].visibleWhen,{includes:[{param:'inputs'},'controller']});
  assert.deepEqual(d.parameters[1].visibleWhen,{includes:[{param:'inputs'},'hand']});
- // A headset tracks hands itself: the panel's Hands section is not one of its tabs.
- assert.deepEqual(d.tabs.map(t=>t.feature),['controller-left','controller-right']);
+ // The Hands tab holds the Hands preset's layers; the headset's own WebXR hands are the tracker.
+ assert.deepEqual(d.tabs.map(t=>t.feature),['hands','controller-left','controller-right']);
  assert.equal(api.validateRunDeclaration(RUN_DECLARATION).ok,false,'its compatibility bindings need core review');
  assert.ok(Object.isFrozen(RUN_DECLARATION));
 });

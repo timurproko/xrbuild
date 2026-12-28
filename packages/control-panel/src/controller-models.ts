@@ -1,6 +1,6 @@
 // Realistic controller models for headset builds: the vendored package `controller-profiles` (third_party/, unmodified
 // upstream files and licence) staged into the built app's xr-controllers/ folder, plus our own manifest.json that maps
-// each profile id to its folder, fallbacks and hands. Only headset packages and publications call this.
+// each profile id to its folder, fallbacks and hands. Headset packages, publications and runs use the same verified staging.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';

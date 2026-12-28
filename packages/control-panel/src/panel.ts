@@ -2,7 +2,7 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, selectRendering, isUpscalerType, isEyeWidthReport, UPSCALE_APPLIED, type RenderingChoice } from '@app/runtime';
+import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, selectRendering, isUpscalerType, isEyeWidthReport, isFoveationReport, UPSCALE_APPLIED, type RenderingChoice } from '@app/runtime';
 import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../ui/shared/models/render-settings.js';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
@@ -25,6 +25,7 @@ import { metadataText, UPGRADE_NOTE } from './embedded-inputs.ts';
 import { DEBUG_EXPORT, DebugTools } from './debug-tools.ts';
 import { PanelExtensions } from './panel-extensions.ts';
 import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts';
+import { stageControllerModels } from './controller-models.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
 import { PreparationList, type PreparationCheck, type PreparationRequest } from './preparations.ts';
@@ -325,7 +326,7 @@ const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const PLUGIN_SETUP_JOBS = new Set<Job['kind']>(['packager-setup', 'publisher-setup']);
 const QUEUED_UPDATE_RETRY_MS = 2_000;
-const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', ...PLUGIN_SETUP_JOBS]);
+const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', 'headset-runtime', ...PLUGIN_SETUP_JOBS]);
 const RESTART_SETUP_TIMEOUT_MS = 15 * 60_000;
 const READY: PreparationCheck = { ready: true };
 /** The entries only a resolved package can check: what the package itself needs on this machine. */
@@ -822,8 +823,11 @@ export class Panel {
     this.liveHands?.close(); this.nativeHandObserver?.close(); this.nativeHandObserver = null; this.liveHands = live;
     this.runHands = live ? new HandsRunOverrides(live, this.activeHandSource, postprocessing, context ?? { projectId: '', projectName: 'Running app', presetId: this.activeHandPresetId, presetName: 'Default' }, correction) : null;
   }
+  private controllerAssets: { route: string; folder: string } | null = null;
+  private controllerAssetsPreparing: Promise<string> | null = null;
+  private controllerAssetsCleanup: Promise<void> = Promise.resolve();
   /** What a run was admitted with and every temporary change made in it go with the run. */
-  private endRun(): void { this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.runtime = null; }
+  private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.runtime = null; }
   private async deliverRunHands(live: LiveHands): Promise<void> {
     if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
     const expected = live.envelope;
@@ -3520,16 +3524,16 @@ ${target.identity.slug}`;
   reportRenderingBaseline(query: URLSearchParams, body: unknown): void {
     if (!this.componentSettingsScope(query)) throw new HttpError(404, 'App rendering scope is not active');
     const projectId = query.get('project')!, startedMs = this.runner.state().startedMs;
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale' && k !== 'upscale' && k !== 'eyeWidth')) throw new HttpError(400, 'Invalid rendering baseline');
-    const { authored, legacyScale, upscale, eyeWidth } = body as Partial<RenderBaseline>;
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale' && k !== 'upscale' && k !== 'eyeWidth' && k !== 'foveation')) throw new HttpError(400, 'Invalid rendering baseline');
+    const { authored, legacyScale, upscale, eyeWidth, foveation } = body as Partial<RenderBaseline>;
     if (!authored || renderingChoiceErrors(authored).length || (legacyScale !== undefined && (!Number.isFinite(legacyScale) || legacyScale <= 0 || legacyScale > 16))) throw new HttpError(400, 'Invalid rendering baseline');
     // Who applies Upscale and which types it runs.
     const validUpscale = upscale === undefined || !!upscale && typeof upscale === 'object' && !Array.isArray(upscale)
       && Object.keys(upscale).every(k => k === 'applied' || k === 'types') && (UPSCALE_APPLIED as readonly unknown[]).includes(upscale.applied)
       && Array.isArray(upscale.types) && upscale.types.length <= 8 && upscale.types.every(isUpscalerType);
-    if (!validUpscale || eyeWidth !== undefined && !isEyeWidthReport(eyeWidth)) throw new HttpError(400, 'Invalid rendering baseline');
+    if (!validUpscale || eyeWidth !== undefined && !isEyeWidthReport(eyeWidth) || foveation !== undefined && !isFoveationReport(foveation)) throw new HttpError(400, 'Invalid rendering baseline');
     const baseline = { authored: selectRendering(authored), ...(legacyScale !== undefined ? { legacyScale } : {}), ...(upscale ? { upscale: { applied: upscale.applied, types: [...upscale.types] } } : {}),
-      ...(eyeWidth ? { eyeWidth: { page: eyeWidth.page, shown: eyeWidth.shown } } : {}) };
+      ...(eyeWidth ? { eyeWidth: { page: eyeWidth.page, shown: eyeWidth.shown } } : {}), ...(foveation ? { foveation: { supported: foveation.supported, ...(foveation.readback ? { readback: { ...foveation.readback, chosen: { ...foveation.readback.chosen } } } : {}) } } : {}) };
     if (JSON.stringify(this.runtimeSettings(projectId)?.renderingBaseline) === JSON.stringify(baseline)) return;
     this.setRuntimeSettings(projectId, { renderingBaseline: baseline });
     this.hub.send('rendering-baseline', { projectId, startedMs, baseline });
@@ -3780,6 +3784,21 @@ ${target.identity.slug}`;
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => this.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
           headsetDev: warm?.dev,
+          headsetAssetsPrepare: headset.inputs.controllers ? (current: () => boolean) => {
+            const pending = (async () => {
+              const root = path.join(this.headsetRuntimeRoot(), 'controller-run'); await fs.mkdir(root, { recursive: true });
+              const folder = await fs.mkdtemp(path.join(root, 'run-'));
+              try {
+                await stageControllerModels(folder, { repo: this.repo });
+                if (!current() || this.previewProjection?.session !== session) throw new Error('The preview was stopped');
+                this.controllerAssets = { route, folder };
+                return folder;
+              } catch (error) { await fs.rm(folder, { recursive: true, force: true, maxRetries: 3 }); throw error; }
+            })();
+            this.controllerAssetsPreparing = pending;
+            void pending.finally(() => { if (this.controllerAssetsPreparing === pending) this.controllerAssetsPreparing = null; }).catch(() => {});
+            return pending;
+          } : undefined,
           headsetPrepare: connection && mode === 'dev' && !this.retryHeadsetTab && (connection === 'cable' || warm?.transport) ? current => {
             checked = this.checkHeadsetForRun(connection, current, timing, warm, connection === 'cable');
             void checked.catch(() => {}); // observed by launch, or abandoned if Vite fails/Stop wins
@@ -3913,7 +3932,10 @@ ${target.identity.slug}`;
     const runtime = this.headsetRuntime();
     const status = this.headsetAdb().then(link => link.status(connection, runtime ? async serial => {
       const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);
-      return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}) };
+      // Only a copy whose build number differs from this PC's runtime is outdated; an unreadable build number is not.
+      const build = state?.identity && state.remote ? await link.runtimeVersion(serial, state.remote).catch(() => null) : null;
+      const outdated = !!state?.identity && build !== null && build !== state.identity.version;
+      return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
     } : undefined)).then(async found => {
       if (runtime && !found.runtime) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
       if (found.tools) return found;
@@ -4011,7 +4033,7 @@ ${target.identity.slug}`;
     return this.withPluginServices(async () => {
       const runtime = this.headsetRuntime();
       if (!runtime) throw new HttpError(409, 'XR Build Dev is unavailable in this Headset plugin');
-      return jobSummary(this.startJob('tool-setup', null, 'Install XR Build Dev', async ctx => {
+      return jobSummary(this.startJob('headset-runtime', null, 'Install XR Build Dev', async ctx => {
         try {
           const link = await this.headsetAdb(), serial = await link.connect(connection, () => {});
           const state = await this.headsetRuntimeOn(link, serial, runtime);
@@ -4034,6 +4056,22 @@ ${target.identity.slug}`;
     });
   }
 
+  /** Removes the XR Build Dev copy on the connected Quest, whoever signed it, after the person asked for Remove. */
+  async headsetRuntimeRemove(connection: HeadsetConnection) {
+    if (this.runner.busy) throw new HttpError(409, 'Stop the current Run before removing XR Build Dev');
+    return this.withPluginServices(async () => {
+      const runtime = this.headsetRuntime();
+      if (!runtime) throw new HttpError(409, 'XR Build Dev is unavailable in this Headset plugin');
+      const link = await this.headsetAdb(), serial = await link.connect(connection, () => {});
+      const remote = await link.runtimePackage(serial);
+      if (!remote) throw new HttpError(409, 'XR Build Dev is not installed on the selected Quest');
+      await link.uninstallRuntime(serial, remote);
+      this.headsetRuntimeSigners.delete(serial);
+      this.headsetStatusRead = null;
+      return { removed: true };
+    });
+  }
+
   private headsetStartup: ManualHeadsetStartup | null = null;
   private headsetSourceOrigin: string | null = null;
   private headsetCleanup: Promise<void> = Promise.resolve();
@@ -4042,6 +4080,13 @@ ${target.identity.slug}`;
 
   headsetFrame(origin: string, input: HeadsetReport | null): number {
     return this.headsetStartup?.receive(origin, input) ?? 404;
+  }
+
+  headsetControllerAssets(pathname: string): { folder: string; file: string } | null {
+    const active = this.previewProjection, assets = this.controllerAssets;
+    if (!active?.headsetBuilt || !assets || assets.route !== active.route) return null;
+    const prefix = `${assets.route}xr-controllers/`;
+    return pathname.startsWith(prefix) ? { folder: path.join(assets.folder, 'xr-controllers'), file: pathname.slice(prefix.length) } : null;
   }
 
   headsetBuiltPreview(address: URL) {
@@ -5707,11 +5752,13 @@ ${target.identity.slug}`;
         sendJson(res, 200, { cleared: true });
         return true;
       case 'POST run/stop': {
-        const projection = this.previewProjection, cleanup = this.headsetCleanup;
+        const projection = this.previewProjection, cleanup = this.headsetCleanup, preparing = this.controllerAssetsPreparing;
         this.retireHeadset?.();
         await this.runner.stop();
+        await preparing?.catch(() => {});
         await cleanup;
-        if (this.previewProjection === projection) this.previewProjection = null;
+        if (this.previewProjection === projection) this.endRun();
+        await this.controllerAssetsCleanup;
         sendJson(res, 200, this.runner.state());
         return true;
       }

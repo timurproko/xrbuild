@@ -31,6 +31,13 @@ directory, version 1 with a records array. Absence means no associations in memo
 association ownership is checked before publication; mismatches are refused. Authentication uses the operating-system
 credential integration, never tracked tokens. The configured production hosting deployment is verified, never provisioned.
 
+After each push, production waits up to 20 minutes for GitHub Pages to build that exact commit. Pages jobs can wait
+minutes for a free runner while the account's other workflows run, so this wait does not use the **Verification
+timeout** setting, which bounds only the check that follows: that the site serves the new route and association
+document. A failed build or check reverts the commit and verifies the restored site. A build still queued or running
+after 20 minutes is not a failure: the commit stays, the operation says Pages has not finished, and status shows the
+app as published once it has.
+
 Local publications and retained releases are persistent user data under selected-workspace
 `.xrb/publication/publisher-webxr/local`, outside build caches. Never sweep this data. Production uses fresh exclusive
 per-instance working clones under `build/publication/publisher-webxr/production` and non-force updates. No source,

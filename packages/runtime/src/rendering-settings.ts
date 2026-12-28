@@ -1,9 +1,9 @@
 // Per-app Render choices shared by manifest validation, live updates, launch URLs and baked pages.
 import { prependDocumentHead } from './html-document.ts';
-export const ANTIALIAS_MODES = ['auto', 'off', 'msaa-2', 'msaa-4', 'msaa-8', 'fxaa', 'smaa'] as const;
+export const ANTIALIAS_MODES = ['auto', 'on', 'off', 'msaa-2', 'msaa-4', 'msaa-8', 'fxaa', 'smaa'] as const;
 export type AntialiasMode = typeof ANTIALIAS_MODES[number];
 export const ANTIALIAS_LABELS: Readonly<Record<AntialiasMode, string>> = Object.freeze({
-  auto: 'Auto', off: 'Off', 'msaa-2': 'MSAA 2x', 'msaa-4': 'MSAA 4x', 'msaa-8': 'MSAA 8x', fxaa: 'FXAA', smaa: 'SMAA',
+  auto: 'Auto', on: 'On', off: 'Off', 'msaa-2': 'MSAA 2x', 'msaa-4': 'MSAA 4x', 'msaa-8': 'MSAA 8x', fxaa: 'FXAA', smaa: 'SMAA',
 });
 export const QUALITY_PRESETS = ['low', 'medium', 'high'] as const;
 export type QualityPreset = typeof QUALITY_PRESETS[number];
@@ -37,6 +37,22 @@ export const isEyeWidthReport = (value: unknown): value is EyeWidthReport => obj
 export function eyeWidthShare(mode: EyeWidthMode, report: EyeWidthReport | null | undefined): number | null {
   return mode === 'panel' && report && report.shown < report.page ? report.shown / report.page : null;
 }
+/** What the open headset session really uses, read back from the browser: the context, the session layer and its foveation. */
+export interface XrReadback {
+  contextAntialias: boolean; layer: 'projection' | 'base' | null; width: number; height: number; foveation: number | null;
+  foveationSupported: boolean; framebufferScale: number; chosen: { antialias: AntialiasMode; renderScale: number; foveation: number };
+}
+const READBACK_NUMBERS = ['width', 'height', 'framebufferScale'] as const;
+export const isXrReadback = (value: unknown): value is XrReadback => object(value)
+  && Object.keys(value).every(k => ['contextAntialias', 'layer', 'width', 'height', 'foveation', 'foveationSupported', 'framebufferScale', 'chosen'].includes(k))
+  && typeof value.contextAntialias === 'boolean' && typeof value.foveationSupported === 'boolean'
+  && (value.layer === null || value.layer === 'projection' || value.layer === 'base') && READBACK_NUMBERS.every(k => Number.isFinite(value[k]))
+  && (value.foveation === null || Number.isFinite(value.foveation)) && object(value.chosen) && isAntialiasMode(value.chosen.antialias)
+  && Number.isFinite(value.chosen.renderScale) && Number.isFinite(value.chosen.foveation);
+/** What a headset run reports about Foveation: whether the browser's XR layer lets the page change it, and what the session reads back. */
+export interface FoveationReport { supported: boolean; readback?: XrReadback }
+export const isFoveationReport = (value: unknown): value is FoveationReport => object(value) && Object.keys(value).every(k => k === 'supported' || k === 'readback')
+  && typeof value.supported === 'boolean' && (value.readback === undefined || isXrReadback(value.readback));
 /** Which route draws the scene smaller: the runtime's own pass, the app itself, or nothing (the scene stays at output size). */
 export const UPSCALE_APPLIED = ['runtime', 'app', 'unused'] as const;
 export type UpscaleApplied = typeof UPSCALE_APPLIED[number];
@@ -63,11 +79,16 @@ export const RENDER_PROFILES: Readonly<Record<QualityPreset, RenderingProfile>> 
   medium: Object.freeze({ shadowMapSize: 2048, shadowRadius: 2, bloomAllowed: true, renderScale: 1, ambientOcclusion: 'half', eyeWidth: 'panel' }),
   high: Object.freeze({ shadowMapSize: 4096, shadowRadius: 3, bloomAllowed: true, renderScale: 1, ambientOcclusion: 'full', eyeWidth: 'full' }),
 });
+/**
+ * A headset's fixed foveation: 0 draws every part of the view sharp, 1 draws its edges coarsest. three.js uses 1 when
+ * nothing sets it. 0.5 keeps the edges softer than that without the cost of drawing all of the view in full detail.
+ */
+export const FOVEATION = Object.freeze({ min: 0, max: 1, step: 0.1, default: 0.5 });
 /** Pixels drawn per CSS pixel in each eye. */
 export const RENDER_SCALE = Object.freeze({ min: 0.5, max: 2, step: 0.25, default: 1 });
 
 /** Stored or authored choices. Unset is distinct from an explicit Off or 100% override. */
-export interface RenderingChoice { antialias?: AntialiasMode; renderScale?: number; quality?: QualityPreset; ambientOcclusion?: AmbientOcclusionMode; upscale?: UpscaleMode; upscaler?: UpscalerType; eyeWidth?: EyeWidthMode }
+export interface RenderingChoice { antialias?: AntialiasMode; renderScale?: number; quality?: QualityPreset; ambientOcclusion?: AmbientOcclusionMode; upscale?: UpscaleMode; upscaler?: UpscalerType; eyeWidth?: EyeWidthMode; foveation?: number }
 /** Input to a settings patch: null clears that field; omission leaves it alone. */
 export type RenderingPatch = { [K in keyof RenderingChoice]?: RenderingChoice[K] | null };
 export interface RenderingSettings {
@@ -82,6 +103,8 @@ export interface RenderingSettings {
   upscale: UpscaleMode;
   upscaler: UpscalerType;
   eyeWidth: EyeWidthMode;
+  /** headset sessions only; 0 to 1 */
+  foveation: number;
 }
 
 const oneOf = <T>(values: readonly T[], value: unknown): value is T => (values as readonly unknown[]).includes(value);
@@ -96,6 +119,11 @@ export function isRenderScale(value: unknown): value is number {
   const steps = (value - RENDER_SCALE.min) / RENDER_SCALE.step;
   return Math.abs(steps - Math.round(steps)) < 1e-9;
 }
+export function isFoveation(value: unknown): value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < FOVEATION.min || value > FOVEATION.max) return false;
+  const steps = (value - FOVEATION.min) / FOVEATION.step;
+  return Math.abs(steps - Math.round(steps)) < 1e-9;
+}
 const fields = {
   antialias: { valid: isAntialiasMode, param: 'app-aa', expectation: `one of ${ANTIALIAS_MODES.join(', ')}` },
   renderScale: { valid: isRenderScale, param: 'app-render-scale', expectation: `${RENDER_SCALE.min} to ${RENDER_SCALE.max} in steps of ${RENDER_SCALE.step}` },
@@ -104,6 +132,7 @@ const fields = {
   upscale: { valid: isUpscaleMode, param: 'app-upscale', expectation: `one of ${UPSCALE_MODES.join(', ')}` },
   upscaler: { valid: isUpscalerType, param: 'app-upscaler', expectation: `one of ${UPSCALER_TYPES.join(', ')}` },
   eyeWidth: { valid: isEyeWidthMode, param: 'app-eye-width', expectation: `one of ${EYE_WIDTH_MODES.join(', ')}` },
+  foveation: { valid: isFoveation, param: 'app-foveation', expectation: `${FOVEATION.min} to ${FOVEATION.max} in steps of ${FOVEATION.step}` },
 } as const;
 const keys = Object.keys(fields) as (keyof RenderingChoice)[];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -125,7 +154,7 @@ export function renderingChoiceErrors(value: unknown, allowReset = false): Array
 export function selectRendering(...sources: unknown[]): RenderingChoice {
   const pairs = keys.flatMap(key => {
     const value = sources.map(source => object(source) ? source[key] : undefined)
-      .map(value => key === 'renderScale' && typeof value === 'string' ? Number(value) : value).find(fields[key].valid);
+      .map(value => (key === 'renderScale' || key === 'foveation') && typeof value === 'string' ? Number(value) : value).find(fields[key].valid);
     return value !== undefined ? [[key, value]] : [];
   });
   return Object.fromEntries(pairs);
@@ -146,7 +175,7 @@ export function resolveRendering(...sources: unknown[]): RenderingSettings {
     filter: antialias === 'fxaa' || antialias === 'smaa' ? antialias : 'none',
     renderScale: choice.renderScale ?? qualityProfile?.renderScale ?? RENDER_SCALE.default,
     quality, qualityProfile, ambientOcclusion: choice.ambientOcclusion ?? qualityProfile?.ambientOcclusion ?? 'off',
-    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT, eyeWidth: choice.eyeWidth ?? qualityProfile?.eyeWidth ?? EYE_WIDTH_DEFAULT };
+    upscale: choice.upscale ?? UPSCALE_DEFAULT, upscaler: choice.upscaler ?? UPSCALER_DEFAULT, eyeWidth: choice.eyeWidth ?? qualityProfile?.eyeWidth ?? EYE_WIDTH_DEFAULT, foveation: choice.foveation ?? FOVEATION.default };
 }
 
 export function renderingFromLaunch(get: (parameter: string) => string | null): RenderingChoice {

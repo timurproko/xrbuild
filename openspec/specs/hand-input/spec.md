@@ -862,7 +862,7 @@ The panel, Run and delivery SHALL compute Hand availability from the same declar
 
 ### Requirement: Headset builds receive WebXR hands by default
 
-An app built for the headset SHALL resolve Hand to the core WebXR hands source, whatever its Input list and Hands preset name, unless its headset setting turns hands off. Its WebXR session SHALL request hand tracking as an optional feature. Resolving it SHALL NOT change the workspace Hands choice.
+An app built for the headset SHALL resolve Hand to the core WebXR hands source, whatever its Input list and Hands preset name, unless its headset setting turns hands off. Its WebXR session SHALL request hand tracking as an optional feature. The Hands preset chosen in the headset's Hands tab SHALL supply the page's hand profile (appearance, drawing and correction) in Dev server, Publish and Build, while the source stays WebXR. Resolving it SHALL NOT change the workspace Hands choice.
 
 #### Scenario: Fresh app built for the headset
 - **WHEN** a new app whose inputs are only Mouse is packaged or published for the headset

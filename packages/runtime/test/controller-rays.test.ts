@@ -48,3 +48,22 @@ test('controller rays: hidden without a pose, removed when the controller is gon
   assert.equal(rays.children.length, 0);
   assert.equal(rays.showing, false);
 });
+
+test('approved headset dot faces each eye and draws without depth occlusion', () => {
+  const { ix, rays } = setup();
+  ix.rayMove(ID, ray(0)); ix.update([], 1);
+  rays.update([{ id: ID, ray: ray(0) }], ix, 1);
+  const cursor = rays.children[1] as THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(0.4, 0.7, 1); camera.updateMatrixWorld();
+  let cleared = false, writeEnabled = false;
+  const renderer = { state: { buffers: { depth: { setMask: (value: boolean) => { writeEnabled = value; } } } }, clearDepth: () => { cleared = true; } };
+  (cursor.onBeforeRender as Function)(renderer, new THREE.Scene(), camera, cursor.geometry, cursor.material, null);
+  const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(cursor.quaternion);
+  const expected = camera.position.clone().sub(cursor.position).normalize();
+  assert.ok(normal.distanceTo(expected) < 1e-9);
+  assert.equal(cursor.material.depthTest, false);
+  assert.equal(cursor.material.depthWrite, false);
+  assert.equal(cursor.scale.x, 0.005);
+  assert.ok(writeEnabled && cleared);
+});
