@@ -14,7 +14,7 @@ Package apps with Meta's helper so they open the published page immersive. Keep 
 - Download Meta's helper only through a Setup step that shows its license link and requires acknowledgment, as the Packaging library does for Bubblewrap. Build reuses the recorded, digest-checked copy and never downloads on its own.
 - Read the helper once per build, compare it with the digest recorded at verification and stage those bytes, so Gradle compiles only verified bytes.
 - Keep the helper outside the build capability's read grants, because the output folder may not overlap the grants that the panel refuses.
-- Warm the offline Gradle cache with the helper's dependencies during Packaging library Setup. A cache recorded before this change is marked stale, so Setup offers the library step again; Build stays offline.
+- Warm the offline Gradle cache with the helper's dependencies during Packaging library Setup, after verifying the helper and before any tool moves or the library is replaced. A workspace whose cache predates the helper runs that step again by hand; refreshing it automatically and repairing a corrupt helper are follow-up work, so this change stays a small usable step. Build stays offline.
 - Share the download, pin and dependency list with XR Build Dev instead of copying them.
 
 ## Risks / Trade-offs

@@ -442,6 +442,10 @@ export async function installedLibrary(context) {
 export async function installLibrary(context, {log, buildApk, serveIcon, verifyMetaHelper, npm = runNode, gradle = runGradleOnline, saveConfig, signal}) {
   const jdk = await installedJdk(context), sdk = await installedAndroidSdk(context), gradleTool = await installedGradle(context);
   if (!jdk || !sdk || !gradleTool) throw Error('Install Java JDK, Android SDK and Gradle first');
+  // Before any tool moves or the library is replaced, so a missing or invalid helper leaves the workspace as it was.
+  const recorded = await installedMetaHelper(context, {verify: verifyMetaHelper});
+  if (!recorded) throw Error("Install Meta's Android Browser Helper first");
+  const helper = recorded.helper;
   const {config} = await contextPaths(context);
   await relocateTools(config, log);
   const tools = toolsFolder(config), root = path.join(config, 'toolchain');
@@ -479,9 +483,6 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
   const warm = path.join(tools, `.warmup-${randomUUID()}`), userHome = gradlePath.userHome;
   const icon = await serveIcon(WARMUP_ICON);
   // Real builds add Meta's helper and its dependencies, so the warm-up project must resolve the same set for the offline cache to hold them.
-  const recorded = await installedMetaHelper(context, {verify: verifyMetaHelper});
-  if (!recorded) throw Error("Install Meta's Android Browser Helper first");
-  const helper = recorded.helper;
   try {
     const toolchain = {library, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
     // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.

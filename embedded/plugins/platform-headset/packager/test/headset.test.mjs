@@ -233,9 +233,7 @@ test("Meta's helper is used only when it matches its pinned digest, whether down
  await assert.rejects(fs.access(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`)),'a mismatching download is never kept');
  await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'tampered');
  assert.equal(await verifiedMetaHelper(dir),null,'a cache-only check never accepts or repairs a corrupt copy');
- let fetched=0;
- await assert.rejects(metaHelper(dir,{log(){},fetchImpl:async()=>{fetched++;return wrong();}}),/checksum|digest|match/i);
- assert.equal(fetched,1,'Setup\'s installer replaces a corrupt copy by downloading, so it is never left Ready');
+ await assert.rejects(metaHelper(dir,{log(){},fetchImpl:()=>assert.fail('a present copy is never replaced')}),/does not match its pin/);
 });
 
 // Source: review finding that the normal panel Build refused every package: a tool read grant may not overlap the output

@@ -30,12 +30,14 @@ export async function verifiedMetaHelper(dir){
  return {file,sha256:META_HELPER.sha256};
 }
 
-/** Setup's installer: keeps a verified copy, replaces a missing or corrupt one with the pinned download and returns the verified handle. */
+/** Setup's installer: keeps a verified copy and downloads when none is there. A copy that is present but fails the pin is refused and left for the person to remove. */
 export async function metaHelper(dir,{log,signal,fetchImpl=globalThis.fetch}){
  const kept=await verifiedMetaHelper(dir);if(kept)return kept;
+ const file=helperFile(dir);
+ if(await exists(file))throw Error("Meta's Android Browser Helper does not match its pin");
  await fs.mkdir(dir,{recursive:true});await plain(dir);
- const file=helperFile(dir),staging=path.join(dir,'.helper-'+randomUUID());
- try{log(`Downloading Meta's Android Browser Helper ${META_HELPER.version}`);await download(META_HELPER.url,staging,{expected:META_HELPER.sha256,size:META_HELPER.size,log:()=>{},fetchImpl,signal});await fs.rm(file,{force:true});await fs.rename(staging,file);}
+ const staging=path.join(dir,'.helper-'+randomUUID());
+ try{log(`Downloading Meta's Android Browser Helper ${META_HELPER.version}`);await download(META_HELPER.url,staging,{expected:META_HELPER.sha256,size:META_HELPER.size,log:()=>{},fetchImpl,signal});await fs.rename(staging,file);}
  finally{await fs.rm(staging,{force:true});}
  const verified=await verifiedMetaHelper(dir);
  if(!verified)throw Error("Meta's Android Browser Helper does not match its pin");

@@ -103,6 +103,10 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  assert.equal(helperStep.state,'missing');assert.equal(helperStep.termsUrl,META_HELPER.license);
  await assert.rejects(p.setup({log(){},acceptTerms:false,step:'meta-helper'}),/Accept the Meta Platform Technologies SDK License/);
  await installMetaHelper(f.context,{log(){},metaHelper:fetchHelper});
+ // Source: review finding that the helper was checked only after tools moved, the library was replaced and the icon listener opened.
+ let listened=0;
+ await assert.rejects(installLibrary(f.context,{log(){},verifyMetaHelper:async()=>null,serveIcon:async()=>{listened++;return {url:'',close(){}};}}),/Install Meta's Android Browser Helper first/);
+ assert.equal(listened,0);assert.ok(await fs.stat(jdk),'installed tools stay where they were');
  const offered=(await p.setupStatus()).steps.find(s=>s.id==='library');
  assert.equal(offered.state,'missing');assert.match(offered.detail,/Bubblewrap core 1\.27\.0/);
  await assert.rejects(p.setup({log(){},acceptTerms:false,step:'library'}),/Accept the packaging library license/);
@@ -136,11 +140,6 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  assert.equal(done.state,'ready');assert.deepEqual(done.steps.map(s=>s.state),['ready','ready','ready','ready','ready','ready']);
  assert.equal(done.steps.at(-1).id,'platform-tools');assert.equal(done.steps.at(-1).termsUrl,PLATFORM_TOOLS.license);
  assert.ok(lines.some(l=>/Offline Gradle cache ready/.test(l)));
- // Source: review finding on workspaces set up before Meta's helper: the old offline cache cannot resolve its dependencies.
- const file=path.join(f.config,'installed.json'),recorded=JSON.parse(await fs.readFile(file,'utf8'));
- delete recorded.library.metaHelper;await fs.writeFile(file,JSON.stringify(recorded));
- const stale=(await p.setupStatus()).steps.find(s=>s.id==='library');
- assert.equal(stale.state,'missing');assert.match(stale.detail,/Refresh the offline cache/);assert.equal(stale.installable,true);
 });
 
 test('installing the SDK after tools moved out of toolchain/ starts Java from its new folder',async t=>{
@@ -167,3 +166,4 @@ test('the icon server closes even while a client keeps its connection busy',asyn
  socket.destroy();
  assert.equal(closed,true,'close() must not wait for a busy kept-alive connection');
 });
+
