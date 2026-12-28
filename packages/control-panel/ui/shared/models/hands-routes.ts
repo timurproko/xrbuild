@@ -2,7 +2,8 @@
 export function isRetiredHandsPath(pathname: string): boolean {
   return ['/hands-diagnostics', '/hand-tracking'].some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
-export function isRetiredHandsTool(tool: { route?: unknown; url?: unknown } | null | undefined): boolean {
-  if (typeof tool?.route === 'string' && isRetiredHandsPath(tool.route)) return true;
-  try { return typeof tool?.url === 'string' && isRetiredHandsPath(new URL(tool.url).pathname); } catch { return false; }
+export function isRetiredHandsTool(tool: unknown): boolean {
+  const candidate = typeof tool === 'object' && tool !== null ? tool as { route?: unknown; url?: unknown } : null;
+  if (typeof candidate?.route === 'string' && isRetiredHandsPath(candidate.route)) return true;
+  try { return typeof candidate?.url === 'string' && isRetiredHandsPath(new URL(candidate.url).pathname); } catch { return false; }
 }

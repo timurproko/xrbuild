@@ -35,7 +35,8 @@ export function mountShortcutRecorder(button: HTMLButtonElement, { value, onComm
   return () => { disposed = true; button.removeEventListener('click', click); button.removeEventListener('keydown', key); button.removeEventListener('blur', cancel); };
 }
 export function installShortcutCapture(root: EventTarget): () => void {
-  const keydown = (event: KeyboardEvent) => {
+  const keydown = (raw: Event) => {
+    const event = raw as KeyboardEvent;
     const input = event.target as HTMLInputElement;
     if (!input.matches?.('input[data-shortcut]') || input.disabled || event.key === 'Tab' && !event.ctrlKey && !event.altKey) return;
     event.preventDefault(); event.stopPropagation();
@@ -49,8 +50,8 @@ export function installShortcutCapture(root: EventTarget): () => void {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
   };
-  const blur = (event: FocusEvent) => { const input = event.target as HTMLInputElement; if (input.matches?.('input[data-shortcut]')) input.setCustomValidity(''); };
-  const beforeinput = (event: InputEvent) => { if ((event.target as HTMLInputElement).matches?.('input[data-shortcut]')) event.preventDefault(); };
+  const blur = (event: Event) => { const input = event.target as HTMLInputElement; if (input.matches?.('input[data-shortcut]')) input.setCustomValidity(''); };
+  const beforeinput = (event: Event) => { if ((event.target as HTMLInputElement).matches?.('input[data-shortcut]')) event.preventDefault(); };
   root.addEventListener('keydown', keydown, true); root.addEventListener('blur', blur, true); root.addEventListener('beforeinput', beforeinput, true);
   return () => { root.removeEventListener('keydown', keydown, true); root.removeEventListener('blur', blur, true); root.removeEventListener('beforeinput', beforeinput, true); };
 }

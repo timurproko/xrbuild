@@ -39,7 +39,7 @@ const keptAt = new WeakMap();
 /** `[n/N]`, the counts with or without thousands separators, padded inside or after the brackets. */
 const ARCHIVE_ENTRY = /^\s*\[\s*([\d,]+)\/([\d,]+)\]/;
 const number = (text: string) => Number(text.replaceAll(',', ''));
-const LABELS = {
+const LABELS: Record<string, string> = {
   'checking mesh runtime': 'Checking the mesh runtime',
   'checking payloads': 'Checking plugin payloads',
   'copying': 'Staging files',
@@ -49,7 +49,7 @@ const LABELS = {
   'checking the staged tree': 'Checking the staged tree',
   'writing the archive': 'Writing the archive',
 };
-const STAGE_TEXT = { resolve: 'Resolving the package inputs…', stage: 'Staging files…', verify: 'Verifying the package…', target: 'Building the package…' };
+const STAGE_TEXT: Record<string, string> = { resolve: 'Resolving the package inputs…', stage: 'Staging files…', verify: 'Verifying the package…', target: 'Building the package…' };
 
 /** A plugin setup's byte count as core formats it (`download: 18.1 MB of 53.3 MB (34%)`); group 1 is its step. */
 const SETUP_BYTES = /^([a-z][a-z0-9-]{0,31}): \d+\.\d MB of \d+\.\d MB \(\d{1,3}%\)$/;
@@ -113,7 +113,7 @@ export function pipelineStage(text: unknown): PipelineStage | null {
 
 /** The pipeline stage as a step of the whole pipeline. */
 export function stageProgress(stage: string | null | undefined): { at: number; total: number } | null {
-  const at = STAGES.indexOf(stage) + 1;
+  const at = STAGES.indexOf(stage ?? '') + 1;
   return at ? { at, total: STAGES.length } : null;
 }
 
@@ -124,7 +124,7 @@ export function stageProgress(stage: string | null | undefined): { at: number; t
 export function lineProgress(text: unknown, stage: string | null = null): JobProgress | null | undefined {
   const line = String(text);
   const own = PROGRESS.exec(line);
-  if (own) return { phase: own[1], activity: own[2], at: Number(own[3].replaceAll(',', '')), total: own[4] ? Number(own[4].replaceAll(',', '')) : null };
+  if (own) return { phase: own[1] as PipelineStage, activity: own[2], at: Number(own[3].replaceAll(',', '')), total: own[4] ? Number(own[4].replaceAll(',', '')) : null };
   if (DONE.test(line)) return null;
   const entry = stage === 'target' ? ARCHIVE_ENTRY.exec(line) : null;
   if (entry) return { phase: 'target', activity: 'writing the archive', at: number(entry[1]), total: number(entry[2]) };
@@ -155,19 +155,19 @@ export function displayJobLine(text: unknown): string {
   return own ? line.slice(own.index + own[1].length + 2 + own[2].length + 1) : line;
 }
 
-const PIPELINE_TEXT = {
+const PIPELINE_TEXT: Record<string, string> = {
   'resolve': 'Resolving the package inputs…', 'stage': 'Staging files…', 'verify': 'Verifying the package…',
   'resolve source': 'Resolving the app source…', 'stage source': 'Staging the app source…', 'verify source': 'Verifying the source…',
   'target source': 'Writing the source archive…',
 };
 /** What runs once an activity is done, until the next one reports: `<phase>: <activity>` → description. */
-const AFTER = {
+const AFTER: Record<string, string> = {
   'resolve: checking mesh runtime': 'Resolving the package inputs…', 'resolve: checking payloads': 'Resolving the package inputs…',
   'stage: copying': 'Checking prerequisites and plugins…', 'stage: checking mesh runtime': 'Checking staged files…',
   'stage: checking copies': 'Summarizing the package contents…', 'verify: scanning': 'Verifying the package…',
 };
 /** Lines that start a named step of a target, read from the end of the job's lines. */
-const TARGET_STEPS = [
+const TARGET_STEPS: Array<[RegExp, string]> = [
   [/^installed payload: /, 'Finishing the package…'],
   [/^measurement: target completed /, 'Checking the archive against the package…'],
   [/^desktop candidate: /, 'Checking the staged tree…'],
@@ -215,11 +215,11 @@ export function activityText(job: JobLike | null | undefined): string | null {
  * it is, in order. The stored job log keeps every full line.
  */
 export function displayJobLines(lines: readonly unknown[] = []): string[] {
-  const shown = [], open = new Map();
+  const shown: string[] = [], open = new Map<string, number>();
   let stage = null;
   // Puts a line at the end of its activity's block, moving the blocks below it down.
-  const place = (header, text) => {
-    const at = open.get(header) + 1;
+  const place = (header: string, text: string) => {
+    const at = open.get(header)! + 1;
     shown.splice(at, 0, text);
     for (const [key, end] of open) if (end >= at) open.set(key, end + 1);
     open.set(header, at);
@@ -235,7 +235,7 @@ export function displayJobLines(lines: readonly unknown[] = []): string[] {
       continue;
     }
     const done = DONE.exec(text), header = done && `${done[1]}: ${done[2]}`;
-    if (done && open.has(header)) { place(header, text.slice(header.length + 1)); open.delete(header); continue; }
+    if (done && header && open.has(header)) { place(header, text.slice(header.length + 1)); open.delete(header); continue; }
     if (entry === false && stage === 'target' && !text.trim() && open.has('target: writing the archive')) continue;
     shown.push(text);
   }
@@ -251,8 +251,8 @@ export function displayJobLines(lines: readonly unknown[] = []): string[] {
  */
 /** Toast copy is independent of technical diagnostics, which remain in the job log. */
 export function jobFailureMessage(job: JobLike): string {
-  const operation = { publish: 'publishing', update: 'updating', activate: 'activating the release', 'delete-release': 'deleting the release', unpublish: 'unpublishing' };
-  const kind = { run: 'preparing the app', 'preview-run': 'preparing the app', 'source-export': 'exporting source', package: 'building the package',
+  const operation: Record<string, string> = { publish: 'publishing', update: 'updating', activate: 'activating the release', 'delete-release': 'deleting the release', unpublish: 'unpublishing' };
+  const kind: Record<string, string> = { run: 'preparing the app', 'preview-run': 'preparing the app', 'source-export': 'exporting source', package: 'building the package',
     'packager-setup': 'installing support', 'tool-setup': 'installing tools', 'headset-runtime': 'installing XR Build Dev', publication: 'publishing', 'icon-render': 'rendering the icon',
     'cache-cleanup': 'cleaning the cache', 'desktop-setup': 'setting up Desktop', 'mesh-setup': 'installing hand mesh support', update: 'updating',
     'project-refresh': 'refreshing the app', 'publisher-account': 'signing in', 'publisher-setup': 'setting up the publisher' };
