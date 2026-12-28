@@ -797,9 +797,9 @@ again after 5 s (the Headset frame report is a passive request too, and the Apps
 neither built nor released from its hold, and the other pieces go on. A restart a background job needs stays owed until a check finds the panel idle, then uses the quiet
 restart, at most once in two minutes. It is off in
 managed test runs (`XRB_TEST_RUN` with `XRB_TEST_ROOT`) unless `XRB_BACKGROUND_REBUILD=on`; `GET/POST
-/api/background-rebuild` read and save the setting; `POST /api/background-rebuild/retry` forgets failed pieces (`BackgroundKeeper.retry()`) and checks again. The UI shows no Rebuild item or Rebuild needed toast: a failed background job gives one toast (Show log) and the status bar's **Build failed** item (`ui/features/console/background-failure.js`), whose click calls the retry route. Run, Build and Publish started over out-of-date components open no dialog; their step (`preparationStepText`) shows in the header caption or the button's spinner, and the progress dialog opens only on failure or from Jobs (`quietJobs`). Tests: `background-rebuild*.test.ts`, `background-failure.test.ts`.
+/api/background-rebuild` read and save the setting; `POST /api/background-rebuild/retry` forgets failed pieces and checks again. A real failure stays in Jobs and shows one dismissible toast with **Open logs** per distinct diagnostic until repaired; it adds no status item. Watched inputs changing during preparation supersede the job and schedule a new debounced check. Explicit Rebuild, Build and Publish still refuse mismatched inputs. Run, Build and Publish started over out-of-date components open no dialog; their step (`preparationStepText`) shows in the header caption or the button's spinner, and the progress dialog opens only on failure or from Jobs (`quietJobs`). Tests: `background-rebuild*.test.ts`, `background-failure.test.ts`.
 
-**Rebuild all** (the last entry of the app menu, `POST /api/host/rebuild` with `{ "all": true }`) is the same job kind,
+**More → Rebuild** (`POST /api/host/rebuild` with `{ "all": true }`) is the same job kind,
 dialog, guards and Cancel, with `force`: it rebuilds application components into a new generation and compiles the
 host and plugins even when they are current. A host build whose portable fingerprint equals the published runtime's,
 while that runtime still matches its receipt, keeps the runtime (`Host output is unchanged: keeping runtime r-…`)
@@ -812,6 +812,16 @@ apps are skipped with a line, each app's lines start with its name, one app's fa
 the log ends with `Apps: N rebuilt, N current, N failed`. `GET /api/host` lists `appsNeedRebuild` (read in the
 background at most once a minute); background rebuilds bring them up to date. Focused check:
 `node --test packages/control-panel/test/rebuild-all-apps.test.ts`.
+
+### Local Headset Run
+
+With Headset selected, use **Cable** or **WiFi** and enable **Dev server** for source edits. A fresh device read or a transport change shows **Refreshing** and disables Play until the selected headset answers. Set up XR Build's Android platform-tools and authorize USB debugging first. **Built** reuses current app output and prepares it when stale; neither path publishes or builds an APK for your app.
+
+Play opens a scoped top-level app page in **Meta Browser** unless this PC's optional **XR Build Dev** launcher is verified on the headset. In the browser, press **Enter** on the app page. The panel's **Running** label can mean the page has loaded; the first immersive frame has its own log line. With XR Build Dev, Play attempts automatic immersion and falls back to Meta Browser if it cannot start. Dev in-place updates keep the session where supported; a full reload uses a fresh draw, with Enter again on the manual path. **Stop** revokes the page's launch permission, asks it to leave XR, closes the owned tab when it can, and releases only this run's mappings and server. It never force-stops Meta Browser.
+
+**Install** is optional. It uses the provisioned Headset Build toolchain after you accept the **Meta Platform Technologies SDK License Agreement**, verifies the pinned Android Browser Helper, and builds the separate launcher offline. The launcher is signed for this PC; a copy signed by another PC is not replaced. See [Headset packager setup](../embedded/plugins/platform-headset/README.md#local-headset-run) for key storage and licence details. The first Play with XR Build Dev can fail while the headset is asleep because Meta Browser can crash. A confirmed fresh crash before the document loads can trigger one retry, then fallback. This cannot dismiss the system crash dialog; the sleeping-headset failure is planned separately.
+
+To reduce startup work, the panel can prepare a dormant Dev server and a reserved local gateway while the app is selected. Play rechecks ownership, the selected connection and the current app settings before using prepared resources. Current Built output uses its admitted document; Dev can bundle watched SDK entry points, and the local gateway negotiates gzip for eligible assets. Startup logs show the milestones, and `%LOCALAPPDATA%/XRBuild/headset-startup-timings-<panel-port>.json` keeps up to 20 summaries per port (mode, transport, outcome, durations and transfer counters), without launch URLs, device IDs or receipts. These are local diagnostics, not package-launch or simultaneous-input acceptance.
 
 Embedded installs (application components, embedded project builds and working copies) share one pnpm store per lock
 file: `build/embedded/e-<core key>/store-<key>` in the workspace, where `<key>` hashes the lock file's bytes and the
