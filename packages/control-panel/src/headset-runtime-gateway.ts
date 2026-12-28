@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, request, type IncomingMessage, type RequestListener } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { createGzip } from 'node:zlib';
 import type { HeadsetReport } from './headset-startup.ts';
 import type { HeadsetGatewayActivity } from './headset-runtime-progress.ts';
 
@@ -14,6 +15,11 @@ const SESSION_ROUTE = '/__xrb-headset/reload';
 const FRAME_ROUTE = '/api/headset/frame';
 const capHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'cache-control', 'etag', 'last-modified', 'content-range', 'accept-ranges', 'location', 'vary', 'cross-origin-resource-policy']);
 const assetHeaders = new Set(['accept', 'accept-encoding', 'range', 'if-none-match', 'if-modified-since', 'if-range']);
+const hasGzip = (header: string | undefined) => header?.split(',').some(entry => {
+  const [name, ...params] = entry.trim().toLowerCase().split(';');
+  const quality = params.map(param => param.trim()).find(param => param.startsWith('q='));
+  return name.trim() === 'gzip' && (quality === undefined || Number(quality.slice(2)) > 0);
+}) === true;
 
 export function headsetRuntimeIdentity(value: unknown): value is HeadsetRuntimeIdentity {
   const id = value as Partial<HeadsetRuntimeIdentity> | null;
@@ -32,6 +38,8 @@ interface GatewayOptions {
   /** Fixed, redacted measurements for the current attempt only. */
   documentHeaders?(): void;
   transfer?(bytes: number, compressed: boolean, notModified: boolean): void;
+  /** Test comparison only. Normal gateway launches compress eligible static JS/CSS. */
+  compressAssets?: boolean;
   /** Local browser fixture only: use the real device origin without a USB reverse. Production uses an ephemeral host port. */
   listenPort?: number;
 }
@@ -138,10 +146,30 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions, prepare
       for (const [key, val] of Object.entries(reply.headers)) if (val !== undefined && capHeaders.has(key)) res.setHeader(key, val);
       const code = reply.statusCode ?? 502;
       if (launch) options.documentHeaders?.();
+      const mime = String(reply.headers['content-type'] ?? '');
+      const asset = options.compressAssets !== false && !launch && req.method === 'GET' && code === 200
+        && ['script', 'style'].includes(String(req.headers['sec-fetch-dest'])) && /^(?:application|text)\/(?:java|ecma)script\b|^text\/css\b/i.test(mime)
+        && !req.headers.range && !reply.headers['content-range'] && !reply.headers['content-encoding']
+        && !/\bno-transform\b/i.test(String(reply.headers['cache-control'] ?? ''))
+        && (!reply.headers['content-length'] || Number(reply.headers['content-length']) >= 1024);
+      // Do not compress documents or status/DAL responses that contain run-specific data. Keep range and upstream encoding intact.
+      if (asset) {
+        const vary = String(reply.headers.vary ?? '');
+        if (!vary.split(',').some(value => ['*', 'accept-encoding'].includes(value.trim().toLowerCase())))
+          res.setHeader('vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding');
+      }
+      const gzip = asset && hasGzip(req.headers['accept-encoding']) ? createGzip({ level: 1 }) : undefined;
+      if (gzip) {
+        res.removeHeader('content-length'); res.removeHeader('etag');
+        res.setHeader('content-encoding', 'gzip');
+        gzip.on('error', () => { failed(); res.destroy(); });
+        res.once('close', () => gzip.destroy());
+      }
+      const body = gzip ?? reply;
       if (options.transfer && (code === 200 || code === 206 || code === 304)) {
         let bytes = 0;
-        reply.on('data', chunk => { bytes += chunk.length; });
-        res.once('finish', () => options.transfer?.(bytes, !!reply.headers['content-encoding'], code === 304));
+        body.on('data', chunk => { bytes += chunk.length; });
+        res.once('finish', () => options.transfer?.(bytes, !!gzip || !!reply.headers['content-encoding'], code === 304));
       }
       if (code >= 400) failed();
       if (code === 200 || code === 304) {
@@ -149,7 +177,9 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions, prepare
         if (launch || module) res.once('finish', () => options.progress?.(launch ? 'html' : 'module', url.pathname));
       }
       res.writeHead(code);
-      reply.on('error', () => { failed(); res.destroy(); }); reply.pipe(res);
+      reply.on('error', () => { failed(); res.destroy(); });
+      if (gzip) reply.pipe(gzip);
+      body.pipe(res);
     });
     proxy.on('timeout', () => proxy.destroy());
     proxy.on('error', () => { failed(); if (!res.headersSent) finish(502); else res.destroy(); });

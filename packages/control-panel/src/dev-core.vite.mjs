@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { headsetDevBundle } from './headset-dev-bundle.mjs';
 
 const slash = file => file.replaceAll('\\', '/');
 const startingWatchers = new Map();
@@ -40,7 +41,7 @@ function bindStartupWatcherErrors(ignore, onError) {
   return bind;
 }
 
-export function liveCoreConfig(dir, links, configFiles = []) {
+export function liveCoreConfig(dir, links, configFiles = [], bundleHeadset = false) {
   const entries = new Map(), copies = [], watched = [...configFiles];
   const appRequire = createRequire(path.join(dir, 'package.json')), appEntry = slash(path.join(dir, 'index.html'));
   for (const { name, folder, source } of links) {
@@ -62,6 +63,13 @@ export function liveCoreConfig(dir, links, configFiles = []) {
     copies.push({ name, local: path.resolve(dir, folder), src: slash(path.resolve(source, 'src')), installed });
   }
   const bindWatcher = new WeakMap();
+  const runtime = bundleHeadset && copies.find(copy => copy.name === '@app/runtime');
+  let bundle;
+  if (runtime) try {
+    const esbuild = createRequire(appRequire.resolve('vite'))('esbuild');
+    const sources = [...entries].filter(([key]) => key === runtime.name || key.startsWith(runtime.name + '/')).map(([, file]) => file);
+    bundle = headsetDevBundle({ sources, root: runtime.src, esbuild, resolveExternal: appEntry, installed: runtime.installed });
+  } catch { /* an unsupported Vite installation keeps the usual live graph */ }
   return {
     optimizeDeps: { exclude: links.map(link => link.name) },
     resolve: { dedupe: ['@app/runtime', 'three', 'react', 'react-dom', '@react-three/fiber'] },
@@ -89,10 +97,10 @@ export function liveCoreConfig(dir, links, configFiles = []) {
         bindWatcher.get(config)?.(watcher);
         bindWatcher.delete(config);
       },
-      async resolveId(id, importer) {
+      async resolveId(id, importer, options) {
         const [file] = id.split(/[?#]/, 1), suffix = id.slice(file.length);
         const entry = entries.get(file);
-        if (entry) return entry + suffix;
+        if (entry) return (!suffix && !options?.ssr && entry.startsWith(`${runtime?.src}/`) && await bundle?.entry(entry, options?.scan)) || entry + suffix;
         if (!importer) return;
         if (!file.startsWith('.') && !path.isAbsolute(file)) {
           const copy = copies.find(copy => importer.startsWith(copy.src + '/'));
@@ -104,11 +112,19 @@ export function liveCoreConfig(dir, links, configFiles = []) {
         const absolute = file.startsWith('/') ? path.resolve(dir, '.' + file) : path.resolve(path.dirname(importer), file);
         for (const { name, local, src } of copies) {
           const relative = slash(path.relative(local, absolute));
-          if (!relative && entries.has(name)) return entries.get(name) + suffix;
-          if (relative.startsWith('src/')) return this.resolve(src + relative.slice(3) + suffix, importer, { skipSelf: true });
+          if (!relative && entries.has(name)) {
+            const entry = entries.get(name);
+            return (!suffix && !options?.ssr && name === runtime?.name && await bundle?.entry(entry, options?.scan)) || entry + suffix;
+          }
+          if (relative.startsWith('src/')) {
+            const resolved = await this.resolve(src + relative.slice(3) + suffix, importer, { skipSelf: true });
+            if (!suffix && !options?.ssr && name === runtime?.name && resolved?.id)
+              return await bundle?.entry(slash(resolved.id), options?.scan) ?? resolved;
+            return resolved;
+          }
         }
       },
-    }],
+    }, ...(bundle ? [bundle.plugin] : [])],
   };
 }
 
@@ -123,6 +139,6 @@ export default async function (env, loader = 'bundle') {
   const vite = createRequire(path.join(dir, 'package.json'))('vite');
   const app = await vite.loadConfigFromFile(env, undefined, dir, undefined, undefined, loader);
   const links = JSON.parse(process.env.XRB_DEV_LINKS || '[]'), head = process.env.XRB_DEV_HEAD;
-  const live = links.length ? liveCoreConfig(dir, links, app?.dependencies ?? []) : {};
+  const live = links.length ? liveCoreConfig(dir, links, app?.dependencies ?? [], process.env.XRB_HEADSET_DEV_BUNDLE === '1') : {};
   return vite.mergeConfig(vite.mergeConfig(app?.config ?? {}, live), head ? { plugins: [devHead(head)] } : {});
 }

@@ -52,7 +52,7 @@ export async function prepareHeadsetDev(req: DevRequest, signal: AbortSignal): P
     child = spawn(process.execPath, ['--max-old-space-size=768', fileURLToPath(new URL('./headset-dev-worker.mjs', import.meta.url))], {
       cwd: req.projectDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       env: { ...devProcessEnvironment(req.devEnv, req.devEnvIsolated), XRB_DEV_HEAD: stamp, XRB_DEV_LINKS: JSON.stringify(links),
-        XRB_HEADSET_VITE_CACHE: path.join(dir, 'cache'), XRB_HEADSET_VITE_PORT: String(port) },
+        XRB_HEADSET_VITE_CACHE: path.join(dir, 'cache'), XRB_HEADSET_VITE_PORT: String(port), XRB_HEADSET_DEV_BUNDLE: '1' },
     });
   } catch (error) { clean(); throw error; }
   const close = () => { if (child.exitCode === null && child.signalCode === null) child.kill(); };

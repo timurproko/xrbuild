@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { cp, mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -78,14 +79,19 @@ async function withRuntime({ f, adb, panel, packager }: Fixture, installed = tru
   adb.runtimeInstalled = installed;
   return calls;
 }
-function runtimeRequest(adb: StandInAdb, target: string, options: { cookie?: string; body?: object } = {}) {
+function runtimeRequest(adb: StandInAdb, target: string, options: { cookie?: string; body?: object; asset?: 'gzip' | 'identity' } = {}) {
   const port = adb.remapped.get(HEADSET_RUNTIME_PORT);
   assert.ok(port, 'runtime device port has an owned reverse');
-  return new Promise<{ status: number; text: string; cookie?: string }>((resolve, reject) => {
+  return new Promise<{ status: number; text: string; cookie?: string; bytes: number }>((resolve, reject) => {
     const req = httpRequest({ host: '127.0.0.1', port, path: target, method: options.body ? 'POST' : 'GET', headers: {
       Host: new URL(HEADSET_RUNTIME_ORIGIN).host, ...(options.cookie ? { Cookie: options.cookie } : {}), ...(options.body ? { Origin: HEADSET_RUNTIME_ORIGIN } : {}),
-    } }, res => { let text = ''; res.setEncoding('utf8'); res.on('data', chunk => text += chunk);
-      res.on('end', () => resolve({ status: res.statusCode!, text, cookie: res.headers['set-cookie']?.[0]?.split(';')[0] })); });
+      ...(options.asset ? { 'Accept-Encoding': options.asset, 'Sec-Fetch-Dest': 'script' } : {}),
+    } }, res => { const chunks: Buffer[] = []; res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => {
+        const body = Buffer.concat(chunks);
+        const text = (res.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body).toString('utf8');
+        resolve({ status: res.statusCode!, text, bytes: body.length, cookie: res.headers['set-cookie']?.[0]?.split(';')[0] });
+      }); });
     req.on('error', reject); req.end(options.body ? JSON.stringify(options.body) : undefined);
   });
 }
@@ -96,7 +102,7 @@ async function admitRuntime(adb: StandInAdb, page: URL) {
   const document = randomUUID(), token = page.searchParams.get('app-immersive-run');
   const report = (stage: string) => runtimeRequest(adb, '/api/headset/frame', { cookie: response.cookie, body: { token, document, stage } });
   assert.equal((await report('loaded')).status, 204);
-  return { report, cookie: response.cookie };
+  return { report, cookie: response.cookie, html: response.text };
 }
 
 test('owned XR Build Dev uses a fresh immersive VIEW and exact association over Wi-Fi without USB', { timeout: 25_000 }, async t => {
@@ -265,6 +271,19 @@ test('Built headset document reuses the admitted app output instead of starting 
     const before = panel.jobs.list().length;
     const request = performance.now(), active = await admitRuntime(adb, page);
     if (mode !== 'seed') { documentTimes.push(Math.round(performance.now() - request)); buildJobs.push(panel.jobs.list().length - before); }
+    if (mode === 'pinned-document-route') {
+      const scripts = [...new Set([...active.html.matchAll(/\b(?:src|href)="(\.\/assets\/[^"/]+\.js)"/g)].map(match => new URL(match[1],page).pathname))];
+      assert.ok(scripts.length > 0);
+      let identityBytes = 0, gzipBytes = 0;
+      for (const asset of scripts) {
+        const plain = await runtimeRequest(adb,asset,{cookie:active.cookie, asset:'identity'});
+        const zipped = await runtimeRequest(adb,asset,{cookie:active.cookie, asset:'gzip'});
+        assert.equal(plain.status,200); assert.equal(zipped.status,200); assert.equal(plain.text,zipped.text);
+        identityBytes += plain.bytes; gzipBytes += zipped.bytes;
+      }
+      assert.ok(gzipBytes < identityBytes);
+      console.log({ builtScriptRequests:scripts.length, identityBytes, gzipBytes });
+    }
     assert.equal((await active.report('session')).status, 204);
     assert.equal((await active.report('frame')).status, 204);
     assert.equal((await starting).status, 200);

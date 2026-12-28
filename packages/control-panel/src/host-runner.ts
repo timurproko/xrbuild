@@ -596,6 +596,7 @@ export class HostRunner extends EventEmitter {
       await fs.writeFile(head, req.devHead);
       if (!current()) { void fs.rm(head, { force: true }); check(); }
       env.XRB_DEV_HEAD = this.devHeadFile = head;
+      if (req.headsetCleanup) env.XRB_HEADSET_DEV_BUNDLE = '1';
     }
     if (links.length || req.devHead) {
       env.XRB_DEV_LINKS = JSON.stringify(links);

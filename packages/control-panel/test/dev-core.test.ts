@@ -191,6 +191,25 @@ test('two dev servers resolve independently and Vite sees new source bytes witho
   assert.deepEqual(contents, ['"changed"', '"two"']);
 });
 
+test('Headset SDK bundling falls back to the original graph when the package needs a Vite-only transform', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'dev-sdk-fallback' });
+  const root = path.join(dir,'source'), app = path.join(dir,'app');
+  await write(app, 'package.json', { scripts: { dev: 'vite' } });
+  await write(root, 'package.json', { exports: './src/index.ts' });
+  await fs.mkdir(path.join(root,'src'));
+  await fs.writeFile(path.join(root,'src/index.ts'), 'import "./theme.css"; export const result=1;');
+  await fs.writeFile(path.join(root,'src/theme.css'), 'body { color: red }');
+  await fs.mkdir(path.join(app,'node_modules'));
+  const vite = await fs.realpath(new URL('../node_modules/vite',import.meta.url));
+  await fs.symlink(vite,path.join(app,'node_modules/vite'),'junction');
+  const config = liveCoreConfig(app,[{name:'@app/runtime',folder:'runtime',source:root}],[],true);
+  const [live, bundle] = config.plugins;
+  assert.equal(bundle.name,'xrb-headset-dev-sdk');
+  bundle.configureServer({ config:{server:{watch:{}}}, moduleGraph:{invalidateAll(){}}, ws:{send(){}} });
+  onTeardown(t, () => bundle.closeBundle());
+  assert.equal(await live.resolveId('@app/runtime'), slash(path.join(root,'src/index.ts')));
+});
+
 test('status hides only active linked differences and restores them on stop without another scan', async t => {
   const root = await temporaryDirectory(t, { prefix: 'dev-status' });
   const panel = new Panel(root, path.join(root, 'workspace'), new EventHub());

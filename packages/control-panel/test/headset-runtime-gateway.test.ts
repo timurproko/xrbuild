@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict';
-import { createServer, request } from 'node:http';
+import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, openHeadsetRuntimeGateway } from '../src/headset-runtime-gateway.ts';
 
 const identity = { packageId: HEADSET_RUNTIME_ID, fingerprint: Array(32).fill('A5').join(':') } as const;
 const host = new URL(HEADSET_RUNTIME_ORIGIN).host;
+const scriptBody = '// compressible app asset\n'.repeat(1024);
 
 async function fixture(t: { after(fn: () => void | Promise<void>): void }, dev = false) {
   const received: string[] = [], reports: unknown[] = [];
   let reloads = 0;
   const server = createServer((req, res) => {
     received.push(req.url + ' ' + (req.headers.cookie ?? ''));
+    if (req.url?.endsWith('/compress.js')) {
+      res.writeHead(200, { 'content-type': 'text/javascript', 'content-length': Buffer.byteLength(scriptBody), etag: '"original"' }).end(scriptBody);
+      return;
+    }
     res.writeHead(200, { 'set-cookie': 'upstream-secret=oops', 'content-type': 'text/plain' }).end('app');
   });
   const upgraded = new Set<import('node:stream').Duplex>();
@@ -31,10 +37,13 @@ async function fixture(t: { after(fn: () => void | Promise<void>): void }, dev =
     frame(input) { reports.push(input); return 204; }, reload() { reloads++; } });
   t.after(async () => { for (const socket of upgraded) socket.destroy(); await gateway.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
   async function get(path: string, headers: Record<string, string> = {}, body?: string) {
-    return new Promise<{ status: number; body: string; cookie?: string }>((resolve, reject) => {
+    return new Promise<{ status: number; body: string; cookie?: string; headers: IncomingHttpHeaders; bytes: number }>((resolve, reject) => {
       const req = request({ host: '127.0.0.1', port: gateway.port, path, headers: { Host: host, ...headers }, method: body === undefined ? 'GET' : 'POST' }, res => {
-        let text = ''; res.setEncoding('utf8'); res.on('data', chunk => text += chunk);
-        res.on('end', () => resolve({ status: res.statusCode!, body: text, cookie: res.headers['set-cookie']?.[0] }));
+        const chunks: Buffer[] = []; res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => {
+          const bytes = Buffer.concat(chunks), text = res.headers['content-encoding'] === 'gzip' ? gunzipSync(bytes) : bytes;
+          resolve({ status: res.statusCode!, body: text.toString('utf8'), cookie: res.headers['set-cookie']?.[0], headers: res.headers, bytes: bytes.length });
+        });
       });
       req.once('error', reject); req.end(body);
     });
@@ -62,6 +71,28 @@ test('standalone localhost serves only owned app files, narrow status and the ex
   assert.equal((await f.get('/api/headset/frame', { Cookie, Origin: HEADSET_RUNTIME_ORIGIN }, '{"stage":"loaded"}')).status, 204);
   assert.deepEqual(f.reports, [{ stage: 'loaded' }]);
   assert.deepEqual(f.received, [f.root + '?app-immersive-run=owned ', f.root + 'app.js ']);
+});
+
+test('only admitted full script or stylesheet responses can negotiate gzip', async t => {
+  const f = await fixture(t);
+  const accept = { 'Sec-Fetch-Dest': 'script', 'Accept-Encoding': 'br, gzip' };
+  const asset = f.root + 'compress.js';
+  assert.equal((await f.get(asset, accept)).status,404);
+  const page = await f.get(f.root + '?app-immersive-run=owned', accept);
+  assert.equal(page.headers['content-encoding'],undefined);
+  const headers = { Cookie: page.cookie!.split(';')[0]!, ...accept };
+  const compressed = await f.get(asset, headers);
+  assert.equal(compressed.body,scriptBody);
+  assert.equal(compressed.headers['content-encoding'],'gzip');
+  assert.equal(compressed.headers['content-length'],undefined);
+  assert.equal(compressed.headers.etag,undefined);
+  assert.equal(compressed.headers.vary,'Accept-Encoding');
+  assert.ok(compressed.bytes * 5 < scriptBody.length);
+  const plain = await f.get(asset,{...headers,'Accept-Encoding':'gzip;q=0'});
+  assert.equal(plain.headers.vary,'Accept-Encoding');
+  assert.equal(plain.headers['content-encoding'],undefined);
+  assert.equal(plain.body,scriptBody);
+  assert.equal((await f.get(asset,{...headers,Range:'bytes=0-8'})).headers['content-encoding'],undefined);
 });
 
 test('Vite HMR traverses the owned gateway; a scoped reload is not a panel API', { timeout: 5000 }, async t => {
