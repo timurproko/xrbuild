@@ -3850,6 +3850,10 @@ ${target.identity.slug}`;
     return this.underWakeLock(async () => {
       const device = await link.identity(serial).catch(() => null);
       await fs.mkdir(path.dirname(this.headsetWakeFile()), { recursive: true });
+      const existing = await this.headsetWakeMarker();
+      // Another live panel's hold is never overwritten: no put-on is sent then.
+      if (existing && existing.owner !== process.pid && existing.owner > 0 && this.headsetOwnerAlive(existing.owner)) throw new Error('The proximity record belongs to another panel');
+      if (existing && existing.device !== null && existing.device !== device && !this.headsetWakeHeld) throw new Error('A pending hand-back for another headset is kept');
       await fs.writeFile(this.headsetWakeFile(), JSON.stringify({ device, owner: process.pid }) + '\n');
       this.headsetWakeHeld = true;
     });
@@ -3857,8 +3861,12 @@ ${target.identity.slug}`;
   private headsetWakeReleased(handedBack: boolean): Promise<void> {
     return this.underWakeLock(async () => {
       this.headsetWakeHeld = false;
-      if (handedBack) await fs.rm(this.headsetWakeFile(), { force: true });
+      const marker = await this.headsetWakeMarker();
+      if (handedBack && marker?.owner === process.pid) await fs.rm(this.headsetWakeFile(), { force: true }).catch(() => {});
     });
+  }
+  private headsetOwnerAlive(pid: number): boolean {
+    try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
   }
   /** A run that ended without handing the sensor back leaves the file: hand it back to that same headset at the next connect or panel start. */
   private restoreHeadsetProximity(link: HeadsetLink, serial: string): Promise<void> {
@@ -3867,9 +3875,10 @@ ${target.identity.slug}`;
       const marker = await this.headsetWakeMarker();
       if (!marker) return;
       // Another live panel on this PC owns its own hold.
-      if (marker.owner !== process.pid && marker.owner > 0 && (() => { try { process.kill(marker.owner, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } })()) return;
-      if (marker.device !== null && await link.identity(serial).catch(() => null) !== marker.device) return;
-      if (await link.handBackProximity(serial)) await fs.rm(this.headsetWakeFile(), { force: true });
+      if (marker.owner !== process.pid && marker.owner > 0 && this.headsetOwnerAlive(marker.owner)) return;
+      // Only a headset that is known to be the one the record names gets the hand-back; an unreadable record is kept.
+      if (marker.device === null || await link.identity(serial).catch(() => null) !== marker.device) return;
+      if (await link.handBackProximity(serial)) await fs.rm(this.headsetWakeFile(), { force: true }).catch(() => {});
     });
   }
   private async restoreHeadsetProximityAtStart(): Promise<void> {
@@ -3877,7 +3886,7 @@ ${target.identity.slug}`;
     const link = await this.headsetAdb();
     for (const connection of ['cable', 'wifi'] as const) {
       const found = await link.existingTransport(connection).catch(() => null);
-      if (found) { await this.restoreHeadsetProximity(link, found.serial).catch(() => {}); return; }
+      if (found) await this.restoreHeadsetProximity(link, found.serial).catch(() => {});
     }
   }
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
@@ -4178,7 +4187,7 @@ ${target.identity.slug}`;
     const transport = checked ?? this.checkHeadsetForRun(connection, current, timing, warm);
     const cleanup = defer<void>();
     this.headsetCleanup = cleanup.promise;
-    let holder: ChildProcess | undefined;
+    let holder: ChildProcess | undefined, gate: HeadsetWake | undefined;
     const mappings: ((deadline?: number) => Promise<void>)[] = [];
     const stopped = () => new HeadsetError('Headset Run stopped');
     const note = (text: string) => this.runner.note(text);
@@ -4197,7 +4206,7 @@ ${target.identity.slug}`;
       const live = () => current() && !closed && !retired;
       // The gate starts here, from the reading taken while the headset was found, so its answer is ready with the PC side:
       // an awake or unreadable headset adds no wait. It never rejects.
-      const wake = new HeadsetWake({ power: () => link.powerReading(serial), simulateWorn: () => link.simulateWorn(serial), handBack: () => link.handBackProximity(serial) },
+      const wake = gate = new HeadsetWake({ power: () => link.powerReading(serial), simulateWorn: () => link.simulateWorn(serial), handBack: () => link.handBackProximity(serial) },
         { live, taken: () => this.headsetWakeTaken(link, serial), released: handedBack => this.headsetWakeReleased(handedBack), pollMs: this.headsetWakePollMs, event: name => timing?.mark(name) });
       let firstAwake: Promise<boolean> | undefined = wake.untilAwake(power);
       let opened = false;
@@ -4418,6 +4427,8 @@ ${target.identity.slug}`;
       if (!live()) throw stopped();
       return child;
     } catch (error) {
+      // A hold taken before reverse mapping or the holder started is handed back on every exit, awaited.
+      await gate?.close();
       if (holder) holder.kill();
       else { await Promise.allSettled(mappings.map(release => release())); cleanup.resolve(); }
       throw error;

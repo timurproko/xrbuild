@@ -4,7 +4,7 @@ import { cp, mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node
 import { request as httpRequest } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createServer as viteServer } from 'vite';
@@ -1150,10 +1150,17 @@ test('a panel start hands back a sensor an earlier panel left taken, but never o
   const fixture = await sleepingQuest(t, 'awake'), { adb, panel } = fixture;
   adb.wakeReadings = [];
   await mkdir(dataDir(), { recursive: true });
-  await writeFile(wakeMarker(), JSON.stringify({ device: null, owner: process.ppid }) + '\n');
-  await panel.restoreHeadsetProximityAtStart();
-  assert.deepEqual(adb.proximity, [], 'the owner process is alive: its hold is not ours to clear');
-  await writeFile(wakeMarker(), JSON.stringify({ device: null, owner: 0 }) + '\n');
+  const mine = createHash('sha256').update(adb.hardwareSerial).digest('hex').slice(0, 24);
+  const keep = async (marker: object, why: string) => {
+    await writeFile(wakeMarker(), JSON.stringify(marker) + '\n');
+    await panel.restoreHeadsetProximityAtStart();
+    assert.deepEqual(adb.proximity, [], why);
+    assert.ok(await markerText(), `${why}: the record stays`);
+  };
+  await keep({ device: mine, owner: process.ppid }, 'the owner process is alive: its hold is not ours to clear');
+  await keep({ device: null, owner: 0 }, 'a record that names no headset is never a wildcard');
+  await keep({ device: 'f'.repeat(24), owner: 0 }, 'a record for another headset');
+  await writeFile(wakeMarker(), JSON.stringify({ device: mine, owner: 0 }) + '\n');
   await panel.restoreHeadsetProximityAtStart();
   assert.deepEqual(adb.proximity, [PROX_AUTOMATIC]);
   assert.equal(await markerText(), null);
@@ -1238,4 +1245,20 @@ test('XR Build Dev waits past its startup windows for a sleeping Quest, and a la
   const stopping = stop(fixture);
   await until(async () => (await fresh.report('lease')).status === 404, 'Stop retires the run');
   await fresh.report('left'); await stopping;
+});
+
+test('a reverse mapping that fails after the put-on still hands the sensor back, awaited, and opens nothing', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb } = fixture;
+  const run = adb.run;
+  adb.run = async (args, options) => {
+    if (args.includes('reverse') && !args.includes('--list') && !args.includes('--remove')) {
+      await until(async () => adb.proximity.includes(PROX_CLOSE), 'the put-on is sent first');
+      return { code: 1, stdout: '', stderr: 'adb: error: closed' };
+    }
+    return run(args, options);
+  };
+  assert.equal((await startHeadset(fixture)).status, 409);
+  assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC]);
+  assert.equal(launches(adb).length, 0);
+  assert.equal(await markerText(), null);
 });

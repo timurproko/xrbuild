@@ -315,3 +315,17 @@ test('the approved owned-route cleanup leaves an existing reverse on the Quest i
   await headset.unreverse(SERIAL, [5181]);
   assert.deepEqual([...adb.reversed], [5300, 5181], 'cleanup does not remove a changed tuple');
 });
+
+test('a remembered Wi-Fi Quest that adb lists offline is waited for, not reported as a debugging problem, and a Cable Quest is not', async () => {
+  const adb = new StandInAdb(), saved = { value: '192.168.1.42:5555' };
+  adb.quest.cable = null; adb.quest.listening = true; adb.wifiLink = saved.value; adb.quest.state = 'offline';
+  const waiting = await link(adb, saved).status('wifi');
+  assert.deepEqual([waiting.quest?.transport, waiting.reason, waiting.problem, waiting.waiting], ['wifi', null, false, true]);
+  await assert.rejects(link(adb, saved).connect('wifi', () => {}), HeadsetUnreachable);
+  adb.wifiLink = null; adb.quest.cable = '2G0YC1ZF8K03EY';
+  const cable = await link(adb, saved).status('cable');
+  assert.equal(cable.problem, true, 'a cabled Quest still asking for debugging is a problem');
+  adb.quest.state = 'unauthorized'; adb.quest.cable = null; adb.wifiLink = saved.value;
+  const refused = await link(adb, saved).status('wifi');
+  assert.equal(refused.problem, true, 'real authorization errors are not waited for');
+});

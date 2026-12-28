@@ -35,9 +35,14 @@ Play SHALL hand the proximity sensor back to the headset once the app's page has
 
 ### Requirement: A remembered Wi-Fi headset that does not answer stays selectable
 
-With the Wi-Fi connection, a remembered headset that does not answer yet SHALL stay selectable and Play SHALL wait for it, cancellable with Stop, then wake it if asleep and start once.
+With the Wi-Fi connection, a remembered headset that does not answer yet, or that adb lists as offline, SHALL keep Run enabled while the status still reads Disconnected and offers no runtime Install. Play SHALL wait for it, cancellable with Stop, then wake it if asleep and start once. Authorization, multiple-device and configuration errors SHALL still end the run.
 
 #### Scenario: Unreachable over Wi-Fi
 
 - **WHEN** a person presses Play over Wi-Fi and the remembered headset does not answer yet
 - **THEN** Play retries until it answers or Stop is pressed, then opens the app once
+
+#### Scenario: Status while waiting
+
+- **WHEN** the remembered headset does not answer
+- **THEN** the status reads Disconnected, Run stays enabled and no new Run message appears

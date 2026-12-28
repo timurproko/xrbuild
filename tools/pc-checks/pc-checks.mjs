@@ -1244,20 +1244,23 @@ const RUNNERS = {
       if (interactive()) await pressEnter('Press Enter once the headset is off your head and its screen is dark> ');
       else { run.note(`Unattended run: waiting ${WAKE_WAIT_S.asleep} s for the headset to fall asleep.`); await sleep(WAKE_WAIT_S.asleep * 1000); }
     };
-    // Only what the run log shows counts: the sleeping reading before Play, the awake reading after the put-on, the hand-back.
-    const observed = (lines, pattern) => lines.some(line => pattern.test(line));
+    // Only what the run log shows counts, and only in order: the sleeping reading, the put-on the headset acknowledged, an awake
+    // reading, then the hand-back. A broadcast acknowledgement is not proof that the headset woke; the awake reading is.
     const describe = (name, drawn) => {
-      const read = observed(drawn.lines, /headset power \S*(?:asleep|dozing|sleep|standby)/);
-      const awake = observed(drawn.lines, /headset awake/);
-      const woke = read && observed(drawn.lines, /put-on simulated/) && awake;
-      const parts = [`${name}: ${drawn.quest.name} ${read ? 'read as asleep before Play' : 'did not read as asleep before Play, so waking was not exercised'}`];
-      if (read) parts[0] += ' ' + (woke ? 'and the log shows the put-on and an awake reading' : awake ? 'and became awake without a logged put-on' : 'but the log shows no awake reading');
-      parts.push(`the app opened in ${drawn.lane}${drawn.enterPrompted ? ' after the panel asked for Enter by hand, which is not Play alone opening it' : ' with no manual Enter'}`);
-      parts.push(observed(drawn.lines, /proximity sensor handed back/) ? 'the proximity sensor was handed back' : 'the log shows no hand-back');
+      const at = pattern => drawn.lines.findIndex(line => pattern.test(line));
+      const read = at(/headset power \S*(?:asleep|dozing|sleep|standby)/);
+      const worn = at(/put-on simulated/), awake = at(/headset awake/), back = at(/proximity sensor handed back/);
+      const woke = read >= 0 && worn > read && awake > worn;
+      const words = (drawn.lines.find(line => /headset power/.test(line)) ?? '').replace(/^.*headset power /, '').replace(/ \+\d+ms$/, '') || 'no reading logged';
+      const parts = [`${name}: ${drawn.quest.name}, first power reading ${words}`];
+      parts.push(read < 0 ? 'not read as asleep before Play, so waking was not exercised' : woke ? 'read as asleep, then the put-on was acknowledged, then an awake reading followed' : 'read as asleep, but the put-on and awake readings are missing or out of order');
+      parts.push(`the app drew in ${drawn.lane}${drawn.enterPrompted ? '; the panel asked for Enter by hand, so Play alone did not enter XR' : '; no Enter prompt was seen while polling'}`);
+      parts.push(back > awake && awake >= 0 ? 'the proximity sensor was handed back after the awake reading' : 'no hand-back after an awake reading was logged');
       return `${parts.join('; ')}.`;
     };
     // A person's answer and the panel's lease say different things, so they are kept apart and never replace each other.
     let survival = 'not measured: the run ended before the headset slept again';
+    const ended = drawn => drawn.ended ? ` The cable run ended (${drawn.ended}) before the check finished.` : '';
     const failures = [];
     try {
       const cable = await run.runOnHeadset('cable', seconds, run.headsetSource, async () => {
@@ -1266,14 +1269,17 @@ const RUNNERS = {
         const { state } = await api(run.port, 'GET', '/api/run');
         const lease = state.phase === 'running' && state.headset?.frameReady === true;
         run.note(`After the headset slept again the panel shows the run ${state.phase}${lease ? ' and still drawing' : ' and not drawing'}.`);
-        survival = `the panel's run is ${lease ? 'still alive and reports a drawn frame (its lease, not a wearer’s view)' : `${state.phase}${state.phase === 'running' ? ' without a drawn frame' : ''}`}`;
-        if (interactive()) survival += `; the wearer saw the app ${/^y/i.test((await pressEnter('Put the headset on. Does the app still draw (y or n)?> ')).trim()) ? 'still drawing' : 'not drawing'}`;
-        else survival += '; no wearer answered';
+        survival = `the second sleep is unconfirmed (the check only waited ${Math.round(WAKE_WAIT_S.again / 60)} min); the panel's run is ${state.phase}${lease ? ' and reports a drawn frame (its lease, not a wearer’s view)' : state.phase === 'running' ? ' without a drawn frame' : ''}`;
+        if (interactive()) {
+          const answer = (await pressEnter('Put the headset on. Does the app still draw (y or n)?> ')).trim();
+          survival += `; the wearer ${/^y/i.test(answer) ? 'saw it still drawing' : /^n/i.test(answer) ? 'saw it not drawing' : 'gave no clear answer'}`;
+        } else survival += '; no wearer answered';
       }, { reload: false, tolerateEnd: true, beforeStart: async () => {
         step('take the headset off and let it fall asleep. Do not touch it again: Play must wake it.');
         await sleepFirst();
       } });
-      results.push(describe('Cable', cable));
+      results.push(describe('Cable', cable) + ended(cable));
+      if (cable.ended) survival = `not measured: the run ended (${cable.ended}) before the headset slept again`;
       results.push(`Survival after hand-back: ${survival}.`);
     } catch (error) {
       failures.push(`Cable failed: ${error.message}`);

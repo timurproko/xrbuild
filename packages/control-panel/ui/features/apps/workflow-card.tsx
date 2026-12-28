@@ -61,8 +61,8 @@ function HeadsetStatus() {
   const { status } = useHeadset();
   const quest = status?.quest;
   return <Flex as="span" style={{ gap: 'var(--ds-space-chip)' }}>
-    <Badge tone={quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
-      {!status ? 'Refreshing' : quest ? 'Connected' : 'Disconnected'}
+    <Badge tone={quest && !status?.waiting ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest && !status?.waiting ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
+      {!status ? 'Refreshing' : quest && !status.waiting ? 'Connected' : 'Disconnected'}
     </Badge>
     {status?.quest && status.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
       {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}

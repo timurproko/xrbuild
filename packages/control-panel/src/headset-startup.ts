@@ -244,6 +244,10 @@ export class HeadsetWake {
     if (reading.words !== this.lastWords) { this.lastWords = reading.words; this.o.event?.(`headset power ${reading.words}`); }
     return reading;
   }
+  private note(reading: HeadsetPowerReading): HeadsetPowerReading {
+    if (reading.words !== this.lastWords) { this.lastWords = reading.words; this.o.event?.(`headset power ${reading.words}`); }
+    return reading;
+  }
   /** Sends the put-on inside the queue, and only while the sensor is recorded as ours. */
   private wake(): Promise<boolean> {
     return this.enqueue(async () => {
@@ -251,6 +255,8 @@ export class HeadsetWake {
       if (!this.holding) {
         try { await this.o.taken(); } catch { this.o.event?.('proximity record not saved, put-on not sent'); return false; }
         this.holding = true;
+        // Stop during the record write: the hold is ours to give back, but no put-on follows it.
+        if (!this.open) return false;
       }
       return this.source.simulateWorn().catch(() => false);
     });
@@ -260,7 +266,7 @@ export class HeadsetWake {
   async untilAwake(prefetched?: { reading: Promise<HeadsetPowerReading>; at: number }): Promise<boolean> {
     try {
       const reused = !!prefetched && Date.now() - prefetched.at <= READING_FRESH_MS;
-      const first = reused ? await prefetched!.reading : await this.read();
+      const first = reused ? await this.note(await prefetched!.reading) : await this.read();
       if (first.state !== 'asleep') { this.confirmedAt = reused ? prefetched!.at : Date.now(); return this.open; }
       this.worn = await this.wake();
       this.o.event?.(this.worn ? 'headset asleep, put-on simulated' : 'headset asleep, put-on not sent');
