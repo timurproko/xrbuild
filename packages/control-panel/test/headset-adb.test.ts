@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { execAdb, HeadsetLink, HeadsetUnreachable, isHeadsetLaunchCrash, parseDevices, pinnedAdb, type AdbResult } from '../src/headset-adb.ts';
+import { execAdb, HeadsetLink, isHeadsetLaunchCrash, parseDevices, pinnedAdb, type AdbResult } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID } from '../src/headset-runtime-gateway.ts';
 import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 
@@ -130,10 +130,7 @@ test('Wi-Fi reads wlan0 before the USB restart, then waits for adbd and uses the
   assert.equal(await link(adb, saved).connect('wifi', () => {}), '192.168.1.42:5555');
   assert.equal(adb.calls.filter(call => call.includes('tcpip')).length, 1);
   adb.quest.listening = false; adb.wifiLink = null;
-  // A remembered Quest that does not answer may be asleep: it stays selectable (Play waits for it) and is no problem.
-  const waiting = await link(adb, saved).status('wifi');
-  assert.deepEqual([waiting.quest?.transport, waiting.reason, waiting.problem], ['wifi', null, false]);
-  await assert.rejects(link(adb, saved).connect('wifi', () => {}), HeadsetUnreachable);
+  assert.match((await link(adb, saved).status('wifi')).reason!, /Could not reach the Quest.*same network/);
 });
 
 test('already listening on a saved or freshly read address reconnects first without tcpip', async () => {
@@ -314,18 +311,4 @@ test('the approved owned-route cleanup leaves an existing reverse on the Quest i
   adb.remapped.set(5181, 5182);
   await headset.unreverse(SERIAL, [5181]);
   assert.deepEqual([...adb.reversed], [5300, 5181], 'cleanup does not remove a changed tuple');
-});
-
-test('a remembered Wi-Fi Quest that adb lists offline is waited for, not reported as a debugging problem, and a Cable Quest is not', async () => {
-  const adb = new StandInAdb(), saved = { value: '192.168.1.42:5555' };
-  adb.quest.cable = null; adb.quest.listening = true; adb.wifiLink = saved.value; adb.quest.state = 'offline';
-  const waiting = await link(adb, saved).status('wifi');
-  assert.deepEqual([waiting.quest?.transport, waiting.reason, waiting.problem, waiting.waiting], ['wifi', null, false, true]);
-  await assert.rejects(link(adb, saved).connect('wifi', () => {}), HeadsetUnreachable);
-  adb.wifiLink = null; adb.quest.cable = '2G0YC1ZF8K03EY';
-  const cable = await link(adb, saved).status('cable');
-  assert.equal(cable.problem, true, 'a cabled Quest still asking for debugging is a problem');
-  adb.quest.state = 'unauthorized'; adb.quest.cable = null; adb.wifiLink = saved.value;
-  const refused = await link(adb, saved).status('wifi');
-  assert.equal(refused.problem, true, 'real authorization errors are not waited for');
 });

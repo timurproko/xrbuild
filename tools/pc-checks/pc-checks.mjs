@@ -45,7 +45,7 @@ export const CHECKS = [
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
   { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest over cable and Wi-Fi, checking a reload and holding each run for ${s} s`, minutes: 5 },
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
-  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable and over Wi-Fi without touching the headset, checks that Play wakes it and the app draws, then measures whether the app survives the headset sleeping again; holds each run for ${s} s`, minutes: 15 },
+  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then measures whether the app survives the headset sleeping again; holds the run for ${s} s`, minutes: 15 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
@@ -1285,28 +1285,6 @@ const RUNNERS = {
       failures.push(`Cable failed: ${error.message}`);
       results.push(failures.at(-1), `Survival after hand-back: ${survival}.`);
     }
-    try {
-      // The Wi-Fi link is set up while the cable is still connected, as the headset check does, and only then unplugged.
-      step('starting Dev server on the Wi-Fi link while the USB cable is still connected. Wear the headset for this first start.');
-      await run.runOnHeadset('wifi', 0, run.headsetSource, () => {}, { reload: false });
-      const wifi = await run.runOnHeadset('wifi', seconds, run.headsetSource, () => {}, { reload: false, beforeStart: async () => {
-        step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
-        if (interactive()) await pressEnter('Press Enter once the cable is unplugged> ');
-        const waited = Date.now(), limit = (interactive() ? UNPLUG_ASKED_S : UNPLUG_WAIT_S) * 1000;
-        for (;;) {
-          const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
-          if (!usb.quest || usb.quest.transport !== 'usb') break;
-          if (Date.now() - waited > limit) throw new Error('The Quest is still on the cable. Unplug it, then run this again.');
-          await sleep(2000);
-        }
-        step('take the headset off and let it fall asleep. Do not touch it again: Play must wake it.');
-        await sleepFirst();
-      } });
-      results.push(describe('Wi-Fi', wifi));
-    } catch (error) {
-      failures.push(`Wi-Fi failed: ${error.message}`);
-      results.push(failures.at(-1));
-    }
     results.push('The log keeps the panel lines of each run and the power, put-on, awake and hand-back lines.');
     if (failures.length) throw new Error(`${failures.join(' ')} Results so far: ${results.join(' ')}`);
     return { phases: [], results };
@@ -2085,7 +2063,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, shake: 13, wake: 8 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, shake: 13, wake: 4 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */

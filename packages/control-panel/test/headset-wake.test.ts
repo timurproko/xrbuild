@@ -170,3 +170,15 @@ test('the first reading is logged even when it was read earlier in the run', asy
   await wake.untilAwake({ reading: Promise.resolve({ state: 'asleep', words: 'asleep/sleep' }), at: Date.now() }).catch(() => {});
   assert.equal(events[0], 'headset power asleep/sleep');
 });
+
+test('after the no-page deadline the sensor is back and no later attempt takes it again, yet Play goes on', async () => {
+  const { wake, calls } = quest(['asleep', 'asleep']);
+  const waiting = wake.untilAwake();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await wake.expire();
+  assert.equal(await waiting, true, 'the waiting attempt goes on');
+  const before = calls.filter(call => call === 'worn').length;
+  assert.equal(await wake.untilAwake(), true, 'a later attempt starts without a put-on');
+  assert.equal(calls.filter(call => call === 'worn').length, before);
+  assert.equal(calls.filter(call => call === 'back').length, 1);
+});

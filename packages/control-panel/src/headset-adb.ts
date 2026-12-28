@@ -32,8 +32,6 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
 export interface HeadsetStatus {
   tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
   runtime?: { installed: boolean; termsUrl: string; reason?: string };
-  /** A remembered Wi-Fi Quest that does not answer yet: Play may wait for it, but it is not connected. */
-  waiting?: true;
 }
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
 
@@ -122,9 +120,6 @@ const said = (result: AdbResult) => result.transportFailure === 'timeout' ? 'ADB
 const withoutDaemonNotices = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(line => !/^\* daemon (?:not running; starting now(?: at tcp:\d+)?|started successfully)\s*\*?$/i.test(line)).join('\n').trim();
 const absentPackage = (result: AdbResult, output: string, diagnostics: string) => !result.transportFailure && (result.code === 1 || result.code === 0) && !output && !diagnostics;
 export class HeadsetError extends Error {}
-/** A Wi-Fi Quest this PC knows that does not answer, as a sleeping one may not: Play waits for it instead of failing. */
-export class HeadsetUnreachable extends HeadsetError {}
-
 /** Whether the headset can take an app now. `unknown` is any reading that does not settle it: Play then starts as before. */
 export type HeadsetPower = 'awake' | 'asleep' | 'unknown';
 export interface HeadsetPowerReading { state: HeadsetPower; /** Only words from the lists below, for the log: never other device text. */ words: string }
@@ -201,7 +196,7 @@ export class HeadsetLink {
   }
 
   /** A successful adb connect can precede the device coming online. Never substitute the USB serial. */
-  private async confirmedWifi(target: string, temporary = false): Promise<AdbDevice> {
+  private async confirmedWifi(target: string): Promise<AdbDevice> {
     for (let attempt = 0; attempt < 4; attempt++) {
       if (attempt) await sleep(250);
       const quests = await this.devices(), wanted = this.wifiDevice(quests);
@@ -209,9 +204,7 @@ export class HeadsetLink {
       if (quests.some(device => device.serial === target && device.state === 'unauthorized'))
         throw new HeadsetError('Allow debugging on the Quest to connect over Wi-Fi');
     }
-    const message = 'ADB reached the Quest over Wi-Fi, but the connection did not become ready. Check debugging and try again.';
-    // Only the remembered Quest may be waited for; authorization, multiple-device and configuration errors above still end the run.
-    throw temporary ? new HeadsetUnreachable(message) : new HeadsetError(message);
+    throw new HeadsetError('ADB reached the Quest over Wi-Fi, but the connection did not become ready. Check debugging and try again.');
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
@@ -237,12 +230,9 @@ export class HeadsetLink {
       const optional = await runtime?.(device.serial).catch(() => undefined);
       return { tools: true, quest, reason: null, problem: false, ...(optional ? { runtime: optional } : {}) };
     }
-    // A remembered Quest that adb lists as offline is asleep or out of reach, not waiting for debugging approval.
-    const blocked = quests.find(device => device.state !== 'device' && !(connection === 'wifi' && remembered && device.state === 'offline' && device.transport === 'wifi'));
+    const blocked = quests.find(device => device.state !== 'device');
     if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
-    // A remembered Wi-Fi Quest that does not answer may only be asleep: keep it selectable so Play can wait for it.
-    if (connection === 'wifi' && remembered) return { tools: true, quest: { name: 'Meta Quest', transport: 'wifi' }, reason: null, problem: false, waiting: true };
-    return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
+    return { tools: true, quest: null, reason: connection === 'wifi' ? (remembered ? wifiUnreachable() : WIFI_FIRST) : PLUG_IN, problem: false };
   }
 
   /** A warm hint may use only an already connected, unambiguous transport. Never enables ADB over Wi-Fi. */
@@ -276,10 +266,10 @@ export class HeadsetLink {
     };
     if (wifi) return finish(wifi);
     if (remembered && await headsetStep(timing, 'reconnect remembered Wi-Fi', () => this.tryWifi(remembered, 3_000)))
-      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(remembered, true)));
+      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(remembered)));
     const usb = ready.filter(device => device.transport === 'usb');
     if (usb.length > 1) throw new HeadsetError(HEADSET_MULTIPLE);
-    if (!usb.length) throw remembered ? new HeadsetUnreachable(wifiUnreachable()) : new HeadsetError(WIFI_FIRST);
+    if (!usb.length) throw new HeadsetError(remembered ? wifiUnreachable() : WIFI_FIRST);
     const serial = usb[0].serial;
     // Read wlan0 while USB is still available. tcpip restarts adbd and briefly removes the USB transport.
     const address = await headsetStep(timing, 'read wireless interface over USB', () => this.wifiAddress(serial));
@@ -365,7 +355,7 @@ export class HeadsetLink {
 
   /** Read-only. Anything that does not read cleanly is `unknown`, never a reason to wait. */
   async powerReading(serial: string): Promise<HeadsetPowerReading> {
-    const reply = await this.run(['-s', serial, 'shell', 'dumpsys', 'power'], { timeoutMs: 2_000 }).catch(() => null);
+    const reply = await this.run(['-s', serial, 'shell', 'dumpsys', 'power'], { timeoutMs: 1_200 }).catch(() => null);
     return reply && reply.code === 0 ? readHeadsetPower(reply.stdout) : { state: 'unknown', words: 'unreadable' };
   }
   async power(serial: string): Promise<HeadsetPower> { return (await this.powerReading(serial)).state; }

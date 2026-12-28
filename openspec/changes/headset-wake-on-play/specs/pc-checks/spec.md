@@ -23,7 +23,7 @@
 
 ### Requirement: The wake check reports only what the run log shows
 
-Check 13, `wake`, SHALL let the headset sleep, press Play over the cable and then over Wi-Fi without touching the headset, and measure whether an app survives the headset sleeping again after the proximity sensor is handed back. Wi-Fi SHALL be set up with the cable connected before it is unplugged. Each result line SHALL be qualified by the run log: an asleep reading before Play, the put-on, an awake reading, the hand-back, and whether Enter had to be pressed by hand. A run that ends SHALL NOT discard the survival result or prevent the Wi-Fi run, and the panel's run state SHALL be kept apart from the wearer's answer.
+Check 13, `wake`, SHALL let the headset sleep, press Play over the cable without touching the headset, and measure whether an app survives the headset sleeping again after the proximity sensor is handed back. Each result line SHALL be qualified by the run log: an asleep reading before Play, the put-on, an awake reading, the hand-back, and whether Enter had to be pressed by hand. A run that ends SHALL NOT discard the survival result, and the panel's run state SHALL be kept apart from the wearer's answer.
 
 #### Scenario: Headset read as awake before Play
 
@@ -33,4 +33,4 @@ Check 13, `wake`, SHALL let the headset sleep, press Play over the cable and the
 #### Scenario: Cable run ends early
 
 - **WHEN** the cable run ends before the headset slept again
-- **THEN** the result says survival was not measured and the Wi-Fi run still runs
+- **THEN** the result says survival was not measured

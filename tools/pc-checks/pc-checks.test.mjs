@@ -1368,15 +1368,13 @@ async function wakeCheck(t, { power = true, endCable = false } = {}) {
 }
 
 // The captain's ask on XR2-763 part g-wake-on-play: a check that lets the headset sleep, presses Play and reports whether it woke.
-test('the wake check lets the Quest sleep before each Play, over cable then Wi-Fi, and reports the app after it slept again', async t => {
+test('the wake check lets the Quest sleep before each Play, over the cable, and reports the app after it slept again', async t => {
   const { requests, log, copy } = await wakeCheck(t);
-  assert.deepEqual(requests, ['start cable', 'stop cable', 'start wifi', 'stop wifi', 'start wifi', 'stop wifi'], 'Wi-Fi is set up with the cable connected before the unplugged run');
+  assert.deepEqual(requests, ['start cable', 'stop cable']);
   assert.match(log, /Leave the headset asleep: Play wakes it/);
   assert.match(log, /After the headset slept again the panel shows the run running and still drawing/);
   assert.match(log, /Cable: Meta Quest 3, first power reading asleep\/sleep; read as asleep, then the put-on was acknowledged, then an awake reading followed; the app drew in XR Build Dev; no Enter prompt was seen while polling; the proximity sensor was handed back after the awake reading\./);
   assert.match(log, /Survival after hand-back: the second sleep is unconfirmed \(the check only waited 0 min\); the panel's run is running and reports a drawn frame \(its lease, not a wearer’s view\); no wearer answered\./);
-  assert.match(log, /Wi-Fi: Meta Quest 3, first power reading asleep\/sleep; read as asleep/);
-  assert.match(log, /wifi: \[Headset timing\] headset power asleep\/sleep/);
   assert.match(log, /cable: \[Headset timing\] headset asleep, put-on simulated/);
   assert.equal(fs.existsSync(copy), false, 'the disposable copy is removed');
 });
@@ -1387,8 +1385,7 @@ test('the wake check does not claim a wake when the headset was never read as as
   assert.doesNotMatch(log, /then an awake reading followed/);
 });
 
-test('a cable run that ends before the headset sleeps again keeps an explicit not-measured result and still runs Wi-Fi', async t => {
+test('a cable run that ends before the headset sleeps again keeps an explicit not-measured result', async t => {
   const { requests, log } = await wakeCheck(t, { endCable: true });
   assert.match(log, /Survival after hand-back: not measured: the run ended \(idle\) before the headset slept again\./);
-  assert.ok(requests.includes('start wifi'), 'Wi-Fi still runs');
 });
