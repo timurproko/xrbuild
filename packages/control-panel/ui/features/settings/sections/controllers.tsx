@@ -22,9 +22,11 @@ function Controllers({ model }: SectionProps) {
     const host = island.current;
     if (!host) return undefined;
     let undo: (() => void) | undefined, cancelled = false;
-    // The map is drawn with flushSync, which React refuses inside its own effect, so it is drawn right after the commit.
+    // The map is its own React root: drawn with flushSync and taken away by unmounting that root, then emptying its host.
+    // Inside this card's commit React refuses the first and puts the unmount off until the commit ends, by when the host is
+    // already empty, so the late unmount threw removeChild's NotFoundError. Both happen right after the commit instead.
     queueMicrotask(() => { if (!cancelled) undo = mountControllers(host, hand) ?? undefined; });
-    return () => { cancelled = true; undo?.(); };
+    return () => { cancelled = true; if (undo) queueMicrotask(undo); };
   }, [mountControllers, hand]);
   if (!tabbed) return <div ref={island} className="controller-settings" data-controller-group="" data-react-island=""></div>;
   return (
