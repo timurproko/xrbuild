@@ -3784,7 +3784,8 @@ ${target.identity.slug}`;
           headsetDev: warm?.dev,
           headsetAssetsPrepare: headset.inputs.controllers ? (current: () => boolean) => {
             const pending = (async () => {
-              const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-controller-run-'));
+              const root = path.join(this.headsetRuntimeRoot(), 'controller-run'); await fs.mkdir(root, { recursive: true });
+              const folder = await fs.mkdtemp(path.join(root, 'run-'));
               try {
                 await stageControllerModels(folder, { repo: this.repo });
                 if (!current() || this.previewProjection?.session !== session) throw new Error('The preview was stopped');
