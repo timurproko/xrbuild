@@ -95,18 +95,18 @@ test('an axis selector keeps the chosen axis when only its title changes',async(
  renamed.select(0,'hand');assert.equal(trackball.axis,'free','Full takes effect');
  }finally{await state.dispose();}
 });
-for(const glassCard of [undefined,false])test(`reveal and stepper with Glass card ${glassCard===false?'omitted':'shown by default'}`,async()=>{
+test('reveal and stepper, with no Glass card demo',async()=>{
  const state=await componentApp(root);try{
  const {UiKitScene}=await state.importEntry();
  const stepper={title:'Stepper',labels:['Pose','Mesh','Both'],labelSide:'none'};
- await state.act(()=>state.handle.update(React.createElement(UiKitScene,{reveal:true,glassCard,stepper})));
+ await state.act(()=>state.handle.update(React.createElement(UiKitScene,{reveal:true,stepper})));
  const controls=all(state),find=title=>controls.find(c=>c.title.text===title);
  const demo=controls.filter(c=>c.title.text==='Glass card');
- assert.equal(demo.length,glassCard===false?0:2,'scene contains both the button and card, or neither');
- assert.equal(controls.length,glassCard===false?12:16,'omitting the demo removes its two actions too');
+ assert.equal(demo.length,0,'the scene has no Glass card button or card');
+ assert.equal(controls.length,12,'the scene has twelve controls');
  const start=find('Dial').position.length();assert.ok(start>0.3,'the dial starts outside its place');
  let t=1000;state.tick(t);for(let i=0;i<30;i++)state.tick(t+=16);
- assert.equal(find('Dial').position.length(),start,'the demo keeps its stagger slot even when omitted');
+ assert.equal(find('Dial').position.length(),start,'the Dial waits for its stagger');
  for(let i=0;i<90;i++)state.tick(t+=16);
  for(const c of controls.filter(c=>c.title.text))assert.ok(c.position.length()<1e-9,`${c.title.text} settled`); // the Dialog's own Close button keeps its place in the sheet
  assert.deepEqual(find('Dial').getWorldPosition(state.app.camera.position.clone()).toArray(),[0.215,0.018,0]);

@@ -106,3 +106,30 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await until(`${camera}.closest('.ds-run-extension').hidden === false`);
   });
 });
+
+// Asked for: the empty Screenshots tab says just "No screenshots yet." and sits centered, as Debug's empty text does.
+test('Screenshots with none yet says No screenshots yet, centered in the tab', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel } = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button[data-id="projects/unsorted/sample"], #projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="screenshots"]')`);
+    await evaluate(`document.querySelector('[data-console-item="screenshots"]').click()`);
+    await until(`!!document.querySelector('#activity-screenshots .shots > .empty-note')`);
+    assert.equal(await evaluate(`document.querySelector('#activity-screenshots .shots > .empty-note').textContent`), 'No screenshots yet.');
+    const centered = `(() => {
+      const note = document.querySelector('#activity-screenshots .shots > .empty-note'), range = document.createRange();
+      range.selectNodeContents(note);
+      const text = range.getBoundingClientRect(), box = note.getBoundingClientRect();
+      return { x: Math.abs(text.left + text.width / 2 - (box.left + box.width / 2)), y: Math.abs(text.top + text.height / 2 - (box.top + box.height / 2)) };
+    })()`;
+    const offset = await evaluate(centered) as { x: number; y: number };
+    assert.ok(offset.x <= 2 && offset.y <= 2, `the empty text is centered (off by ${JSON.stringify(offset)})`);
+    if (process.env.XRB_EVIDENCE_DIR) {
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, 'screenshots-empty.png'), Buffer.from(data, 'base64'));
+    }
+  });
+});

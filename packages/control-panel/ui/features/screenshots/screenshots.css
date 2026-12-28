@@ -27,3 +27,6 @@ dialog.shot-viewer[open] { display: flex; }
 .shot-stage .shot-frame[data-layout="sbs"] img { width: 200%; }
 .shot-stage .shot-frame[data-layout="sbs"][data-eye="right"] img { margin-left: -100%; }
 .shot-tile, .shot-tile:hover, .shot-tile:active, .shot-tile:focus { align-self: start; background: none; box-shadow: none; }
+/* The empty note fills the tab and centers in it, as Debug's does. */
+.shots:has(> .empty-note:only-child) { display: flex; flex-direction: column; }
+.shots > .empty-note:only-child { flex: 1 1 auto; margin: 0; }

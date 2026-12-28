@@ -94,20 +94,27 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
     : <Notice data-headset-problem="" message={status.reason} />;
 }
 
+/**
+ * Under the Headset row when a Quest is connected: the optional development runtime. Installed here, it offers Remove; signed
+ * by another PC, its second line says why and Remove clears it so this PC can install its own; otherwise Install.
+ */
 function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
   const { status, runtimeInstalling } = useHeadset();
-  if (!status?.quest || !status.runtime || status.runtime.installed) return null;
+  if (!status?.quest || !status.runtime) return null;
+  const { installed, reason } = status.runtime;
+  if (installed || reason) return <Notice tone="info" data-headset-runtime-installed=""
+    message={installed ? 'XR Build Dev is installed on this Quest.' : <>XR Build Dev from another PC is installed on this Quest. <Text variant="help">{reason}</Text></>}
+    value={<Button size="sm" data-headset-runtime-remove="" onClick={actions.removeHeadsetRuntime}>Remove</Button>} />;
   return <HeadsetSetupNotice tone="info" message="Optional: install the development runtime to skip pressing Enter."
-    installing={runtimeInstalling} unavailable={!!status.runtime.reason} detail={status.runtime.reason}
-    onInstall={actions.installHeadsetRuntime} />;
+    installing={runtimeInstalling} onInstall={actions.installHeadsetRuntime} />;
 }
 
-function HeadsetSetupNotice({ message, installing, unavailable, detail, onInstall, tone = 'warn' }:
-  { message: string; installing: boolean; unavailable?: boolean; detail?: string; onInstall(): void; tone?: 'warn' | 'info' }) {
+function HeadsetSetupNotice({ message, installing, onInstall, tone = 'warn' }:
+  { message: string; installing: boolean; onInstall(): void; tone?: 'warn' | 'info' }) {
   return <Notice tone={tone} data-headset-problem={tone === 'warn' ? '' : undefined} data-headset-setup={tone === 'warn' ? '' : undefined}
-    data-headset-runtime-offer={tone === 'info' ? '' : undefined} message={detail ? <>{message} <Text variant="help">{detail}</Text></> : message}
+    data-headset-runtime-offer={tone === 'info' ? '' : undefined} message={message}
     value={<Button size="sm" data-headset-install={tone === 'warn' ? '' : undefined} data-headset-runtime-install={tone === 'info' ? '' : undefined}
-      aria-busy={installing || undefined} disabled={installing || unavailable} onClick={onInstall}>Install</Button>} />;
+      aria-busy={installing || undefined} disabled={installing} onClick={onInstall}>Install</Button>} />;
 }
 
 function PlatformField({ platform, actions, showHeadsetStatus }: { platform: PlatformModel; actions: WorkflowActions; showHeadsetStatus: boolean }) {

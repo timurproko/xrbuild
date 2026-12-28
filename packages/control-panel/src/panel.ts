@@ -324,7 +324,7 @@ const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const PLUGIN_SETUP_JOBS = new Set<Job['kind']>(['packager-setup', 'publisher-setup']);
 const QUEUED_UPDATE_RETRY_MS = 2_000;
-const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', ...PLUGIN_SETUP_JOBS]);
+const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', 'headset-runtime', ...PLUGIN_SETUP_JOBS]);
 const RESTART_SETUP_TIMEOUT_MS = 15 * 60_000;
 const READY: PreparationCheck = { ready: true };
 /** The entries only a resolved package can check: what the package itself needs on this machine. */
@@ -3929,7 +3929,7 @@ ${target.identity.slug}`;
     return this.withPluginServices(async () => {
       const runtime = this.headsetRuntime();
       if (!runtime) throw new HttpError(409, 'XR Build Dev is unavailable in this Headset plugin');
-      return jobSummary(this.startJob('tool-setup', null, 'Install XR Build Dev', async ctx => {
+      return jobSummary(this.startJob('headset-runtime', null, 'Install XR Build Dev', async ctx => {
         try {
           const link = await this.headsetAdb(), serial = await link.connect(connection, () => {});
           const state = await this.headsetRuntimeOn(link, serial, runtime);
@@ -3949,6 +3949,22 @@ ${target.identity.slug}`;
           throw error;
         } finally { this.headsetStatusRead = null; }
       }));
+    });
+  }
+
+  /** Removes the XR Build Dev copy on the connected Quest, whoever signed it, after the person asked for Remove. */
+  async headsetRuntimeRemove(connection: HeadsetConnection) {
+    if (this.runner.busy) throw new HttpError(409, 'Stop the current Run before removing XR Build Dev');
+    return this.withPluginServices(async () => {
+      const runtime = this.headsetRuntime();
+      if (!runtime) throw new HttpError(409, 'XR Build Dev is unavailable in this Headset plugin');
+      const link = await this.headsetAdb(), serial = await link.connect(connection, () => {});
+      const remote = await link.runtimePackage(serial);
+      if (!remote) throw new HttpError(409, 'XR Build Dev is not installed on the selected Quest');
+      await link.uninstallRuntime(serial, remote);
+      this.headsetRuntimeSigners.delete(serial);
+      this.headsetStatusRead = null;
+      return { removed: true };
     });
   }
 

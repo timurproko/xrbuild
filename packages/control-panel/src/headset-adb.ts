@@ -400,6 +400,13 @@ export class HeadsetLink {
     }
   }
 
+  /** Removes only the verified copy of XR Build Dev; its data goes with it, as Android uninstall does. */
+  async uninstallRuntime(serial: string, verifiedPath: string): Promise<void> {
+    if (await this.runtimePackage(serial) !== verifiedPath) throw new HeadsetError('The installed XR Build Dev changed; try again');
+    const reply = await this.run(['-s', serial, 'uninstall', HEADSET_RUNTIME_ID], { timeoutMs: 20_000 });
+    if (!/^Success\s*$/m.test(reply.stdout) || reply.code !== 0) throw new HeadsetError('Could not remove XR Build Dev from the selected Quest');
+  }
+
   async resetRuntime(serial: string, verifiedPath: string): Promise<void> {
     if (await this.runtimePackage(serial) !== verifiedPath) throw new HeadsetError('The installed XR Build Dev changed; try again');
     const result = await this.run(['-s', serial, 'shell', 'am', 'force-stop', HEADSET_RUNTIME_ID], { timeoutMs: 2_500 });
