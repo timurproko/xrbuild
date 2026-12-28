@@ -3,6 +3,7 @@
 // workspace (plugins/*, plugins/*/*) whose package.json names its module in
 // "xrBuild": { "packager": "./src/packager.ts" }. Without one the panel still builds and runs every
 // project and shows packaging as unavailable.
+import { installedCatalog } from './service-artifacts.ts';
 import { existsSync, readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -335,7 +336,7 @@ export async function discoverPackagers(repo: string, workspace: string): Promis
 }
 
 export async function discoverPackagersWithCatalog(repo: string, workspace: string, prepared?: PluginCatalog): Promise<PackagerDiscovery> {
-  const catalog = prepared ?? await resolvePluginCatalog(workspace, repo);
+  const catalog = prepared ?? await installedCatalog(workspace, repo);
   const found: FoundPackager[] = [], problems = [...catalog.problems];
   const packages = path.join(repo, 'packages');
   const coreDirs = existsSync(packages) ? readdirSync(packages, { withFileTypes: true }).filter(entry => entry.isDirectory() && !entry.isSymbolicLink() && entry.name !== 'node_modules').map(entry => path.join(packages, entry.name)) : [];

@@ -1,3 +1,4 @@
+import { installedCatalog } from './service-artifacts.ts';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type http from 'node:http';
@@ -166,7 +167,7 @@ export class ManagedTools {
   private async toolModule(tool: ManagedToolLink, prepared?: PluginCatalog): Promise<{ file: string; modified: number; size: number; context?: PluginServiceContext }> {
     let file: string, context: PluginServiceContext | undefined;
     if (tool.owner) {
-      const catalog = prepared ?? await resolvePluginCatalog(this.options.workspace, this.options.core);
+      const catalog = prepared ?? await installedCatalog(this.options.workspace, this.options.core);
       const plugin = catalog.selected.find(plugin => plugin.key === tool.owner!.key && plugin.sourceRoot === tool.owner!.root);
       if (!plugin) throw new Error('Managed tool plugin is no longer selected');
       const resolved = await resolvePluginModule(plugin, plugin.sourceRoot, tool.owner.module, this.options.workspace, this.options.core, catalog);

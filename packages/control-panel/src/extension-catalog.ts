@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { coreNativeDepsDir } from '@xr-build/fetch-deps/native-deps';
-import { pluginMeta, readPluginPrefs, type PluginMeta, type PluginPrefs } from './plugin-manager.ts';
+import { pluginFolders, pluginMeta, readPluginPrefs, type PluginMeta, type PluginPrefs } from './plugin-manager.ts';
 import { projectManifest, manifestFile, discoverAll, type Project } from './projects.ts';
 import { nativeArtifacts, type NativeArtifacts } from './plugin-artifacts.ts';
 import { effectiveEmbeddedProject } from './embedded-project-state.ts';
@@ -31,6 +31,8 @@ export interface PluginCatalog {
   selected: ResolvedPlugin[];
   problems: string[];
   prefs: PluginPrefs;
+  /** Lowercase ids whose source could not be read: another origin never stands in for them. */
+  invalid?: string[];
 }
 export interface CatalogProject {
   key: string;
@@ -135,6 +137,11 @@ export async function resolvePluginCatalog(workspace: string, core?: string, inc
       }
     } catch (error) { problems.push(`${origin}: ${(error as Error).message}`); }
   }
+  return { plugins, selected: selectPlugins(plugins, invalid, prefs, includeDisabled, origins, problems), problems, prefs, invalid: [...invalid] };
+}
+
+/** Picks one origin per plugin id: the user's choice, else the only one; conflicts and invalid sources are problems, never guesses. */
+function selectPlugins(plugins: ResolvedPlugin[], invalid: Set<string>, prefs: PluginPrefs, includeDisabled: boolean, origins: ReadonlyArray<ExtensionOrigin> | undefined, problems: string[]): ResolvedPlugin[] {
   const selected: ResolvedPlugin[] = [];
   const groups = new Map<string, ResolvedPlugin[]>();
   for (const plugin of plugins) {
@@ -154,7 +161,7 @@ export async function resolvePluginCatalog(workspace: string, core?: string, inc
     const plugin = choices[0];
     if (includeDisabled || pluginEnabled(plugin, prefs)) selected.push(plugin);
   }
-  return { plugins, selected, problems, prefs };
+  return selected;
 }
 
 export function pluginOwnsPath(plugin: ResolvedPlugin, file: string): boolean {
@@ -194,18 +201,27 @@ export function pluginDeclarationDir(plugin: ResolvedPlugin, dir: string): strin
  * together with the code loaded from it, and a bundled plugin the copy lacks is left out until a new copy has it. Native
  * source identity and the user's preferences stay live, and plugins of the user's workspace are unchanged.
  */
-export async function catalogFromGeneration(catalog: PluginCatalog, runtimeRoot: string): Promise<PluginCatalog> {
-  const problems = catalog.problems.filter(problem => !problem.startsWith('bundled:')), map = new Map<ResolvedPlugin, ResolvedPlugin | null>();
-  for (const plugin of catalog.plugins) {
-    if (plugin.origin !== 'bundled') { map.set(plugin, plugin); continue; }
-    const declarationRoot = path.join(runtimeRoot, 'plugins', plugin.id);
+export async function catalogFromGeneration(catalog: PluginCatalog, runtimeRoot: string, core: string, workspace: string, includeDisabled = true): Promise<PluginCatalog> {
+  const problems = catalog.problems.filter(problem => !problem.startsWith('bundled:')), live = new Map(catalog.plugins.filter(plugin => plugin.origin === 'bundled').map(plugin => [plugin.id, plugin]));
+  const bundledRoot = live.values().next().value?.workspaceRoot ?? path.join(core, 'embedded'), plugins: ResolvedPlugin[] = [];
+  // Bundled entries are enumerated from the copy itself, so a plugin removed or renamed in the sources is still listed from it.
+  for (const id of pluginFolders(runtimeRoot)) {
+    const declarationRoot = path.join(runtimeRoot, 'plugins', id);
     try {
-      if (!await fs.lstat(path.join(declarationRoot, 'xrb-plugin.json')).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; })) { map.set(plugin, null); continue; }
-      map.set(plugin, { ...plugin, meta: await pluginMeta(runtimeRoot, plugin.id), declarationRoot });
-    } catch (error) { map.set(plugin, null); problems.push(`${plugin.key}: ${(error as Error).message}`); }
+      const meta = await pluginMeta(runtimeRoot, id), known = live.get(id);
+      if (known) { plugins.push({ ...known, meta, declarationRoot }); continue; }
+      const sourceRoot = path.join(bundledRoot, 'plugins', id);
+      const artifacts = await nativeArtifacts(core, workspace, sourceRoot, 'bundled', { handMesh: !!meta.handMesh });
+      plugins.push({ ...artifacts, id, key: `bundled:${id}`, origin: 'bundled', workspaceRoot: bundledRoot, sourceRoot, installRoot: bundledRoot, dependencyRoot: coreNativeDepsDir(core),
+        configDir: path.resolve(workspace, 'config', 'plugins', id), readOnly: true, legacyPreferences: false, meta, declarationRoot });
+    } catch (error) { problems.push(`bundled:${id}: ${(error as Error).message}`); }
   }
-  const mapped = (list: ResolvedPlugin[]) => list.flatMap(plugin => { const next = map.get(plugin); return next ? [next] : []; });
-  return { ...catalog, plugins: mapped(catalog.plugins), selected: mapped(catalog.selected), problems };
+  const others = catalog.plugins.filter(plugin => plugin.origin !== 'bundled'), all = [...plugins, ...others];
+  const invalid = new Set(catalog.invalid ?? []);
+  for (const id of live.keys()) invalid.delete(id.toLowerCase());
+  const selected = selectPlugins(all, invalid, catalog.prefs, includeDisabled, undefined, problems);
+  for (const plugin of all) plugin.legacyPreferences = all.filter(item => item.id.toLowerCase() === plugin.id.toLowerCase()).length === 1 && !invalid.has(plugin.id.toLowerCase());
+  return { ...catalog, plugins: all, selected, problems, invalid: [...invalid] };
 }
 
 /** A scoped lookup still reads every live/archived, accepted/rejected claim to this exact folder name. */

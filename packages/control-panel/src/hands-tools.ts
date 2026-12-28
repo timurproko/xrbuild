@@ -1,3 +1,4 @@
+import { installedCatalog } from './service-artifacts.ts';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -17,7 +18,7 @@ export class HandsTools {
   constructor(core: string, workspace: string) { this.core = core; this.workspace = workspace; }
   private async get(): Promise<Instance> {
     if (this.closed) throw new Error('Recording tools are closed.');
-    const catalog = await resolvePluginCatalog(this.workspace, this.core);
+    const catalog = await installedCatalog(this.workspace, this.core);
     if (catalog.problems.length) throw new Error(catalog.problems.join('; '));
     const owners = catalog.selected.filter(plugin => plugin.meta.exports?.['hands-recordings']);
     if (owners.length !== 1) throw new Error(owners.length ? 'Recording tool owners conflict.' : 'Recording tools are not installed.');

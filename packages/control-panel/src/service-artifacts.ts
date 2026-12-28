@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
-import { containedPath, withinRoot, type ResolvedPlugin } from './extension-catalog.ts';
+import { catalogFromGeneration, containedPath, resolvePluginCatalog, withinRoot, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
 import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
 import { JobIssue, throwIfJobCancelled, type JobContext } from './jobs.ts';
@@ -167,7 +167,8 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   ]);
   if (output.status === 'rejected') throw output.reason;
   if (output.value !== saved.output) throw unsafe();
-  if (inputs.status === 'rejected') throw inputs.reason;
+  // Sources that cannot be fingerprinted (a plugin renamed or removed so the lockfile no longer matches) are out of date, not a fault of the copy: it stays usable and Rebuild reports the real problem.
+  if (inputs.status === 'rejected') return { root: runtime, installed: true, needsBuild: true, usable: runtime };
   return { root: runtime, installed: true, needsBuild: saved.inputs !== inputs.value, usable: runtime };
 }
 /**
@@ -192,11 +193,23 @@ export async function rebuildServiceInputs(core: string, workspace: string, ctx:
 }
 export async function serviceModuleFile(plugin: ResolvedPlugin, sourceFile: string, workspace: string, core?: string) {
   if (plugin.origin !== 'bundled' || !core) return { file: sourceFile, runtimeRoot: null };
-  const runtime = await embeddedServiceRuntime(core, workspace, undefined, { stale: 'allow' });
+  // A plugin read from a built copy loads its code from that same copy; the receipt is not read again, so a newer one cannot pair new code with these declarations.
+  const runtime = plugin.declarationRoot ? { root: path.dirname(path.dirname(plugin.declarationRoot)) } : await embeddedServiceRuntime(core, workspace, undefined, { stale: 'allow' });
   if (!runtime.root) return { file: sourceFile, runtimeRoot: null };
   // Loaded modules stay in use for this process's life: its lease lapses when the process ends.
   const generation = path.dirname(runtime.root);
   await holdOutputLease(path.dirname(generation), path.basename(generation), 'service-runtime');
   const relative = path.relative(canonicalFuturePath(path.join(core, 'embedded')), sourceFile).split(path.sep).join('/');
   return { file: await containedPath(runtime.root, relative), runtimeRoot: runtime.root };
+}
+
+/**
+ * The plugin catalog for loading services without a discovery snapshot: bundled plugins from the one built copy that may be
+ * used now, even while components are out of date, with the user's preferences live. Without such a copy it is the live one.
+ */
+export async function installedCatalog(workspace: string, core: string | undefined, includeDisabled = false): Promise<PluginCatalog> {
+  const live = await resolvePluginCatalog(workspace, core, includeDisabled);
+  if (!core) return live;
+  const used = await embeddedServiceRuntime(core, workspace, undefined, { stale: 'allow' }).catch(() => null);
+  return used?.root ? catalogFromGeneration(live, used.root, core, workspace, includeDisabled) : live;
 }

@@ -1,3 +1,4 @@
+import { installedCatalog } from './service-artifacts.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -273,7 +274,7 @@ export async function discoverPublishers(workspace: string, core?: string): Prom
 }
 
 export async function discoverPublishersWithCatalog(workspace: string, core: string | undefined, prepared?: PluginCatalog): Promise<PublisherDiscovery> {
-  const catalog = prepared ?? await resolvePluginCatalog(workspace, core);
+  const catalog = prepared ?? await installedCatalog(workspace, core);
   const found: PublisherDiscovery['found'] = [], problems = [...catalog.problems], prefs = catalog.prefs;
   const candidates = (await Promise.all(catalog.selected.map(async plugin => (await pluginPackageDirs(plugin)).map(dir => ({ plugin, dir }))))).flat();
   const conflicts = new Set<string>();

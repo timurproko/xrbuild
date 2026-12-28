@@ -574,7 +574,7 @@ export class Panel {
    * While a new generation replaces the loaded one in place, the lists, names, platforms, settings and status read the
    * previous generation's descriptions until every new service has loaded, then switch in one step. Actions never read this.
    */
-  private swapView: { packagers: PackagerDiscovery; publishers: PublisherDiscovery } | null = null;
+  private swapView: { packagers: PackagerDiscovery; publishers: PublisherDiscovery; runtime: string | null } | null = null;
   private get shownPackagers(): PackagerDiscovery { return this.swapView?.packagers ?? this.packagerState; }
   private get shownPublishers(): PublisherDiscovery { return this.swapView?.publishers ?? this.publisherState; }
   /** publisher plugins found in the workspace (loadPublishers) */
@@ -724,7 +724,7 @@ export class Panel {
         if (result?.restartRequired) this.queueUpdateActivation(job.id, result);
         else void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
         // Every route of a Rebuild, explicit or by the keeper, owes the idle restart for newer panel server code.
-        if (job.kind === 'host-rebuild' && !result?.restartRequired && this.panelCodeOutdated()) { this.restartOwed = true; void this.startOwedRestart(); }
+        if (job.kind === 'host-rebuild' && !result?.restartRequired) void this.oweRestartWhenReady();
       } else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
       this.startQueuedUpdate();
       this.scheduleBackgroundCheck();
@@ -1220,11 +1220,11 @@ export class Panel {
   private async rebuildThenRestart(): Promise<void> {
     if (this.recovering) return;
     this.recovering = true;
-    const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }).catch(() => null).finally(() => { this.recovering = false; });
-    // A refusal (something else is running, an Update is pending) keeps the recovery owed until the keeper finds the panel idle.
-    if (outcome?.state === 'refused' || outcome === null) return;
+    const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }, { ignoreActivation: true }).catch(() => null).finally(() => { this.recovering = false; });
+    // A refusal (real activity is running) keeps the recovery owed until the panel is idle; a waiting Update handoff does not count as activity here.
+    if (outcome?.state === 'refused' || outcome === null) { this.scheduleOwedRetry(); return; }
     this.recoveryOwed = false;
-    if (outcome.state === 'done' && !this.disposing) { this.restartOwed = true; await this.startOwedRestart(); }
+    if (outcome.state === 'done' && !this.disposing) { this.restartOwed = true; this.restartIgnoresActivation = true; await this.startOwedRestart(); }
   }
 
   private async withPluginMutation<T>(work: (check: () => void) => Promise<T>): Promise<T> {
@@ -1240,9 +1240,10 @@ export class Panel {
   /** The built copy whose plugins are listed while components are out of date; null when the live sources are what is listed. */
   private servicesRuntime: string | null = null;
   /** The plugin catalog as the Plugins page and Settings show it: bundled plugins as the listed copy knows them, preferences live. */
-  private async listedCatalog(includeDisabled = true): Promise<PluginCatalog> {
-    const live = await resolvePluginCatalog(this.workspace, this.repo, includeDisabled);
-    return this.servicesRuntime ? catalogFromGeneration(live, this.servicesRuntime) : live;
+  private async listedCatalog(includeDisabled = true, resolved?: PluginCatalog): Promise<PluginCatalog> {
+    const live = resolved ?? await resolvePluginCatalog(this.workspace, this.repo, includeDisabled);
+    const runtime = this.swapView ? this.swapView.runtime : this.servicesRuntime;
+    return runtime ? catalogFromGeneration(live, runtime, this.repo, this.workspace, includeDisabled) : live;
   }
 
   private async catalogFingerprint(catalog: PluginCatalog): Promise<string> {
@@ -1493,7 +1494,7 @@ export class Panel {
     this.reloadingServices = true;
     // Offered from the start so no read sees services absent while the swap is still being worked out; a refresh that turns
     // out not to be a swap withdraws it before the lists are emptied.
-    this.swapView = !expected && !prepared && (this.packagerState.found.length || this.publisherState.found.length) ? { packagers: this.packagerState, publishers: this.publisherState } : null;
+    this.swapView = !expected && !prepared && (this.packagerState.found.length || this.publisherState.found.length) ? { packagers: this.packagerState, publishers: this.publisherState, runtime: this.servicesRuntime } : null;
     try { await this.replacePluginServices(expected, prepared); } finally { this.reloadingServices = false; this.swapView = null; }
   }
 
@@ -1551,6 +1552,8 @@ export class Panel {
       if (lost.length) {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
+        // The degraded view is this generation's: the next scan finds nothing new and keeps it, never retrying as a plain refresh that would empty the lists.
+        this.servicesRevision = after.revision; this.servicesRuntime = after.runtime ?? null; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null;
         throw this.swapFallback(`${[...new Set(lost.map(entry => `${entry.kind} ${entry.name}`))].sort().join(', ')} did not load from the new generation${problems.length ? `: ${problems.join('; ')}` : ''}`, true);
       }
     }
@@ -1559,7 +1562,7 @@ export class Panel {
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
     await this.extensions.refresh(prepared?.catalog);
     // Statuses read through the previous generation are dropped only now, at the same boundary as the list.
-    this.publicationStatuses.clear(); this.headsetStatusRead = null;
+    this.publicationStatuses.clear(); this.headsetStatusRead = null; this.headsetStatusByConnection.clear();
     this.servicesCheckedMs = Date.now();
   }
   /** Owners of the services the last refresh replaced with a new generation's; empty when it replaced none. */
@@ -2429,14 +2432,15 @@ export class Panel {
   }
   private backgroundAppArea(dir: string): string { return `app:${path.relative(this.workspace, dir).split(path.sep).join('/')}`; }
 
-  private async backgroundIdle(): Promise<boolean> {
-    return !this.backgroundBusy() && !await this.desktopSetup.isBusy();
+  private async backgroundIdle(options: { ignoreActivation?: boolean } = {}): Promise<boolean> {
+    return !this.backgroundBusy(options) && !await this.desktopSetup.isBusy();
   }
 
   /** Every idle condition that reads without waiting, so a job is admitted in the same turn it was last read. */
-  private backgroundBusy(): boolean {
+  /** `ignoreActivation`: the restart a waiting Update handoff stands for is the one being prepared, so it does not hold itself back. */
+  private backgroundBusy(options: { ignoreActivation?: boolean } = {}): boolean {
     if (this.personRequests > 0) return true;
-    if (this.disposing || this.quitPending || this.restartPending || this.restartPreparing || this.pendingUpdateActivation) return true;
+    if (this.disposing || this.quitPending || this.restartPending || this.restartPreparing || (this.pendingUpdateActivation && !options.ignoreActivation)) return true;
     if (this.appHoldsHost() || this.handSessions.busy || this.handSessions.preparing || this.captureOwner || this.savingHands) return true;
     if (this.jobs.active().some(job => !job.background) || this.updateQueued) return true;
     return !!(this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.settingsWrites.size || this.extensions.busy
@@ -2482,10 +2486,10 @@ export class Panel {
     }
   }
 
-  private async rebuildInBackground(piece: Piece): Promise<PieceOutcome> {
+  private async rebuildInBackground(piece: Piece, options: { ignoreActivation?: boolean } = {}): Promise<PieceOutcome> {
     let job: Job;
     // The staleness check took seconds: a person may have started something since idle was read.
-    if (this.backgroundBusy()) return { state: 'refused' };
+    if (this.backgroundBusy(options)) return { state: 'refused' };
     try {
       const background = { background: true };
       if (piece.project) {
@@ -2515,12 +2519,38 @@ export class Panel {
   private panelCodeOutdated(): boolean {
     return panelFreshness(panelSourceRoots(this.repo, this.workspace, []), this.startedMs).outdated;
   }
+  /** Set for the restart that completes a missing-copy recovery: a waiting Update handoff is what it satisfies. */
+  private restartIgnoresActivation = false;
+  private owedRetry: NodeJS.Timeout | null = null;
+  /** An owed restart or recovery that found the panel busy is tried again by itself, also when the background keeper is off. */
+  private scheduleOwedRetry(): void {
+    if (this.owedRetry || this.disposing) return;
+    this.owedRetry = setTimeout(() => {
+      this.owedRetry = null;
+      if (this.recoveryOwed) void this.rebuildThenRestart();
+      if (this.restartOwed) void this.startOwedRestart();
+    }, 15_000);
+    this.owedRetry.unref();
+  }
+  /** A finished Rebuild that left newer panel code owes the restart only once the components are ready too. */
+  private async oweRestartWhenReady(): Promise<void> {
+    if (!this.panelCodeOutdated()) return;
+    const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
+    if (!state || state.needsBuild) return;
+    this.restartOwed = true;
+    await this.startOwedRestart();
+  }
   private async startOwedRestart(): Promise<void> {
-    if (!this.restartOwed || !await this.backgroundIdle()) return;
+    const options = { ignoreActivation: this.restartIgnoresActivation };
+    if (!this.restartOwed) return;
+    if (!await this.backgroundIdle(options)) { this.scheduleOwedRetry(); return; }
     this.restartOwed = false;
     await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).then(() => fs.writeFile(this.backgroundMarkerFile(), String(Date.now()))).catch(() => {});
     // A person may have started something while the marker was written: the restart is owed again, never forced on them.
-    if (!await this.backgroundIdle()) { this.restartOwed = true; return; }
+    // Desktop setup is awaited first so the synchronous activity read is the last one before the restart begins.
+    const desktopBusy = await this.desktopSetup.isBusy();
+    if (desktopBusy || this.backgroundBusy(options)) { this.restartOwed = true; this.scheduleOwedRetry(); return; }
+    this.restartIgnoresActivation = false;
     this.activity.append({ source: 'panel', text: 'Background rebuild: the panel restarts to load the changed code.' });
     this.beginRestart();
   }
@@ -2530,8 +2560,8 @@ export class Panel {
       enabled: () => this.backgroundRebuildState().enabled,
       // The busy retry reaches an owed restart too: a piece the memo settled would otherwise never come back for it.
       idle: async () => {
+        if (this.recoveryOwed && await this.backgroundIdle({ ignoreActivation: true })) { void this.rebuildThenRestart(); return false; }
         if (!await this.backgroundIdle()) return false;
-        if (this.recoveryOwed) { void this.rebuildThenRestart(); return false; }
         if (!this.restartOwed) return true;
         await this.startOwedRestart();
         return false;
@@ -2619,7 +2649,7 @@ export class Panel {
 
   /** All workspace plugins, including disabled and packager-only plugins. */
   async managedPlugins() {
-    const live = await resolvePluginCatalog(this.workspace, this.repo, true), catalog = this.servicesRuntime ? await catalogFromGeneration(live, this.servicesRuntime) : live, prefs = catalog.prefs;
+    const live = await resolvePluginCatalog(this.workspace, this.repo, true), catalog = await this.listedCatalog(true, live), prefs = catalog.prefs;
     const providers = await this.nativeProviders(this.repo, this.workspace, false);
     const presentation = await this.nativeProviders(this.repo, this.workspace, true);
     const freshness = (await resolvedHostFreshness(this.repo, this.workspace)).plugins;
@@ -3952,11 +3982,15 @@ ${target.identity.slug}`;
     const exe = await pinnedAdb(this.workspace);
     return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });
   };
+  private headsetStatusByConnection = new Map<string, Promise<HeadsetStatus>>();
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
     const services = this.pluginServicesAvailability(), availability = JSON.stringify(services), read = this.headsetStatusRead;
     if (read && read.connection === connection && (this.swapView || read.availability === availability && Date.now() - read.at < 1_000)) return read.status;
+    const key = JSON.stringify(connection);
+    // During a swap the previous generation's last status of this connection stands; none cached means adb alone is asked, never a retiring service's callback.
+    if (this.swapView) return this.headsetStatusByConnection.get(key) ?? this.headsetAdb().then(link => link.status(connection));
     const runtime = this.headsetRuntime();
     const status = this.headsetAdb().then(link => link.status(connection, runtime ? async serial => {
       const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);
@@ -3973,6 +4007,7 @@ ${target.identity.slug}`;
       return { ...found, reason: HEADSET_ANDROID_TOOLS, setup };
     });
     this.headsetStatusRead = { connection, availability, at: Date.now(), status };
+    this.headsetStatusByConnection.set(key, status);
     return status;
   }
 

@@ -1,3 +1,4 @@
+import { installedCatalog } from './service-artifacts.ts';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -28,7 +29,7 @@ export class CalibrationTools {
   }
   private async resolve(): Promise<Instance> {
     if (this.closed) throw new Error('Calibration is closed.');
-    const catalog = await resolvePluginCatalog(this.workspace, this.core);
+    const catalog = await installedCatalog(this.workspace, this.core);
     if (catalog.problems.length) throw new Error(catalog.problems.join('; '));
     const owners = catalog.selected.filter(plugin => plugin.meta.exports?.['camera-calibration']);
     if (owners.length !== 1) throw Object.assign(new Error(owners.length ? 'Calibration plugin owners conflict; select one in Plugins.' : 'Calibration plugin is not installed or is disabled; enable it in Plugins.'), { code: 'plugin-unavailable', recovery: 'plugins' });

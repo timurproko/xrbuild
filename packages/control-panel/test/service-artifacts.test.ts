@@ -270,6 +270,10 @@ test('changed sources keep the last good copy listed and loaded while Build, Pub
   await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { title: 'Renamed in sources', type: 'publisher', version: '2.0.0' });
   assert.equal((await pluginDiscoverySnapshot(f.core, f.user)).revision, snapshot.revision, 'edited declarations move no listing revision');
   assert.deepEqual(await listed(f), { labels: [GOOD], problems: [], loadedFrom: [first.runtime] }, 'the renamed module is not looked for until its copy exists');
+  // A bundled plugin renamed in the sources is still listed under its old name from the copy.
+  await fs.rename(path.join(f.embedded, 'plugins/publisher'), path.join(f.embedded, 'plugins/publisher-renamed'));
+  assert.deepEqual(await listed(f), { labels: [GOOD], problems: [], loadedFrom: [first.runtime] }, 'the copy still has the plugin the sources renamed');
+  await fs.rename(path.join(f.embedded, 'plugins/publisher-renamed'), path.join(f.embedded, 'plugins/publisher'));
   // A plugin added to the sources after the copy was built is not in the copy: it must not fail the others.
   await f.write('core/embedded/plugins/added/xrb-plugin.json', { title: 'Added', type: 'publisher', version: '1.0.0' });
   const withAdded = await pluginDiscoverySnapshot(f.core, f.user);
@@ -300,7 +304,7 @@ test('a rebuild that is running, failed or cancelled leaves the last good copy l
   assert.deepEqual(await listed(f), expected);
   delete failed.lastGood; await fs.writeFile(path.join(state, SERVICE_RECEIPT), JSON.stringify(failed));
   assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable, null, 'a failed receipt without the pointer trusts no generation, not even a complete marker');
-  await fs.writeFile(path.join(state, SERVICE_RECEIPT), JSON.stringify({ ...failed, lastGood: { runtime: path.relative(f.user, first.runtime).split(path.sep).join('/'), output: failed.inputs }, core: path.join(f.user, 'elsewhere') }));
+  await fs.writeFile(path.join(state, SERVICE_RECEIPT), JSON.stringify({ ...failed, lastGood: { runtime: path.relative(f.user, first.runtime).split(path.sep).join('/'), output: await installedFingerprint(first.runtime) }, core: path.join(f.user, 'elsewhere') }));
   await assert.rejects(embeddedServiceReadiness(f.core, f.user), /belongs to another source/, 'a receipt of another source is not followed');
   const held = path.join(state, SERVICE_LOCK);
   await fs.writeFile(held, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
@@ -349,33 +353,34 @@ test('a panel keeps listing its plugins through every out-of-date state and swap
     await assert.rejects((server.panel as any).withPluginServices(async () => 'ran'), (error: any) => error.status === 409 && error.details?.needsRebuild === true && /choose Rebuild/.test(error.message), 'Publish and the other plugin actions still refuse outdated components');
     assert.equal(await (server.panel as any).preparationNeeded({ action: 'browser' }), true, 'Run still waits for a rebuild');
     assert.equal(await (server.panel as any).preparationNeeded({ action: 'package' }), true, 'Build and Publish still wait for a rebuild');
+    server.panel.discoveryMaxAgeMs = 1e9;
+    // Read in process: HTTP reads wait for a discovery that is running, so they cannot be answered while the swap is held.
+    const versionShown = async () => (await server.panel.managedPlugins()).find(item => item.key === 'bundled:publisher')?.version;
+    assert.equal(await versionShown(), '1.0.0');
+    await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { title: 'Publisher', type: 'publisher', version: '2.0.0' });
+    assert.equal(await versionShown(), '1.0.0', 'an edit of the sources is not shown before its copy is complete');
+    // The swap is held at the last step before it commits, so every read below is answered in the middle of it. Pending components
+    // are scanned every second, so the panel starts the swap by itself once the new copy is complete.
+    let release!: () => void, reached = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const extensions = (server.panel as any).extensions, refresh = extensions.refresh.bind(extensions);
+    extensions.refresh = async (...args: unknown[]) => { reached = true; await gate; return refresh(...args); };
     const second = await setupEmbeddedServices(f.core, f.user, f.ctx);
-    const samples: Array<{ labels: string[]; absent: boolean; problem: string | null; reloading: boolean }> = [];
-    const http: Array<{ absent: boolean; problem: string | null }> = [], generations = new Set<string>();
-    let done = false;
-    const swap = server.panel.synchronizePluginServices(true).finally(() => { done = true; });
-    // Cheap in-process reads and HTTP reads run side by side so both are answered while the swap is under way.
-    const readsOverHttp = (async () => {
-      while (!done) {
-        const page = await fetch(server.url + 'api/plugins').then(response => response.json()) as { servicesAbsent: boolean };
-        const manageNow = await fetch(server.url + 'api/plugins/manage').then(response => response.json()) as { plugins: Array<{ key: string; problem: string | null }> };
-        const found = manageNow.plugins.find(item => item.key === 'bundled:publisher');
-        http.push({ absent: page.servicesAbsent, problem: found ? found.problem : 'missing' });
-      }
-    })();
-    while (!done) {
-      const publication = await server.panel.publicationOf(null, true);
-      generations.add(String((server.panel as any).shownPublishers.found[0]?.loaded?.runtimeRoot));
-      samples.push({ labels: publication.publishers.map(item => item.label ?? ''), absent: server.panel.pluginServicesAbsent(), problem: server.panel.pluginServiceStatus().problem, reloading: (server.panel as any).reloadingServices });
-      await new Promise(resolve => setImmediate(resolve));
-    }
-    await readsOverHttp;
-    await swap;
-    assert.ok(samples.some(sample => sample.reloading), 'a read was answered while the swap was running');
-    for (const sample of http) assert.deepEqual(sample, { absent: false, problem: null }, 'the Plugins and Settings reads never saw the plugin absent during the swap');
-    assert.deepEqual([...generations].sort(), [first.runtime, second.runtime].sort(), 'reads were sampled on the old generation and then the new one, with no empty moment between');
-    for (const sample of samples) assert.deepEqual({ labels: sample.labels, absent: sample.absent, problem: sample.problem }, { labels: [GOOD], absent: false, problem: null });
-    assert.deepEqual(server.panel.publishers.found.map(item => item.loaded?.runtimeRoot), [second.runtime]);
+    const scanning = server.panel.synchronizePluginServices(true).catch(() => {});
+    for (let waited = 0; !reached && waited < 200; waited++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(reached, true, 'the panel swapped to the finished copy by itself');
+    assert.equal(server.panel.publishers.found[0]?.loaded?.runtimeRoot, second.runtime, 'the new copy is loaded');
+    assert.equal(await versionShown(), '1.0.0', 'the Plugins page still shows the previous copy');
+    assert.equal(server.panel.pluginServicesAbsent(), false);
+    assert.deepEqual((await server.panel.publicationOf(null, true)).publishers.map(item => item.label), [GOOD]);
+    assert.equal((server.panel as any).shownPublishers.found[0]?.loaded?.runtimeRoot, first.runtime, 'reads come from the previous copy until the commit');
+    release();
+    await scanning;
+    for (let waited = 0; await versionShown() !== '2.0.0' && waited < 200; waited++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(await versionShown(), '2.0.0', 'the new copy shows in one step');
+    assert.equal((server.panel as any).shownPublishers.found[0]?.loaded?.runtimeRoot, second.runtime);
+    assert.equal((await fetch(server.url + 'api/plugins').then(response => response.json()) as { servicesAbsent: boolean }).servicesAbsent, false);
+    assert.deepEqual(state(), { labels: [GOOD], absent: false, problem: null });
     assert.notEqual(first.runtime, second.runtime);
   } finally { await server.close(); }
 });

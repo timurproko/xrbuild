@@ -54,8 +54,13 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
       hash.update(`unavailable:${problem}`);
     }
   }
-  // Metadata and declarations of the bundled plugins are read from the copy being used, so they never run ahead of its code.
-  if (outdated && runtime) catalog = await catalogFromGeneration(catalog, runtime);
+  // Sources that no longer declare a service must not hide the copy that still has it: look for an out-of-date copy anyway.
+  if (!needsRuntime && catalog.plugins.some(plugin => plugin.origin === 'bundled')) {
+    const peek = await embeddedServiceRuntime(core, workspace, readiness, { stale: 'allow' }).catch(() => null);
+    if (peek?.outdated && peek.root) { runtime = peek.root; outdated = true; hash.update(runtime); }
+  }
+  // Bundled plugins are listed and loaded from the one copy found above: metadata, declarations and code never come from different builds.
+  if (runtime) catalog = await catalogFromGeneration(catalog, runtime, core, workspace);
   hash.update(await pluginPrefsRevision(workspace)); hash.update(JSON.stringify(catalog.problems));
   for (const plugin of catalog.plugins) {
     hash.update(JSON.stringify([plugin.key, plugin.sourceRoot, plugin.meta]));
