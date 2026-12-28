@@ -362,7 +362,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed for the shared data folder: log.cpp chooses a packaged app's data directory from app.json's dataFolder (read first by
 // host_config.cpp, checked as one plain folder name) and moves the app's earlier folder in whole, never merging or deleting;
 // APP_HOST_LOG_DIR only relocates host.log and cef.log. The prerequisite runtime, its stores and verification are unchanged. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'ac26306e9af00c6da7cc750a7a59a0cf3ffcd2a38d291117b4ce77fa41708c1b';
+export const REVIEWED_PREREQUISITE_PRODUCER = 'e8885a41fbbcfbe1444b40974152dbe83d6577bbb2dcac4e874a06792d23fc23';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
