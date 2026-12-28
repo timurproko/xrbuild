@@ -4,7 +4,10 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { Readable, Writable } from 'node:stream';
+import { CdpPipe } from './cdp-pipe.ts';
 import { PANEL_DIR } from './env.ts';
+import { openFirefoxSession } from './firefox-bidi.ts';
 import type { Monitor } from './monitors.ts';
 import { identifiedMonitors, monitorUnavailable, type MonitorPlacement } from './run-local-bindings.ts';
 
@@ -21,6 +24,11 @@ export interface PreviewLaunch {
   start?: typeof spawn;
 }
 const WINDOW_DEADLINE_MS = 15_000;
+
+/** How Screenshots reads each started preview's page as a PNG, set as its browser starts. */
+const pageCaptures = new WeakMap<ChildProcess, () => Promise<Buffer>>();
+export const previewPageCapture = (child: ChildProcess): (() => Promise<Buffer>) | undefined => pageCaptures.get(child);
+
 export function previewWindowPlace(pid: number, execute: typeof execFile = execFile): Promise<PreviewWindowPlace> {
   return new Promise(resolve => {
     execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(PANEL_DIR, 'src/preview-window.ps1'), String(pid), String(WINDOW_DEADLINE_MS)],
@@ -96,13 +104,29 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
         const geometry = firefox
           ? ['--left', String(left), '--top', String(top), '--width', String(width), '--height', String(height)]
           : [`--window-position=${left},${top}`, `--window-size=${width},${height}`];
+        // Firefox's launcher process hands the window to a child and exits at once unless told to wait for the browser;
+        // the panel would then count the preview as ended while its window stays open out of Stop's reach.
         const args = firefox
-          ? ['--new-instance', '--profile', profile, ...geometry, fullscreen ? '--kiosk' : '--new-window', url]
+          ? ['--new-instance', '--wait-for-browser', '--profile', profile, '--remote-debugging-port', '0', ...geometry, fullscreen ? '--kiosk' : '--new-window', url]
           : [`--user-data-dir=${profile}`, '--no-first-run', '--remote-debugging-pipe', '--new-window', ...geometry, ...(fullscreen ? ['--kiosk'] : []), url];
         // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running. A Chromium
         // browser also gets the two pipe handles Screenshots reads its page through (stdio 3 and 4); closing them ends it.
         const child = start(executable, args, { detached: true, stdio: firefox ? 'ignore' : ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: false });
         child.once('exit', () => setTimeout(() => void fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(() => {}), 1_000));
+        if (firefox) {
+          const session = openFirefoxSession(profile, { ended: () => child.exitCode !== null || child.signalCode !== null });
+          // A failed session is reported by the capture that needs it, not when nobody asked for a picture.
+          session.catch(() => {});
+          child.once('exit', () => void session.then(open => open.close(), () => {}));
+          pageCaptures.set(child, async () => (await session).capturePage());
+        } else {
+          let pipe: CdpPipe | undefined;
+          pageCaptures.set(child, () => {
+            const [, , , toBrowser, fromBrowser] = child.stdio;
+            if (!toBrowser || !fromBrowser) return Promise.reject(new Error('This browser was not started with a screenshot connection'));
+            return (pipe ??= new CdpPipe(toBrowser as Writable, fromBrowser as Readable)).capturePage();
+          });
+        }
         resolve(child);
       } catch (launchError) { reject(launchError); }
     });

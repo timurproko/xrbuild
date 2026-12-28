@@ -10,7 +10,7 @@ import { checkRequest } from '../src/http.ts';
 import { freePort } from '../src/host-runner.ts';
 import { APP_NAME, autoRouteSelection, createServer, ensureAutoRouteTarget, launch, recoverStaleShortcutPanel, shortcutLaunchFromArgs, shortcutRecoveryPatterns, silentRestartInvocation, type PanelServer } from '../src/server.ts';
 import { Panel } from '../src/panel.ts';
-import { launchPreviewBrowser } from '../src/preview-browser.ts';
+import { launchPreviewBrowser, previewPageCapture } from '../src/preview-browser.ts';
 import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
@@ -1159,6 +1159,27 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
   launched = null;
   await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, true, launch);
   assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--new-window', '--window-position=2560,0', '--window-size=1920,1080', '--kiosk', 'http://127.0.0.1:5181/fullscreen-preview.html']);
+});
+
+// Screenshots capture a Firefox preview too, and Stop must reach its window: Firefox's launcher process exits at once and
+// leaves the window to a child unless it waits for the browser.
+test('a Firefox preview stays owned by the panel and opens a BiDi port for Screenshots', async () => {
+  let launched: { executable: string; args: string[]; options: any } | null = null;
+  const execute = ((_file: string, _args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
+    done(null, JSON.stringify({ executable: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', left: 0, top: 0, width: 1920, height: 1080 }));
+  }) as any;
+  const child = Object.assign(new EventEmitter(), { pid: 43211, exitCode: 0, signalCode: null });
+  const start = ((executable: string, args: string[], options: unknown) => { launched = { executable, args, options: options as any }; return child; }) as any;
+  const launch = { started() {}, monitors: async () => [], execute, start };
+  await launchPreviewBrowser('http://127.0.0.1:5181/', 54321, { kind: 'primary' }, false, launch);
+  const args = launched!.args;
+  assert.deepEqual(args.slice(0, 2), ['--new-instance', '--wait-for-browser']);
+  assert.equal(args[2], '--profile');
+  assert.match(args[3], /xr-build-preview-/);
+  assert.deepEqual(args.slice(4), ['--remote-debugging-port', '0', '--left', '200', '--top', '112', '--width', '1520', '--height', '856', '--new-window', 'http://127.0.0.1:5181/']);
+  assert.equal(launched!.options.stdio, 'ignore');
+  // This preview's browser has already exited, so its capture fails at once with a message instead of waiting for a port.
+  await assert.rejects(previewPageCapture(child as any)!(), { message: 'Firefox did not open its screenshot connection: the browser closed first. Stop the preview and start it again.' });
 });
 
 test('native Run reaches the host runner, while a WebXR Run must open the browser preview', async () => {
