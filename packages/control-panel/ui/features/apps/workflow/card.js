@@ -84,7 +84,7 @@ export function buildWorkflowModel(p, rp, surface) {
     const saved = m.plugins?.[bp.packaging.platform] ?? {};
     const versionName = `plugins.${bp.packaging.platform}.version`;
     const appPublicationHint = !!bp.manifest?.appSettings?.length;
-    const headsetPublicationHint = bp.packaging.publishedOnly && isPackagedHeadset(bp.manifest);
+    const headsetPublicationHint = isPackagedHeadset(bp.manifest);
     const opensPublishedPage = bp.packaging.publishedOnly || (bp.packaging.available && !shownPackageEmbed(bp, bp.manifest));
     packageForm = {
       title: identityModels(bp, true),
@@ -92,7 +92,9 @@ export function buildWorkflowModel(p, rp, surface) {
       extra: identityModels(bp),
       details: packageControl.details,
       hint: headsetPublicationHint
-        ? { text: `${appPublicationHint ? 'Input settings, controller mappings and App settings' : 'Input settings and controller mappings'} take effect after re-publishing; rebuilding the launcher alone does not apply them.`, headset: true, appSettings: appPublicationHint }
+        ? { text: opensPublishedPage
+          ? `${appPublicationHint ? 'Input settings, controller mappings and App settings' : 'Input settings and controller mappings'} take effect after re-publishing; rebuilding the launcher alone does not apply them.`
+          : `${appPublicationHint ? 'Input settings, controller mappings and App settings' : 'Input settings and controller mappings'} take effect after rebuilding the package.`, headset: true, appSettings: appPublicationHint }
         : appPublicationHint && opensPublishedPage ? { text: 'App settings take effect after re-publishing; rebuilding this package alone does not apply them.', headset: false, appSettings: true } : null,
     };
   }

@@ -28,7 +28,7 @@ export async function serveIcon(icon){
 export async function createPackager(context,dependencies={}){
  const paths=await contextPaths(context),load=dependencies.loadToolchain??loadToolchain,build=dependencies.buildApk??buildApk;
  return{
-  name:'headset',label:'Headset',target:'webxr',content:'published',needs:{built:true,source:true},run:RUN_DECLARATION,
+  name:'headset',label:'Headset',target:'webxr',needs:{built:true,source:true},run:RUN_DECLARATION,
   developmentRuntime:developmentRuntime(()=>load(context)),
   identityFields:[{key:'id',label:'Package ID',kind:'text',required:true,fixed:true,hidden:true,deriveStyle:'package',prefix:'com.xrbuild.',hint:'Updates require the same package ID and signing key'},{key:'title',label:'Title',kind:'text',required:true},{key:'version',label:'Version',kind:'version',required:true}],
   validate:identityErrors,
