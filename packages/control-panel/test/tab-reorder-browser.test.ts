@@ -41,6 +41,9 @@ test('every tab strip reorders by drag and drop; the order is remembered per pag
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
     const order = `Array.from(document.querySelectorAll('.ds-status-bar [role=tablist] > [role=tab]'),t=>t.querySelector('span').textContent)`;
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
+    // This journey is about the built-in tabs: the Screenshots panel is unticked in Panels, as a person can.
+    await evaluate(`localStorage.setItem('panel.statusHiddenTabs', JSON.stringify(['screenshots']))`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
     // The console can be reordered without opening it.
     assert.equal(await evaluate(`document.xrbConsole.open`), false);
     assert.deepEqual(await evaluate(order), ['Jobs', 'Logs', 'Debug']);
