@@ -390,6 +390,8 @@ export class Runtime {
   private xrButton: HTMLButtonElement | null = null;
   private xrEntering = false;
   private xrPendingSession: XrSessionLike | null = null;
+  private xrBinding: Promise<void> | null = null;
+  private xrEndRequests = new WeakMap<XrSessionLike, Promise<void>>();
   private xrFrames = 0;
   private immersiveRun: ReturnType<typeof immersivePreview> = null;
   private _controllerSchema: BakedControllerSchema | null = null;
@@ -727,19 +729,22 @@ export class Runtime {
     let session: XrSessionLike;
     try { session = await xr.requestSession(mode, { optionalFeatures: this.xrInputs.hands ? ['hand-tracking'] : [] }); }
     catch (error) { this.immersiveRun?.report('rejected'); this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }
-    if (!current()) { await session.end(); return; }
+    if (!current()) { await this.endXrSession(session); return; }
     this.xrPendingSession = session;
     this.handProblemNotice?.remove(); this.handProblemNotice = null;
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local');
     this.xrPanel.reset();
-    try { await this.renderer.xr.setSession(session as unknown as XRSession); }
+    try {
+      this.xrBinding = this.renderer.xr.setSession(session as unknown as XRSession);
+      await this.xrBinding;
+    }
     catch (error) {
       this.immersiveRun?.report('renderer');
       this.renderer.xr.enabled = false;
-      try { await session.end(); } finally { throw error; }
-    }
-    if (!current()) { await session.end().catch(() => {}); this.renderer.xr.enabled = false; return; }
+      try { await this.endXrSession(session); } finally { throw error; }
+    } finally { this.xrBinding = null; }
+    if (!current() || this.xrEndRequests.has(session)) { await this.endXrSession(session).catch(() => {}); this.renderer.xr.enabled = false; return; }
     this.immersiveRun?.report('session');
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
@@ -754,9 +759,20 @@ export class Runtime {
     this.emitView();
   }
 
+  private endXrSession(session: XrSessionLike): Promise<void> {
+    let pending = this.xrEndRequests.get(session);
+    if (!pending) {
+      // Let the renderer finish attaching its end listener before retiring a session that was still binding.
+      pending = Promise.resolve(this.xrBinding).catch(() => {}).then(() => session.end());
+      this.xrEndRequests.set(session, pending);
+    }
+    return pending;
+  }
+
   /** Ends the headset session. */
   async exitXR(): Promise<void> {
-    await ((this.renderer.xr.getSession() as unknown as XrSessionLike | null) ?? this.xrPendingSession)?.end();
+    const session = (this.renderer.xr.getSession() as unknown as XrSessionLike | null) ?? this.xrPendingSession;
+    if (session) await this.endXrSession(session);
   }
 
   /** Places the virtual panel in front of the user again (next frame). */
