@@ -4,7 +4,7 @@
 
 ### Requirement: Headset packages open immersive in Meta's browser
 
-A Headset package SHALL open the app's published page through Meta's Android Browser Helper, with its focus activity, `horizonos.pwa.APP_MODE` set to `immersive` and the VR launcher category on the launcher activity, so Meta's browser shows the page in its immersive WebXR tab. The helper SHALL be downloaded from its pinned release only after the person acknowledges its license, checked against the pinned digest before every build, and never stored in the repository. The package SHALL carry no executable copy of the app, only the verified source archive that Headset packages already retain.
+A Headset package SHALL open the app's published page through Meta's Android Browser Helper, with its focus activity, `horizonos.pwa.APP_MODE` set to `immersive` and the VR launcher category, so Meta's browser shows the page in its immersive WebXR tab. The helper SHALL be acknowledged in Setup, digest-checked before every build and never stored in the repository. The package SHALL carry no executable copy of the app, only the retained source archive.
 
 #### Scenario: Package of a published app
 - **WHEN** the person builds a headset package for a published app
