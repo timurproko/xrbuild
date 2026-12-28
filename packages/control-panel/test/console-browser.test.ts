@@ -81,7 +81,10 @@ test('Jobs put Cancel after the status tag and keep all five states on two lines
     assert.equal(cancelled.detail, null);
     assert.match(queued.detail, /waiting for “Build: Other”/);
     assert.equal(failed.detail, 'A required component is missing');
-    assert.deepEqual(queued.detailStyle, failed.detailStyle, 'waiting and failure reasons share typography and placement');
+    // Rows sit at fractional heights, so the reasons' vertical offset from their titles may round 1 px apart.
+    const { offset: queuedOffset, ...queuedStyle } = queued.detailStyle, { offset: failedOffset, ...failedStyle } = failed.detailStyle;
+    assert.deepEqual(queuedStyle, failedStyle, 'waiting and failure reasons share typography and placement');
+    assert.ok(Math.abs(queuedOffset - failedOffset) <= 1, `waiting and failure reasons sit at the same offset from their titles (${queuedOffset} vs ${failedOffset})`);
     assert.notEqual(queued.detailColor, failed.detailColor);
     assert.equal(queued.detailStyle.align, 'baseline');
     assert.equal(queued.detailStyle.whiteSpace, 'nowrap');
