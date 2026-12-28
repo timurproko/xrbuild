@@ -73,6 +73,9 @@ test('Run on a 3D display with a saved Run preset and Dev server starts with the
     assert.equal(await evaluate(`document.querySelector('header .ds-run-button').dataset.tooltip`), 'Start', 'the run dock names the available action');
     await evaluate(`[...document.querySelectorAll('header button')].find(b => b.getAttribute('aria-label') === 'Start' && b.offsetParent).click()`);
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the app starting');
+    // Asked for: "i dont need this tootlip on tabs". The Platform tabs lock while the app starts, with no tooltip.
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#detail [data-choice]')].map(b => [b.textContent.trim(), b.disabled, b.title, b.closest('[data-tooltip]')?.dataset.tooltip ?? ''])`),
+      [['Desktop', true, '', '']], 'this Desktop-only app shows one Platform tab');
     for (let i = 0; i < 40 && runner.state().phase !== 'running'; i++) await sleep(50);
     await sleep(600);
     await until(`document.querySelector('header .ds-run-button')?.getAttribute('aria-label') === 'Stop'`, 'the header offers Stop: ' + JSON.stringify({ starts, state: runner.state() }) + await evaluate(`[...document.querySelectorAll('dialog[open], .ds-toast')].map(d => d.textContent.replace(/\\s+/g, ' ').slice(0, 200)).join(' || ')`) + await evaluate(`document.querySelector('header .ds-run-button')?.outerHTML.slice(0, 160)`));

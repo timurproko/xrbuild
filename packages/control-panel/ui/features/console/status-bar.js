@@ -63,15 +63,15 @@ export const SESSION_RECOVER_MS = 2000;
 /**
  * Why each action cannot run now, from the queued and running job kinds and the run state (the rules the panel's routes
  * refuse with). An available Update does not block Restart; a queued or running one does. Restart also waits for
- * installers, Rebuild and publications. Rebuild waits for Update and a running app; Update waits for Rebuild and desktop setup.
- * An action's own job (and desktop setup for Rebuild) opens progress instead of blocking the action.
+ * installers, Rebuild, publications and a running app. Rebuild waits for Update, its own run and a running app; Update
+ * waits for Rebuild and desktop setup.
  */
 export function maintenanceBlockers(activeKinds = [], { appRunning = false, restarting = false } = {}) {
   if (restarting) return { restart: 'Panel is restarting', rebuild: 'Panel is restarting', update: 'Panel is restarting' };
   const has = kind => activeKinds.includes(kind);
   return {
-    restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : SETUP_KINDS.some(has) ? 'Install in progress' : has('publication') ? 'Publication in progress' : '',
-    rebuild: has('update') ? 'Update in progress' : appRunning ? 'Stop the running app first' : '',
+    restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : SETUP_KINDS.some(has) ? 'Install in progress' : has('publication') ? 'Publication in progress' : appRunning ? 'Stop the running app first' : '',
+    rebuild: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : appRunning ? 'Stop the running app first' : '',
     update: has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : '',
   };
 }

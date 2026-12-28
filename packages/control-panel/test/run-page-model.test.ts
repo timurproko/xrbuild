@@ -116,13 +116,16 @@ test('field edits write exactly what the Display, Input and Headset fields alway
   assert.deepEqual(edit({ kind: 'app' }, 'display', { value: 'sr-display' })!.manifest, { kind: 'app', display: 'sr-display' });
   // Browser's monitor puts the app on the desktop, as the shared Display field has.
   assert.deepEqual(edit({ ...BROWSER, display: 'sr-display' }, 'display', { value: 'desktop:1' })!.manifest, { ...BROWSER, display: 'desktop', plugins: { desktop: { monitor: 1 } } });
-  // Input: the chosen list replaces the legacy single input. A saved Hands not offered here shows checked as not available:
-  // it stays while checked, goes when unchecked, and one that is not saved cannot be added.
+  // Input: the chosen list replaces the legacy single input. Asked for: "make hands hidden if they not avaliable on some
+  // platform". A saved Hands not offered here is hidden: editing the shown inputs keeps it saved for a platform that runs
+  // it, and one that is not saved cannot be added. While the facts are pending the field still shows it, so it can be unchecked.
   assert.deepEqual(edit({ kind: 'app', input: 'none' }, 'inputs', { value: '["keyboard"]' })!.manifest, { kind: 'app', inputs: ['keyboard'] });
   assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard","hand"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['keyboard', 'hand'] });
-  assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['keyboard'] });
+  assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['keyboard', 'hand'] });
   assert.deepEqual(edit({ kind: 'app', inputs: ['mouse'] }, 'inputs', { value: '["mouse","hand"]' }, { facts: { handsAvailable: false } })!.manifest, { kind: 'app', inputs: ['mouse'] });
   assert.deepEqual(edit({ kind: 'app', inputs: ['mouse', 'hand'] }, 'inputs', { value: '["keyboard"]' }, { facts: { handsAvailable: true } })!.manifest, { kind: 'app', inputs: ['keyboard'] });
+  const pending = { kind: 'app', inputs: ['mouse', 'hand'] };
+  assert.deepEqual(runParameterEdit(view(pending, { facts: { handsAvailable: false } }), 'inputs', { value: '["mouse"]' }, { manifest: pending, factsPending: true })!.manifest, { kind: 'app', inputs: ['mouse'] });
   // Headset: defaults elided, the object removed when empty (withHeadsetInput / withControllerModels).
   assert.deepEqual(edit({ ...HEADSET }, 'inputs', { value: '["controller"]' })!.manifest, { ...HEADSET, headset: { hands: false } });
   assert.deepEqual(edit({ ...HEADSET, headset: { hands: false } }, 'inputs', { value: '["hand","controller"]' })!.manifest, HEADSET);
@@ -163,8 +166,8 @@ test('feature sections follow the declarations: Mouse, Hands, Debug, Left/Right 
   assert.deepEqual(runSettingsFeatures(null), []);
 });
 
-// A selected value the platform no longer offers stays selected, named as not available and never offered, in Run and in
-// the Run dialog alike.
+// A selected display the platform no longer offers stays selected, named as not available and never offered, in Run and
+// in the Run dialog alike; a saved input it does not offer is hidden instead.
 const MAIN_SCREEN = { monitors: [{ index: 0, name: 'Main', primary: true }], providers: [], disabled: [], loaded: true };
 const UNOFFERED: Array<{ name: string; manifest: object; observed: object; facts?: object; fields: object[] }> = [
   { name: 'a display provider that is not installed', manifest: { kind: 'app', target: 'host', display: 'missing-display' }, observed: MAIN_SCREEN, facts: { handsAvailable: true },
@@ -179,18 +182,28 @@ const UNOFFERED: Array<{ name: string; manifest: object; observed: object; facts
   { name: 'a Browser monitor no longer connected stays selected', manifest: { kind: 'app', target: 'webxr', plugins: { desktop: { monitor: 3 } } }, observed: MAIN_SCREEN,
     fields: [{ id: 'display', value: 'desktop:3', valueLabel: 'Selected monitor (not available)', options: [{ value: 'desktop:0', label: 'Main' }] },
       { id: 'inputs', value: ['mouse', 'keyboard'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
-  { name: 'saved Hands with no hand provider here stays checked as not available, never offered to add', manifest: { kind: 'app', target: 'host', inputs: ['mouse', 'hand'] }, observed: MAIN_SCREEN, facts: { handsAvailable: false },
+  // Asked for: "make hands hidden if they not avaliable on some platform so i don thave this unavaliable thing".
+  { name: 'saved Hands with no hand provider here is hidden, not listed as not available', manifest: { kind: 'app', target: 'host', inputs: ['mouse', 'hand'] }, observed: MAIN_SCREEN, facts: { handsAvailable: false },
     fields: [{ id: 'display', value: 'desktop:0', options: [{ value: 'desktop:0', label: 'Main' }] },
-      { id: 'inputs', value: ['mouse', 'hand'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }, { value: 'hand', label: 'Hands (not available)', unavailable: true }] }] },
+      { id: 'inputs', value: ['mouse'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
+  { name: 'saved Hands on Browser is hidden', manifest: { kind: 'app', target: 'webxr', inputs: ['mouse', 'hand'] }, observed: MAIN_SCREEN, facts: { handsAvailable: false },
+    fields: [{ id: 'display', value: 'desktop:0', options: [{ value: 'desktop:0', label: 'Main' }] },
+      { id: 'inputs', value: ['mouse'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
   { name: 'an unknown Headset controller model reads as Realistic', manifest: { kind: 'app', target: 'webxr', platform: 'headset', headset: { controllerModels: 'weird' } }, observed: MAIN_SCREEN,
     fields: [{ id: 'inputs', value: ['hand', 'controller'], options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }] },
       { id: 'controllerModels', value: 'realistic', options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }] }] },
 ];
-test('selected values the platform does not offer stay selected and say so, in Run and the Run dialog', () => {
+test('a selected display the platform does not offer stays selected and says so, and an unoffered input is hidden, in Run and the Run dialog', () => {
   for (const c of UNOFFERED) for (const dialog of [false, true]) {
     const view = runView(registry, { manifest: c.manifest, facts: c.facts ?? {} })!;
     const fields = runFieldViews(view, { sources: runOptionSources(view, c.observed), dialog }).filter(f => f.group === 'dropdowns')
       .map(f => ({ id: f.id, value: f.value, ...(f.valueLabel !== undefined ? { valueLabel: f.valueLabel } : {}), options: f.options }));
     assert.deepEqual(fields, c.fields, `${c.name} (${dialog ? 'dialog' : 'Run'})`);
   }
+});
+
+test('until the facts are known, a saved Hands still shows checked under its own name', () => {
+  const view = runView(registry, { manifest: { kind: 'app', target: 'webxr', inputs: ['mouse', 'hand'] }, facts: { handsAvailable: false } })!;
+  const inputs = runFieldViews(view, { factsPending: true }).find(f => f.id === 'inputs')!;
+  assert.deepEqual([inputs.value, inputs.options], [['mouse', 'hand'], [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }, { value: 'hand', label: 'Hands' }]]);
 });

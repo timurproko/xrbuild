@@ -70,7 +70,7 @@ export async function saveRunChoice(id, write, { name = '', after = () => {} } =
 export async function editRunParameter(project, input, { dialog = false, after = () => {} } = {}) {
   const p = runProject(projectById(project.id) ?? project), view = projectRunView(p);
   if (!view) return;
-  const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null });
+  const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null, factsPending: !state.pluginsLoaded });
   if (!edit) return;
   // Bind the edit to the run that drew the control. A late click after Stop must never become a saved edit.
   const runEpoch = input.dataset.governorRun;

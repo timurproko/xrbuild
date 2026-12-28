@@ -88,7 +88,7 @@ test('an Update that changes plugin files raises no plugin-services toast before
     await sleep(1000);
     finish.resolve(); await app.panel.jobs.wait(finishJob);
     const refresh = Promise.withResolvers<void>();
-    const refreshJob = app.panel.jobs.start('project-refresh', null, 'update embedded projects (after Update)', () => refresh.promise);
+    const refreshJob = app.panel.jobs.start('project-refresh', null, 'Update embedded projects (after Update)', () => refresh.promise);
     await sleep(2500);
     refresh.resolve(); await app.panel.jobs.wait(refreshJob);
     await sleep(3000);
@@ -150,7 +150,7 @@ test('an Update that changes plugin files shows no Rebuild in the status bar or 
     // The Update ends and the embedded project refresh runs: the page reads the host again while the change still waits.
     finish.resolve(); await app.panel.jobs.wait(finishJob);
     const refresh = Promise.withResolvers<void>();
-    const refreshJob = app.panel.jobs.start('project-refresh', null, 'update embedded projects (after Update)', () => refresh.promise);
+    const refreshJob = app.panel.jobs.start('project-refresh', null, 'Update embedded projects (after Update)', () => refresh.promise);
     onTeardown(t, () => { refresh.resolve(); });
     await until(`${barTooltip} !== 'Update in progress'`, 'the status bar drops the Update after it ends');
     assert.equal(app.panel.pluginServiceStatus().waiting, true, 'the change still waits for the refresh');

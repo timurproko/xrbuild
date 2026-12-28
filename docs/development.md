@@ -121,10 +121,11 @@ presets is read, imported or used.
 
 Launch-only guards stay in the page: a Headset choice that cannot run here, the app kind a section needs, and the
 Debug module being installed (a fact the declaration reads). The disabled-provider Fullscreen fact remains field-only,
-deliberately excluded from snapshots and preset matching. A saved choice that is not available stays selected and reads
-`<name> (not available)` once the facts are known, never while they load: a display or screen in its field, a multi-select
-choice (Hands without a hand provider) checked in its list, where it can be unchecked but never newly checked. A display or
-screen that is not available disables Start with the reason, as the panel refuses that Run; nothing is chosen in its place.
+deliberately excluded from snapshots and preset matching. A saved display or screen that is not available stays selected
+and reads `<name> (not available)` once the facts are known, never while they load; it disables Start with the reason, as
+the panel refuses that Run, and nothing is chosen in its place. A saved multi-select choice that is not offered (Hands
+without a hand provider that runs on the platform) is not listed once the facts are known and stays saved through edits of
+the shown choices; Run admission leaves Hand out of a managed run and logs why once.
 No declaration means no unchecked preset list or application. The synthetic public packager in
 `test/fixtures/run-declaration-extension.ts` adds a switch and conditional dropdown without consumer edits;
 `run-declaration-extension.test.ts` covers their pure contract and `run-declaration-extension-browser.test.ts`
@@ -761,7 +762,8 @@ Rebuild uses a parent-bound native worker. It automatically recovers an unchange
 recorded process generation is proven gone, and logs that recovery; live or unsafe/unknown locks still block. Readers
 only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, system installers and
 queued or running publications, even with confirmation. Retry Restart or Quit after the publication ends. The
-More menu explains why Restart is unavailable while publication is active. Explicit shutdown cancels and drains
+More menu explains why Restart is unavailable while publication is active. More also disables Restart while an app runs,
+and Rebuild while an app or another Rebuild runs. Explicit shutdown cancels and drains
 its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
 failures wrap their full summary.
 

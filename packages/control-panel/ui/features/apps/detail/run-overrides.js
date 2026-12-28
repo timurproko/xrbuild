@@ -168,7 +168,6 @@ export function lockSavedSettingsWhileRunning(p) {
       if (element.dataset.runLocked !== 'was-disabled') element.disabled = false;
       delete element.dataset.runLocked;
       element.closest('label, .field, .dropdown')?.removeAttribute('data-tooltip');
-      if (element.title === 'Stop the app to change this') element.title = '';
     }
     return;
   }
@@ -179,7 +178,8 @@ export function lockSavedSettingsWhileRunning(p) {
     const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');
     if (dropdownButton) lock(dropdownButton, owner);
   }
-  for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
+  // The Platform tabs lock with no tooltip: the header's run controls already show that the app runs.
+  for (const button of document.querySelectorAll('#detail [data-choice]')) lock(button, null);
 }
 
 export async function startProjectRun(p, clickedAt = Date.now()) {

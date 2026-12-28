@@ -20,7 +20,7 @@ export interface RunFieldView extends RunFieldDescriptor { dom: RunFieldDom }
 export function runFieldViews(view: RunView, context?: { sources?: Record<string, RunOptionSource>; live?: Record<string, unknown>; dialog?: boolean; factsPending?: boolean }): RunFieldView[];
 
 export interface RunEdit<M extends object = object> { param: CheckedRunParameterV1; value: unknown; manifest: M; preference: { name: string; value: boolean } | null }
-export function runParameterEdit<M extends object>(view: RunView, id: string, input: { checked?: boolean; value?: string }, target: { manifest: M; runDefaults?: Record<string, boolean> | null }): RunEdit<M> | null;
+export function runParameterEdit<M extends object>(view: RunView, id: string, input: { checked?: boolean; value?: string }, target: { manifest: M; runDefaults?: Record<string, boolean> | null; factsPending?: boolean }): RunEdit<M> | null;
 export type RunEditEffects =
   | { kind: 'preference'; live: boolean; render: boolean }
   | { kind: 'manifest'; await: boolean; rollback: boolean };

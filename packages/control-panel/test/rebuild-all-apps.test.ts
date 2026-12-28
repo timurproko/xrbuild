@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { APP_RUNTIME_SOURCE } from '../src/app-runtime.ts';
-import { readFileSync } from 'node:fs';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
+import { freePort } from '../src/host-runner.ts';
+import { createServer } from '../src/server.ts';
 import type { JobContext } from '../src/jobs.ts';
 import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
 
-const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 type AppsStep = { rebuilt: string[]; current: string[]; failed: { name: string; error: string }[] };
 
 async function app(workspace: string, id: string, name: string, build: string | null) {
@@ -92,10 +93,26 @@ test('a change only in the core runtime makes a workspace app with a current bui
   assert.match(await fs.readFile(path.join(dir, 'dist/index.html'), 'utf8'), /inward = true/);
 });
 
-test('Rebuild and Rebuild all run the apps step after the host steps and return it; GET host lists the apps that need it', () => {
-  const panel = source('../src/panel.ts');
-  assert.match(panel, /'rebuild' : 'rebuild app-host', async ctx => \{[\s\S]*?const apps = await this\.rebuildStaleApps\(ctx\);[\s\S]*?return \{ \.\.\.await resolvedHostFreshness\(this\.repo, this\.workspace\), apps \};/);
-  assert.match(panel, /appsNeedRebuild: await this\.appsNeedingRebuild\(\)/, 'GET host waits for the apps that need Rebuild');
+// Pressed through the panel's own routes; only the host steps and the apps step are stood in, so the order and the job's result
+// are the route's own.
+test('Rebuild and Rebuild all run the apps step after the host steps and return it; GET host lists the apps that need it', { timeout: 120000 }, async t => {
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'rebuild-route' }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`, server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port }), panel = server.panel as any;
+  server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening'); t.after(() => server.close());
+  const order: string[] = [], apps: AppsStep = { rebuilt: ['Headset sample'], current: ['Static page'], failed: [] };
+  panel.prepareFor = async () => { order.push('host steps'); return false; };
+  panel.rebuildStaleApps = async () => { order.push('apps'); return apps; };
+  panel.appsNeedingRebuild = async () => ['Headset sample'];
+  for (const all of [false, true]) {
+    order.length = 0;
+    const reply = await fetch(`${origin}/api/host/rebuild`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ all }) });
+    assert.equal(reply.status, 202, await reply.clone().text());
+    const job = await panel.jobs.wait(panel.jobs.get((await reply.json()).id));
+    assert.equal(job.state, 'done', job.error);
+    assert.deepEqual([order, job.result.apps], [['host steps', 'apps'], apps], all ? 'Rebuild all' : 'Rebuild');
+  }
+  assert.deepEqual((await (await fetch(`${origin}/api/host`)).json()).appsNeedRebuild, ['Headset sample'], 'GET host waits for the apps that need Rebuild');
 });
 
 test('the Rebuild dialog names apps that could not be rebuilt and counts the rebuilt ones', () => {

@@ -320,7 +320,8 @@ const firstHolding = (rules, context, key) => rules?.find(rule => evaluateCondit
  * offered, or from a supplied option source), shown value, tooltip and why it is disabled. Hidden fields are left out.
  * `live` holds values the running app reports, shown by `live` switches while it runs.
  * @param {object} declaration
- * `stored` (the saved values before availability) keeps a saved multi-select choice that is not offered now in the field.
+ * `stored` (the saved values before availability) keeps a saved multi-select choice that is not offered now in the field
+ * while `factsPending`; once the facts are known such a choice is not listed.
  * @param {{ values: Record<string, unknown>, stored?: Record<string, unknown>, facts?: Record<string, unknown>, sources?: Record<string, { options: Array<{ value: string, label: string }>, value?: string, refreshing?: boolean }>, live?: Record<string, unknown>, dialog?: boolean, factsPending?: boolean }} context
  */
 export function runFields(declaration, { values, stored = null, facts = {}, sources = {}, live = {}, dialog = false, factsPending = false }) {
@@ -347,13 +348,13 @@ export function runFields(declaration, { values, stored = null, facts = {}, sour
       field.options = source ? source.options.map(o => ({ value: o.value, label: o.label })) : (p.options ?? []).filter(o => offered(o, context)).map(o => ({ value: o.value, label: o.label }));
       field.value = forced ? clone(forced.value) : source?.value ?? (projection && p.control === 'dropdown' ? projection.optionOf(values[p.id]) : clone(values[p.id]));
       field.refreshing = source ? !!source.refreshing : factsPending && !!p.options?.some(o => o.availableWhen);
-      // A saved multi-select choice that is not offered now stays checked, read as "<label> (not available)" once the
-      // facts are known (while they are pending it is not called missing); it can be unchecked, never newly checked.
-      if (p.control === 'multi-select' && !source && Array.isArray(stored?.[p.id])) {
+      // A saved multi-select choice that is not offered here is hidden: it stays saved for a platform that runs it,
+      // and the run leaves it out. Until the facts are known it still shows checked, so a choice that turns out to be
+      // offered does not blink out and back.
+      if (p.control === 'multi-select' && !source && factsPending && Array.isArray(stored?.[p.id])) {
         const kept = stored[p.id].filter(v => !field.options.some(o => o.value === v) && p.options?.some(o => o.value === v));
         if (kept.length) {
-          field.options = p.options.filter(o => field.options.some(shown => shown.value === o.value) || kept.includes(o.value))
-            .map(o => kept.includes(o.value) ? { value: o.value, label: factsPending ? o.label : `${o.label} (not available)`, unavailable: !factsPending } : { value: o.value, label: o.label });
+          field.options = p.options.filter(o => field.options.some(shown => shown.value === o.value) || kept.includes(o.value)).map(o => ({ value: o.value, label: o.label }));
           field.value = field.options.map(o => o.value).filter(v => field.value.includes(v) || kept.includes(v));
         }
       }

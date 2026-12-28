@@ -142,6 +142,8 @@ export function hostLaunchArgs(launch: HostLaunchOptions | undefined): string[] 
 }
 
 export interface RunRequest {
+  /** Panel notices shown first in this run's log (for example Hand input left out on this platform). */
+  notices?: string[];
   handTimeline?: boolean;
   /** Launch options for this run only (pc-checks `present`). */
   hostLaunch?: HostLaunchOptions;
@@ -661,10 +663,11 @@ export class HostRunner extends EventEmitter {
       });
     };
     this.log = [];
-    for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     req.headsetTiming?.attach(line => { if (current()) this.note(line); });
     req.headsetTiming?.mark('runner reserved');
     this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    // After the new run's state: the page empties its log when a run starts, so a notice sent before it would vanish.
+    for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     try {
       req.headsetPrepare?.(current);
       const dev = () => this.startDev(req, current);
@@ -740,6 +743,8 @@ export class HostRunner extends EventEmitter {
     const placement = this.placement = req.placement ? new PlacementWait(req.placement.label) : null;
     this.log = [];
     this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    // After the new run's state: the page empties its log when a run starts, so a notice sent before it would vanish.
+    for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     try {
       if (req.acquisitionHelper && req.handPolicy === 'native') {
         await this.checkAcquisitionHost(req.hostExe); current();

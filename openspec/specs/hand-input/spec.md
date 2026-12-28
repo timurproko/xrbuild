@@ -64,7 +64,7 @@ A missing, disabled, unconfigured, incompatible or failed selected source SHALL 
 
 ### Requirement: Consistent execution and package resolution
 
-Managed native runs, Browser previews and packages SHALL resolve logical Hand before execution or dependency staging. Only one source SHALL feed logical Hand. An incompatible source SHALL block managed Run, including built and dev Browser preview. Headset delivery SHALL retain its own WebXR input policy. Packages SHALL freeze a portable resolution without the author's workspace or panel at runtime.
+Managed native runs, Browser previews and packages SHALL resolve logical Hand before execution or dependency staging. Only one source SHALL feed logical Hand. A managed Run, including built and dev Browser preview, whose source cannot run SHALL start without Hand and log why once. Headset delivery SHALL retain its own WebXR input policy. Packages SHALL freeze a portable resolution without the author's workspace or panel at runtime.
 
 #### Scenario: Native built and dev runs
 - **WHEN** the same Hand-enabled app is launched in built and development modes
@@ -72,7 +72,7 @@ Managed native runs, Browser previews and packages SHALL resolve logical Hand be
 
 #### Scenario: Browser context mismatch
 - **WHEN** a managed Browser built or dev Run requests Hand with a native-only tracker
-- **THEN** the action refuses with the platform mismatch reason before admitting a preview, with no reduced-input launch, native worker or substitute WebXR source
+- **THEN** the preview starts with Hand off and one log line naming the platform mismatch, with no native worker or substitute WebXR source
 
 #### Scenario: WebXR source
 - **WHEN** the selected browser source is WebXR
@@ -838,7 +838,7 @@ Both existing recordings SHALL compare raw, unchanged SDK defaults, gate-only an
 
 ### Requirement: Per-platform Hand availability
 
-The panel, Run and delivery SHALL compute Hand availability from the same declared source facts for the relevant platform. Managed Run SHALL refuse an incompatible selected Hand source. Only a non-Headset Publish with an otherwise resolved native-only source MAY project browser Hand Off and log the mismatch once; it SHALL NOT substitute a source or modify saved intent.
+The panel, Run and delivery SHALL compute Hand availability from the same declared source facts for the relevant platform. Managed Run SHALL leave out a Hand source that cannot run and log why once. Of the other operations, only a non-Headset Publish with an otherwise resolved native-only source MAY project browser Hand Off and log the mismatch once. Neither SHALL substitute a source or modify saved intent.
 
 #### Scenario: Shared answer for every caller
 - **WHEN** panel inventory, Run and delivery ask whether Hand is available for the same execution context
@@ -846,7 +846,11 @@ The panel, Run and delivery SHALL compute Hand availability from the same declar
 
 #### Scenario: Panel offers Hand per platform
 - **WHEN** a saved Hand selection's source does not support the app's current Run platform
-- **THEN** it remains selected and visibly unavailable, and a fresh compatible choice can be made without replacing the saved preset
+- **THEN** Run's Input does not list Hands, the selection stays saved for a platform that runs it, and a fresh compatible choice can be made without replacing the saved preset
+
+#### Scenario: Managed Run without an available source
+- **WHEN** a managed native Run or Browser preview has Hand selected and its source is missing, disabled, not chosen or runs on another platform only
+- **THEN** the app starts without Hand and its log names the reason once, with no error dialog and no substitute source, while a deleted Hands preset still refuses
 
 #### Scenario: Incompatible non-Headset publication
 - **WHEN** a non-Headset app is published with Hand selected and a resolved tracker whose only problem is that it supports native execution but not Browser

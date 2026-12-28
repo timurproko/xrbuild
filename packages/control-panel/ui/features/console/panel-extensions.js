@@ -18,8 +18,10 @@ export function mountPanelExtensions(doc, drawer, origin) {
   const sessionClosed = () => !!doc.xrbSessionClosed || !!doc.xrbPanelRestarting;
   const quietNotice = Object.freeze({ close() {} });
   const rootAbort = new AbortController();
-  function runControl(mount, ownerSignal) {
+  /** `shown()` says whether the owner's run controls show now; 'ds-console-tab-shown' asks again. */
+  function runControl(mount, ownerSignal, shown) {
     const slots = new Map();
+    const syncShown = () => { for (const entry of slots.values()) entry.element.hidden = !shown(); };
     const terminal = text => /^(?:ready|stopped|stopping|failed|error|cleanup)\b/i.test(text);
     const scan = () => {
       if (ownerSignal.aborted) return;
@@ -30,7 +32,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
         const pause = host.querySelector('[data-run-pause],.ds-run-pause'), chip = host.querySelector('.ds-run-status');
         if (!pause || !chip) continue;
         const abort = new AbortController();
-        const element = doc.createElement('span'); element.className = 'ds-run-extension'; pause.after(element);
+        const element = doc.createElement('span'); element.className = 'ds-run-extension'; element.hidden = !shown(); pause.after(element);
         let override = null, base = chip.textContent, last = base, stop = null, dead = false;
         const paint = () => {
           const blocked = !target.active || terminal(base) || chip.dataset.tone === 'err';
@@ -70,9 +72,9 @@ export function mountPanelExtensions(doc, drawer, origin) {
       }
       for (const [host, entry] of slots) if (!host.isConnected) { entry.stop(); slots.delete(host); }
     };
-    doc.addEventListener('ds-run-control-mounted', scan); doc.addEventListener('ds-run-target-changed', scan); scan();
+    doc.addEventListener('ds-run-control-mounted', scan); doc.addEventListener('ds-run-target-changed', scan); doc.addEventListener('ds-console-tab-shown', syncShown); scan();
     const dispose = () => {
-      doc.removeEventListener('ds-run-control-mounted', scan); doc.removeEventListener('ds-run-target-changed', scan); ownerSignal.removeEventListener('abort', dispose);
+      doc.removeEventListener('ds-run-control-mounted', scan); doc.removeEventListener('ds-run-target-changed', scan); doc.removeEventListener('ds-console-tab-shown', syncShown); ownerSignal.removeEventListener('abort', dispose);
       for (const entry of slots.values()) entry.stop(); slots.clear();
     };
     ownerSignal.addEventListener('abort', dispose, { once: true });
@@ -80,7 +82,9 @@ export function mountPanelExtensions(doc, drawer, origin) {
   }
   async function activate(item) {
     if (item.version !== 1 || typeof item.key !== 'string' || !item.key.match(/^(bundled|workspace):[a-z0-9-]+$/)) throw new Error('Unsupported panel extension descriptor');
-    const abort = new AbortController(), cleanups = [];
+    const abort = new AbortController(), cleanups = [], tabs = [];
+    // An owner's run controls belong to its console tabs: while every one of them is unticked in Panels, they hide too.
+    const runControlsShown = () => !tabs.length || tabs.some(tab => tab.inBar);
     const retire = () => { abort.abort(); for (const cleanup of cleanups.splice(0).reverse()) cleanup(); };
     const scoped = value => {
       const url = new URL(value, origin);
@@ -106,8 +110,15 @@ export function mountPanelExtensions(doc, drawer, origin) {
         ui: Object.freeze({ iconSvg, mountNameEditor,
           notify: options => abort.signal.aborted || sessionClosed() || unreachable ? quietNotice : toast(options),
           confirm: options => confirmPanelAction(doc, options, abort.signal) }),
-        consoleTabs: Object.freeze({ register(options) { const owned = drawer.registerTab({ ...options, id: prefix + options.id }); cleanups.push(() => owned.dispose()); return owned; } }),
-        runControls: Object.freeze({ register(mount) { const stop = runControl(mount, abort.signal); cleanups.push(stop); return stop; } }),
+        consoleTabs: Object.freeze({ register(options) {
+          const id = prefix + options.id, owned = drawer.registerTab({ ...options, id }), dispose = owned.dispose;
+          const changed = () => doc.dispatchEvent(new win.CustomEvent('ds-console-tab-shown', { detail: { id, inBar: owned.inBar } }));
+          // The owner may dispose its tab itself; its run controls then stop following that tab.
+          owned.dispose = () => { if (tabs.includes(owned)) tabs.splice(tabs.indexOf(owned), 1); dispose(); changed(); };
+          tabs.push(owned); cleanups.push(() => owned.dispose()); changed();
+          return owned;
+        } }),
+        runControls: Object.freeze({ register(mount) { const stop = runControl(mount, abort.signal, runControlsShown); cleanups.push(stop); return stop; } }),
         async request(action, { method = 'GET', body } = {}) {
           if (abort.signal.aborted || !/^[a-z][a-z0-9/-]{0,80}$/.test(action)) throw new Error('Extension retired or invalid operation');
           if (sessionClosed()) throw extensionFailed(item.key, method, new ExtensionGap(method));
