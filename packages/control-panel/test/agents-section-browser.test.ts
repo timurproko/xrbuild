@@ -13,6 +13,11 @@ import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 
+// The spinner turns, and a turned box's centre carries float noise below 1e-4 px that depends on the animation's phase.
+const near = (actual: number, expected: number, message?: string) => assert.ok(Math.abs(actual - expected) < 0.01, message ?? `${actual} is not ${expected}`);
+
+// A fresh panel answers its first plugin reads before discovery ends, then reads them again and draws the plugin page anew.
+// That redraw lands at a random moment, so it is finished before the page loads; the test that owns it makes the redraw itself.
 async function fixture(t: TestContext, withSecondApp: boolean | 'test' = false) {
   const root = await temporaryDirectory(t, { prefix: 'agents-section' });
   const workspace = path.join(root, 'workspace'), dir = path.join(workspace, 'projects/unsorted/sample');
@@ -26,6 +31,8 @@ async function fixture(t: TestContext, withSecondApp: boolean | 'test' = false) 
   }
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  server.panel.discoveryMaxAgeMs = Infinity;
+  await server.panel.synchronizePluginServices(true);
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
   return server;
@@ -491,12 +498,12 @@ test('Keys and Devices manual Refresh keeps tables fixed, reports only Cloudflar
       t.diagnostic(`${scale * 100}% physical px: Keys/Devices spinner ${y(keys.spinner.y)}/${y(devices.spinner.y)}, menu ${y(keys.icon.y)}/${y(devices.icon.y)}, label boxes ${y(keys.label.y)}/${y(devices.label.y)}; Settings spinner ${y(settings.spinner.y)}, label ${y(settings.label.y)}; gap ${y(keys.gap)}`);
       for (const view of [keys, devices, settings]) {
         assert.equal(view.scale, scale);
-        assert.equal(view.spinner.y, view.slot.y);
+        near(view.spinner.y, view.slot.y);
         assert.ok(Math.abs(view.spinner.y - view.label.y) <= 1, JSON.stringify(view));
-        if (view.icon) { assert.equal(view.spinner.y, view.icon.y); assert.equal(view.button.left - view.slot.right, 8); }
+        if (view.icon) { near(view.spinner.y, view.icon.y); assert.equal(view.button.left - view.slot.right, 8); }
       }
       assert.equal(settings.button, null);
-      assert.equal(settings.spinner.x, keys.icon.x, 'Settings uses the right-most icon position');
+      near(settings.spinner.x, keys.icon.x, 'Settings uses the right-most icon position');
       if (scale === 2) await proof('spinner');
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -1244,17 +1251,25 @@ test('The AI header shows delayed Saving for a write, not its quiet read, and a 
   });
 });
 
+// The plugin list reloads, and the plugin card is drawn again, after discovery and on later changes. A view that already
+// holds its answer re-reads quietly then (the leftover of the 2026-12-25 steady AI tab fix); the reload is made here, not waited for.
 test('Sign-in and relay poll reads never busy the AI header', options, async t => {
   const server = await fixture(t);
   for (const phase of ['signing-in','ready']) await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState={state:${JSON.stringify(phase)}};window.__relayView=${phase === 'ready' ? "{state:'ready'}" : 'undefined'};` + STUB });
     const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    const spinner = `!!document.querySelector('.settings-saving-slot .settings-saving')`;
     await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
     await chooseStore(evaluate, 'cloudflare');
     await evaluate(`window.__readsBefore=window.__calls.length; void (window.__holdState=new Promise(r=>window.__releaseState=r))`);
     await wait(`window.__calls.length > window.__readsBefore`);
     await sleep(330);
-    assert.equal(await evaluate(`!!document.querySelector('.settings-saving-slot .settings-saving')`), false);
+    assert.equal(await evaluate(spinner), false, 'a poll read');
+    await evaluate(`window.__readsBefore=window.__calls.length; document.querySelector('[data-agents-section]').dataset.drawn='first'`);
+    await evaluate(`import('/features/plugins/plugin-manager.js').then(manager => manager.loadManagedPlugins())`);
+    await wait(`document.querySelector('[data-agents-section]')?.dataset.drawn !== 'first' && window.__calls.length > window.__readsBefore`);
+    await sleep(330);
+    assert.equal(await evaluate(spinner), false, 'the card drawn again after a plugin list reload');
     await evaluate('window.__releaseState()');
   });
 });
