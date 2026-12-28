@@ -2,6 +2,7 @@
 // panel's ports to it with `adb reverse`, and opens Meta Browser. The adb is one Headset setup
 // installed (its platform-tools step, else its Android SDK's platform-tools); no adb found on PATH or installed with another
 // tool is ever used.
+import { createHash } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
@@ -119,21 +120,28 @@ const said = (result: AdbResult) => result.transportFailure === 'timeout' ? 'ADB
 const withoutDaemonNotices = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(line => !/^\* daemon (?:not running; starting now(?: at tcp:\d+)?|started successfully)\s*\*?$/i.test(line)).join('\n').trim();
 const absentPackage = (result: AdbResult, output: string, diagnostics: string) => !result.transportFailure && (result.code === 1 || result.code === 0) && !output && !diagnostics;
 export class HeadsetError extends Error {}
+/** A Wi-Fi Quest this PC knows that does not answer, as a sleeping one may not: Play waits for it instead of failing. */
+export class HeadsetUnreachable extends HeadsetError {}
 
 /** Whether the headset can take an app now. `unknown` is any reading that does not settle it: Play then starts as before. */
 export type HeadsetPower = 'awake' | 'asleep' | 'unknown';
+export interface HeadsetPowerReading { state: HeadsetPower; /** Only words from the lists below, for the log: never other device text. */ words: string }
+const ANDROID_WAKEFULNESS = ['awake', 'asleep', 'dozing', 'dreaming'], META_POWER = ['sleep', 'standby', 'running'];
 /**
- * Android's `mWakefulness` and Meta's power state words in one `dumpsys power` text. A single sleeping signal wins: Meta's
- * STANDBY showed in logs on the way from SLEEP to RUNNING and was not enough for the browser, so only RUNNING (or Android
- * Awake with no Meta state) counts as awake.
+ * Android's `mWakefulness` and Meta's power state words in one `dumpsys power` text. One known sleeping word wins: Meta's
+ * STANDBY showed in logs between SLEEP and RUNNING and is treated as not awake, so only RUNNING (or Android Awake with no
+ * Meta state) counts as awake. A word outside the known ones settles nothing.
  */
-export function parseHeadsetPower(text: string): HeadsetPower {
-  const wakefulness = /\bmWakefulness=(\w+)/.exec(text)?.[1]?.toLowerCase();
+export function readHeadsetPower(text: string): HeadsetPowerReading {
+  const found = /\bmWakefulness=(\w+)/.exec(text)?.[1]?.toLowerCase();
+  const wakefulness = found && ANDROID_WAKEFULNESS.includes(found) ? found : undefined;
   const meta = /(?:vr)?power[ _]?state\W+(sleep|standby|running)\b/i.exec(text)?.[1]?.toLowerCase();
-  if (meta === 'sleep' || meta === 'standby' || (wakefulness && wakefulness !== 'awake')) return 'asleep';
-  if (meta === 'running' || wakefulness === 'awake') return 'awake';
-  return 'unknown';
+  const words = [wakefulness, meta].filter(Boolean).join('/') || 'unrecognized';
+  if (meta === 'sleep' || meta === 'standby' || wakefulness === 'asleep' || wakefulness === 'dozing') return { state: 'asleep', words };
+  if (meta === 'running' || wakefulness === 'awake') return { state: 'awake', words };
+  return { state: 'unknown', words };
 }
+export const parseHeadsetPower = (text: string): HeadsetPower => readHeadsetPower(text).state;
 /** Meta's documented commands for the proximity sensor. Both are broadcasts the headset's power service reads. */
 const PROXIMITY_CLOSE = 'com.oculus.vrpowermanager.prox_close';
 const PROXIMITY_AUTOMATIC = 'com.oculus.vrpowermanager.automation_disable';
@@ -227,7 +235,9 @@ export class HeadsetLink {
     }
     const blocked = quests.find(device => device.state !== 'device');
     if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
-    return { tools: true, quest: null, reason: connection === 'wifi' ? (remembered ? wifiUnreachable() : WIFI_FIRST) : PLUG_IN, problem: false };
+    // A remembered Wi-Fi Quest that does not answer may only be asleep: keep it selectable so Play can wait for it.
+    if (connection === 'wifi' && remembered) return { tools: true, quest: { name: 'Meta Quest', transport: 'wifi' }, reason: null, problem: false };
+    return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
   }
 
   /** A warm hint may use only an already connected, unambiguous transport. Never enables ADB over Wi-Fi. */
@@ -264,7 +274,7 @@ export class HeadsetLink {
       return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(remembered)));
     const usb = ready.filter(device => device.transport === 'usb');
     if (usb.length > 1) throw new HeadsetError(HEADSET_MULTIPLE);
-    if (!usb.length) throw new HeadsetError(remembered ? wifiUnreachable() : WIFI_FIRST);
+    if (!usb.length) throw remembered ? new HeadsetUnreachable(wifiUnreachable()) : new HeadsetError(WIFI_FIRST);
     const serial = usb[0].serial;
     // Read wlan0 while USB is still available. tcpip restarts adbd and briefly removes the USB transport.
     const address = await headsetStep(timing, 'read wireless interface over USB', () => this.wifiAddress(serial));
@@ -349,9 +359,16 @@ export class HeadsetLink {
   }
 
   /** Read-only. Anything that does not read cleanly is `unknown`, never a reason to wait. */
-  async power(serial: string): Promise<HeadsetPower> {
+  async powerReading(serial: string): Promise<HeadsetPowerReading> {
     const reply = await this.run(['-s', serial, 'shell', 'dumpsys', 'power'], { timeoutMs: 2_000 }).catch(() => null);
-    return reply && reply.code === 0 ? parseHeadsetPower(reply.stdout) : 'unknown';
+    return reply && reply.code === 0 ? readHeadsetPower(reply.stdout) : { state: 'unknown', words: 'unreadable' };
+  }
+  async power(serial: string): Promise<HeadsetPower> { return (await this.powerReading(serial)).state; }
+  /** A private fingerprint of this headset that is the same over the cable and over Wi-Fi; null when it cannot be read. */
+  async identity(serial: string): Promise<string | null> {
+    const reply = await this.run(['-s', serial, 'shell', 'getprop', 'ro.serialno'], { timeoutMs: 1_500 }).catch(() => null);
+    const value = reply?.code === 0 ? withoutDaemonNotices(reply.stdout) : '';
+    return /^[\w-]{4,64}$/.test(value) ? createHash('sha256').update(value).digest('hex').slice(0, 24) : null;
   }
   private async broadcast(serial: string, action: string): Promise<boolean> {
     const reply = await this.run(['-s', serial, 'shell', 'am', 'broadcast', '-a', action], { timeoutMs: 2_500 }).catch(() => null);

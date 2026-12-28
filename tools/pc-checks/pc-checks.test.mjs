@@ -1341,7 +1341,7 @@ test('the wake check lets the Quest sleep before each Play, over cable then Wi-F
     if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', receipt });
     if (route?.startsWith('/api/headset/device')) {
       const cable = route.endsWith('cable');
-      if (cable && requests.includes('stop cable')) unplugged = true;
+      if (cable && requests.includes('stop wifi')) unplugged = true;
       return send({ quest: cable && unplugged ? null : { name: 'Meta Quest 3', transport: cable ? 'usb' : 'wifi' }, reason: null });
     }
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
@@ -1350,7 +1350,7 @@ test('the wake check lets the Quest sleep before each Play, over cable then Wi-F
     }
     if (route === '/api/run/state') return send({ phase, projectId: id });
     if (route === '/api/run') {
-      const log = ['[panel] Headset app drew its first immersive frame (XR Build Dev: frame after 2.3s)', '[Headset timing] headset asleep, put-on simulated +10ms', '[Headset timing] headset awake +1200ms'];
+      const log = ['[panel] Headset app drew its first immersive frame (XR Build Dev: frame after 2.3s)', '[Headset timing] headset power asleep/sleep +5ms', '[Headset timing] headset asleep, put-on simulated +10ms', '[Headset timing] headset awake +1200ms', '[Headset timing] proximity sensor handed back +1300ms'];
       return send({ state: { phase, projectId: id, startedMs: 1, headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } }, log });
     }
     if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; return send({ phase }); }
@@ -1362,12 +1362,14 @@ test('the wake check lets the Quest sleep before each Play, over cable then Wi-F
   Object.assign(WAKE_WAIT_S, { asleep: 0, again: 0 });
   const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
   const [file] = await runCheck({ ...parseCommand(['wake', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
-  assert.deepEqual(requests, ['start cable', 'stop cable', 'start wifi', 'stop wifi']);
+  assert.deepEqual(requests, ['start cable', 'stop cable', 'start wifi', 'stop wifi', 'start wifi', 'stop wifi'], 'Wi-Fi is set up with the cable connected before the unplugged run');
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, /Leave the headset asleep: Play wakes it/);
   assert.match(log, /After the headset slept again the panel shows the run running and still drawing/);
-  assert.match(log, /Cable: Meta Quest 3 woke on Play and drew\. The app survived the headset sleeping again after hand-back: panel says yes\./);
-  assert.match(log, /Wi-Fi: Meta Quest 3 woke on Play and drew\./);
+  assert.match(log, /Cable: Meta Quest 3 read as asleep before Play and the log shows the put-on and an awake reading; the app opened in XR Build Dev with no manual Enter; the proximity sensor was handed back\./);
+  assert.match(log, /Survival after hand-back: the panel's run is still alive and reports a drawn frame \(its lease, not a wearer’s view\); no wearer answered\./);
+  assert.match(log, /Wi-Fi: Meta Quest 3 read as asleep before Play and the log shows the put-on/);
+  assert.match(log, /wifi: \[Headset timing\] headset power asleep\/sleep/);
   assert.match(log, /cable: \[Headset timing\] headset asleep, put-on simulated/);
   assert.equal(fs.existsSync(copy), false, 'the disposable copy is removed');
 });

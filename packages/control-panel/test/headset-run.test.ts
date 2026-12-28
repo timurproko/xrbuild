@@ -39,7 +39,7 @@ async function headsetFixture(t: test.TestContext) {
   await client.choose('launcher', { general: { inputs: ['controller'], handRay: false, controllerModels: 'simple' } });
   const adb = new StandInAdb(), saved = { value: null as string | null };
   panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, hold: adb.hold, wifi: { read: async () => saved.value, write: async a => { saved.value = a; } } });
-  return { f, client, adb, panel, packager };
+  return { f, client, adb, panel, packager, saved };
 }
 
 type Fixture = Awaited<ReturnType<typeof headsetFixture>>;
@@ -1038,10 +1038,12 @@ test('the panel shows no headset install or browser choice, and can Stop while w
     });
   });
 
-// Wake on Play (XR2-763 part g-wake-on-play): a sleeping Quest crashes Meta's browser on open, so Play wakes it first.
+// Wake on Play (XR2-763 part g-wake-on-play): Meta's browser crashed on open when the Quest slept, so Play wakes it first.
+// "Opened" means the app's page was admitted, which these tests send as the page's own `loaded` report.
 const PROX_CLOSE = 'com.oculus.vrpowermanager.prox_close', PROX_AUTOMATIC = 'com.oculus.vrpowermanager.automation_disable';
 const wakeMarker = () => path.join(dataDir(), 'headset-wake-held.json');
-const markerExists = () => readFile(wakeMarker(), 'utf8').then(() => true, () => false);
+const markerText = () => readFile(wakeMarker(), 'utf8').catch(() => null);
+const dumpsys = (adb: StandInAdb) => adb.calls.findIndex(call => call.includes('dumpsys'));
 async function sleepingQuest(t: test.TestContext, power: StandInAdb['power'] = 'asleep') {
   const fixture = await headsetFixture(t);
   fixture.panel.headsetWakePollMs = 15;
@@ -1051,30 +1053,37 @@ async function sleepingQuest(t: test.TestContext, power: StandInAdb['power'] = '
   return fixture;
 }
 
-test('Play on a sleeping Quest sends the put-on, opens nothing during standby, then opens once and hands the sensor back', { timeout: 20_000 }, async t => {
+test('Play on a sleeping Quest sends the put-on, opens nothing during standby, opens once, and hands the sensor back when the page loads', { timeout: 20_000 }, async t => {
   const fixture = await sleepingQuest(t), { adb } = fixture;
   const starting = startHeadset(fixture);
   await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
   await sleep(300);
   assert.equal(launches(adb).length, 0, 'standby is not awake');
-  assert.equal(await markerExists(), true, 'the taken sensor is recorded while it is ours');
+  const marker = await markerText();
+  assert.ok(marker, 'the taken sensor is recorded while it is ours');
+  assert.ok(!marker.includes(adb.quest.cable!) && !marker.includes(adb.hardwareSerial), 'the record holds no serial');
   assert.equal((await state(fixture)).phase, 'starting', 'Run keeps its ordinary starting status; no wake message');
+  const opened = nextLaunch(adb);
   adb.wakeReadings = ['awake'];
+  const page = await opened;
   assert.equal((await starting).status, 200);
   assert.equal(launches(adb).length, 1);
-  assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC]);
-  assert.ok(adb.calls.findIndex(call => call.includes(PROX_AUTOMATIC)) > adb.calls.findIndex(call => call[4] === 'start'), 'hand-back follows the open');
-  assert.equal(await markerExists(), false);
+  assert.deepEqual(adb.proximity, [PROX_CLOSE], 'Android accepting the launch is not the app opening');
+  assert.equal((await frame(fixture, page, 'loaded', randomUUID())).status, 204);
+  await until(async () => adb.proximity.includes(PROX_AUTOMATIC), 'the page loading hands the sensor back');
+  await until(async () => !(await markerText()), 'the record is cleared with the hand-back');
+  assert.equal(launches(adb).length, 1);
   await stop(fixture);
 });
 
-test('an awake or unreadable Quest starts with no broadcast and no hand-back', { timeout: 20_000 }, async t => {
+test('an awake or unreadable Quest starts with no broadcast, no hand-back, and its power read before the panel maps a port', { timeout: 20_000 }, async t => {
   for (const power of ['awake', 'unreadable'] as const) {
     const fixture = await sleepingQuest(t, power), { adb } = fixture;
     adb.wakeReadings = [];
     assert.equal((await startHeadset(fixture)).status, 200, power);
     assert.equal(launches(adb).length, 1, power);
     assert.deepEqual(adb.proximity, [], power);
+    assert.ok(dumpsys(adb) >= 0 && dumpsys(adb) < adb.calls.findIndex(call => call[2] === 'reverse'), `${power}: the read overlaps the PC-side preparation`);
     await stop(fixture);
   }
 });
@@ -1089,7 +1098,7 @@ test('Stop while waiting opens nothing and hands the sensor back', { timeout: 20
   await sleep(120);
   assert.equal(launches(adb).length, 0, 'nothing opens after Stop');
   assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC]);
-  assert.equal(await markerExists(), false);
+  assert.equal(await markerText(), null);
 });
 
 test('losing the connection while waiting ends the run without opening and tries the hand-back', { timeout: 20_000 }, async t => {
@@ -1104,52 +1113,129 @@ test('losing the connection while waiting ends the run without opening and tries
   await stop(fixture);
 });
 
-test('a hand-back the Quest could not receive is sent at the next headset connect, and Play then starts once', { timeout: 20_000 }, async t => {
+test('a launch Android refuses fails the run and hands the sensor back', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb } = fixture;
+  adb.rejectLaunch = true;
+  const starting = startHeadset(fixture);
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
+  adb.wakeReadings = ['awake'];
+  assert.equal((await starting).status, 409);
+  await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'a failed start hands the sensor back');
+  assert.equal(await markerText(), null);
+  await stop(fixture);
+});
+
+test('a hand-back the Quest could not receive is sent at the next connect to that same Quest only, and Play then starts once', { timeout: 20_000 }, async t => {
   const fixture = await sleepingQuest(t), { adb } = fixture;
   const starting = startHeadset(fixture);
   await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
   adb.refuseProximity = true;
   await stop(fixture); await starting;
-  assert.equal(await markerExists(), true, 'the failed hand-back stays recorded');
+  assert.ok(await markerText(), 'the failed hand-back stays recorded');
   adb.refuseProximity = false; adb.power = 'awake'; adb.wakeReadings = [];
+  adb.hardwareSerial = 'ANOTHERQUEST0002';
+  assert.equal((await startHeadset(fixture)).status, 200);
+  assert.deepEqual(adb.proximity, [PROX_CLOSE], 'a different Quest is not handed back to');
+  assert.ok(await markerText());
+  await stop(fixture);
+  adb.hardwareSerial = 'QUESTSERIAL0001';
   assert.equal((await startHeadset(fixture)).status, 200);
   assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC]);
-  assert.equal(await markerExists(), false);
-  assert.equal(launches(adb).length, 1);
+  assert.equal(await markerText(), null);
+  assert.equal(launches(adb).length, 2);
   await stop(fixture);
 });
 
-test('over Wi-Fi a Quest that refuses the put-on is waited for until it is awake, then started once on the Wi-Fi serial', { timeout: 20_000 }, async t => {
-  const fixture = await sleepingQuest(t), { adb } = fixture;
-  adb.quest.listening = true; adb.wifiLink = '192.168.1.42:5555'; adb.quest.cable = null; adb.refuseProximity = true;
-  const starting = startHeadset(fixture, 'built', 'wifi');
-  await until(async () => adb.calls.filter(call => call.includes('dumpsys')).length >= 4, 'Play keeps reading the sleeping Quest');
-  assert.equal(launches(adb).length, 0);
+test('a panel start hands back a sensor an earlier panel left taken, but never one a live panel still holds', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t, 'awake'), { adb, panel } = fixture;
+  adb.wakeReadings = [];
+  await mkdir(dataDir(), { recursive: true });
+  await writeFile(wakeMarker(), JSON.stringify({ device: null, owner: process.ppid }) + '\n');
+  await panel.restoreHeadsetProximityAtStart();
+  assert.deepEqual(adb.proximity, [], 'the owner process is alive: its hold is not ours to clear');
+  await writeFile(wakeMarker(), JSON.stringify({ device: null, owner: 0 }) + '\n');
+  await panel.restoreHeadsetProximityAtStart();
+  assert.deepEqual(adb.proximity, [PROX_AUTOMATIC]);
+  assert.equal(await markerText(), null);
+});
+
+test('a marker that cannot be saved sends no put-on and Play still starts when the headset is awake', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb, panel } = fixture;
+  await mkdir(dataDir(), { recursive: true });
+  await writeFile(path.join(dataDir(), 'blocker'), '');
+  panel.headsetWakeFile = () => path.join(dataDir(), 'blocker', 'held.json');
+  const starting = startHeadset(fixture);
+  await sleep(300);
+  assert.deepEqual(adb.proximity, [], 'no broadcast without a saved record');
   adb.power = 'awake'; adb.wakeReadings = [];
   assert.equal((await starting).status, 200);
   assert.equal(launches(adb).length, 1);
-  assert.ok(adb.calls.filter(call => call.includes('dumpsys') || call[4] === 'start').every(call => call[1] === adb.wifiLink));
   await stop(fixture);
 });
 
-test('XR Build Dev waits past its startup windows for a sleeping Quest, whose no-answer timeouts start only at the open', { timeout: 30_000 }, async t => {
-  const fixture = await sleepingQuest(t), { adb } = fixture;
-  fixture.panel.headsetWakePollMs = 100;
+test('over Wi-Fi a remembered Quest that does not answer yet stays selectable, is waited for, then woken and started once', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb, saved, f } = fixture;
+  adb.quest.cable = null; adb.quest.listening = false; saved.value = '192.168.1.42:5555';
+  const status = (await f.request('GET', '/api/headset/device?connection=wifi')).json;
+  assert.equal(status.quest?.transport, 'wifi'); assert.equal(status.reason, null);
+  const starting = startHeadset(fixture, 'built', 'wifi');
+  await until(async () => adb.calls.filter(call => call[0] === 'connect').length >= 3, 'Play keeps trying the remembered address');
+  assert.equal(launches(adb).length, 0);
+  adb.quest.listening = true;
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'once it answers, a sleeping Quest is woken');
+  adb.wakeReadings = ['awake'];
+  assert.equal((await starting).status, 200);
+  assert.equal(launches(adb).length, 1);
+  assert.ok(adb.calls.filter(call => call.includes('dumpsys') || call[4] === 'start').every(call => call[1] === '192.168.1.42:5555'));
+  await stop(fixture);
+});
+
+test('Stop ends the wait for an unreachable Wi-Fi Quest and nothing opens', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb, saved } = fixture;
+  adb.quest.cable = null; adb.quest.listening = false; saved.value = '192.168.1.42:5555';
+  const starting = startHeadset(fixture, 'built', 'wifi');
+  await until(async () => adb.calls.filter(call => call[0] === 'connect').length >= 2, 'Play keeps trying');
+  assert.equal((await stop(fixture)).status, 200);
+  assert.equal((await starting).status, 409);
+  assert.equal(launches(adb).length, 0);
+});
+
+test('XR Build Dev waits past its startup windows for a sleeping Quest, and a later Dev reload opens again without waking it', { timeout: 40_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb, panel, f } = fixture;
+  panel.headsetWakePollMs = 100;
   await withRuntime(fixture);
-  const starting = startHeadset(fixture, 'built');
+  panel.ensureDevInstalled = async () => {};
+  const stamp = path.join(f.local, 'runtime-wake-head.txt');
+  await writeFile(stamp, '');
+  const dev = await viteServer({ root: f.local, configFile: false, logLevel: 'error', plugins: [devHead(stamp)], server: { host: '127.0.0.1', port: 0 } });
+  onTeardown(t, () => dev.close());
+  await dev.listen();
+  panel.runner.startDev = async (options: { devHead: string }) => {
+    await writeFile(stamp, options.devHead);
+    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+  };
+  const starting = startHeadset(fixture, 'dev');
   await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
   await sleep(10_500);
   assert.equal(launches(adb).length, 0);
   const opened = nextLaunch(adb);
   adb.wakeReadings = ['awake'];
   const page = await opened;
-  assert.equal(page.searchParams.get('app-headset-entry'), 'runtime', 'still the XR Build Dev launch, not a fallback');
-  const { report } = await admitRuntime(adb, page);
-  assert.equal((await report('session')).status, 204);
-  assert.equal((await report('frame')).status, 204);
+  assert.equal(page.searchParams.get('app-headset-entry'), 'runtime', 'still the XR Build Dev launch, not a fallback after the wait');
+  const first = await admitRuntime(adb, page);
+  assert.equal((await first.report('session')).status, 204);
+  assert.equal((await first.report('frame')).status, 204);
   assert.equal((await starting).status, 200);
-  assert.equal(launches(adb).length, 1);
-  assert.equal(adb.proximity.at(-1), PROX_AUTOMATIC);
+  await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'the admitted page hands the sensor back');
+  adb.power = 'asleep'; adb.wakeReadings = ['standby'];
+  const reopened = nextLaunch(adb);
+  assert.equal((await runtimeRequest(adb, '/__xrb-headset/reload', { cookie: first.cookie, body: {} })).status, 204);
+  await first.report('left');
+  const second = await reopened;
+  assert.notEqual(second.searchParams.get('app-immersive-run'), page.searchParams.get('app-immersive-run'));
+  assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC], 'the reload does not wake the headset again');
+  const fresh = await admitRuntime(adb, second);
   const stopping = stop(fixture);
-  await report('left'); await stopping;
+  await until(async () => (await fresh.report('lease')).status === 404, 'Stop retires the run');
+  await fresh.report('left'); await stopping;
 });

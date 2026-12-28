@@ -48,6 +48,8 @@ export class StandInAdb {
   /** Readings that follow `prox_close`, one per read; the last one stays. Empty: the headset wakes at once. */
   wakeReadings: Array<'awake' | 'asleep' | 'standby' | 'unreadable'> = [];
   refuseProximity = false;
+  /** What the Quest's own `ro.serialno` says, the same over cable and Wi-Fi. */
+  hardwareSerial = 'QUESTSERIAL0001';
   /** Proximity broadcast actions, in the order the headset received them. */
   readonly proximity: string[] = [];
   private woken = false;
@@ -145,6 +147,7 @@ export class StandInAdb {
         if (this.activity?.hostname === 'localhost') this.activity = null;
         return ok();
       }
+      if (program === 'getprop' && flags[0] === 'ro.serialno') return ok(`${this.hardwareSerial}\r\n`);
       if (program === 'dumpsys' && flags[0] === 'power') {
         if (this.woken && this.wakeReadings.length) this.power = this.wakeReadings.length > 1 ? this.wakeReadings.shift()! : this.wakeReadings[0];
         if (this.power === 'unreadable') return fail('Can\'t find service: power');

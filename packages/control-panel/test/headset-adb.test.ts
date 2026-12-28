@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { execAdb, HeadsetLink, isHeadsetLaunchCrash, parseDevices, pinnedAdb, type AdbResult } from '../src/headset-adb.ts';
+import { execAdb, HeadsetLink, HeadsetUnreachable, isHeadsetLaunchCrash, parseDevices, pinnedAdb, type AdbResult } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID } from '../src/headset-runtime-gateway.ts';
 import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 
@@ -130,7 +130,10 @@ test('Wi-Fi reads wlan0 before the USB restart, then waits for adbd and uses the
   assert.equal(await link(adb, saved).connect('wifi', () => {}), '192.168.1.42:5555');
   assert.equal(adb.calls.filter(call => call.includes('tcpip')).length, 1);
   adb.quest.listening = false; adb.wifiLink = null;
-  assert.match((await link(adb, saved).status('wifi')).reason!, /Could not reach the Quest.*same network/);
+  // A remembered Quest that does not answer may be asleep: it stays selectable (Play waits for it) and is no problem.
+  const waiting = await link(adb, saved).status('wifi');
+  assert.deepEqual([waiting.quest?.transport, waiting.reason, waiting.problem], ['wifi', null, false]);
+  await assert.rejects(link(adb, saved).connect('wifi', () => {}), HeadsetUnreachable);
 });
 
 test('already listening on a saved or freshly read address reconnects first without tcpip', async () => {

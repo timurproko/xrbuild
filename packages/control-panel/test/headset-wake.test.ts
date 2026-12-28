@@ -2,7 +2,7 @@
 // simulated put-on and handing the sensor back, against a stand-in Quest. No real headset is touched.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { HeadsetLink, parseHeadsetPower, type HeadsetPower } from '../src/headset-adb.ts';
+import { HeadsetLink, readHeadsetPower, type HeadsetPower } from '../src/headset-adb.ts';
 import { HeadsetWake, type HeadsetWakeSource } from '../src/headset-startup.ts';
 import { StandInAdb } from './fixtures/stand-in-adb.ts';
 
@@ -17,10 +17,12 @@ test('only Meta RUNNING or Android Awake with no Meta state counts as awake; STA
     ['mWakefulness=Awake\n  VrPowerState: RUNNING\n', 'awake'],
     ['mWakefulness=Awake\n  VrPowerState: SLEEP\n', 'asleep'],
     ['mWakefulness=Asleep\n  VrPowerState: RUNNING\n', 'asleep'],
+    ['mWakefulness=Unknown\n', 'unknown'],
+    ['mWakefulness=Dreaming\n', 'unknown'],
     ['', 'unknown'],
     ['Can\'t find service: power', 'unknown'],
   ];
-  for (const [text, expected] of cases) assert.equal(parseHeadsetPower(text), expected, text);
+  for (const [text, expected] of cases) assert.equal(readHeadsetPower(text).state, expected, text);
 });
 
 test('the link reads power only through dumpsys and sends Meta\'s two proximity broadcasts', async () => {
@@ -39,19 +41,20 @@ test('the link reads power only through dumpsys and sends Meta\'s two proximity 
 });
 
 /** A Quest as the wake gate sees it: readings in order, the last one repeating, and every call recorded. */
-function quest(readings: Array<HeadsetPower | 'throw'>, options: { refuse?: boolean; handBackFails?: boolean } = {}) {
+function quest(readings: Array<HeadsetPower | 'throw'>, options: { refuse?: boolean; handBackFails?: boolean; takenFails?: boolean; slowRead?: Promise<void> } = {}) {
   const calls: string[] = [], world = { live: true, taken: 0, released: [] as boolean[], readings: [...readings] };
   const source: HeadsetWakeSource = {
     power: async () => {
       calls.push('power');
+      if (options.slowRead && calls.filter(call => call === 'power').length === 2) await options.slowRead;
       const next = world.readings.length > 1 ? world.readings.shift()! : world.readings[0];
       if (next === 'throw') throw new Error('adb gone');
-      return next;
+      return { state: next, words: next };
     },
     simulateWorn: async () => { calls.push('worn'); return !options.refuse; },
     handBack: async () => { calls.push('back'); return !options.handBackFails; },
   };
-  const wake = new HeadsetWake(source, { live: () => world.live, taken: () => { world.taken++; }, released: ok => { world.released.push(ok); }, pollMs: 5 });
+  const wake = new HeadsetWake(source, { live: () => world.live, taken: () => { if (options.takenFails) throw new Error('disk full'); world.taken++; }, released: ok => { world.released.push(ok); }, pollMs: 5 });
   return { wake, calls, world };
 }
 
@@ -106,4 +109,46 @@ test('a second start after hand-back reads again and wakes a headset that fell a
   await wake.release();
   assert.equal(await wake.untilAwake(), true);
   assert.equal(calls.filter(call => call === 'worn').length, 2);
+});
+
+test('a Stop during a power read never sends a late put-on after the hand-back', async () => {
+  const gate = Promise.withResolvers<void>();
+  // Readings: asleep (first), then the poll that is still in flight when Stop arrives.
+  const { wake, calls, world } = quest(['asleep', 'asleep'], { refuse: true, slowRead: gate.promise });
+  const waiting = wake.untilAwake();
+  while (calls.filter(call => call === 'power').length < 2) await new Promise(resolve => setTimeout(resolve, 2));
+  world.live = false;
+  const closing = wake.close();
+  gate.resolve();
+  assert.equal(await waiting, false);
+  await closing;
+  assert.deepEqual(calls.filter(call => call !== 'power'), ['worn', 'back'], 'one put-on before Stop, none after the hand-back');
+});
+
+test('a proximity record that cannot be saved means no put-on is sent, and the wait still ends when the headset is awake', async () => {
+  const { wake, calls } = quest(['asleep', 'asleep', 'awake'], { takenFails: true });
+  assert.equal(await wake.untilAwake(), true);
+  assert.ok(!calls.includes('worn'), 'nothing is broadcast without a saved record');
+  await wake.release();
+  assert.ok(!calls.includes('back'));
+});
+
+test('a hand-back whose record cannot be cleared still resolves, so a detached release never rejects', async () => {
+  const world = { live: true };
+  const wake = new HeadsetWake({ power: async () => ({ state: 'asleep', words: 'asleep' }), simulateWorn: async () => true, handBack: async () => true },
+    { live: () => world.live, taken: () => {}, released: () => { throw new Error('unlink failed'); }, pollMs: 5 });
+  void wake.untilAwake();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  world.live = false;
+  await assert.doesNotReject(wake.close());
+});
+
+test('a reading taken long before the open is read again; a fresh one is used as given', async () => {
+  const reads: string[] = [];
+  const source: HeadsetWakeSource = { power: async () => { reads.push('read'); return { state: 'awake', words: 'awake' }; }, simulateWorn: async () => true, handBack: async () => true };
+  const wake = new HeadsetWake(source, { live: () => true, taken: () => {}, released: () => {} });
+  assert.equal(await wake.untilAwake({ reading: Promise.resolve({ state: 'awake', words: 'awake' }), at: Date.now() }), true);
+  assert.deepEqual(reads, [], 'a fresh reading adds no adb call');
+  assert.equal(await wake.untilAwake({ reading: Promise.resolve({ state: 'awake', words: 'awake' }), at: Date.now() - 5_000 }), true);
+  assert.deepEqual(reads, ['read'], 'a stale reading is replaced');
 });
