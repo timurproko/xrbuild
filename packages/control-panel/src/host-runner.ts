@@ -1068,7 +1068,7 @@ export class HostRunner extends EventEmitter {
     const child = this.preview;
     if (!child || this.s.phase !== 'running' || this.s.platform !== 'browser') throw new Error('No browser preview is running');
     const capture = previewPageCapture(child);
-    if (!capture) throw new Error('This browser was not started with a screenshot connection; Screenshots work in Chrome, Edge and Firefox');
+    if (!capture) throw new Error('This browser was not started with a screenshot connection. Stop the preview and start it again.');
     return capture();
   }
 

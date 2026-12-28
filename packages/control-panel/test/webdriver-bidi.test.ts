@@ -1,11 +1,12 @@
-// Screenshots capture a Firefox preview, or fail with a message that says what to do: Firefox has no debugging pipe, so
-// the panel reaches it through WebDriver BiDi. The answers below are the shapes a real Firefox 162 preview sent.
+// Source: the request that Screenshots work in any browser a preview runs in, and say what to do when a capture fails. A
+// Firefox-based browser has no debugging pipe, so the panel reaches it through WebDriver BiDi. The answers below are the
+// shapes a real Firefox 162 preview sent.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { BIDI_SERVER_FILE, openFirefoxSession } from '../src/firefox-bidi.ts';
+import { BIDI_SERVER_FILE, openBidiSession } from '../src/webdriver-bidi.ts';
 
 // A 1 x 1 PNG, as captureScreenshot sends it: base64 in result.data.
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -19,8 +20,8 @@ const TREE = { contexts: [
 type Sent = { id: number; method: string; params: Record<string, unknown> };
 type Answer = { type: 'success'; result: object } | { type: 'error'; error: string; message: string } | 'silent';
 
-/** A stand-in for Firefox's BiDi socket: it answers each command the way `answer` says. */
-function firefox(answer: (sent: Sent) => Answer) {
+/** A stand-in for a Firefox-based browser's BiDi socket: it answers each command the way `answer` says. */
+function browser(answer: (sent: Sent) => Answer) {
   const sockets: FakeSocket[] = [];
   class FakeSocket {
     onopen: (() => void) | null = null;
@@ -51,11 +52,11 @@ const listen = (profile: string, after = 0) => new Promise<void>(resolve => setT
   void fs.writeFile(path.join(profile, BIDI_SERVER_FILE), JSON.stringify({ ws_host: '127.0.0.1', ws_port: 59297 })).then(resolve);
 }, after));
 
-test('a Firefox preview is captured through its BiDi port once Firefox writes it to the profile', async t => {
+test('a Firefox-based preview is captured through its BiDi port once the browser writes it to the profile', async t => {
   const profile = await temporaryDirectory(t, { prefix: 'ff-bidi' });
-  const { Socket, sockets } = firefox(firefox162);
+  const { Socket, sockets } = browser(firefox162);
   const listening = listen(profile, 150);
-  const session = await openFirefoxSession(profile, { ended: () => false, pollMs: 20, Socket });
+  const session = await openBidiSession(profile, { ended: () => false, pollMs: 20, Socket });
   await listening;
   assert.equal(sockets.length, 1);
   assert.equal(sockets[0].url, 'ws://127.0.0.1:59297/session');
@@ -75,29 +76,29 @@ test('a Firefox preview is captured through its BiDi port once Firefox writes it
   assert.equal(sockets[0].closed, true);
 });
 
-test('a Firefox preview that cannot be captured says why and what to do', async t => {
+test('a Firefox-based preview that cannot be captured says why and what to do', async t => {
   const again = 'Stop the preview and start it again.';
 
   const silent = await temporaryDirectory(t, { prefix: 'ff-bidi' });
-  await assert.rejects(openFirefoxSession(silent, { ended: () => false, timeoutMs: 2000, pollMs: 50, Socket: firefox(firefox162).Socket }),
-    { message: `Firefox did not open its screenshot connection: it was not listening after 2 seconds. ${again}` });
+  await assert.rejects(openBidiSession(silent, { ended: () => false, timeoutMs: 2000, pollMs: 50, Socket: browser(firefox162).Socket }),
+    { message: `The browser did not open its screenshot connection: it was not listening after 2 seconds. ${again}` });
 
   const closed = await temporaryDirectory(t, { prefix: 'ff-bidi' });
-  await assert.rejects(openFirefoxSession(closed, { ended: () => true, Socket: firefox(firefox162).Socket }),
-    { message: `Firefox did not open its screenshot connection: the browser closed first. ${again}` });
+  await assert.rejects(openBidiSession(closed, { ended: () => true, Socket: browser(firefox162).Socket }),
+    { message: `The browser did not open its screenshot connection: it closed first. ${again}` });
 
-  // Firefox allows one BiDi session: a preview another program already drives refuses the panel's.
+  // The browser allows one BiDi session: a preview another program already drives refuses the panel's.
   const held = await temporaryDirectory(t, { prefix: 'ff-bidi' });
   await listen(held);
-  const refusing = firefox(() => ({ type: 'error', error: 'session not created', message: 'Maximum number of active sessions' }));
-  await assert.rejects(openFirefoxSession(held, { ended: () => false, Socket: refusing.Socket }),
-    { message: `Firefox did not open its screenshot connection: another program already holds its remote session. ${again}` });
+  const refusing = browser(() => ({ type: 'error', error: 'session not created', message: 'Maximum number of active sessions' }));
+  await assert.rejects(openBidiSession(held, { ended: () => false, Socket: refusing.Socket }),
+    { message: `The browser did not open its screenshot connection: another program already holds its remote session. ${again}` });
   assert.equal(refusing.sockets[0].closed, true);
 
-  // Firefox closing in the middle of a capture ends the capture instead of leaving the camera waiting.
-  const closing = firefox(sent => sent.method === 'session.new' ? { type: 'success', result: SESSION } : 'silent');
-  const session = await openFirefoxSession(held, { ended: () => false, Socket: closing.Socket });
+  // The browser closing in the middle of a capture ends the capture instead of leaving the camera waiting.
+  const closing = browser(sent => sent.method === 'session.new' ? { type: 'success', result: SESSION } : 'silent');
+  const session = await openBidiSession(held, { ended: () => false, Socket: closing.Socket });
   const capture = session.capturePage();
   closing.sockets[0].onclose?.();
-  await assert.rejects(capture, { message: 'Firefox closed its screenshot connection' });
+  await assert.rejects(capture, { message: 'The browser closed its screenshot connection' });
 });

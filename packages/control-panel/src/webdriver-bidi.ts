@@ -1,13 +1,15 @@
-// A WebDriver BiDi session with a Firefox preview: Firefox's way in for Screenshots, where Chromium has its debugging pipe
-// (cdp-pipe.ts). Firefox has no pipe. Started with `--remote-debugging-port 0`, it listens on a free 127.0.0.1 port and
-// writes that port to WebDriverBiDiServer.json in its profile. Firefox allows one session at a time, so the panel opens it
-// as soon as the browser is up and keeps it until the browser ends: no other program can then drive the preview.
+// A WebDriver BiDi session: how Screenshots reads the page of a preview in a Firefox-based browser (Firefox, LibreWolf,
+// Waterfox and the like), which has no debugging pipe like Chromium's (cdp-pipe.ts). Started with
+// `--remote-debugging-port 0`, such a browser listens on a free 127.0.0.1 port and writes that port to
+// WebDriverBiDiServer.json in its profile. It allows one session at a time, so the panel opens it as soon as the browser is
+// up and keeps it until the browser ends: no other program can then drive the preview.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const BIDI_SERVER_FILE = 'WebDriverBiDiServer.json';
 export const BIDI_OPEN_TIMEOUT_MS = 15_000;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
+const CLOSED = 'The browser closed its screenshot connection';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> };
 
@@ -19,8 +21,8 @@ export class BidiSession {
   constructor(socket: WebSocket) {
     this.socket = socket;
     socket.onmessage = event => this.read(String(event.data));
-    socket.onclose = () => this.end(new Error('Firefox closed its screenshot connection'));
-    socket.onerror = () => this.end(new Error('Firefox closed its screenshot connection'));
+    socket.onclose = () => this.end(new Error(CLOSED));
+    socket.onerror = () => this.end(new Error(CLOSED));
   }
 
   private read(text: string): void {
@@ -30,7 +32,7 @@ export class BidiSession {
     if (!waiting) return;
     this.pending.delete(message.id as number);
     clearTimeout(waiting.timer);
-    if (message.type === 'error') waiting.reject(new Error(typeof message.message === 'string' && message.message ? message.message : 'Firefox refused the request'));
+    if (message.type === 'error') waiting.reject(new Error(typeof message.message === 'string' && message.message ? message.message : 'The browser refused the request'));
     else waiting.resolve(message.result);
   }
 
@@ -43,7 +45,7 @@ export class BidiSession {
     if (this.ended) return Promise.reject(this.ended);
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Firefox did not answer ${method}`)); }, timeoutMs);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`The browser did not answer ${method}`)); }, timeoutMs);
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
       try { this.socket.send(JSON.stringify({ id, method, params })); } catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error as Error); }
     });
@@ -59,12 +61,12 @@ export class BidiSession {
   }
 
   close(): void {
-    this.end(new Error('Firefox closed its screenshot connection'));
+    this.end(new Error(CLOSED));
     try { this.socket.close(); } catch { /* already closed: the session ends with the socket either way */ }
   }
 }
 
-export interface FirefoxSessionOptions {
+export interface BidiSessionOptions {
   /** True once the browser has exited, so the wait for its port ends at once. */
   ended(): boolean;
   timeoutMs?: number;
@@ -72,17 +74,17 @@ export interface FirefoxSessionOptions {
   Socket?: typeof WebSocket;
 }
 
-/** Waits for the Firefox using `profile` to listen, then opens and holds its one WebDriver BiDi session. */
-export async function openFirefoxSession(profile: string, { ended, timeoutMs = BIDI_OPEN_TIMEOUT_MS, pollMs = 100, Socket = WebSocket }: FirefoxSessionOptions): Promise<BidiSession> {
+/** Waits for the browser using `profile` to listen, then opens and holds its one WebDriver BiDi session. */
+export async function openBidiSession(profile: string, { ended, timeoutMs = BIDI_OPEN_TIMEOUT_MS, pollMs = 100, Socket = WebSocket }: BidiSessionOptions): Promise<BidiSession> {
   const deadline = Date.now() + timeoutMs;
-  const failed = (reason: string) => new Error(`Firefox did not open its screenshot connection: ${reason}. Stop the preview and start it again.`);
-  // Null until Firefox listens, and while the file is only half written.
+  const failed = (reason: string) => new Error(`The browser did not open its screenshot connection: ${reason}. Stop the preview and start it again.`);
+  // Null until the browser listens, and while the file is only half written.
   const listening = async () => {
     try { return JSON.parse(await fs.readFile(path.join(profile, BIDI_SERVER_FILE), 'utf8')) as { ws_host?: unknown; ws_port?: unknown }; } catch { return null; }
   };
   let found = await listening();
   while (!found) {
-    if (ended()) throw failed('the browser closed first');
+    if (ended()) throw failed('it closed first');
     if (Date.now() >= deadline) throw failed(`it was not listening after ${Math.round(timeoutMs / 1000)} seconds`);
     // Unreferenced so a pending wait never keeps the panel's process alive.
     await new Promise(resolve => setTimeout(resolve, pollMs).unref());
