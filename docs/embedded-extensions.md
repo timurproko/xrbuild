@@ -234,8 +234,9 @@ and its toolbar actions and takes the width between them while it has content, t
 body scrolls, and core keeps
 status-bar opening, focus, resize and persisted order. Run mounting receives `element`, immutable
 `target: { id, generation, active }`, a target-generation `signal`, and `setStatus(null or { text, tone })`;
-core inserts it immediately after Pause on Apps/Hands/shared app headers. These identities describe the header's
-lifecycle, not raw-data eligibility or recorded-input admission. Stop/error or identity replacement aborts old mounts,
+core inserts it immediately after Pause on Apps/Hands/shared app headers. While an owner has console tabs and the
+person unticks every one of them under Panels in More, core hides that owner's run controls too. These identities
+describe the header's lifecycle, not raw-data eligibility or recorded-input admission. Stop/error or identity replacement aborts old mounts,
 clears overrides and fences delayed setters; a replacement with the same Running text still has a new generation.
 Target stop/error retains priority; `tone: "recording"` supplies the shared red status treatment.
 
@@ -594,7 +595,7 @@ these editable files; installed defaults remain unchanged. Mutable manifests, so
 survive restart/rebuild and live outside disposable build generations. Normal mutations reject linked/hard-linked paths.
 The first materialization imports existing personal run choices once; subsequent normal manifest edits take precedence.
 Existing working trees follow installed source updates automatically: after the panel starts, and when Rebuild or Update
-finishes, one visible "update embedded projects" job applies the same locked merge as Run/Build to every working tree
+finishes, one visible "Update embedded projects" job applies the same locked merge as Run/Build to every working tree
 whose installed source changed, so the list shows the new manifest at once. When every working tree is current the job is not
 started, and it never creates a working tree for a project that has none. A conflict with a personal edit, or invalid state, leaves the files unchanged, fails the job and is shown on
 the project until it is resolved and Run/Build retries; a project that is running or has a job is updated once it is idle.

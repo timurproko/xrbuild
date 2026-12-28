@@ -15,7 +15,8 @@ The former diagnostic and legacy hand-tracking page routes are removed (404, no 
 There is no generated preview, local fixture, fixture interaction target or laboratory navigation.
 Synthetic remains an ordinary installed provider choice, never a fallback. In Apps, **Settings → General → Input** labels
 the option Hands; its saved value remains `hand`, so existing app settings stay compatible. Where the Run platform cannot
-use the chosen tracker, a saved Hands stays checked as **Hands (not available)**: it can be unchecked, not newly checked.
+use the chosen tracker, Input does not list Hands. The saved choice stays for a platform that runs it, and Run starts
+without hand input, saying why once in its log.
 
 ## Between tracker poses
 
@@ -141,13 +142,15 @@ Stopping, failure or replacement discards overrides and pending run-bound drafts
 next launch starts from the saved app preset again. Late messages cannot target another run.
 
 A tracker that works only on the desktop cannot run in a browser:
-- **Run on Browser**, built or with the Dev server, is refused with the reason. Nothing opens and no browser hands are used instead.
+- **Run on Browser**, built or with the Dev server, opens without hand input, and its log says why once. No browser hands are
+  used instead.
 - **Publish** for an app on Desktop or Browser still goes out, with Hand off in the published page and one line in the log that
   says why. The app's inputs and its Hands preset stay as they are.
 - **Headset** uses the headset's own hands, never a Hands preset or a desktop tracker.
 
-A preset that was deleted, or a tracker that is missing or disabled, is refused in every case: only a tracker that is there
-but has no browser side is left out.
+A preset that was deleted is refused in every case. A tracker that is missing, disabled or not yet chosen is left out of a
+Run the same way, with the reason in its log, and refused by Publish, Build and Export: Publish leaves out only a tracker that
+is there but has no browser side.
 
 The source picker remains fixed to the running acquisition source; stop the app before choosing another provider. Hands does not
 open a second capture session while driving it. Grid, monitor resolution, axes, object and orbit controls remain preview-scene

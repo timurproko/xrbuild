@@ -113,14 +113,20 @@ test('an action without the current receipt, with values of its own or on anothe
 });
 test('a browser run opens and serves exactly the admitted values, for its own page only', async t => {
   const f = await fixture(t), native = await f.tracker('Desk tracker', 'simulated', .7), web = await f.tracker('Page hand', 'webxr', 1.2);
-  await f.client.choose('page', { general: { inputs: ['hand'] }, hands: { presetId: native } }); const refused = await f.client.act('page', 'preview', { mode: 'built' }); assert.equal(refused.status, 409); assert.equal(f.opened.length, 0);
+  // Asked for: "make hands hidden if they not avaliable on some platform ... so i will not have this modal eather". A desktop-only
+  // tracker never refuses a browser run: the page opens with hand off and the run's log says why once.
+  await f.client.choose('page', { general: { inputs: ['hand'] }, hands: { presetId: native } });
+  const without = await f.client.act('page', 'preview', { mode: 'built', token: 'fixture-native-token' }); assert.equal(without.status, 200, JSON.stringify(without.json));
+  assert.match(await (await fetch(f.opened[0].url)).text(), /__APP_HAND_POLICY__="off"/);
+  assert.deepEqual(f.panel.runner.logLines().filter((line: string) => line.includes('hand input')), ['[panel] Hands: Synthetic hands does not run in the browser; running without hand input.']);
+  f.idle();
   await f.client.choose('page', { general: { inputs: ['hand'], fullscreen: true, perspective: false }, hands: { presetId: web }, render: { renderScale: .75 } });
   const reply = await f.client.act('page', 'preview', { mode: 'built', token: 'fixture-preview-token' }); assert.equal(reply.status, 200, JSON.stringify(reply.json));
-  assert.deepEqual([f.opened[0].placement, f.opened[0].fullscreen], [{ kind: 'primary' }, true]);
-  const opened = new URL(f.opened[0].url), q = new URLSearchParams([...opened.searchParams, ...new URLSearchParams(opened.hash.slice(1))]);
+  assert.deepEqual([f.opened[1].placement, f.opened[1].fullscreen], [{ kind: 'primary' }, true]);
+  const opened = new URL(f.opened[1].url), q = new URLSearchParams([...opened.searchParams, ...new URLSearchParams(opened.hash.slice(1))]);
   assert.deepEqual(['app-camera', 'app-mouse', 'app-hand', 'app-preview-fullscreen'].map(key => q.get(key)), ['orthographic', '0', 'webxr', '1']);
   await f.client.choose('page', { general: { inputs: ['mouse'] }, render: { renderScale: 2 } });
-  const html = await (await fetch(f.opened[0].url)).text(); assert.match(html, /__APP_HAND_POLICY__="webxr"/); assert.match(html, /"sizeFactor":1\.2/); assert.match(html, /"renderScale":0\.75/);
+  const html = await (await fetch(f.opened[1].url)).text(); assert.match(html, /__APP_HAND_POLICY__="webxr"/); assert.match(html, /"sizeFactor":1\.2/); assert.match(html, /"renderScale":0\.75/);
   // The same page opened by hand is nobody's run: it shows what is saved now.
   const plain = await (await fetch(new URL('/preview/page/', opened))).text(); assert.match(plain, /__APP_HAND_POLICY__="off"/); assert.match(plain, /"renderScale":2/);
   assert.equal(f.started.length, 0);

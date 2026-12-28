@@ -1514,7 +1514,7 @@ export class Panel {
   private appHoldsHost(): boolean { return this.preparingNativeRun || this.preparingPreview || this.runner.busy; }
 
   private startUpdateJob(): Job {
-    return this.startJob('update', null, 'update', async ctx => {
+    return this.startJob('update', null, 'Update', async ctx => {
       await this.updateStatusRead?.catch(() => {});
       return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin() });
     });
@@ -1671,7 +1671,7 @@ export class Panel {
     this.workingCopyRefreshDeferred = false;
     try { if (!await this.workingCopiesNeedRefresh()) return null; }
     catch (error) { log(`[panel] embedded project check failed; the update job reports it: ${(error as Error).message}`); }
-    try { return this.startJob('project-refresh', null, `update embedded projects (${reason})`, ctx => this.refreshWorkingCopies(ctx)); }
+    try { return this.startJob('project-refresh', null, `Update embedded projects (${reason})`, ctx => this.refreshWorkingCopies(ctx)); }
     catch (error) {
       // Another job or an app owns the panel now; the refresh follows when it becomes idle.
       this.workingCopyRefreshDeferred = true;
@@ -2112,7 +2112,7 @@ export class Panel {
 
   webBuild(p: Project, timing?: HeadsetRunTiming): Job {
     const m = p.origin === 'bundled' ? this.manifestOf(p) : this.editableManifest(p);
-    return this.startJob('web-build', p.id, `build: ${m.name}`, async ctx => {
+    return this.startJob('web-build', p.id, `Build: ${m.name}`, async ctx => {
       timing?.mark('Built job entered');
       const effective = await headsetStep(timing, 'prepare build project', () => this.prepareProject(p));
       return this.ensureBrowserBuild(effective, this.editableManifest(effective), ctx, false, timing);
@@ -2127,7 +2127,7 @@ export class Panel {
       // A job of this app that is active does not refuse the Rebuild: the job runner queues it behind that job.
       if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
       if (this.runner.projectId === p.id) throw new HttpError(409, `${p.id} is running: stop it first`);
-      return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async ctx => {
+      return this.startJob('web-build', p.id, `Rebuild: ${m.name}`, async ctx => {
         const effective = await this.prepareProject(p);
         await this.rebuildBrowserOutput(effective, this.editableManifest(effective), ctx);
       });
@@ -2135,7 +2135,7 @@ export class Panel {
     const m = this.editableManifest(p);
     if (m.kind !== 'app') throw new HttpError(409, `${p.id} is not an app`);
     if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
-    return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => {
+    return this.startJob('web-build', p.id, `Rebuild: ${m.name}`, async (ctx) => {
       const copies = await this.refreshAppCoreCopies(p, ctx);
       await this.rebuildBrowserOutput(p, m, ctx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
       // Only now is the install after a refresh done; an interrupted one is repeated (unfrozen if needed) next time.
@@ -2517,7 +2517,7 @@ export class Panel {
   async prepareManagedTools(): Promise<void> {
     if (await packageGraphReady(this.workspace)) return;
     if (!await fs.access(path.join(this.workspace, 'package.json')).then(() => true, () => false)) return;
-    const job = this.startJob('tool-setup', null, 'set up workspace tools', (ctx) => this.ensurePackageRoot(this.workspace, ctx));
+    const job = this.startJob('tool-setup', null, 'Set up workspace tools', (ctx) => this.ensurePackageRoot(this.workspace, ctx));
     const done = await this.jobs.wait(job);
     if (done.state === 'failed') throw new Error(done.error ?? 'Workspace tool setup failed');
   }
@@ -2639,7 +2639,7 @@ export class Panel {
     requireIdle();
     if (body.revision !== status.revision || status.busy) throw new HttpError(409, 'Desktop setup changed or is busy; refresh the checklist');
     if (!status.supported || !status.steps.some(step => step.action === body.action && step.state === 'missing')) throw new HttpError(409, 'This desktop setup step is unavailable or already ready');
-    const job = this.startJob('desktop-setup', null, body.action === 'toolchain' ? 'install desktop build tools' : 'install core native libraries', ctx => this.desktopSetup.install(body.action, body.revision, body.confirm, ctx));
+    const job = this.startJob('desktop-setup', null, body.action === 'toolchain' ? 'Install desktop build tools' : 'Install core native libraries', ctx => this.desktopSetup.install(body.action, body.revision, body.confirm, ctx));
     job.setupAction = body.action === 'toolchain' ? 'toolchain' : 'native-deps';
     publishCancelState(job);
     return job;
@@ -2649,7 +2649,7 @@ export class Panel {
     this.refuseCaptureConflict();
     if (this.handSessions.busy || this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
       throw new HttpError(409, 'Stop apps/jobs and wait for preparation before cache maintenance');
-    return this.startJob('cache-cleanup', project?.id ?? null, 'remove reviewed working cache', async ctx => {
+    return this.startJob('cache-cleanup', project?.id ?? null, 'Remove reviewed working cache', async ctx => {
       this.markWarmActivity('cache'); this.maintainingCache = true;
       try { return await cleanWorkingCache({ core: this.repo, workspace: this.workspace, project }, body, ctx.signal); }
       finally { this.maintainingCache = false; }
@@ -2663,7 +2663,7 @@ export class Panel {
     // Setup is the explicit recovery path for a failed/stale installed service snapshot.
     this.refuseRestartFileWrite();
     this.servicesPending = false;
-    return this.startJob('tool-setup', null, 'set up bundled services', async ctx => {
+    return this.startJob('tool-setup', null, 'Set up bundled services', async ctx => {
       this.markWarmActivity('plugin-change'); this.changingPlugins = true;
       try {
         const result = await setupEmbeddedServices(this.repo, this.workspace, ctx);
@@ -2936,7 +2936,7 @@ ${target.identity.slug}`;
     };
     if (!publisher.releases) {
       if (body.version !== undefined) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
-      return this.startJob('publication', p.id, `build and publish (${publisher.name}): ${m.name}`, async (ctx) => {
+      return this.startJob('publication', p.id, `Build and publish (${publisher.name}): ${m.name}`, async (ctx) => {
         await build(ctx);
         return this.withPublicationInputs(ctx, p, published, selection, controllers, undefined, async app => publisher.publish({ app, publication: identity, card: await this.cardOf(p, m), log: ctx.line }));
       }, 'publish', snapshot);
@@ -2953,7 +2953,7 @@ ${target.identity.slug}`;
     const operation = deployed ? 'update' : 'publish';
     const releases = publisher.releases;
     const release = { version: version as string, expectedRevision: catalog.revision };
-    return this.startJob('publication', p.id, `build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
+    return this.startJob('publication', p.id, `Build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
       await build(ctx);
       return this.withPublicationInputs(ctx, p, published, selection, controllers, release.version, async app => this.retained(ctx, await releases.publish({ app, publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line })));
     }, operation, snapshot, release);
@@ -2980,7 +2980,7 @@ ${target.identity.slug}`;
     if (body.confirm !== true) throw new HttpError(409, 'making a release live requires confirmation', { needsConfirm: 'activate', revision: catalog.revision });
     const releases = publisher.releases;
     const release = { releaseId, expectedRevision: catalog.revision };
-    return this.startJob('publication', p.id, `make ${target.version ?? 'legacy release'} live (${publisher.name}): ${m.name}`, async (ctx) => {
+    return this.startJob('publication', p.id, `Make ${target.version ?? 'legacy release'} live (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       ctx.line(`Activating retained release ${target.version ?? 'legacy'} without rebuilding current source.`);
       return this.retained(ctx, await releases.activate({ publication: identity, releaseId: release.releaseId, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line }));
@@ -3010,7 +3010,7 @@ ${target.identity.slug}`;
     if (body.confirm !== true) throw new HttpError(409, 'deleting a release requires confirmation', { needsConfirm: 'delete-release', revision: catalog.revision });
     const releases = publisher.releases;
     const release = { releaseId, expectedRevision: catalog.revision };
-    return this.startJob('publication', p.id, `delete ${label} (${publisher.name}): ${m.name}`, async (ctx) => {
+    return this.startJob('publication', p.id, `Delete ${label} (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       ctx.line(`Deleting retained release ${label}; the live route is not changed.`);
       return releases.delete({ publication: identity, releaseId: release.releaseId, expectedRevision: release.expectedRevision, log: ctx.line });
@@ -3036,7 +3036,7 @@ ${target.identity.slug}`;
       identity = { id: target.publication.id, slug };
       snapshot = { ...snapshot, publisher: found.publisher.name, slug };
     }
-    return this.startJob('publication', p.id, `unpublish (${publisher.name}): ${m.name}`, async (ctx) => {
+    return this.startJob('publication', p.id, `Unpublish (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       return this.retained(ctx, await publisher.unpublish({ publication: identity, log: ctx.line }));
     }, 'unpublish', snapshot);
@@ -3116,7 +3116,7 @@ ${target.identity.slug}`;
       const target = status.steps?.find(item => item.id === step);
       if (!target || !target.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
       if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
-      return this.startJob('packager-setup', p.id, `install ${target.label} (${packager.name})`, async (ctx) => {
+      return this.startJob('packager-setup', p.id, `Install ${target.label} (${packager.name})`, async (ctx) => {
         // Cancel aborts the step's own processes (downloads, sdkmanager, npm, Gradle) through this signal.
         try { await packager.setup!({ log: ctx.line, acceptTerms, step, signal: ctx.signal }); }
         catch (error) { throwIfJobCancelled(ctx); throw error; }
@@ -3131,7 +3131,7 @@ ${target.identity.slug}`;
     }
     if (status.state !== 'setup-required') throw new HttpError(409, status.reason ?? `packager is ${status.state}; setup is not available`);
     if (status.termsUrl && !acceptTerms) throw new HttpError(409, 'acknowledge the packager terms before setup', { termsUrl: status.termsUrl });
-    return this.startJob('packager-setup', p.id, `set up package tools (${packager.name})`, async (ctx) => {
+    return this.startJob('packager-setup', p.id, `Set up package tools (${packager.name})`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       await packager.setup!({ log: ctx.line, acceptTerms });
       const ready = await this.packageSetupStatus(p, m);
@@ -3153,7 +3153,7 @@ ${target.identity.slug}`;
       const own = this.editableManifest(p);
       if (own.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
       const { m, selection, plugins: runPlugins, config, controllers } = await this.deliveryInputs(own, admission);
-      return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
+      return this.startJob('source-export', p.id, `Export source: ${m.name}`, async ctx => {
         await this.checkEffectiveManifest(p);
         await this.runSettings.recheck(settings);
         await this.checkHandPackageSupport(settings);
@@ -3271,13 +3271,13 @@ ${target.identity.slug}`;
     const admission = await this.admitDelivery(p, 'build', body), { settings } = admission, manifest = projectRunOperation(this.manifestOf(p), settings);
     await this.checkHandPackageSupport(settings);
     const prepare = () => this.withPluginServices(async () => this.preparePackageBuild(await this.prepareProject(p), body, admission));
-    if (waiting) return this.startJob('package', p.id, `build package: ${manifest.name}`, async ctx => (await prepare()).work(ctx));
+    if (waiting) return this.startJob('package', p.id, `Build package: ${manifest.name}`, async ctx => (await prepare()).work(ctx));
     const platform = this.packagingOf(manifest).platform, native = settings.target.startsWith('host:');
     try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
     if (await this.preparationNeeded({ action: 'package', native })) {
       p = await this.prepareProject(p);
-      return this.startJob('package', p.id, `build package: ${p.manifest?.name ?? p.id}`, async ctx => {
+      return this.startJob('package', p.id, `Build package: ${p.manifest?.name ?? p.id}`, async ctx => {
         await this.prepareFor(ctx, { action: 'package', native });
         return (await prepare()).work(ctx);
       });
@@ -3358,7 +3358,7 @@ ${target.identity.slug}`;
     }
     const label = str('id') ?? m.name;
     const platform = packaging.platform;
-    return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
+    return { title: `Build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
       throwIfJobCancelled(ctx);
       await this.runSettings.recheck(settings);
       // Explicit Build only: private machine resources are ready before staging or replacing old output.
@@ -3415,7 +3415,7 @@ ${target.identity.slug}`;
   renderIcon(p: Project): Job {
     const initial = p.origin === 'bundled' ? this.manifestOf(p) : this.editableManifest(p);
     if (p.origin !== 'bundled') assertWritablePath(this.repo, this.projects, path.resolve(p.dir, initial.icon ?? 'icon.png'));
-    return this.startJob('icon-render', p.id, `icon render: ${initial.name}`, async (ctx) => {
+    return this.startJob('icon-render', p.id, `Icon render: ${initial.name}`, async (ctx) => {
       p = await this.prepareProject(p);
       const m = this.editableManifest(p), entry = this.entryOf(p, m);
       const rel = m.icon ?? 'icon.png', output = path.resolve(p.dir, rel);
@@ -3616,7 +3616,7 @@ ${target.identity.slug}`;
     // A headset run is a preview whose page opens in Quest Browser instead of a window on this PC.
     const { connection, timing } = options, settings = await this.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options), launch = { clientPort: options.clientPort, settings, connection, timing };
     if (!prepared && !options.preflightChecked && await headsetStep(timing, 'preview prerequisites', () => this.preparationNeeded({ action: 'browser' })))
-      return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, token, launch, ctx) })));
+      return this.startJob('preview-run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, token, launch, ctx) })));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
     await headsetStep(timing, 'wait for plugin changes', () => this.waitForPluginChange());
     if (!options.servicesChecked) await headsetStep(timing, 'synchronize plugin services', () => this.synchronizePluginServices(true, undefined, timing));
@@ -3858,7 +3858,7 @@ ${target.identity.slug}`;
       const packager = packagerFor(this.packagers, 'headset')?.packager, step = await this.headsetToolsStep();
       if (!packager?.setup || !step || step.state !== 'missing' || !step.installable) throw new HttpError(409, 'Android platform-tools cannot be installed here now; open Setup on the Build tab');
       if (step.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: step.termsUrl });
-      return jobSummary(this.startJob('packager-setup', null, `install ${step.label} (${packager.name})`, async ctx => {
+      return jobSummary(this.startJob('packager-setup', null, `Install ${step.label} (${packager.name})`, async ctx => {
         try {
           await packager.setup!({ log: ctx.line, acceptTerms, step: HEADSET_TOOLS_STEP, signal: ctx.signal });
           // Asked of the packager directly: the shared services gate would refuse a check from inside this job.
@@ -4338,7 +4338,7 @@ ${target.identity.slug}`;
     const settings = await this.admitLaunch(p, 'native-run', options), launch = { ...options, settings };
     if (!prepared && await this.preparationNeeded({ action: 'run', native: true })) {
       if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
-      return this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
+      return this.startJob('run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
         await this.run(p, mode, launch, ctx);
         return { launched: true };
       }));
@@ -4452,7 +4452,7 @@ ${target.identity.slug}`;
     }
     try {
       await this.runner.start({
-        projectId: p.id, projectName: m.name, mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
+        projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
@@ -4528,7 +4528,7 @@ ${target.identity.slug}`;
       if (action === 'sign-in' && found.setup && found.setup.state !== 'ready') throw new HttpError(409, found.setup.reason ?? 'Install the prerequisite first');
       if (action === 'sign-in' && found.account?.state === 'unavailable') throw new HttpError(409, found.account.problem ?? 'Sign-in is unavailable');
       const label = found.publisher.label ?? name;
-      return this.startJob('publisher-account', null, `${action === 'sign-in' ? 'sign in to' : 'sign out of'} ${label}`, async ctx => {
+      return this.startJob('publisher-account', null, `${action === 'sign-in' ? 'Sign in to' : 'Sign out of'} ${label}`, async ctx => {
         if (action === 'sign-in') {
           try { await account.signIn({ log: ctx.line, signal: ctx.signal ?? new AbortController().signal }); }
           catch (error) { throwIfJobCancelled(ctx); throw error; }
@@ -4553,7 +4553,7 @@ ${target.identity.slug}`;
       const status = await readSetupStatus(publisher);
       if (status?.state !== 'setup-required') throw new HttpError(409, status?.state === 'ready' ? 'The prerequisite is already installed' : status?.reason ?? 'The prerequisite cannot be installed');
       const label = publisher.label ?? name;
-      return this.startJob('publisher-setup', null, `install the prerequisite of ${label}`, async ctx => {
+      return this.startJob('publisher-setup', null, `Install the prerequisite of ${label}`, async ctx => {
         try { await publisher.setup!({ log: ctx.line, signal: ctx.signal ?? new AbortController().signal }); }
         catch (error) { throwIfJobCancelled(ctx); throw error; }
         throwIfJobCancelled(ctx);
@@ -4684,7 +4684,7 @@ ${target.identity.slug}`;
     this.editableManifest(p);
     this.refuseIfBusy(p.id);
     if (p.origin === 'bundled' || p.workingRoot) throw new HttpError(409, 'Copy this embedded app before migrating it');
-    return this.startJob('web-build', p.id, `migrate runtime: ${p.manifest!.name}`, async ctx => {
+    return this.startJob('web-build', p.id, `Migrate runtime: ${p.manifest!.name}`, async ctx => {
       const { migrateApp } = await import('./app-migration.ts');
       await migrateApp(this.repo, this.projects, p, ctx);
     });
@@ -4832,7 +4832,7 @@ ${target.identity.slug}`;
           // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
           if ((headsetPending ?? await this.preparationNeeded({ action: 'browser' })) || this.jobs.conflict('preview-run', p.id)) {
             const waiting = performance.now();
-            const job = this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
+            const job = this.startJob('preview-run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
               timing?.mark('Run job (queue and prerequisites)', waiting);
               return { url: await launch(ctx) };
             }), null, null, null, { key: `preview-run\0${p.id}\0${runMode}` });
@@ -4871,7 +4871,7 @@ ${target.identity.slug}`;
         // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
         if (await this.preparationNeeded({ action: 'run', native: true }) || this.jobs.conflict('run', p.id)) {
           if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
-          const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }),
+          const job = this.startJob('run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }),
             null, null, null, { key: `run\0${p.id}\0${runMode}${handTimeline === true ? '\0hand-timeline' : ''}${hostLaunch ? `\0${JSON.stringify(hostLaunch)}` : ''}` });
           sendJson(res, 202, jobSummary(job));
         } else {
@@ -5406,7 +5406,7 @@ ${target.identity.slug}`;
         const { all = false } = await readJson<{ all?: unknown }>(req);
         if (typeof all !== 'boolean') throw new HttpError(400, 'all must be true or false');
         // Rebuild prepares only what is missing or outdated; Rebuild all prepares every entry, as one job of the same kind.
-        sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'rebuild' : 'rebuild app-host', async ctx => {
+        sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'Rebuild' : 'Rebuild app-host', async ctx => {
           // After the host steps, the workspace apps that need it (core copies or build output out of date).
           const apps = await this.rebuildStaleApps(ctx);
           this.appStatus.stale = true;

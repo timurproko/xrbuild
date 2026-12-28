@@ -1,4 +1,4 @@
-// One native-only tracker, two answers: a managed Browser run refuses it, a web publication goes out with Hand off and says so.
+// One native-only tracker: a managed Browser run and a web publication both go out with Hand off and say so once.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -28,15 +28,16 @@ async function fixture(t: TestContext) {
   return { ...f, file, served, publishPage };
 }
 
-test('the same native-only tracker is refused for a Browser run and published as Hand off, once in the log', async t => {
+// Asked for: Run hides Hands where it cannot run, "so i will not have this modal eather": Play starts without it.
+test('the same native-only tracker runs a Browser preview and a publication with Hand off, once in each log', async t => {
   const f = await fixture(t), native = await f.tracker('Tracker', 'simulated', .8);
   await f.client.choose('page', { general: { inputs: ['mouse', 'hand'] }, hands: { presetId: native } });
   const before = await fs.readFile(f.file), saved = await f.client.view('page');
-  for (const mode of ['built', 'dev']) {
-    const refused = await f.client.act('page', 'preview', { mode, token: 'preview-token-1234567890' });
-    assert.equal(refused.status, 409, mode); assert.match(refused.json.error, reason);
-  }
-  assert.deepEqual([f.opened, f.started], [[], []], 'nothing opened or started'); assert.equal(f.panel.previewProjection ?? null, null);
+  const preview = await f.client.act('page', 'preview', { mode: 'built', token: 'preview-token-1234567890' });
+  assert.equal(preview.status, 200, JSON.stringify(preview.json));
+  assert.equal(f.opened.length, 1); assert.equal(f.panel.previewProjection.handPolicy, 'off');
+  assert.deepEqual(f.panel.runner.logLines().filter((line: string) => reason.test(line)), ['[panel] Hands: Synthetic hands does not run in the browser; running without hand input.']);
+  f.idle();
   for (const versioned of [false, true]) {
     const page = await f.publishPage(versioned);
     assert.match(page.html, /__APP_HAND_POLICY__="off"/); assert.doesNotMatch(page.html, /webxr|"sizeFactor":0\.8/i);
@@ -56,15 +57,26 @@ test('a tracker that runs in the browser stays on in both', async t => {
   assert.equal((await f.client.act('page', 'preview', { mode: 'built', token: 'preview-token-1234567890' })).status, 200); assert.equal(f.opened.length, 1);
 });
 
-test('a Hands preset that is gone, or a tracker that is missing, is no transport mismatch: neither runs nor publishes', async t => {
+// A missing tracker is no transport mismatch: Run hides Hands for it too, so a run goes without it, but a publication refuses.
+test('a missing tracker runs a Browser or Desktop app with Hand off but does not publish; a Hands preset that is gone does neither', async t => {
   const f = await fixture(t), native = await f.tracker('Tracker', 'simulated', .8);
   await f.client.choose('page', { general: { inputs: ['hand'] }, hands: { presetId: native } });
+  await f.client.choose('desk', { general: { inputs: ['mouse', 'hand'] }, hands: { presetId: native } });
   f.trackers.native = false;
-  for (const action of ['publish', 'preview']) assert.equal((await f.client.act('page', action, action === 'preview' ? { mode: 'built', token: 'preview-token-1234567890' } : {})).status, 409, action);
+  assert.equal((await f.client.act('page', 'publish', {})).status, 409, 'publish');
+  const preview = await f.client.act('page', 'preview', { mode: 'built', token: 'preview-token-1234567890' });
+  assert.equal(preview.status, 200, JSON.stringify(preview.json)); assert.equal(f.panel.previewProjection.handPolicy, 'off');
+  assert.equal(f.panel.runner.logLines().filter((line: string) => /^\[panel\] Hands: .+; running without hand input\.$/.test(line)).length, 1);
+  f.idle();
+  const run = await f.client.act('desk', 'run', { mode: 'built' });
+  assert.equal(run.status, 200, JSON.stringify(run.json));
+  assert.equal(f.started.at(-1)!.request.handPolicy, 'off');
+  assert.equal(f.started.at(-1)!.request.notices.filter((line: string) => /^Hands: .+; running without hand input\.$/.test(line)).length, 1);
+  f.idle();
   f.trackers.native = true;
   await mutateHandPresets(f.core, f.workspace, 'delete', native, { revision: (await readHandPresetsState(f.core, f.workspace)).revision });
   for (const action of ['publish', 'preview']) { const refused = await f.client.act('page', action, action === 'preview' ? { mode: 'built', token: 'preview-token-1234567890' } : {}); assert.equal(refused.status, 409, action); assert.match(refused.json.error, /deleted/); }
-  assert.deepEqual([f.served, f.opened], [[], []]); assert.equal((await f.client.view('page')).values.hands.presetId, native, 'the choice stays');
+  assert.deepEqual([f.served, f.opened.length], [[], 1], 'only the first preview opened'); assert.equal((await f.client.view('page')).values.hands.presetId, native, 'the choice stays');
 });
 
 test('a Headset page uses the headset\'s own hands, not the desktop tracker', async t => {

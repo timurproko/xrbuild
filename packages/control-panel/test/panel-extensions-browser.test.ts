@@ -37,6 +37,30 @@ test('Hands keeps the open Recordings selection across navigation and late regis
   });
 });
 
+// Asked for: "i want when recording pannel disabled the recording button also hides".
+test('unticking Recordings in Panels hides the header Record button, and ticking it shows it again', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'extension-record-hide' });
+  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  onTeardown(t, () => server.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const id = 'plugin-bundled-hand-recorder-recordings', url = server.url + 'hands/';
+    // Hands keeps a second run control inside a hidden app bar; only the header's own control counts.
+    const record = `[...document.querySelectorAll('[data-panel-run-control]')].filter(h => !h.closest('[hidden]')).map(h => h.querySelector('.recorder-record')?.getClientRects().length > 0)`;
+    const until = async (expression: string, message: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(40); } assert.fail(message); };
+    const tick = () => evaluate(`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-show="${id}"]').click();return document.querySelector('[data-status-show="${id}"]').getAttribute('aria-checked')})()`);
+    await navigate(url, `!!document.querySelector('[data-console-item=${id}]') && !!document.querySelector('[data-panel-run-control] .recorder-record')`);
+    assert.deepEqual(await evaluate(record), [true], 'Recordings starts shown with its Record button');
+    assert.equal(await tick(), 'false');
+    assert.deepEqual(await evaluate(record), [false], 'unticked Recordings hides the Record button');
+    await navigate(url, `!!document.querySelector('[data-panel-run-control] .recorder-record')`);
+    assert.deepEqual(await evaluate(record), [false], 'the Record button stays hidden after a reload');
+    assert.equal(await tick(), 'true');
+    await until(`${record}.join() === 'true'`, 'ticked Recordings shows the Record button again');
+  });
+});
+
 test('owned contributions mount after Pause, share console lifecycle and fence replaced targets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'extension-browser' }), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });

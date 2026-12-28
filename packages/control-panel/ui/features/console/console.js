@@ -268,6 +268,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
     if (inBar) hiddenTabs.delete(id); else hiddenTabs.add(id);
     write(CONSOLE_KEYS.hidden, JSON.stringify([...hiddenTabs]));
     if (!inBar && open && tab === id) hide(); else syncItems();
+    doc.dispatchEvent(new win.CustomEvent('ds-console-tab-shown', { detail: { id, inBar } }));
   }
   function syncItems() {
     const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length;
@@ -631,7 +632,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
       publish();
       const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), center = $(`#activity-${id}-center`), strip = $(`[data-console-strip="${id}"]`);
       if (preferredTab === id) displayTab(id); else syncItems();
-      return { body: panel, toolbar: actions, center, strip, show: () => show(id), dispose() {
+      return { body: panel, toolbar: actions, center, strip, show: () => show(id), get inBar() { return !hiddenTabs.has(id); }, dispose() {
         if (!contributions.has(id)) return;
         if (tab === id) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
         tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id);

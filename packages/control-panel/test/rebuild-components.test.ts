@@ -473,7 +473,7 @@ test('Rebuild with nothing stale compiles and installs nothing and names each sk
   assert.ok(done.lines.includes('Host and plugins are current: skipped.'));
   assert.ok(!done.lines.some(line => /compile the host|prepare application components/.test(line)));
   assert.match(done.lines.find(line => line.startsWith('Rebuild took '))!, /^Rebuild took \d+\.\d s: checks \d+\.\d s$/);
-  assert.equal(done.title, 'rebuild app-host');
+  assert.equal(done.title, 'Rebuild app-host');
   assert.deepEqual(refreshed, ['after Rebuild'], 'working copies are still refreshed after a Rebuild that skipped everything');
 });
 
@@ -534,7 +534,8 @@ test('Rebuild all prepares components and compiles the host and plugins although
   const done = await rebuild(f, { all: true });
   assert.ok(f.counts().installs > before.installs, 'components are built again'); assert.equal(f.counts().nativeBuilds, 1);
   assert.ok(!done.lines.some(line => /: skipped\.$/.test(line)), 'Rebuild all skips nothing');
-  assert.equal(done.kind, 'host-rebuild'); assert.equal(done.title, 'rebuild');
+  // Asked for: "make all jobs start from capital for consistency".
+  assert.equal(done.kind, 'host-rebuild'); assert.equal(done.title, 'Rebuild');
   assert.notEqual((await embeddedServiceRuntime(f.core, f.user)).root, f.first.runtime, 'a new component generation');
   for (const body of [{ all: 'yes' }, { all: 1 }]) assert.equal((await f.request('/api/host/rebuild', 'POST', body)).status, 400);
   // Plain Rebuild after it has nothing left to do.

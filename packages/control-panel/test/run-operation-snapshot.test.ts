@@ -129,18 +129,23 @@ test('Headset settings do not depend on the Hands or Debug libraries', async t =
   f.world.packagers = []; await assert.rejects(f.capture('build', built), status(409, /not available/));
   assert.equal((await f.view('build')).problems[0].field, 'platform');
 });
-test('a deleted Hands preset stays chosen and refuses; an unset one uses the only tracker without saving it', async t => {
+// Asked for: "make hands hidden if they not avaliable on some platform ... so i will not have this modal eather". Run's Input
+// hides Hands while no tracker can be taken, so the run leaves it out and says why instead of refusing.
+test('a deleted Hands preset stays chosen and refuses; an unset one uses the only tracker without saving it, and none of two', async t => {
   const f = await fixture(t, { inputs: ['hand'] });
   const before = await f.bytes(); assert.deepEqual((await f.capture('native-run')).hands!.source, { owner: 'workspace:trackers', id: 'native-a' }); assert.deepEqual(await f.bytes(), before);
-  f.world.hands.push(provider('native-b', 'native')); await assert.rejects(f.capture('native-run'), status(409, /provider choice/));
+  f.world.hands.push(provider('native-b', 'native')); const unchosen = await f.capture('native-run');
+  assert.deepEqual([unchosen.selection.inputs, unchosen.hands, unchosen.notices], [[], undefined, ['Hands: Hand requires a provider choice in Hands; running without hand input.']]);
   await f.hands(presets => { presets.push(f.preset('p-one', 'native-b')); }); await f.write('desktop', { hands: { presetId: 'p-gone' } });
   await assert.rejects(f.capture('native-run'), status(409, /deleted/));
   const view = await f.view(); assert.deepEqual((view.values as any).hands, { presetId: 'p-gone' }); assert.equal(view.problems[0].field, 'hand');
 });
-test('a native-only tracker blocks a browser run and is left out of a published page only', async t => {
+// Asked for: "make hands hidden if they not avaliable on some platform ... so i will not have this modal eather".
+test('a native-only tracker is left out of a browser run and of a published page, each saying why', async t => {
   const f = await fixture(t, { target: 'webxr', inputs: ['mouse', 'hand'] });
   await f.hands(presets => { presets.push(f.preset('p-one', 'native-a'), f.preset('p-two', 'web-a'), f.preset('p-three', 'lost')); });
-  await assert.rejects(f.capture('browser-preview'), status(409, /browser/));
+  const run = await f.capture('browser-preview');
+  assert.deepEqual([run.selection.inputs, run.hands, run.notices], [['mouse'], undefined, ['Hands: native-a does not run in the browser; running without hand input.']]);
   const published = await f.capture('publish'); assert.deepEqual(published.selection.inputs, ['mouse']); assert.equal(published.hands, undefined); assert.equal(published.notices.length, 1);
   await f.write('browser', { hands: { presetId: 'p-three' } }); await assert.rejects(f.capture('publish'), status(409, /missing/));
   f.world.hands.push(provider('web-a', 'webxr')); await f.write('browser', { hands: { presetId: 'p-two' } }); assert.equal((await f.capture('browser-preview')).hands!.policy, 'webxr');
