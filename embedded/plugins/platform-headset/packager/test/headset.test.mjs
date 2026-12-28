@@ -105,7 +105,7 @@ test('interrupted signing is explicitly reported without adopting a stale lock',
 test('complete synthetic signing status is app-specific and leaves identity bytes unchanged',async t=>{
  const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context);
  const identity=f.options.project.identity,status=await p.setupStatus({identity});
- assert.equal(status.state,'ready');assert.equal(status.steps.length,6);assert.ok(status.steps.every(s=>s.state==='ready'));
+ assert.equal(status.state,'ready');assert.equal(status.steps.length,7);assert.ok(status.steps.every(s=>s.state==='ready'));
  assert.equal((await p.setupStatus({identity:{...identity,id:'com.example.other'}})).state,'ready');
  assert.equal((await p.setupStatus({identity:{...identity,id:'../escape'}})).state,'unavailable');
  assert.equal((await p.setupStatus({identity})).state,'ready');
