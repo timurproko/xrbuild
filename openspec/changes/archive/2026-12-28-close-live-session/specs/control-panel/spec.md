@@ -143,11 +143,11 @@ The status bar SHALL show More before its console tabs. Its More menu SHALL list
 
 #### Scenario: Restart needed
 - **WHEN** a restart, update or rebuild is needed
-- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears at the bar's right end
+- **THEN** More stays in place and offers Restart and Rebuild, and only an available Update appears at the bar's right end
 
 #### Scenario: Sides of the bar
-- **WHEN** a page shows the status bar with Rebuild needed
-- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Rebuild ends at the standard right page inset
+- **WHEN** a page shows the status bar with Update available
+- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Update ends at the standard right page inset
 
 ### Requirement: Restart is one continuous transition
 
@@ -306,6 +306,78 @@ covered by an active dev link.
 - **GIVEN** host and components that are current and a workspace app whose build output is out of date
 - **WHEN** the status bar reads the panel's status
 - **THEN** Rebuild shows as needed with the reason naming that app
+
+### Requirement: Restart keeps the page consistent
+
+While restarting, pages SHALL preserve loaded plugin lists on refused refreshes and suppress transient request errors. A responsive snapshot preparer SHALL keep Restart waiting with its named step beyond the missing-server allowance, and only an explicit preparation failure or absence of both preparer and replacement for that allowance SHALL show a fully readable failure.
+
+#### Scenario: Replacement swaps in
+- **WHEN** a replacement panel answers
+- **THEN** the page swaps once it reports ready or after a short grace, keeps its document when its served files are unchanged, and otherwise loads the same document URL fresh
+- **AND** an unchanged page resumes its controls while its data refreshes in the background
+
+#### Scenario: Restart from the menu
+- **WHEN** the person chooses Restart and background refreshes fail while the new process starts
+- **THEN** the page shows only the `Restarting` label, then resumes or reloads, without a Something went wrong dialog
+
+#### Scenario: First snapshot preparation is slow
+- **WHEN** explicit Restart enters a responsive snapshot preparation lasting longer than thirty seconds
+- **THEN** the label keeps waiting, its tooltip names the actual step, and the page swaps when the replacement panel answers
+
+#### Scenario: Preparation fails
+- **WHEN** the preparer reports a real failure
+- **THEN** Restart failed shows its full reason and recovery control without clipping the message
+
+#### Scenario: Replacement never returns
+- **WHEN** neither a recognized preparer nor a replacement panel answers for the unavailable allowance
+- **THEN** Restart failed shows the complete recovery sentence with bounded requests rather than waiting on an unbounded fetch
+
+#### Scenario: Restart inside an existing snapshot
+- **WHEN** the person restarts an already running isolated snapshot panel
+- **THEN** the wrapper retains the same lease without recopying the workspace or recreating the snapshot receipt
+- **AND** the front replaces its worker when its loaded files are unchanged, or the wrapper starts a fresh front when they changed
+
+### Requirement: Interrupted panel requests distinguish restart from disconnection
+
+The control panel SHALL suppress generic errors for lost network responses and explicit restart refusals during an announced restart. Unexpected network loss SHALL display a clear reconnecting notice instead of raw browser fetch errors; the notice SHALL clear after the connection returns or an expected restart takes over. Failed writes SHALL NOT be replayed automatically.
+
+#### Scenario: An Update restart interrupts an in-flight read
+
+- **GIVEN** Update announced that the panel is restarting to apply changes
+- **WHEN** an in-flight panel API request fails with no HTTP response while the server is unavailable
+- **THEN** the `Restarting` label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
+
+#### Scenario: An API request loses its connection outside a restart
+
+- **WHEN** a panel API request loses its network connection without an expected restart
+- **THEN** the panel shows that it cannot be reached and is reconnecting, without a generic error modal or raw browser error
+- **AND** the notice clears when the panel answers again
+
+### Requirement: Panel-initiated document reload retains the visible workspace
+
+When restart or idle development reload requires a fresh document, the outgoing page SHALL stay live while the browser loads the replacement out of sight, then switch to it once drawn. Otherwise the outgoing view SHALL keep its `Restarting` (restart) or `Reloading` (development reload) status, accepting no input, until the replacement is ready. If the transition is skipped or the wait ends, the page SHALL show loading feedback without a modal.
+
+#### Scenario: The updated page loads out of sight
+- **WHEN** the panel replaces an initialized Apps, Plugins or Settings page on a browser that can load pages out of sight
+- **THEN** the outgoing page keeps answering scrolling and the pointer, and its Restarting or Reloading status keeps moving, while the new page loads
+- **AND** the new page appears with its startup reads finished and the saved view, on the same route, without adding history
+
+#### Scenario: A press delays the switch
+- **WHEN** the new page is ready while the person holds a pointer down or has just pressed a key
+- **THEN** the switch waits until the press is over
+
+#### Scenario: A write reloads the hidden page
+- **WHEN** the outgoing page sends a change while the new page loads out of sight
+- **THEN** the new page loads again after the change is answered, and the page shown includes the change
+
+#### Scenario: Changed browser files require a new document
+- **WHEN** the panel replaces an initialized document that cannot load out of sight and the new document still needs its startup data
+- **THEN** the outgoing view and its Restarting or Reloading status remain visible on a supported browser until the new view is revealed
+- **AND** the replacement restores the saved view and takes over on the same route without adding history
+
+#### Scenario: The browser cannot hold the old frame
+- **WHEN** the browser skips the frame transition or the new view is not ready within the bounded handoff wait
+- **THEN** the replacement shows visible loading feedback instead of a blank workspace while its data settles
 
 ## ADDED Requirements
 

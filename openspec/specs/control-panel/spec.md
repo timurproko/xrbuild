@@ -925,7 +925,7 @@ While restarting, pages SHALL preserve loaded plugin lists on refused refreshes 
 
 #### Scenario: Restart from the menu
 - **WHEN** the person chooses Restart and background refreshes fail while the new process starts
-- **THEN** the page shows only the `Reloading` label, then resumes or reloads, without a Something went wrong dialog
+- **THEN** the page shows only the `Restarting` label, then resumes or reloads, without a Something went wrong dialog
 
 #### Scenario: First snapshot preparation is slow
 - **WHEN** explicit Restart enters a responsive snapshot preparation lasting longer than thirty seconds
@@ -2808,11 +2808,11 @@ The status bar SHALL show More before its console tabs. Its More menu SHALL list
 
 #### Scenario: Restart needed
 - **WHEN** a restart, update or rebuild is needed
-- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears at the bar's right end
+- **THEN** More stays in place and offers Restart and Rebuild, and only an available Update appears at the bar's right end
 
 #### Scenario: Sides of the bar
-- **WHEN** a page shows the status bar with Rebuild needed
-- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Rebuild ends at the standard right page inset
+- **WHEN** a page shows the status bar with Update available
+- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Update ends at the standard right page inset
 
 ### Requirement: Publish answers its click at once
 
@@ -3800,7 +3800,7 @@ The control panel SHALL suppress generic errors for lost network responses and e
 
 - **GIVEN** Update announced that the panel is restarting to apply changes
 - **WHEN** an in-flight panel API request fails with no HTTP response while the server is unavailable
-- **THEN** the `Reloading` label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
+- **THEN** the `Restarting` label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
 
 #### Scenario: An API request loses its connection outside a restart
 
@@ -4538,11 +4538,11 @@ A plugin setup's byte count SHALL be logged once per whole percent, and the job 
 
 ### Requirement: Panel-initiated document reload retains the visible workspace
 
-When restart or idle development reload requires a fresh document, the outgoing page SHALL stay live while the browser loads the replacement out of sight, then switch to it once drawn, with no held frame or loading state. Where the browser cannot load it out of sight, the outgoing view SHALL stay with Reloading status until the replacement is ready, accepting no input. If the transition is skipped or the wait ends, the page SHALL show loading feedback without a modal.
+When restart or idle development reload requires a fresh document, the outgoing page SHALL stay live while the browser loads the replacement out of sight, then switch to it once drawn. Otherwise the outgoing view SHALL keep its `Restarting` (restart) or `Reloading` (development reload) status, accepting no input, until the replacement is ready. If the transition is skipped or the wait ends, the page SHALL show loading feedback without a modal.
 
 #### Scenario: The updated page loads out of sight
 - **WHEN** the panel replaces an initialized Apps, Plugins or Settings page on a browser that can load pages out of sight
-- **THEN** the outgoing page keeps answering scrolling and the pointer, and its Reloading status keeps moving, while the new page loads
+- **THEN** the outgoing page keeps answering scrolling and the pointer, and its Restarting or Reloading status keeps moving, while the new page loads
 - **AND** the new page appears with its startup reads finished and the saved view, on the same route, without adding history
 
 #### Scenario: A press delays the switch
@@ -4555,7 +4555,7 @@ When restart or idle development reload requires a fresh document, the outgoing 
 
 #### Scenario: Changed browser files require a new document
 - **WHEN** the panel replaces an initialized document that cannot load out of sight and the new document still needs its startup data
-- **THEN** the outgoing view and Reloading status remain visible on a supported browser until the new view is revealed
+- **THEN** the outgoing view and its Restarting or Reloading status remain visible on a supported browser until the new view is revealed
 - **AND** the replacement restores the saved view and takes over on the same route without adding history
 
 #### Scenario: The browser cannot hold the old frame
