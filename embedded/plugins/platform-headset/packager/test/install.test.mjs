@@ -85,7 +85,10 @@ test('the Gradle row waits for the JDK, verifies the pinned download and keeps G
 });
 
 test('the library row installs from the lockfile, moves tools out of toolchain/ and leaves a reviewed, ready toolchain',async t=>{
- const f=await fixture(t),p=await createPackager(f.context);
+ const f=await fixture(t);
+ const helper={file:path.join(f.config,'tools','meta-helper','androidbrowserhelper-2.5.0.aar'),sha256:'1'.repeat(64)};
+ // Setup's real check digests the recorded file; the stub bytes here cannot match the pin, so the check is replaced by a stand-in that accepts the stub's file.
+ const p=await createPackager(f.context,{verifyMetaHelper:async dir=>(await fs.access(helper.file).then(()=>true,()=>false))?helper:null});
  assert.equal((await p.setupStatus()).steps.find(s=>s.id==='library').detail,'Install Java JDK, Android SDK and Gradle first');
  // Tools from an earlier checklist that still live in toolchain/.
  const legacy=path.join(f.config,'toolchain'),jdk=path.join(legacy,`jdk-${JDK.version.replace('+','_')}`),sdk=path.join(legacy,'android-sdk'),gradle=path.join(legacy,`gradle-${GRADLE.version}`);
@@ -93,7 +96,6 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  await fs.mkdir(path.join(sdk,'build-tools','36.1.0'),{recursive:true});
  await fs.writeFile(path.join(f.config,'installed.json'),JSON.stringify({jdk:{path:jdk},androidSdk:{path:sdk},gradle:{path:gradle,command:path.join(gradle,'bin','gradle.bat'),userHome:path.join(legacy,'gradle-user')}}));
  await fs.mkdir(path.join(legacy,'gradle-user'),{recursive:true});
- const helper={file:path.join(f.config,'tools','meta-helper','androidbrowserhelper-2.5.0.aar'),sha256:'1'.repeat(64)};
  const fetchHelper=async dir=>{assert.equal(dir,path.join(f.config,'tools','meta-helper'));await fs.mkdir(dir,{recursive:true});await fs.writeFile(helper.file,'stub');return helper;};
  const pending=(await p.setupStatus()).steps.find(s=>s.id==='library');
  assert.equal(pending.state,'missing');assert.match(pending.detail,/Install Meta's Android Browser Helper first/);
@@ -105,7 +107,7 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  assert.equal(offered.state,'missing');assert.match(offered.detail,/Bubblewrap core 1\.27\.0/);
  await assert.rejects(p.setup({log(){},acceptTerms:false,step:'library'}),/Accept the packaging library license/);
  const lines=[],saved=[],modes=[];
-  await installLibrary(f.context,{log:l=>lines.push(l),metaHelper:async dir=>{assert.equal(dir,path.join(f.config,'tools','meta-helper'));return helper;},serveIcon:async()=>({url:'http://127.0.0.1/icon.png',close:async()=>{}}),saveConfig:async v=>{saved.push(v);Object.assign(f.context.config.values,v);},
+  await installLibrary(f.context,{log:l=>lines.push(l),verifyMetaHelper:async dir=>{assert.equal(dir,path.join(f.config,'tools','meta-helper'));return helper;},serveIcon:async()=>({url:'http://127.0.0.1/icon.png',close:async()=>{}}),saveConfig:async v=>{saved.push(v);Object.assign(f.context.config.values,v);},
   npm:async(args,{cwd,env})=>{assert.deepEqual(args.slice(1),['ci','--ignore-scripts','--no-audit','--no-fund','--loglevel=warn']);assert.ok(env.npm_config_cache.startsWith(path.join(f.config,'tools')),'npm cache stays in tools/');
    const core=path.join(cwd,'node_modules','@bubblewrap','core');await fs.mkdir(path.join(core,'dist'),{recursive:true});await fs.writeFile(path.join(core,'dist','index.js'),'module.exports={};');await fs.writeFile(path.join(core,'LICENSE'),'Apache License 2.0');},
   gradle:async(command,dir,env)=>{const jar=path.join(env.GRADLE_USER_HOME,'caches','modules-2','files-2.1','agp.jar');await fs.mkdir(path.dirname(jar),{recursive:true});await fs.writeFile(jar,'jar');await fs.writeFile(path.join(env.GRADLE_USER_HOME,'caches','modules-2','modules-2.lock'),'');},

@@ -9,7 +9,7 @@ import {execFile, spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {contextPaths} from './ownership.mjs';
-import {META_HELPER,metaHelper as fetchMetaHelper} from './meta-helper.mjs';
+import {META_HELPER,metaHelper as fetchMetaHelper,verifiedMetaHelper} from './meta-helper.mjs';
 
 /** Eclipse Temurin JDK 17 (Windows x64), the OpenJDK line Android build tooling expects. */
 export const JDK = Object.freeze({
@@ -88,9 +88,11 @@ export async function installedTools(context) {
 }
 
 /** Whether the pinned Meta helper was fetched by its Setup step and is still in place. */
-export async function installedMetaHelper(context) {
-  const helper = (await installedTools(context)).metaHelper;
-  return helper?.version === META_HELPER.version && typeof helper.path === 'string' && await exists(path.join(helper.path, `androidbrowserhelper-${META_HELPER.version}.aar`)) ? helper : null;
+export async function installedMetaHelper(context, {verify = verifiedMetaHelper} = {}) {
+  const recorded = (await installedTools(context)).metaHelper;
+  if (recorded?.version !== META_HELPER.version || typeof recorded.path !== 'string') return null;
+  const helper = await verify(recorded.path);
+  return helper ? {...recorded, helper} : null;
 }
 
 /** Fetches Meta's helper once its license was acknowledged, so Setup and later builds reuse the verified copy. */
@@ -437,7 +439,7 @@ export async function installedLibrary(context) {
  * Installs the packaging library, warms an offline Gradle dependency cache, writes toolchain.json and turns on
  * `toolchainConfigured` (not shown in Settings). Needs the JDK, Android SDK and Gradle rows ready.
  */
-export async function installLibrary(context, {log, buildApk, serveIcon, metaHelper = fetchMetaHelper, npm = runNode, gradle = runGradleOnline, saveConfig, signal}) {
+export async function installLibrary(context, {log, buildApk, serveIcon, verifyMetaHelper, npm = runNode, gradle = runGradleOnline, saveConfig, signal}) {
   const jdk = await installedJdk(context), sdk = await installedAndroidSdk(context), gradleTool = await installedGradle(context);
   if (!jdk || !sdk || !gradleTool) throw Error('Install Java JDK, Android SDK and Gradle first');
   const {config} = await contextPaths(context);
@@ -477,9 +479,9 @@ export async function installLibrary(context, {log, buildApk, serveIcon, metaHel
   const warm = path.join(tools, `.warmup-${randomUUID()}`), userHome = gradlePath.userHome;
   const icon = await serveIcon(WARMUP_ICON);
   // Real builds add Meta's helper and its dependencies, so the warm-up project must resolve the same set for the offline cache to hold them.
-  const recorded = await installedMetaHelper(context);
+  const recorded = await installedMetaHelper(context, {verify: verifyMetaHelper});
   if (!recorded) throw Error("Install Meta's Android Browser Helper first");
-  const helper = await metaHelper(recorded.path, {log, signal});
+  const helper = recorded.helper;
   try {
     const toolchain = {library, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
     // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.

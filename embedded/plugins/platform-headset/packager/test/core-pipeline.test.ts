@@ -53,7 +53,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
     TwaGenerator: class { async createTwaProject(dir: string) { await writeGeneratedProject(dir, 'com.example.app'); } },
   };
   const beforeEnv = JSON.stringify(process.env);
-  const packager = await createPackager(context, { metaHelper: async () => helper, loadToolchain: async () => ({ library, jdkPath: path.join(root, 'jdk'), sdkPath: path.join(root, 'sdk'), manifestOptions: {}, gradleCommand: process.execPath }),
+  const packager = await createPackager(context, { verifyMetaHelper: async () => helper, loadToolchain: async () => ({ library, jdkPath: path.join(root, 'jdk'), sdkPath: path.join(root, 'sdk'), manifestOptions: {}, gradleCommand: process.execPath }),
     buildApk: async (o: any, toolchain: any) => buildApk(o, toolchain, async (_command: string, dir: string, env: NodeJS.ProcessEnv) => {
       assert.equal(signed, false, 'embedding must precede signing');
       for (const [name, expected] of Object.entries(exported.files)) assert.equal(hash(await fs.readFile(path.join(dir, 'app/src/main/assets/source', name))), expected, name);
@@ -96,7 +96,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   assert.doesNotMatch(page, /receipt|presetId|slot:/);
   assert.deepEqual(unzipFixture(await fs.readFile(result.file)).filter(([entry]: [string, Buffer]) => entry.startsWith('assets/app/')), [], 'no executable built-app assets in the APK');
   for (const mode of ['missing', 'changed']) {
-    const badPackager = await createPackager(context, { metaHelper: async () => helper, loadToolchain: async () => ({}), buildApk: async (o: any) => {
+    const badPackager = await createPackager(context, { verifyMetaHelper: async () => helper, loadToolchain: async () => ({}), buildApk: async (o: any) => {
       await fs.mkdir(o.projectDir); const file = path.join(o.projectDir, 'bad.apk'), entries = await assetEntries(o.assets);
       const output = mode === 'missing' ? entries.filter(([name]: [string, Buffer]) => !name.includes('/.hidden/'))
         : entries.map(([name, bytes]: [string, Buffer]) => [name, name.includes('/.hidden/') ? Buffer.from('corrupt source') : bytes]);

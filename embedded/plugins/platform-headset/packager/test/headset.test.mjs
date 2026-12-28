@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {createPackager,launcherRoute,serveIcon} from '../src/packager.mjs';
-import {metaHelper} from '../src/meta-helper.mjs';
+import {metaHelper,verifiedMetaHelper} from '../src/meta-helper.mjs';
 import {contextPaths,read} from '../src/ownership.mjs';
 import {signingStep} from '../src/signing.mjs';
 import {identityErrors,versionCode} from '../src/identity.mjs';
@@ -43,7 +43,7 @@ async function build(p,o){const definitions=await p.prepare(o);return p.build({.
 
 test('every package opens the canonical published route with source but no executable app assets',async t=>{
  const f=await fixture(t);const seen=[];
- const p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER,buildApk:async o=>{
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:async o=>{
   seen.push(o);
   assert.equal(o.host,'example.test');assert.equal(o.scopePath,'/apps/test/');assert.equal(Object.hasOwn(o.assets,'built'),false);
   assert.ok(o.assets.source.files['src/main.js'],'the verified source archive stays in the APK');
@@ -72,7 +72,7 @@ async function configuredTools(f){
 }
 for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight classifies missing ${missing} without mutation or replacing identity`,async t=>{
  const f=await fixture(t);await configuredTools(f);
- const p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER,buildApk:async()=>assert.fail('preflight must not build')});
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:async()=>assert.fail('preflight must not build')});
  const identity=f.options.project.identity;
  assert.equal((await p.setupStatus({identity})).state,'ready');
  if(missing==='signing folder')await fs.rm(path.dirname(f.keyDir),{recursive:true});
@@ -99,12 +99,12 @@ test('blocked signing row retains the full directory for the longest accepted pa
 });
 test('interrupted signing is explicitly reported without adopting a stale lock',async t=>{
  const f=await fixture(t);await configuredTools(f);await f.write(path.join(f.config,'signing/.control/com.example.app.lock'),'foreign operation');
- const p=await createPackager(f.context),status=await p.setupStatus({identity:f.options.project.identity});
+ const p=await createPackager(f.context,{verifyMetaHelper:async()=>STUB_HELPER}),status=await p.setupStatus({identity:f.options.project.identity});
  assert.equal(status.state,'setup-required');assert.match(status.reason,/active or was interrupted/);assert.match(status.steps.at(-1).detail,/interrupted/);
  assert.equal(await fs.readFile(path.join(f.config,'signing/.control/com.example.app.lock'),'utf8'),'foreign operation');
 });
 test('complete synthetic signing status is app-specific and leaves identity bytes unchanged',async t=>{
- const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context);
+ const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context,{verifyMetaHelper:async()=>STUB_HELPER});
  const identity=f.options.project.identity,status=await p.setupStatus({identity});
  assert.equal(status.state,'ready');assert.equal(status.steps.length,7);assert.ok(status.steps.every(s=>s.state==='ready'));
  assert.equal((await p.setupStatus({identity:{...identity,id:'com.example.other'}})).state,'ready');
@@ -114,19 +114,19 @@ test('complete synthetic signing status is app-specific and leaves identity byte
  assert.deepEqual((await fs.readdir(f.keyDir)).sort(),['android.keystore','secret.json']);
 });
 test('signing status refuses unsafe or malformed identities without exposing their contents',async t=>{
- const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context),identity=f.options.project.identity;
+ const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context,{verifyMetaHelper:async()=>STUB_HELPER}),identity=f.options.project.identity;
  const secret=path.join(f.keyDir,'secret.json');await fs.writeFile(secret,'{"password":"private-test-password"');
  assert.equal((await p.setupStatus({identity})).state,'setup-required');assert.doesNotMatch(JSON.stringify(await p.setupStatus({identity})),/private-test-password/);
  await fs.writeFile(secret,f.secret);await fs.rename(secret,secret+'.original');await fs.link(secret+'.original',secret);
  assert.equal((await p.setupStatus({identity})).state,'setup-required');
  const key=path.join(f.keyDir,'android.keystore');await fs.rename(key,key+'.original');await fs.link(key+'.original',key);
- const prepared=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER});await assert.rejects(build(prepared,f.options),/ownership|plain and unlinked/);
+ const prepared=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER});await assert.rejects(build(prepared,f.options),/ownership|plain and unlinked/);
  assert.equal((await p.setupStatus({identity})).state,'setup-required');
 });
 
 test('Build hook provisions only during an explicit job, then the existing target keeps the identity',async t=>{
  const f=await fixture(t);await configuredTools(f);await fs.rm(f.keyDir,{recursive:true});let invoked=0;const logs=[];
- const p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER,buildApk:f.fake,ensureIdentity:async(paths,id,_toolchain,{log,signal})=>{
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:f.fake,ensureIdentity:async(paths,id,_toolchain,{log,signal})=>{
   assert.equal(id,f.options.project.identity.id);assert.equal(paths.config,f.config);assert.ok(signal);invoked++;
   if(await fs.access(f.keyDir).then(()=>true,()=>false))return;
   await f.write(path.join(f.keyDir,'android.keystore'),f.key);await f.write(path.join(f.keyDir,'secret.json'),f.secret);
@@ -151,7 +151,7 @@ test('stable identity rejects traversal and ambiguous or overflowing versions',(
  for(const version of ['1.2.3.4','1.100.0','999999999.0.0','0.0.0','1.2'])assert.throws(()=>versionCode(version));
 });
 test('discovery/setup is safe and unconfigured, preserving global environment and user bytes',async t=>{
- const f=await fixture(t),before=JSON.stringify(process.env),config=await fs.readFile(f.context.config.file),p=await createPackager(f.context);
+ const f=await fixture(t),before=JSON.stringify(process.env),config=await fs.readFile(f.context.config.file),p=await createPackager(f.context,{verifyMetaHelper:async()=>STUB_HELPER});
  assert.equal(p.name,'headset');assert.equal(p.target,'webxr');assert.equal(p.label,'Headset');assert.equal((await p.setupStatus()).state,'setup-required');await assert.rejects(p.setup({acceptTerms:true,log(){}}),/not configured/);await assert.rejects(build(p,f.options),/not configured/);
  assert.equal(JSON.stringify(process.env),before);assert.deepEqual(await fs.readFile(f.context.config.file),config);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);
 });
@@ -168,23 +168,23 @@ test('discovery accepts a missing plain user root without initializing it',async
 test('context/config/source aliases fail closed',async t=>{
  const f=await fixture(t);await assert.rejects(createPackager({...f.context,config:{...f.context.config,file:path.join(f.root,'foreign.json')}}),/context/);
  await assert.rejects(createPackager({...f.context,workspace:f.core}),/context/);
- const p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER,buildApk:f.fake});await assert.rejects(build(p,{...f.options,out:f.context.plugin.sourceRoot}),/source/);
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:f.fake});await assert.rejects(build(p,{...f.options,out:f.context.plugin.sourceRoot}),/source/);
 });
 test('synthetic explicit packaging preserves keys, version output and the canonical URL',async t=>{
- const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER,buildApk:f.fake}),result=await build(p,f.options);
+ const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:f.fake}),result=await build(p,f.options);
  assert.ok(result.sizeBytes>0);const apk=await fs.readFile(result.file);assert.equal(verifyApkAssets(apk,{source:f.options.source}),true);assert.equal(unzipFixture(apk).some(([name])=>name.startsWith('assets/app/')),false,'the APK carries no executable app assets');await assert.rejects(build(p,f.options),/exist/);
  assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'secret.json')),f.secret);
  const generations=await fs.readdir(path.join(f.options.out,'.headset-work/com.example.app'));assert.equal(generations.length,2);const states=await Promise.all(generations.map(async g=>JSON.parse(await fs.readFile(path.join(f.options.out,'.headset-work/com.example.app',g,'receipt.json'))).state));assert.deepEqual(states.sort(),['complete','failed']);
 });
 test('missing, malformed, shared or busy signing state is preserved without replacement',async t=>{
- const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER,buildApk:f.fake});
+ const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:f.fake});
  const file=path.join(f.keyDir,'secret.json');await fs.writeFile(file,'{invalid');await assert.rejects(build(p,f.options),/secret/);assert.equal(await fs.readFile(file,'utf8'),'{invalid');
  await fs.writeFile(file,f.secret);await fs.rename(file,file+'.original');await fs.link(file+'.original',file);await assert.rejects(build(p,f.options),/secret/);await fs.unlink(file);await fs.rename(file+'.original',file);
  await fs.writeFile(path.join(f.keyDir,'operation.lock'),'foreign');await assert.rejects(build(p,f.options),/exist/);assert.equal(await fs.readFile(path.join(f.keyDir,'operation.lock'),'utf8'),'foreign');
 });
 test('toolchain output escape and secret-bearing failures are refused/redacted',async t=>{
- const f=await fixture(t);let p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER,buildApk:async()=>f.iconFile});await assert.rejects(build(p,f.options),/escaped/);
- p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>STUB_HELPER,buildApk:async()=>{throw Error('failure private-test-password');}});await assert.rejects(build(p,f.options),e=>e.message.includes('***')&&!e.message.includes('private-test-password'));
+ const f=await fixture(t);let p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:async()=>f.iconFile});await assert.rejects(build(p,f.options),/escaped/);
+ p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:async()=>{throw Error('failure private-test-password');}});await assert.rejects(build(p,f.options),e=>e.message.includes('***')&&!e.message.includes('private-test-password'));
 });
 test('temporary loopback serves the icon only, not source or user files',async()=>{
  const server=await serveIcon(Buffer.from('icon'));try{assert.equal(await fetch(server.url).then(r=>r.text()),'icon');for(const route of ['../config.json','/%2e%2e/secret.json','/','/icon.png?x=1'])assert.equal((await fetch(new URL(route,server.url))).status,404);}finally{await server.close();}
@@ -232,13 +232,16 @@ test("Meta's helper is used only when it matches its pinned digest, whether down
  await assert.rejects(metaHelper(dir,{log:m=>logs.push(m),fetchImpl:wrong}),/checksum|digest|match/i);
  await assert.rejects(fs.access(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`)),'a mismatching download is never kept');
  await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'tampered');
- await assert.rejects(metaHelper(dir,{log(){},fetchImpl:()=>assert.fail('a cached file is not downloaded again')}),/does not match its pin/);
+ assert.equal(await verifiedMetaHelper(dir),null,'a cache-only check never accepts or repairs a corrupt copy');
+ let fetched=0;
+ await assert.rejects(metaHelper(dir,{log(){},fetchImpl:async()=>{fetched++;return wrong();}}),/checksum|digest|match/i);
+ assert.equal(fetched,1,'Setup\'s installer replaces a corrupt copy by downloading, so it is never left Ready');
 });
 
 // Source: review finding that the normal panel Build refused every package: a tool read grant may not overlap the output
 // folder, which the helper cache lives in and the build may already read.
 test('the build capability grants no read inside the output folder that holds the helper cache',async t=>{
- const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>({file:path.join(f.options.out,'.headset-cache','meta-helper','androidbrowserhelper-2.5.0.aar'),sha256:'0'.repeat(64)}),buildApk:f.fake});
+ const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>({file:path.join(f.options.out,'.headset-cache','meta-helper','androidbrowserhelper-2.5.0.aar'),sha256:'0'.repeat(64)}),buildApk:f.fake});
  const {inside}=await import('../src/ownership.mjs'),prepared=await p.prepare(f.options);
  for(const grant of prepared.packageHeadset.reads)assert.equal(inside(f.options.out,grant),false,grant);
 });
@@ -246,8 +249,8 @@ test('the build capability grants no read inside the output folder that holds th
 // Source: review finding that Build could download Meta's helper without the license acknowledgment Setup collects.
 test('Build refuses to fetch Meta\'s helper when Setup has not recorded it',async t=>{
  const f=await fixture(t);let fetched=0;await fs.rm(path.join(f.config,'installed.json'));
- const p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>{fetched++;return STUB_HELPER;}});
- await assert.rejects(p.prepare(f.options),/Install Meta's Android Browser Helper in Setup first/);
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>{fetched++;return STUB_HELPER;}});
+ await assert.rejects(p.prepare(f.options),/Install or repair Meta's Android Browser Helper in Setup first/);
  assert.equal(fetched,0);
 });
 
@@ -257,12 +260,13 @@ test('a hand-made toolchain is not ready, and the build preflight refuses, until
  await f.write(path.join(f.config,'installed.json'),JSON.stringify({}));
  const p=await createPackager(f.context),status=await p.setupStatus({identity:f.options.project.identity});
  assert.equal(status.steps.find(s=>s.id==='meta-helper').state,'missing');assert.notEqual(status.state,'ready');
- await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Install Meta's Android Browser Helper in Setup first/);
+ await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Install or repair Meta's Android Browser Helper in Setup first/);
 });
 
 // Source: review finding that a present but invalid helper let a confirmed rebuild remove the earlier APK before the digest check failed.
-test('the build preflight verifies the recorded helper\'s digest, so an invalid copy refuses before any replacement',async t=>{
+test('the build preflight verifies the recorded helper\'s digest, so an invalid copy refuses before any replacement, and Setup shows it missing',async t=>{
  const f=await fixture(t);
  const p=await createPackager(f.context,{loadToolchain:async()=>({}),ensureIdentity:async()=>{throw Error('preflight went past the helper check');}});
- await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/does not match its pin/);
+ await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Install or repair Meta's Android Browser Helper in Setup first/);
+ assert.equal((await p.setupStatus({identity:f.options.project.identity})).steps.find(s=>s.id==='meta-helper').state,'missing');
 });

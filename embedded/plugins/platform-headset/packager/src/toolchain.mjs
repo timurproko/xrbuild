@@ -47,7 +47,7 @@ export async function loadToolchain(context){
  loaded.set(d.module,d.fingerprint);return{...d,library};
 }
 /** Read-only per-tool status for the setup checklist: each configured path is checked on its own, the library through the full descriptor review. */
-export async function toolchainSteps(context){
+export async function toolchainSteps(context,{verify}={}){
  let d=null;
  try{if(context.config.values.toolchainConfigured===true){const paths=await contextPaths(context);d=JSON.parse(await read(path.join(paths.config,relative(context.config.values.toolchainFile))));}}catch{}
  const present=async p=>typeof p==='string'&&path.isAbsolute(p)&&await plain(p).then(()=>true,()=>false);
@@ -59,7 +59,7 @@ export async function toolchainSteps(context){
  const jdkReady=!!await installedJdk(context),sdkInstallable=process.platform==='win32'&&jdkReady;
  const sdk={id:'android-sdk',label:'Android SDK',installable:sdkInstallable,...(sdkInstallable?{termsUrl:ANDROID_SDK.license}:{}),detail:jdkReady?`CLI tools ${ANDROID_SDK.version}, platform tools, build tools ${ANDROID_SDK.buildTools} and Android 16, about ${Math.round(ANDROID_SDK.installedSize/1048576)} MB`:'Install Java JDK first'};
  const gradle={id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'};
- const recorded=await installedTools(context),helperInstalled=!!await installedMetaHelper(context);
+ const recorded=await installedTools(context),helperInstalled=!!await installedMetaHelper(context,{verify});
  // A workspace set up before Meta's helper joined packaged apps has an offline Gradle cache without the helper's dependencies:
  // its library row is offered again so Setup regenerates the cache. A hand-made toolchain has no record and is left alone, but still needs the recorded helper, which Build requires.
  const cacheStale=ready.library&&!!recorded.library&&recorded.library.metaHelper!==META_HELPER.version;

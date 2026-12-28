@@ -19,15 +19,25 @@ export const META_HELPER_DEPENDENCIES=Object.freeze([
 export const metaHelperDigest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exists=file=>fs.lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
 
-/** The pinned helper in `dir`, downloaded on a cache miss only; whatever sits there is checked against the pin on every call. Returns the file and the digest it was verified to have. */
-export async function metaHelper(dir,{log,signal,fetchImpl=globalThis.fetch}){
- await plain(dir,true);
- const file=path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`);
- if(!await exists(file)){
-  await fs.mkdir(dir,{recursive:true});await plain(dir);
-  const staging=path.join(dir,'.helper-'+randomUUID());
-  try{log(`Downloading Meta's Android Browser Helper ${META_HELPER.version}`);await download(META_HELPER.url,staging,{expected:META_HELPER.sha256,size:META_HELPER.size,log:()=>{},fetchImpl,signal});await fs.rename(staging,file);}finally{await fs.rm(staging,{force:true});}
- }
- if(metaHelperDigest(await read(file,META_HELPER.size))!==META_HELPER.sha256)throw Error("Meta's Android Browser Helper does not match its pin");
+const helperFile=dir=>path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`);
+
+/** The one cache-only check: the handle for the copy in `dir` when its bytes match the pin, otherwise null. Never downloads or repairs. */
+export async function verifiedMetaHelper(dir){
+ try{await plain(dir,true);}catch{return null;}
+ const file=helperFile(dir);
+ if(!await exists(file))return null;
+ try{if(metaHelperDigest(await read(file,META_HELPER.size))!==META_HELPER.sha256)return null;}catch{return null;}
  return {file,sha256:META_HELPER.sha256};
+}
+
+/** Setup's installer: keeps a verified copy, replaces a missing or corrupt one with the pinned download and returns the verified handle. */
+export async function metaHelper(dir,{log,signal,fetchImpl=globalThis.fetch}){
+ const kept=await verifiedMetaHelper(dir);if(kept)return kept;
+ await fs.mkdir(dir,{recursive:true});await plain(dir);
+ const file=helperFile(dir),staging=path.join(dir,'.helper-'+randomUUID());
+ try{log(`Downloading Meta's Android Browser Helper ${META_HELPER.version}`);await download(META_HELPER.url,staging,{expected:META_HELPER.sha256,size:META_HELPER.size,log:()=>{},fetchImpl,signal});await fs.rm(file,{force:true});await fs.rename(staging,file);}
+ finally{await fs.rm(staging,{force:true});}
+ const verified=await verifiedMetaHelper(dir);
+ if(!verified)throw Error("Meta's Android Browser Helper does not match its pin");
+ return verified;
 }
