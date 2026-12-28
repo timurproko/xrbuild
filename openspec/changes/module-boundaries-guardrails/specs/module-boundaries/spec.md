@@ -2,12 +2,9 @@
 
 ### Requirement: Panel server layers import only downward
 
-The control panel server (`packages/control-panel/src`) SHALL be organised in layers, lowest first: shared models
-(`ui/shared/models`), platform (`src/platform`), flat helper files (`src/*.ts`), feature modules (`src/features/<id>`) and
-the app (`src/panel.ts` and `src/server.ts`). A file SHALL import only files of its own layer or a lower one. A feature
-SHALL reach another feature only through that feature's `contracts.ts`, and `src` SHALL read `ui/` only through
-`ui/shared/models`. Imports that break these rules today SHALL be listed with their file and target, and a listed
-import SHALL be removed from the list when it no longer exists.
+The control panel server (`packages/control-panel/src`) SHALL be organised in layers, lowest first: shared models, platform, flat helper files, feature modules and the app (`panel.ts`, `server.ts`). A file SHALL import only its own or a lower layer. A feature SHALL reach another feature only through its `contracts.ts`, and `src` SHALL read `ui/` only through `ui/shared/models`.
+
+Listed existing imports that break these rules SHALL be removed from the list once they no longer exist.
 
 #### Scenario: A platform file imports the app
 - **WHEN** a file under `src/platform/` imports `src/panel.ts` or `src/server.ts`
