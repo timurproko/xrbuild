@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-pointer-tab. Update Purpose after archive.
+The Pointer tab of Headset Run settings and the pointer look it controls: ray colour, ray dot, and the hit dot's style, scale and colour, shown in a live preview, saved with Run values and changed while a Headset app runs.
 
 ## Requirements
 
