@@ -64,7 +64,7 @@ function HeadsetStatus() {
     <Badge tone={quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
       {!status ? 'Refreshing' : quest ? 'Connected' : 'Disconnected'}
     </Badge>
-    {status?.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
+    {status?.quest && status.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
       {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
   </Flex>;
 }
@@ -96,9 +96,9 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
 
 function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
   const { status, runtimeInstalling } = useHeadset();
-  if (!status?.runtime || status.runtime.installed) return null;
-  return <HeadsetSetupNotice tone="info" message="Install development runtime to run apps in immersive mode."
-    installing={runtimeInstalling} unavailable={!status.quest || !!status.runtime.reason} detail={status.runtime.reason}
+  if (!status?.quest || !status.runtime || status.runtime.installed) return null;
+  return <HeadsetSetupNotice tone="info" message="Optional: install the development runtime to enter immersive mode automatically. Without it, press Enter in Meta's browser."
+    installing={runtimeInstalling} unavailable={!!status.runtime.reason} detail={status.runtime.reason}
     onInstall={actions.installHeadsetRuntime} />;
 }
 

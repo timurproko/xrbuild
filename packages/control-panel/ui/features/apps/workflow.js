@@ -19,6 +19,7 @@ import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings,
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
 import { finishPackageSetup, finishRuntimeInstall, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
 import { mergeJobSnapshot, sameJobInstance } from '../../shared/job-lines.js';
+import { awaitRuntimeJob } from './runtime-job-wait.js';
 import { beginHeadsetRuntimeInstall, finishHeadsetRuntimeInstall, headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
 import { syncRunDock } from './run-dock.js';
@@ -217,16 +218,14 @@ workflowActions = {
     try {
       const job = await api('POST', '/api/headset/runtime', { connection, acceptTerms: true });
       showProgressDialog('headset-runtime', job);
-      let latest = state.jobs.get(job.id) ?? job;
-      while (!['done', 'failed', 'cancelled'].includes(latest.state)) {
-        await new Promise(resolve => setTimeout(resolve, 300));
-        const live = state.jobs.get(job.id);
-        if (live && !sameJobInstance(job, live)) {
-          if (state.progressJobId === job.id) { state.progressError = 'The panel restarted. Check the Runtime tag or try installing again.'; renderProgressDialog(); }
-          return;
-        }
-        latest = live ?? latest;
+      const waited = await awaitRuntimeJob(job, { jobs: state.jobs, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+        fetchJob: id => api('GET', `/api/jobs/${id}`) });
+      if (waited.outcome === 'restarted') {
+        if (state.progressJobId === job.id) { state.progressError = 'The panel restarted. Check the Runtime tag or try installing again.'; renderProgressDialog(); }
+        return;
       }
+      if (waited.outcome === 'gone') return;
+      let latest = waited.latest;
       // A quick failure can finish before the progress dialog subscribed. Fetch its own retained output if needed.
       if (latest.state === 'failed' && !latest.lines?.length) {
         const full = await api('GET', `/api/jobs/${job.id}`).catch(() => null);

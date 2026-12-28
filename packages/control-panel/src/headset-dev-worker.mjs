@@ -25,7 +25,9 @@ process.once('message', async value => {
     process.send?.({ appCode: true, port });
     const vite = createRequire(path.join(dir, 'package.json'))('vite');
     const opts = await config({ command: 'serve', mode: 'development' }, 'runner');
-    if (opts.server?.https || opts.server?.middlewareMode || opts.server?.proxy || opts.server?.hmr && typeof opts.server.hmr === 'object') {
+    // These two change what the page is served on, which the ordinary start does not support either. Proxy and an hmr object
+    // are ordinary options that Vite applies at createServer, as it does for the CLI, so they are not refused.
+    if (opts.server?.https || opts.server?.middlewareMode) {
       throw new Error('Unsupported settings for a prepared Dev worker');
     }
     const server = await vite.createServer(vite.mergeConfig(opts, {

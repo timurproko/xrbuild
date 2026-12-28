@@ -10,8 +10,9 @@ import test from 'node:test';
 import { createServer as viteServer } from 'vite';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer as httpServer } from 'node:http';
+import { connect } from 'node:net';
 import { prepareHeadsetDev } from '../src/headset-dev-prewarm.ts';
-import { HostRunner } from '../src/host-runner.ts';
+import { HostRunner, freePort } from '../src/host-runner.ts';
 import { devHead } from '../src/dev-core.vite.mjs';
 import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -290,17 +291,24 @@ test('Headset prepares a dormant worker and reverse; only Play loads the app con
   assert.equal(launches(adb).length, 1);
 });
 
+/** A Vite app on disk whose config is `config`; its server hook appends to `marker` each time it runs. */
+async function viteApp(t: test.TestContext, prefix: string, config: string) {
+  const dir = await realpath(await temporaryDirectory(t, { prefix }));
+  await mkdir(path.join(dir, 'node_modules/.bin'), { recursive: true });
+  await symlink(await realpath(fileURLToPath(new URL('../node_modules/vite', import.meta.url))), path.join(dir, 'node_modules/vite'), 'junction');
+  await writeFile(path.join(dir, 'node_modules/.bin/vite.cmd'), '@node "%~dp0..\\vite\\bin\\vite.js" %*\r\n');
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify({ type: 'module', scripts: { dev: 'vite' } }));
+  await writeFile(path.join(dir, 'index.html'), '<!doctype html><title>Fixture</title>');
+  await writeFile(path.join(dir, 'vite.config.mjs'), config);
+  return { dir, marker: path.join(dir, 'marker') };
+}
+const hookPlugin = (fail = false) => `{ name: 'configure-marker', configureServer() { appendFileSync('marker', 'ran\\n');${fail ? " throw new Error('hook failed');" : ''} } }`;
+
 test('a prepared Dev worker runs the app hooks at most once per Play, also when its port was taken or the hook fails', { timeout: 40_000 }, async t => {
   for (const hookFails of [false, true]) {
-    const dir = await realpath(await temporaryDirectory(t, { prefix: hookFails ? 'dev-hook-fails' : 'dev-port-taken' }));
-    await mkdir(path.join(dir, 'node_modules/.bin'), { recursive: true });
-    await symlink(await realpath(fileURLToPath(new URL('../node_modules/vite', import.meta.url))), path.join(dir, 'node_modules/vite'), 'junction');
-    await writeFile(path.join(dir, 'node_modules/.bin/vite.cmd'), '@node "%~dp0..\\vite\\bin\\vite.js" %*\r\n');
-    await writeFile(path.join(dir, 'package.json'), JSON.stringify({ type: 'module', scripts: { dev: 'vite' } }));
-    await writeFile(path.join(dir, 'index.html'), '<!doctype html><title>Fixture</title>');
-    await writeFile(path.join(dir, 'vite.config.mjs'), `import { appendFileSync } from 'node:fs';
-      export default { plugins: [{ name: 'configure-marker', configureServer() { appendFileSync('marker', 'ran\\n');${hookFails ? " throw new Error('hook failed');" : ''} } }] };`);
-    const marker = path.join(dir, 'marker'), abort = new AbortController(), runner = new HostRunner();
+    const { dir, marker } = await viteApp(t, hookFails ? 'dev-hook-fails' : 'dev-port-taken',
+      `import { appendFileSync } from 'node:fs';\nexport default { plugins: [${hookPlugin(hookFails)}] };`);
+    const abort = new AbortController(), runner = new HostRunner();
     const blocker = httpServer((_req, res) => res.writeHead(503).end());
     const req = { projectDir: dir, devScript: 'dev', devHead: '<!-- Play -->' };
     const warmed = await prepareHeadsetDev(req, abort.signal);
@@ -328,6 +336,39 @@ test('a prepared Dev worker runs the app hooks at most once per Play, also when 
       if (blocker.listening) await new Promise(resolve => blocker.close(resolve));
       await Promise.all(closing);
     }
+  }
+});
+
+// Both are ordinary Vite options. Refusing them after the app's config had run left such an app unable to start with
+// Dev server on, while the ordinary start worked.
+test('a prepared Dev worker starts an app whose Vite config has a server.proxy or an hmr object, running its hook once', { timeout: 40_000 }, async t => {
+  const upstream = httpServer((_req, res) => res.writeHead(200, { 'content-type': 'text/plain' }).end('from the upstream'));
+  await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  onTeardown(t, () => new Promise<void>(resolve => upstream.close(() => resolve())));
+  const upstreamPort = (upstream.address() as { port: number }).port;
+  const hmrPort = await freePort();
+  const cases = {
+    proxy: { server: `{ proxy: { '/upstream': 'http://127.0.0.1:${upstreamPort}' } }`,
+      check: async (url: string) => assert.equal(await (await fetch(new URL('/upstream/x', url))).text(), 'from the upstream', 'the proxy reaches the upstream') },
+    'hmr object': { server: `{ hmr: { port: ${hmrPort} } }`,
+      check: async () => { await new Promise<void>((resolve, reject) => { const socket = connect(hmrPort, '127.0.0.1', () => { socket.destroy(); resolve(); }); socket.once('error', reject); }); } },
+  };
+  for (const [name, { server, check }] of Object.entries(cases)) {
+    const { dir, marker } = await viteApp(t, `dev-${name.replace(' ', '-')}`,
+      `import { appendFileSync } from 'node:fs';\nexport default { plugins: [${hookPlugin()}], server: ${server} };`);
+    const abort = new AbortController(), runner = new HostRunner();
+    const req = { projectDir: dir, devScript: 'dev', devHead: '<!-- Play -->' };
+    const warmed = await prepareHeadsetDev(req, abort.signal);
+    assert.ok(warmed, `${name}: the fixture qualifies for a prepared worker`);
+    const closing = new Promise(resolve => warmed.child.once('close', resolve));
+    try {
+      await assert.rejects(readFile(marker), `${name}: prewarm runs no app code`);
+      const url = await (runner as any).startDev({ ...req, headsetDev: warmed }) as string;
+      assert.equal((await fetch(url)).ok, true, name);
+      await check(url);
+      assert.ok(runner.logLines().every(line => !line.includes('starting the dev server: corepack')), `${name}: no second Vite start`);
+      assert.equal(await readFile(marker, 'utf8'), 'ran\n', `${name}: the app hook ran exactly once`);
+    } finally { abort.abort(); runner.stopDev(); warmed.close(); await closing; }
   }
 });
 
