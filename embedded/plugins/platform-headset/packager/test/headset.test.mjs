@@ -225,7 +225,6 @@ test('the headset context accepts only a development store outside its sandbox',
  assert.match((await contextPaths({...base,developmentIdentityStore:{kind:'xr-build-development-identity-store',version:1,available:false,problem:'unavailable here'}})).devStore.problem,/unavailable here/);
 });
 
-// Source: the captain's answer allowing Meta's helper in packaged apps, downloaded from its pinned address by Setup.
 test("Meta's helper is used only when it matches its pinned digest, whether downloaded or already cached",async t=>{
  const f=await fixture(t),dir=path.join(f.root,'meta-helper'),logs=[];
  const wrong=async()=>new Response(Buffer.alloc(META_HELPER.size,1));
@@ -275,7 +274,6 @@ test('the build preflight verifies the recorded helper\'s digest, so an invalid 
  assert.equal((await p.setupStatus({identity:f.options.project.identity})).steps.find(s=>s.id==='meta-helper').state,'missing');
 });
 
-// Source: the project's ownership rule: the installer refuses a linked parent before it creates or writes anything.
 test('Setup\'s helper installer refuses a linked parent folder before creating anything',async t=>{
  const f=await fixture(t),real=path.join(f.root,'real'),link=path.join(f.root,'link');
  await fs.mkdir(real);await fs.symlink(real,link,'junction');

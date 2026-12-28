@@ -105,7 +105,6 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  await p.setup({log(){},acceptTerms:true,step:'meta-helper'});
  assert.equal(JSON.parse(await fs.readFile(path.join(f.config,'installed.json'),'utf8')).metaHelper.path,path.join(f.config,'tools','meta-helper'),'Setup recorded the helper');
  assert.equal((await p.setupStatus()).steps.find(s=>s.id==='meta-helper').state,'ready');
- // Source: the library step checks the helper first, so a missing or invalid helper moves no tool, replaces no library and opens no icon listener.
  let listened=0;
  await assert.rejects(installLibrary(f.context,{log(){},verifyMetaHelper:async()=>null,serveIcon:async()=>{listened++;return {url:'',close(){}};}}),/Install Meta's Android Browser Helper first/);
  assert.equal(listened,0);assert.ok(await fs.stat(jdk),'installed tools stay where they were');

@@ -40,7 +40,6 @@ test('read-only status does not need the toolchain; no prepare without this user
   assert.equal(loads, 1);
 });
 
-// Source: XR Build Dev shares Setup's helper download, which returns a handle {file, sha256}; it must stage that handle's file.
 test('XR Build Dev stages the helper from the shared fetch\'s handle before Gradle runs', async t => {
   const root = await temporaryDirectory(t, { prefix: 'headset-runtime-build' });
   const work = path.join(root, 'work'), sdk = path.join(root, 'sdk'), file = path.join(root, 'helper.aar');

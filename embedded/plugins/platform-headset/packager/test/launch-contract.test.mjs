@@ -107,8 +107,7 @@ test('the real generator\'s launcher is switched to Meta\'s helper, immersive mo
   assert.deepEqual({ manifest: sha(manifest), launcher: sha(launcher) }, LAUNCHER_BASELINE);
 });
 
-// Source: the captain's goal for packaged apps: an update keeps the package and raises the version code, which Android needs before it
-// accepts a same-key update. Installing it over an earlier version is checked on a device after merge.
+// Installing the update over an earlier version is checked on a device after merge.
 test('an update keeps the package ID and raises the version code', { skip }, async t => {
   const first = await generate(t, '1.2.3'), second = await generate(t, '1.3.0');
   const code = async build => Number((await build.text('app/build.gradle')).match(/versionCode (\d+)/)[1]);
@@ -119,7 +118,6 @@ test('an update keeps the package ID and raises the version code', { skip }, asy
 // From @bubblewrap/core 1.27.0 for this input, after the Meta launcher patch.
 const LAUNCHER_BASELINE = { manifest: '81727917413bf60add985ab7e68d3eb5360717dbb8a45e2a132f1ca87a97b435', launcher: '01ac3f2c54acdfce9bf699149f9e85388d11d44ebf4e535e0675c7513151ef62' };
 
-// Source: Gradle must only ever compile the helper bytes that were verified.
 test('Meta\'s helper is staged only when its bytes are the verified ones, and nothing is staged otherwise', async t => {
   const root = await temporaryDirectory(t, { prefix: 'launch-tampered' });
   await writeGeneratedProject(path.join(root, 'mobile'), 'com.example.app');
