@@ -93,7 +93,7 @@ test('config fields and runtime settings may be folded under Advanced; the flag 
   const kept = await metaWith(t, [{ key: 'ready', label: 'Ready', type: 'boolean', default: false, hidden: true }]);
   assert.equal(kept.config![0].hidden, true, 'a config field can be kept out of Settings');
   const app = pluginPagesSourceSync();
-  assert.equal(app.split('.filter(setting => !setting.hidden && !debugShortcutField(plugin, setting))').length, 3, 'Settings never shows or saves a hidden field');
+  assert.equal(app.split('.filter((setting: PluginSetting) => !setting.hidden && !debugShortcutField(plugin, setting))').length, 3, 'Settings never shows or saves a hidden field');
   const headset = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../../../embedded/plugins/platform-headset/xrb-plugin.json', import.meta.url), 'utf8'));
   assert.deepEqual(headset.config.map((f: { key: string; hidden?: boolean }) => [f.key, f.hidden]), [['toolchainConfigured', true], ['toolchainFile', true]], 'Headset setup writes its toolchain settings; Settings does not show them');
   await assert.rejects(metaWith(t, [{ key: 'ready', label: 'Ready', type: 'boolean', hidden: 'yes' }]), /invalid hidden flag/);
