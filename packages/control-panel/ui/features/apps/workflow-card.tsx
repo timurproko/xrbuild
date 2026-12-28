@@ -96,14 +96,14 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
 
 /**
  * Under the Headset row when a Quest is connected: the optional development runtime. A current copy shows nothing; an outdated
- * copy, or one signed by another PC, offers Remove. Another PC's copy also needs a second line, in normal text.
+ * copy, or one signed by another PC, offers Remove. Another PC's copy is named in one line of normal text.
  */
 function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
   const { status, runtimeInstalling } = useHeadset();
   if (!status?.quest || !status.runtime) return null;
   const { installed, reason, outdated } = status.runtime;
   if (reason) return <Notice tone="info" data-headset-runtime-installed=""
-    message="XR Build Dev from another PC is installed on this Quest. Remove it to install here."
+    message="XR Build Dev from another PC is installed on this Quest."
     value={<Button size="sm" data-headset-runtime-remove="" onClick={actions.removeHeadsetRuntime}>Remove</Button>} />;
   if (installed) return outdated ? <Notice tone="info" data-headset-runtime-installed="" message="An older XR Build Dev is installed on this Quest."
     value={<Button size="sm" data-headset-runtime-remove="" onClick={actions.removeHeadsetRuntime}>Remove</Button>} /> : null;

@@ -223,10 +223,10 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await until(`!!document.querySelector('[data-headset-runtime-offer]')`, 'the Install offer returns after Remove');
     assert.deepEqual(removed, ['cable']);
 
-    // Signed by another PC: the second line says why, Remove replaces the disabled Install, and no Install is offered.
+    // Signed by another PC: the message says why, Remove replaces the disabled Install, and no Install is offered.
     foreign = true;
     await until(`!!document.querySelector('[data-headset-runtime-installed]')`, 'the other PC copy is named');
-    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-installed]').textContent`), `XR Build Dev from another PC is installed on this Quest. Remove it to install here.Remove`);
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-installed]').textContent`), `XR Build Dev from another PC is installed on this Quest.Remove`);
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime-install], [data-headset-runtime-offer]')`), false);
     await save('runtime-foreign');
   });
