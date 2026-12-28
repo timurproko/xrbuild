@@ -178,7 +178,7 @@ export const slotChoice = (p, surface) => platformFlow.slotChoice(p, surface);
  */
 export const choosePlatform = (p, surface, choice) => platformFlow.press(p, surface, choice);
 
-export const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
+export const choicesForSurface = (p, surface) => p?.manifest ? platformChoices(p.manifest, pluginsView(), surface).options : [];
 
 /**
  * Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild. With none known
