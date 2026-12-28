@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { developmentRuntime, META_HELPER, PACKAGE_ID, runtimeProject } from '../src/dev-runtime.mjs';
+import { buildRuntime, developmentRuntime, META_HELPER, PACKAGE_ID, runtimeProject } from '../src/dev-runtime.mjs';
 
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
@@ -38,4 +38,13 @@ test('read-only status does not need the toolchain; no prepare without this user
   await writeFile(path.join(state, 'runtime.json'), JSON.stringify({ packageId: PACKAGE_ID, version: 1, fingerprint, apk: 'must-not-be-exposed' }));
   assert.deepEqual(await runtime.identity(state), { packageId: PACKAGE_ID, fingerprint });
   assert.equal(loads, 1);
+});
+
+test('XR Build Dev stages the helper from the shared fetch\'s handle before Gradle runs', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'headset-runtime-build' });
+  const work = path.join(root, 'work'), sdk = path.join(root, 'sdk'), file = path.join(root, 'helper.aar');
+  await mkdir(work); await writeFile(file, 'helper bytes');
+  const toolchain = { gradleCommand: path.join(root, 'gradle-missing'), sdkPath: sdk, jdkPath: root };
+  await assert.rejects(buildRuntime({ root, work, helper: { file, sha256: '0'.repeat(64) }, toolchain, key: {}, signal: undefined }), /Could not build XR Build Dev offline/);
+  assert.equal(await readFile(path.join(work, 'app/libs/androidbrowserhelper.aar'), 'utf8'), 'helper bytes');
 });
