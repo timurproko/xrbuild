@@ -23,6 +23,9 @@ function recording(id = randomUUID(), complete = false, mouse = false) {
 }
 async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; supportMouse?: boolean; resynced?: boolean; legacy?: boolean; uncertain?: boolean; pauseDelay?: number; targetKind?: string } = {}) {
   const home = await temporaryDirectory(t, { prefix: 'playback-home' }); await fs.mkdir(path.join(home, 'recordings'));
+  // This recorder host does not implement AI storage or start a credential back end.
+  const pluginsFile = path.join(home, 'xrb-plugins.json');
+  await fs.writeFile(pluginsFile, JSON.stringify({ disabled: ['agents'] }));
   const doc = recording(undefined, false, options.mouse), raw = path.join(home, 'recordings', doc.id + '.json');
   // JSON.parse retains the signed-zero token; no production reader/codec is duplicated here.
   const stored = options.legacy ? { kind: 'xrbuild-hand-session', version: 2, id: doc.id, source: { owner: 'fixture', id: 'hands', version: '1' }, sessionId: 'legacy-session', epoch: 'legacy-epoch', frameSpace: 'panel-metres', axes: 'x-right,y-up,z-viewer', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', samples: doc.tracks[0].events.filter((e: any) => e.data.type === 'publication').map((e: any) => e.data.sample) } : doc;
@@ -53,7 +56,7 @@ async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; sup
   const inventory = await extensions.status(); assert.deepEqual(inventory.problems, []); const route = inventory.extensions.find(e => e.key.endsWith(':hand-recorder'))!.api;
   const call = async (action = 'state', body?: any) => { const response = await fetch(origin + route + action, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); const value = await response.json(); if (!response.ok) throw Error(value.error); return value; };
   const entry = (await call()).entries[0]; const select = () => call('select', entry), command = (action: string, fields = {}) => call(action, { id: entry.id, revision: entry.revision, ...fields });
-  return { home, raw, broker, source, applied, resets, entry, call, command, select, async disable() { await fs.writeFile(path.join(home, 'xrb-plugins.json'), JSON.stringify({ disabled: ['hand-recorder'] })); await extensions.refresh(); }, addTarget() { const other = broker.registerTarget({ ...descriptor, targetId: 'other-target' }, { request() { throw Error('Ambiguous target must not be used'); } }); t.after(() => other.retire()); return other; },
+  return { home, raw, broker, source, applied, resets, entry, call, command, select, async disable() { await fs.writeFile(pluginsFile, JSON.stringify({ disabled: ['agents', 'hand-recorder'] })); await extensions.refresh(); }, addTarget() { const other = broker.registerTarget({ ...descriptor, targetId: 'other-target' }, { request() { throw Error('Ambiguous target must not be used'); } }); t.after(() => other.retire()); return other; },
     get adopts() { return adopts; }, advance(ms: number) { wall += ms; broker.tick(); }, pause(value: boolean) { descriptor = { ...descriptor, paused: value }; registration.update(descriptor); }, state: async () => (await call()).playback };
 }
 test('actual selected reader, real broker and runtime consume ordered state/poses with one credit, causal paused seek and incomplete integrity', async t => {

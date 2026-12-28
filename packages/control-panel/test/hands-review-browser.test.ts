@@ -64,7 +64,7 @@ test('failed native delivery offers Retry for unchanged persisted values and suc
       await navigate(f.base + '/hands/', `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
       await evaluate(editX);
       // A prior live-delivery refusal can already be visible while the new edit is still saving.
-      await waitFor(evaluate, `!!document.querySelector('#hands-adjustments-root[data-dirty="false"][data-saving="false"]') && /Couldn't apply/.test(document.querySelector('[data-status]').textContent)`);
+      await waitFor(evaluate, `!!document.querySelector('#hands-adjustments-root[data-dirty="false"][data-saving="false"]') && /Couldn't apply/.test(document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-text')?.textContent)`);
       if (process.env.XRB_PROOF_DIR) {
         await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
         await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
@@ -73,13 +73,13 @@ test('failed native delivery offers Retry for unchanged persisted values and suc
       }
       const saved = await readHandsState(f.core, f.workspace); assert.equal(saved.profile.offsetMm.x, 25);
       assert.equal(await evaluate(`document.querySelector('#hands-adjustments-root').dataset.dirty`), 'false', 'persistence succeeded, so there is no unsaved edit');
-      assert.equal(await evaluate(`document.querySelector('[data-action="retry"]').disabled`), false, 'the advertised retry must work without manufacturing an edit');
-      assert.equal(await evaluate(`document.querySelector('[data-action="retry"]').textContent`), 'Retry');
+      assert.equal(await evaluate(`document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-action').disabled`), false, 'the advertised retry must work without manufacturing an edit');
+      assert.equal(await evaluate(`document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-action').textContent`), 'Retry');
       panel.nativeHandSocket = Socket; panel.runner.s.channelUrl = 'ws://fixture/?token=owned';
-      await evaluate(`document.querySelector('[data-action="retry"]').click()`);
-      await waitFor(evaluate, `document.querySelector('[data-recovery]').hidden && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
+      await evaluate(`document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-action').click()`);
+      await waitFor(evaluate, `!document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving])') && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
       assert.equal(sends, 1); assert.deepEqual((await readHandsState(f.core, f.workspace)).profile, saved.profile);
-      assert.equal(await evaluate(`document.querySelector('[data-recovery]').hidden`), true);
+      assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving])')`), false);
     });
   } finally { await f.close(); }
 });

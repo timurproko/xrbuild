@@ -35,7 +35,7 @@ test('Hands post-processing autosaves independently through real profile APIs an
       await evaluate(`const size=document.querySelector('[data-field="sizeFactor"]');size.value='.9';size.dispatchEvent(new Event('input',{bubbles:true}));`);
       const wait = async (expression: string) => {
         for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(20); }
-        assert.fail(`Not settled: ${expression}; ${await evaluate(`document.querySelector('[data-mesh-message]').textContent`)}`);
+        assert.fail(`Not settled: ${expression}; ${await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent`)}`);
       };
       const choose = async (value: string) => {
         await evaluate(`(()=>{if(!${JSON.stringify(value)}){document.querySelector('#hands-postprocessing-root [data-mesh-layer-remove]').click();return}const e=document.querySelector('#hands-layer-value');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -55,7 +55,7 @@ test('Hands post-processing autosaves independently through real profile APIs an
       await wait(`document.querySelector('#hands-postprocessing-root').dataset.dirty==='false'`);
       assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').valueAsNumber`), .9);
       assert.equal(await evaluate(`document.querySelector('[data-mesh-save],[data-mesh-reload]')!==null`), false);
-      assert.equal(await evaluate(`document.querySelector('[data-mesh-message]').textContent`), '');
+      assert.equal(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving])')`), null);
       await choose(''); state = await readHandsState(core, workspace);
       assert.equal((state.raw.postprocessing as any).selected, null);
       assert.equal((state.raw.postprocessing as any).settings['workspace:example/surface'].values.iterations, 4);

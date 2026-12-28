@@ -141,17 +141,18 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     // No inline maintenance is needed. Restart stays disabled in More, and console items keep their place.
     await evaluate(`ran.length=0;for(const id of ['restart','update'])document.xrbStatusBar.set(id,{needed:false})`);
     assert.deepEqual(await shown(), ['disabled', 'hidden']);
-    // More stays first on the left even with nothing needed: its menu offers Rebuild all, greyed while Rebuild is blocked.
+    // More stays first on the left; Panels comes before the two maintenance actions.
     assert.equal(await evaluate(`(()=>{const more=document.querySelector('.ds-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild', 'Restart']]);
+    assert.deepEqual(await evaluate(`[...document.querySelector('.ds-status-more-menu').children].map(el=>el.matches('[role="group"]')?el.querySelector('.label').textContent:el.tagName==='HR'?'separator':el.textContent)`), ['Panels', 'separator', 'Rebuild', 'Restart']);
     assert.equal(await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip`), 'Rebuild everything from zero');
     await evaluate(`(() => { const restart = document.querySelector('[data-status-item="restart"]'); restart.click(); restart.focus(); })()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [[], false], 'disabled Restart does not run or close More by pointer or key');
     await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').click()`);
-    assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild all runs and the menu closes');
+    assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild runs and the menu closes');
     await evaluate(`ran.length=0;document.xrbConsole.jobs.set(9990,{id:9990,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.syncBlocked();document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-more="rebuildAll"]').click()`);
     assert.deepEqual(await evaluate(`[ran,document.querySelector('[data-status-more="rebuildAll"]').getAttribute('aria-disabled'),document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip]`), [[], 'true', 'Update in progress'], 'blocked while another maintenance job runs, with its reason');
     await evaluate(`document.xrbConsole.jobs.delete(9990);document.xrbConsole.jobsChanged();document.xrbStatusBar.syncBlocked();document.body.click()`);
@@ -270,6 +271,7 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
     await navigate(new URL('/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===2 && !!document.xrbConsole`,{loading:true});
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.xrbConsole.jobs.set(9996,{id:9996,kind:'host-rebuild',state:'running',title:'Background: native',background:true});document.xrbConsole.jobsChanged()`);
     await sleep(300);
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.xrbStatusBar.syncBlocked()`);
     const shown=`[...document.xrbStatusBar.bar.querySelectorAll('*')].some(el=>el.children.length===0&&el.textContent.includes('Rebuilding')&&!el.closest('[hidden]')&&el.getClientRects().length>0)`;
     assert.equal(await evaluate(shown),false,'no Rebuilding label for a background job');
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')`),'false','a background job blocks no action');

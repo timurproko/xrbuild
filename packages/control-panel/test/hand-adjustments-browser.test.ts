@@ -83,13 +83,13 @@ test('finished edits autosave, retain exact colors, reset together from the pres
       state = await readHandsState(core, workspace); await saveHandAdjustments(core, workspace, { ...state.profile, sizeFactor: .7 }, state.revision);
       await input('sizeFactor', .85, true);
       await until(evaluate, `!document.querySelector('[data-action="discard"]').hidden`);
-      assert.match(await evaluate(`document.querySelector('[data-status]').textContent`), /Saved Size: 0.7/);
+      assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-text')?.textContent`), /Saved Size: 0.7/);
       assert.equal((await readHandsState(core, workspace)).profile.sizeFactor, .7);
       state = await readHandsState(core, workspace); await saveHandAdjustments(core, workspace, { ...state.profile, sizeFactor: .75 }, state.revision);
-      await evaluate(`document.querySelector('[data-action="retry"]').click()`);
-      await until(evaluate, `/Saved Size: 0.75/.test(document.querySelector('[data-status]').textContent)`);
+      await evaluate(`document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-action').click()`);
+      await until(evaluate, `/Saved Size: 0.75/.test(document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-text')?.textContent)`);
       assert.equal((await readHandsState(core, workspace)).profile.sizeFactor, .75, 'Retry cannot overwrite a newer unreviewed same-field change');
-      await evaluate(`document.querySelector('[data-action="retry"]').click()`); await settled();
+      await evaluate(`document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-action').click()`); await settled();
       assert.equal((await readHandsState(core, workspace)).profile.sizeFactor, .85);
       await input('sizeFactor', .9); state = await readHandsState(core, workspace);
       await saveHandAdjustments(core, workspace, { ...state.profile, sizeFactor: 1.1 }, state.revision); await input('sizeFactor', .9, true);
