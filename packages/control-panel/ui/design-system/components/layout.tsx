@@ -32,9 +32,9 @@ export function Flex({ as = 'div', direction, align, justify, gap, wrap, classNa
   } as HTMLAttributes<HTMLElement>, children);
 }
 
-/** Children in equal columns (one, two or three). */
-export function Grid({ as = 'div', columns = 2, className, children, ...rest }: BoxProps & { columns?: 1 | 2 | 3 }) {
-  return box(as, join('ds-grid', className), { ...rest, 'data-columns': columns } as HTMLAttributes<HTMLElement>, children);
+/** Children in equal columns (one, two or three), or `fill`: as many columns as fit, each at least `minWidth` px wide. */
+export function Grid({ as = 'div', columns = 2, minWidth = 180, className, style, children, ...rest }: BoxProps & { columns?: 1 | 2 | 3 | 'fill'; minWidth?: number }) {
+  return box(as, join('ds-grid', className), { ...rest, 'data-columns': columns, ...(columns === 'fill' ? { style: { ...style, '--ds-grid-min': `${minWidth}px` } } : { style }) } as unknown as HTMLAttributes<HTMLElement>, children);
 }
 
 /** A bordered surface for a view; `flush` removes its padding for a view that fills it (a canvas). */

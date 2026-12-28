@@ -49,7 +49,7 @@ export async function packagedProjectEntry(p: Project): Promise<string> {
   return entry;
 }
 
-const OMIT = new Set(['.git', '.gitmodules', '.xrb', '.xrbuild', '.artifacts', '.cache', '.vite', '.vscode', '.idea', 'node_modules', 'build', 'builds', 'coverage', 'config', 'recordings', 'logs', 'third_party', '.npmrc', '.pnpmfile.cjs', 'pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'jsconfig.json', 'xrb-panel.json', 'xrb-plugins.json', 'xrb-app.json']);
+const OMIT = new Set(['.git', '.gitmodules', '.xrb', '.xrbuild', '.artifacts', '.cache', '.vite', '.vscode', '.idea', 'node_modules', 'build', 'builds', 'coverage', 'config', 'recordings', 'screenshots', 'logs', 'third_party', '.npmrc', '.pnpmfile.cjs', 'pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'jsconfig.json', 'xrb-panel.json', 'xrb-plugins.json', 'xrb-app.json']);
 const omitted = (name: string, hasBuild: boolean) => {
   const lower = name.toLowerCase();
   return OMIT.has(lower) || isCoreCopyBackup(name) || lower === 'dist' && hasBuild || lower.startsWith('.env') || /\.(?:pem|key|pfx|p12|jks|keystore|log|zip)$/i.test(name);
@@ -142,7 +142,7 @@ export async function duplicateProject(core: string, projects: string, p: Projec
 
 // Duplicate keeps every authored file and leaves out only generated or private state (Copy's portable policy is broader).
 const GENERATED_ANYWHERE = new Set(['node_modules', '.git', '.cache', '.vite', '.xrb', '.artifacts']);
-const GENERATED_AT_ROOT = new Set(['build', 'builds', 'coverage', 'recordings', 'logs', '.xrbuild']);
+const GENERATED_AT_ROOT = new Set(['build', 'builds', 'coverage', 'recordings', 'screenshots', 'logs', '.xrbuild']);
 
 /** What Duplicate skips: dependencies, caches, logs, env and key files, core-copy backups, and a build-backed app's declared output. */
 export function duplicateSkip(manifest: Manifest): (relative: string, name: string) => boolean {

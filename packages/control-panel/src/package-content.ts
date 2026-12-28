@@ -19,7 +19,7 @@ import { copyOnWorker, hashOnWorker, WORKER_BYTES } from './byte-workers.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
 const HOST_FILES = new Set(['app-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
-const BAD_SEGMENT = /^(?:\..*|node_modules|src|source|sources|third_party|recordings|logs|coverage|testpages|test-plugins|tests?|builds?|config|credentials?|secrets?|private|id_rsa|id_ed25519)$/i;
+const BAD_SEGMENT = /^(?:\..*|node_modules|src|source|sources|third_party|recordings|screenshots|logs|coverage|testpages|test-plugins|tests?|builds?|config|credentials?|secrets?|private|id_rsa|id_ed25519)$/i;
 const BAD_FILE = /(?:\.(?:pem|key|pfx|p12|jks|keystore|pdb|lib|exp|map|log|ts|tsx|cpp|c|h|hpp|ps1|bat|cmd)$|(?:^|[-_.])(?:secret|credentials?|password|signing)(?:[-_.]|$)|^(?:app\.json|package(?:-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|xrb-(?:project|plugins|panel|app)\.json|run\.json|(?:vite|webpack|rollup|tsconfig|jsconfig)[.-].*|build\.(?:js|mjs|cjs))$)/i;
 const APP_EXTENSIONS = new Set(['.html', '.htm', '.js', '.mjs', '.css', '.json', '.wasm', '.bin', '.dat', '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.svg', '.ico', '.mp3', '.mp4', '.ogg', '.opus', '.wav', '.m4a', '.aac', '.flac', '.webm', '.glb', '.gltf', '.ktx', '.ktx2', '.basis', '.hdr', '.exr', '.woff', '.woff2', '.ttf', '.otf', '.txt', '.xml', '.webmanifest', '.pdf', '.usdz']);
 const LICENSE = /^(?:licen[cs]e|notice|copying|copyright)(?:[-_.][a-z0-9._-]+)?$/i;
@@ -81,7 +81,7 @@ export function portableFile(relative: unknown): asserts relative is string {
   if (typeof relative !== 'string' || relative.length > 240 || !relative || relative.includes('\\') || relative.split('/').some(part => !/^[a-zA-Z0-9_@][a-zA-Z0-9_@ .+-]*$/.test(part) || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part) || BAD_SEGMENT.test(part)) || BAD_FILE.test(path.posix.basename(relative))) throw new Error('Package inventory contains a forbidden or nonportable path');
 }
 // Runtime privileges are capabilities, never manifest booleans. All structural/secret rules remain mandatory.
-const SENSITIVE_SEGMENT = /^(?:\..*|node_modules|recordings|logs|coverage|credentials?|secrets?|private|keys?|certificates?|id_rsa|id_ed25519)$/i;
+const SENSITIVE_SEGMENT = /^(?:\..*|node_modules|recordings|screenshots|logs|coverage|credentials?|secrets?|private|keys?|certificates?|id_rsa|id_ed25519)$/i;
 const SENSITIVE_FILE = /(?:\.(?:pem|key|pfx|p12|jks|keystore|crt|cer|der)$|(?:^|[-_.])(?:secret|credentials?|password|signing)(?:[-_.]|$)|^(?:app\.json|package(?:-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|xrb-[a-z-]+\.json|run\.json|(?:vite|webpack|rollup|tsconfig|jsconfig)[.-].*|build\.(?:js|mjs|cjs))$)/i;
 export function runtimePortableFile(relative: unknown): asserts relative is string {
   if (typeof relative !== 'string' || relative.length > 240 || !relative || relative.includes('\\') || relative.split('/').some(part => !/^[a-zA-Z0-9_@][a-zA-Z0-9_@ .+-]*$/.test(part) || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part) || SENSITIVE_SEGMENT.test(part)) || SENSITIVE_FILE.test(path.posix.basename(relative))) throw new Error('Runtime payload contains a forbidden sensitive or nonportable path');

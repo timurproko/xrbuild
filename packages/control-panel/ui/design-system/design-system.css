@@ -237,6 +237,7 @@ small { font-weight: var(--ds-font-weight-regular); }
 .ds-flex[data-gap="0"] { gap: 0; } .ds-flex[data-gap="4"] { gap: var(--ds-space-4); } .ds-flex[data-gap="12"] { gap: var(--ds-space-12); } .ds-flex[data-gap="16"] { gap: var(--ds-space-16); }
 .ds-grid, .settings-grid { display: grid; grid-template-columns: repeat(var(--ds-grid-columns, 2), minmax(0, 1fr)); gap: var(--ds-space-12) var(--ds-space-16); }
 .ds-grid[data-columns="1"] { --ds-grid-columns: 1; } .ds-grid[data-columns="3"] { --ds-grid-columns: 3; }
+.ds-grid[data-columns="fill"] { grid-template-columns: repeat(auto-fill, minmax(var(--ds-grid-min, 180px), 1fr)); }
 .ds-grid > label, .ds-grid .dropdown, .settings-grid > label, .settings-grid .dropdown { min-width: 0; }
 .ds-card[data-flush] { padding: 0; margin: 0; }
 .ds-scroll-area { min-height: 0; overflow: auto; overscroll-behavior: contain; }

@@ -1031,7 +1031,7 @@ test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay
     assert.equal(await evaluate(`${overlaySwitch}.closest('[data-settings-key]').dataset.settingsKey`), 'debug');
     assert.equal(await evaluate(`${layoutsInput}.closest('[data-settings-key]').dataset.settingsKey`), 'debug');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="debug"] .ds-field-label')].map(l=>l.firstChild.textContent.trim()).slice(0,2)`), ['Presets', 'Overlay'], 'the field reads Presets, the word the Debug page and the in-app toolbar use');
-    assert.equal(await evaluate(`document.querySelectorAll('#ds-console [data-profile], #ds-console [role="radiogroup"], #ds-console [role="switch"], #ds-console .dropdown-btn').length`), 0, 'no console editor');
+    assert.equal(await evaluate(`document.querySelectorAll('#ds-console [data-profile], #ds-console [role="radiogroup"], #ds-console [role="switch"], #ds-console .dropdown-btn:not(#activity-screenshots-center *)').length`), 0, 'no console editor');
     assert.deepEqual(await evaluate(listedLayouts), library.map((p: any) => [p.name, false]), 'every layout of the Debug library, in its order, none chosen');
     assert.deepEqual(await evaluate(switchState), { checked: false, disabled: true }, 'with no layout the overlay is Off and cannot be turned on');
     assert.equal(await evaluate(`${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()`), 'None');

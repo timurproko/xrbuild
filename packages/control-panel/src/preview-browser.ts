@@ -98,9 +98,10 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
           : [`--window-position=${left},${top}`, `--window-size=${width},${height}`];
         const args = firefox
           ? ['--new-instance', '--profile', profile, ...geometry, fullscreen ? '--kiosk' : '--new-window', url]
-          : [`--user-data-dir=${profile}`, '--no-first-run', '--new-window', ...geometry, ...(fullscreen ? ['--kiosk'] : []), url];
-        // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
-        const child = start(executable, args, { detached: true, stdio: 'ignore', windowsHide: false });
+          : [`--user-data-dir=${profile}`, '--no-first-run', '--remote-debugging-pipe', '--new-window', ...geometry, ...(fullscreen ? ['--kiosk'] : []), url];
+        // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running. A Chromium
+        // browser also gets the two pipe handles Screenshots reads its page through (stdio 3 and 4); closing them ends it.
+        const child = start(executable, args, { detached: true, stdio: firefox ? 'ignore' : ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: false });
         child.once('exit', () => setTimeout(() => void fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(() => {}), 1_000));
         resolve(child);
       } catch (launchError) { reject(launchError); }

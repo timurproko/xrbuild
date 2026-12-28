@@ -57,7 +57,8 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // plugin-manager.ts (panel UI layers) imports the shortcut check from its new folder (ui/shared). Only the import path changes, so built output cannot differ and the recipe stays 1.
 // plugin-manager.ts (agents plugin) reads an optional glyphDetail flag from a plugin manifest for the plugin icon's tint. It only adds a manifest field a plugin may set; no component build reads it, so built output cannot differ and the recipe stays 1.
 // Bounded reads preserve source and installed receipt bytes; check-only HTML finalization emits nothing.
-const RECORDED = { recipe: 1, files: 'f09317e64ef01ae2091372f2f37b0c846b58fc79ef257bb90a232abce5b538fd' };
+// embedded-inputs.ts (screenshots) skips a workspace `screenshots` folder when hashing inputs, as it does `recordings`, so captures never change a fingerprint. No component keeps sources there, so built output cannot differ and the recipe stays 1.
+const RECORDED = { recipe: 1, files: 'a59a6c1de9e83877f7ae0c0b1945ebc7d08d256d74ec278191abe885a78604f2' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

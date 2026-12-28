@@ -52,7 +52,7 @@ test('Apps, Hands, Debug and shared active-app headers reserve exactly one capti
         }
         return result;
       })()`);
-      assert.equal(states[0].buttons.length, debug ? 2 : 3, `${page}: Start/Stop, Pause and Record where supported`);
+      assert.equal(states[0].buttons.length, debug ? 2 : 4, `${page}: Start/Stop, Pause, Record where supported, and the Screenshots camera`);
       const longest = states.reduce((a: { width: number }, b: { width: number }) => a.width > b.width ? a : b);
       assert.ok(Math.abs(states[0].slot - (longest.width + 2 * states[0].sideSpace)) < .1, `${page}: widest caption with the former Stopped inset on both sides`);
       sharedWidth ??= states[0].slot;

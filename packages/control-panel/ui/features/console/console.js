@@ -632,7 +632,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
       publish();
       const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), center = $(`#activity-${id}-center`), strip = $(`[data-console-strip="${id}"]`);
       if (preferredTab === id) displayTab(id); else syncItems();
-      return { body: panel, toolbar: actions, center, strip, show: () => show(id), get inBar() { return !hiddenTabs.has(id); }, dispose() {
+      return { body: panel, toolbar: actions, center, strip, show: () => show(id),
+        get inBar() { return !hiddenTabs.has(id); },
+        dispose() {
         if (!contributions.has(id)) return;
         if (tab === id) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
         tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id);
