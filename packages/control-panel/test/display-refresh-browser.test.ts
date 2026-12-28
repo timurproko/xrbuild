@@ -17,8 +17,11 @@ test('Display shows disabled Refreshing while its choice or screens load', { ski
       window.fetch = async (input, options) => {
         const path = new URL(input, location.href).pathname;
         const response = await realFetch(input, options);
-        if (path === '/api/projects/plain/portable-run' && !window.releaseRunSettings) {
-          await new Promise(resolve => { window.releaseRunSettings = resolve; });
+        // The saved Run settings and the per-platform previews that may paint them are all held until released.
+        if (!window.runSettingsReleased && (path === '/api/projects/plain/portable-run' || path.startsWith('/api/projects/plain/portable-run/platform/'))) {
+          window.heldRunSettings ??= [];
+          window.releaseRunSettings ??= () => { window.runSettingsReleased = true; for (const release of window.heldRunSettings.splice(0)) release(); };
+          await new Promise(resolve => window.heldRunSettings.push(resolve));
         }
         if (path === '/api/monitors' && window.holdMonitors) {
           window.holdMonitors = false;
