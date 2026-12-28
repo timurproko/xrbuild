@@ -183,25 +183,41 @@ test('after the no-page deadline the sensor is back and no later attempt takes i
   assert.equal(calls.filter(call => call === 'back').length, 1);
 });
 
-test('after the no-page deadline a retry that still reads the headset asleep opens nothing and sends no put-on', async () => {
-  const { wake, calls } = quest(['asleep']);
+test('after the no-page deadline a known-sleeping start keeps waiting, unreadable included, sends no put-on and opens only on a positive awake reading', async () => {
+  const { wake, calls, world } = quest(['asleep']);
   const waiting = wake.untilAwake();
   await new Promise(resolve => setTimeout(resolve, 20));
   const worn = calls.filter(call => call === 'worn').length;
   await wake.expire();
-  assert.equal(await waiting, false, 'the waiting attempt must not launch on a sleeping headset');
-  assert.equal(await wake.untilAwake(), false, 'neither must a retry');
-  assert.equal(calls.filter(call => call === 'worn').length, worn);
+  const retry = wake.untilAwake();
+  let settled = false;
+  void Promise.all([waiting, retry]).then(() => { settled = true; });
+  world.readings = ['throw'];
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(settled, false, 'still launching: asleep and unreadable are not awake');
+  world.readings = ['awake'];
+  assert.deepEqual(await Promise.all([waiting, retry]), [true, true]);
+  assert.equal(calls.filter(call => call === 'worn').length, worn, 'no put-on after the deadline');
+});
+
+test('Stop after the no-page deadline ends a start that is still waiting on a sleeping headset', async () => {
+  const { wake, world } = quest(['asleep']);
+  const waiting = wake.untilAwake();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await wake.expire();
+  world.live = false;
+  assert.equal(await waiting, false);
 });
 
 test('the no-page deadline during the record write sends no put-on, and the hold is handed back', async () => {
   const gate = Promise.withResolvers<void>();
-  const { wake, calls } = quest(['asleep'], { slowTaken: gate.promise });
+  const { wake, calls, world } = quest(['asleep'], { slowTaken: gate.promise });
   const waiting = wake.untilAwake();
   await new Promise(resolve => setTimeout(resolve, 20));
   const expiring = wake.expire();
   gate.resolve();
   await expiring;
-  assert.equal(await waiting, false);
   assert.deepEqual(calls.filter(call => call !== 'power'), ['back'], 'handed back, never put on');
+  world.live = false;
+  assert.equal(await waiting, false, 'still waiting for a positive awake reading until Stop');
 });

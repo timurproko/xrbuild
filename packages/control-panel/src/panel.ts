@@ -3846,19 +3846,7 @@ ${target.identity.slug}`;
   headsetNoPageHandBackMs = 60_000;
   private headsetWakeLockFile(device: string) { return path.join(dataDir(), `headset-wake-${device}.lock`); }
   /** Owner-proven, cross-process lock of one verified Quest's sensor; throws while another live panel holds it. */
-  private async lockHeadsetWake(device: string): Promise<() => Promise<void>> {
-    const file = this.headsetWakeLockFile(device);
-    try { return await acquireHostBuildLock(file, () => {}); }
-    catch (error) {
-      // A creator that exited between creating the lock and writing its owner leaves an empty file no owner will ever fill.
-      const stale = await fs.stat(file).then(stat => stat.isFile() && stat.size === 0 && Date.now() - stat.mtimeMs > this.headsetWakeEmptyLockMs, () => false);
-      if (!stale) throw error;
-      await fs.rm(file, { force: true });
-      return acquireHostBuildLock(file, () => {});
-    }
-  }
-  /** How old an empty lock file must be before it counts as left by a creator that exited; longer than the lock's own write window. */
-  headsetWakeEmptyLockMs = 5_000;
+  private lockHeadsetWake(device: string) { return acquireHostBuildLock(this.headsetWakeLockFile(device), () => {}); }
   private async headsetWakeRecords(): Promise<string[]> {
     return (await fs.readdir(dataDir()).catch(() => [] as string[])).filter(name => /^headset-wake-[0-9a-f]{24}\.json$/.test(name));
   }

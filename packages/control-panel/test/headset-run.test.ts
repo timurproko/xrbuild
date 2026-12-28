@@ -1,7 +1,5 @@
 // Local Headset Run uses stand-in adb and WebXR; no phone, Quest or running panel is touched.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { cp, mkdir, utimes, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { gunzipSync } from 'node:zlib';
@@ -10,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createServer as viteServer } from 'vite';
-import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { onTeardown, temporaryDirectory, temporaryDirectorySync } from '@xr-build/test-runner/temp';
 import { createServer as httpServer } from 'node:http';
 import { connect } from 'node:net';
 import { prepareHeadsetDev } from '../src/headset-dev-prewarm.ts';
@@ -30,9 +28,8 @@ import { dataDir } from '../src/env.ts';
 import { acquireHostBuildLock } from '../src/host-build-lock.ts';
 
 // The panel's data folder holds the wake records and locks; every test here uses a throwaway one, never the real app data.
-const APP_DATA = mkdtempSync(path.join(tmpdir(), 'xrb-headset-run-'));
+const APP_DATA = temporaryDirectorySync(undefined, { prefix: 'headset-appdata' });
 process.env.LOCALAPPDATA = APP_DATA;
-test.after(() => rmSync(APP_DATA, { recursive: true, force: true }));
 
 async function headsetFixture(t: test.TestContext) {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url), panel = f.server.panel as any;
@@ -1253,11 +1250,14 @@ test('a reverse mapping that fails after the put-on still hands the sensor back,
   assert.equal(await markerText(), null);
 });
 
-test('a second panel cannot take a Quest another live panel holds, so it sends no put-on; another Quest does not block it', { timeout: 20_000 }, async t => {
+test('a second panel cannot take a Quest another live panel holds, so it sends no put-on; another Quest keeps its lock and record through Play', { timeout: 30_000 }, async t => {
   const fixture = await sleepingQuest(t), { adb, panel } = fixture;
   await mkdir(dataDir(), { recursive: true });
   const lockOf = (device: string) => path.join(dataDir(), `headset-wake-${device}.lock`);
-  const elsewhere = await acquireHostBuildLock(lockOf(deviceOf('ANOTHERQUEST0002')), () => {});
+  // The other Quest's lock and pending record are created after the fixture's cleanup and stay through both Plays.
+  const stranger = deviceOf('ANOTHERQUEST0002'), record = JSON.stringify({ device: stranger, owner: 1 }) + '\n';
+  await writeFile(wakeMarker(stranger), record);
+  const elsewhere = await acquireHostBuildLock(lockOf(stranger), () => {});
   const held = await acquireHostBuildLock(lockOf(DEVICE), () => {});
   const denied = Promise.withResolvers<void>(), lock = panel.lockHeadsetWake.bind(panel);
   panel.lockHeadsetWake = (device: string) => lock(device).catch((error: Error) => { denied.resolve(); throw error; });
@@ -1269,11 +1269,13 @@ test('a second panel cannot take a Quest another live panel holds, so it sends n
   assert.equal((await starting).status, 200);
   assert.equal(launches(adb).length, 1);
   await stop(fixture);
-  // The other Quest's lock stays held through this Play: it must not stop this Quest being woken.
-  const free = await sleepingQuest(t);
-  const again = startHeadset(free);
-  await until(async () => free.adb.proximity.includes(PROX_CLOSE), 'a lock on another Quest does not stop this one being woken');
-  assert.equal((await stop(free)).status, 200); await again;
+  // The headset sleeps again; the other Quest's lock must not stop this one being woken.
+  adb.power = 'asleep'; adb.wakeReadings = ['standby']; adb.proximity.length = 0;
+  const again = startHeadset(fixture);
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'a lock on another Quest does not stop this one being woken');
+  assert.equal((await stop(fixture)).status, 200); await again;
+  assert.equal(await markerText(stranger), record, 'the other Quest keeps its pending record');
+  await assert.rejects(acquireHostBuildLock(lockOf(stranger), () => {}), /already running/, 'and its lock is still held');
   await elsewhere();
 });
 
@@ -1290,14 +1292,13 @@ test('when Meta Browser accepts the launch but never reaches the page, the senso
   await stop(fixture); await starting.catch(() => {});
 });
 
-test('a lock whose creator exited before writing its owner is recovered, so the Quest can still be woken', { timeout: 20_000 }, async t => {
-  const fixture = await sleepingQuest(t), { adb, panel } = fixture;
-  panel.headsetWakeEmptyLockMs = 1_000;
-  const lock = path.join(dataDir(), `headset-wake-${DEVICE}.lock`), old = new Date(Date.now() - 60_000);
+test('a creator that died while publishing its lock leaves no lock behind, so the Quest can still be woken', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb } = fixture;
   await mkdir(dataDir(), { recursive: true });
-  await writeFile(lock, ''); await utimes(lock, old, old);
+  // Publication writes a private file and links it into place: a creator that died before the link leaves only this file.
+  await writeFile(path.join(dataDir(), `headset-wake-${DEVICE}.lock.99999.00000000-0000-4000-8000-000000000000.tmp`), '');
   const starting = startHeadset(fixture);
-  await until(async () => adb.proximity.includes(PROX_CLOSE), 'the empty, abandoned lock does not block the put-on');
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'a half-published lock does not block the put-on');
   assert.equal((await stop(fixture)).status, 200); await starting.catch(() => {});
 });
 

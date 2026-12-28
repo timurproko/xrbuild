@@ -240,7 +240,7 @@ export class HeadsetWake {
     return next;
   }
   private get open(): boolean { return this.o.live() && !this.closed; }
-  /** After the no-page deadline the sensor is back with the headset and no later attempt takes it again; Play goes on as it would with an unreadable headset. */
+  /** After the no-page deadline the sensor is back with the headset and no put-on is sent again; a start that knows the headset sleeps still waits, cancellably, for a positive awake reading. */
   expire(): Promise<void> { this.fenced = true; return this.release(); }
   private async read(): Promise<HeadsetPowerReading> {
     const reading = await this.source.power().catch((): HeadsetPowerReading => ({ state: 'unknown', words: 'unreadable' }));
@@ -265,18 +265,8 @@ export class HeadsetWake {
     });
   }
 
-  /** After the deadline no put-on is sent; the app opens only if the headset reads as not asleep, never while it is known to sleep. */
-  private async afterFence(): Promise<boolean> {
-    if (!this.open) return false;
-    const reading = await this.read();
-    if (reading.state === 'asleep') return false;
-    this.confirmedAt = Date.now();
-    return this.open;
-  }
-
   /** True when the app may open now; false when the run ended first. `prefetched` is a reading started earlier in the run. */
   async untilAwake(prefetched?: { reading: Promise<HeadsetPowerReading>; at: number }): Promise<boolean> {
-    if (this.fenced) return this.afterFence();
     try {
       const reused = !!prefetched && Date.now() - prefetched.at <= READING_FRESH_MS;
       const first = reused ? await this.note(await prefetched!.reading) : await this.read();
@@ -285,11 +275,10 @@ export class HeadsetWake {
       this.o.event?.(this.worn ? 'headset asleep, put-on simulated' : 'headset asleep, put-on not sent');
       for (let poll = 1; this.open; poll++) {
         await new Promise<void>(resolve => { const timer = setTimeout(resolve, this.o.pollMs ?? WAKE_POLL_MS); timer.unref(); });
-        if (this.fenced) return this.afterFence();
         if (!this.open) break;
         // An unreadable reading while we know it slept is not awake: a connection that is truly gone ends the run instead.
         if ((await this.read()).state === 'awake') { this.confirmedAt = Date.now(); this.o.event?.('headset awake'); return this.open; }
-        if (!this.worn && poll % WAKE_RESEND_POLLS === 0) this.worn = await this.wake();
+        if (!this.worn && !this.fenced && poll % WAKE_RESEND_POLLS === 0) this.worn = await this.wake();
       }
     } catch { /* A gate that cannot read or write must not strand Play: the caller starts as it would with an unreadable headset. */
       this.confirmedAt = Date.now();
