@@ -36,6 +36,9 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
     await until(`!!document.querySelector('.settings-section-tabs [data-tab="render"]')`);
     await evaluate(`document.querySelector('.settings-section-tabs [data-tab="render"]').click()`);
     await until(`!!document.querySelector('[name="rendering.antialias"]')`);
+    // The page redraws the settings once more as the project's runtime data arrives, which closes a list opened meanwhile.
+    await evaluate(`window.__quiet = performance.now(); new MutationObserver(() => { window.__quiet = performance.now(); }).observe(document.querySelector('#detail'), { childList: true, subtree: true })`);
+    await until(`performance.now() - window.__quiet > 600`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).sort()`),
       ['rendering.antialias', 'rendering.foveation', 'rendering.renderScale'], 'no Quality, Ambient Occlusion, Eye width or Resolution controls');
     await evaluate(`document.querySelector('[name="rendering.antialias"]').closest('.dropdown').querySelector('button').click()`);
