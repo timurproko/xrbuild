@@ -197,7 +197,6 @@ export function mountConsole(doc = document, { barView = null, origin = location
   let runLines = [], activity = [], run = null, cleared = Number(read(CONSOLE_KEYS.cleared)) || 0;
   let openJob = null, jobsScroll = 0, jobsAtEnd = true, logAlert = false, hooks = {};
   const hiddenTabs = readSet(CONSOLE_KEYS.hidden);
-  /** Contributed tabs hear when their Panels checkbox changes, so what hangs on a panel (a run bar button) follows it. */
   const cancelPending = new Set();
   const jobListeners = new Set(), runLogListeners = new Set();
   let jobsPart = null, logsPart = null;
