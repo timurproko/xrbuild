@@ -1655,6 +1655,84 @@ static void testMonitorPlacement() {
   EXPECT(!open("{\"managedMonitor\":0}", &info, &error));
 }
 
+// Intent (saved plan, part 1): packaged apps share one data folder chosen from the package's app.json before the log opens,
+// the app's earlier folder moves in whole, and a conflict or a failed move never destroys data.
+static void testSharedDataFolder() {
+  EXPECT(logx::validDataFolder("Apps") && logx::validDataFolder("Acme Station"));
+  for (const char* bad : {"", "..", ".", "..\\Windows", "a/b", "C:", "Apps.", "con", "NUL.txt", "lpt1", "XRBuild", "xr-build apps"})
+    EXPECT(!logx::validDataFolder(bad));
+  EXPECT(!logx::validDataFolder(std::string(65, 'x')));
+
+  wchar_t testRoot[1024]{};
+  const DWORD len = GetEnvironmentVariableW(L"APP_TEST_ROOT", testRoot, _countof(testRoot));
+  if (!len || len >= _countof(testRoot)) { std::printf("Shared data folder check skipped: APP_TEST_ROOT is not set\n"); return; }
+  const std::filesystem::path root = std::filesystem::path(testRoot) / (L"shared-data-" + std::to_wstring(GetCurrentProcessId()));
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+  std::filesystem::create_directories(root / L"config", ec);
+  auto write = [](const std::filesystem::path& file, const char* text) {
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary) << text;
+  };
+  auto read = [](const std::filesystem::path& file) { std::ifstream in(file, std::ios::binary); std::string text; std::getline(in, text); return text; };
+
+  // The early read takes only `dataFolder`, and only a valid name.
+  const auto appJson = (root / L"config" / L"app.json").wstring();
+  write(appJson, R"({"display":"desktop","dataFolder":"Acme","plugins":{}})");
+  bool rejected = true;
+  EXPECT(hostcfg::earlyDataFolder(appJson, &rejected) == "Acme" && !rejected);
+  write(appJson, R"({"dataFolder":"..\\escape"})");
+  EXPECT(hostcfg::earlyDataFolder(appJson, &rejected).empty() && rejected);
+  write(appJson, R"({"display":"desktop"})");
+  EXPECT(hostcfg::earlyDataFolder(appJson, &rejected).empty() && !rejected);
+  EXPECT(hostcfg::earlyDataFolder((root / L"missing.json").wstring(), &rejected).empty() && !rejected);
+
+  const std::wstring base = (root / L"local").wstring();
+  logx::DataMove move{};
+  // No shared folder in the package: the app's own folder, as before.
+  EXPECT(logx::packagedDataDir(base, L"demo", L"", &move) == base + L"\\demo" && move == logx::DataMove::None);
+
+  // The app's earlier folder moves whole: its saved choices arrive, and the old place is gone.
+  write(root / L"local" / L"demo" / L"cef_cache" / L"Local Storage" / L"choice", "kept");
+  write(root / L"local" / L"demo" / L"logs" / L"host.log", "old log");
+  EXPECT(logx::packagedDataDir(base, L"demo", L"Apps", &move) == base + L"\\Apps\\demo" && move == logx::DataMove::Moved);
+  EXPECT(read(root / L"local" / L"Apps" / L"demo" / L"cef_cache" / L"Local Storage" / L"choice") == "kept");
+  EXPECT(!std::filesystem::exists(root / L"local" / L"demo"));
+  // A second start finds nothing to move.
+  EXPECT(logx::packagedDataDir(base, L"demo", L"Apps", &move) == base + L"\\Apps\\demo" && move == logx::DataMove::None);
+
+  // A target that already exists wins; the earlier folder stays exactly as it was.
+  write(root / L"local" / L"other" / L"cef_cache" / L"choice", "old");
+  write(root / L"local" / L"Apps" / L"other" / L"cef_cache" / L"choice", "new");
+  EXPECT(logx::packagedDataDir(base, L"other", L"Apps", &move) == base + L"\\Apps\\other" && move == logx::DataMove::Conflict);
+  EXPECT(read(root / L"local" / L"other" / L"cef_cache" / L"choice") == "old");
+  EXPECT(read(root / L"local" / L"Apps" / L"other" / L"cef_cache" / L"choice") == "new");
+
+  // A failed move keeps the app on its earlier folder with its data intact: here a held file blocks the rename.
+  write(root / L"local" / L"held" / L"cef_cache" / L"choice", "held");
+  {
+    const auto held = (root / L"local" / L"held" / L"cef_cache" / L"choice").wstring();
+    HANDLE lock = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    EXPECT(lock != INVALID_HANDLE_VALUE);
+    EXPECT(logx::packagedDataDir(base, L"held", L"Apps", &move) == base + L"\\held" && move == logx::DataMove::Failed);
+    CloseHandle(lock);
+  }
+  EXPECT(read(root / L"local" / L"held" / L"cef_cache" / L"choice") == "held");
+  EXPECT(!std::filesystem::exists(root / L"local" / L"Apps" / L"held"));
+
+  // A folder without the host's own children may be another publisher's shared folder: never moved.
+  write(root / L"local" / L"Shared" / L"someapp" / L"cef_cache" / L"choice", "theirs");
+  EXPECT(logx::packagedDataDir(base, L"Shared", L"Apps", &move) == base + L"\\Apps\\Shared" && move == logx::DataMove::None);
+  EXPECT(read(root / L"local" / L"Shared" / L"someapp" / L"cef_cache" / L"choice") == "theirs");
+
+  // The panel's per-app log folder takes the logs; caches stay in the data folder.
+  SetEnvironmentVariableW(L"APP_HOST_LOG_DIR", (root / L"logs" / L"app").c_str());
+  EXPECT(logx::logDir(L"D:\\data") == (root / L"logs" / L"app").wstring());
+  SetEnvironmentVariableW(L"APP_HOST_LOG_DIR", nullptr);
+  EXPECT(logx::logDir(L"D:\\data") == L"D:\\data\\logs");
+  std::filesystem::remove_all(root, ec);
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
     testArgs();
@@ -1673,6 +1751,7 @@ int main(int argc, char** argv) {
     testPluginCatalog();
     return g_failures ? 1 : 0;
   }
+  testSharedDataFolder();
   testHandTimeline();
   testHandTimelineFiles();
   g_failures += testRecordedInputAuthority();

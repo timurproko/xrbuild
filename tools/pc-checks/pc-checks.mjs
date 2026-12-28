@@ -776,16 +776,23 @@ export class AppRun {
       try { await this.stopRun(); } catch (error) { this.note(`Could not close ${this.label}: ${error.message}`); }
     }
     // Before this run started the app, host.log still holds an earlier run.
-    return { panelLines, hostLines: this.started ? await readHostLog() : null };
+    return { panelLines, hostLines: this.started ? await readHostLog(this.workspace, this.project?.id) : null };
   }
 }
 
-/** The host's log of its last run; the host keeps it open while it runs. */
-async function readHostLog() {
-  const file = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'XRBuild', 'logs', 'host.log');
-  for (let i = 0; i < 20; i++) {
-    try { return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean); }
-    catch (error) { if (error.code === 'ENOENT') return null; await sleep(500); }
+/**
+ * The host's log of its last run; the host keeps it open while it runs. The panel writes it to
+ * <workspace>\logs\apps\<app id>\host.log (the id with \ / : * ? " < > | cut to -, as the panel does); a panel from before
+ * that kept it in %LOCALAPPDATA%\XRBuild\logs.
+ */
+export async function readHostLog(workspace, projectId) {
+  const name = String(projectId ?? '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+|[. ]+$/g, '').slice(0, 80) || 'app';
+  const legacy = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'XRBuild', 'logs', 'host.log');
+  for (const file of [...(workspace ? [path.join(workspace, 'logs', 'apps', name, 'host.log')] : []), legacy]) {
+    for (let i = 0; i < 20; i++) {
+      try { return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean); }
+      catch (error) { if (error.code === 'ENOENT') break; await sleep(500); }
+    }
   }
   return null;
 }
