@@ -13,6 +13,7 @@ import * as THREE from 'three';
 export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
 import { eyeWidthShare, renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type XrReadback, type EyeWidthReport, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+import { PostProcess } from './post-process.ts';
 import { createEyePasses, createEyeScenePass, needsPasses, supportsScenePass } from './render-passes.ts';
 import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
@@ -20,6 +21,7 @@ import type { AppSetting } from './app-settings.ts';
 export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 export { appSettingDeclarationErrors, appSettingValueErrors, resolveAppSettings, appSettingsDocument, appSettingsLaunchParameters, type AppSetting, type AppSettingValue, type AppSettingValues } from './app-settings.ts';
 export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, EYE_WIDTH_DEFAULT, EYE_WIDTH_LABELS, EYE_WIDTH_MODES, eyeWidthShare, FOVEATION, isFoveation, isEyeWidthMode, isEyeWidthReport, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_APPLIED, UPSCALE_LABELS, UPSCALE_MODES, isAmbientOcclusionMode, isAntialiasMode, isFoveationReport, isXrReadback, isQualityPreset, isRenderScale, isUpscaleMode, isUpscalerType, upscaledSceneSize, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type EyeWidthMode, type EyeWidthReport, type FoveationReport, type XrReadback, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+export { PostProcess, type PostProcessEffect, type PostProcessEye, type PostProcessHandle } from './post-process.ts';
 export { CLOSE_BUTTON_PARAMETER, closeButtonAvailable, closeButtonLaunchParameters, closeButtonWanted, shellDocument, type ShellChoice } from './close-button.ts';
 export { registerInputCancellation } from './debug-close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
@@ -292,6 +294,12 @@ export class Runtime {
    * with `onRenderingChange`.
    */
   get rendering(): RenderingSettings { return this._rendering; }
+  /**
+   * Post-processing (grade, film grain, vignette, flares) the runtime runs after Upscale, at full output size, in its
+   * last draw into each eye. A direct draw, with no passes, runs none: check `postProcess.appliedIn(eye)` and keep the
+   * app's own for the eyes it is false for.
+   */
+  readonly postProcess = new PostProcess();
   private _rendering: RenderingSettings;
   private renderingChoice: RenderingChoice;
   private authoredRendering: RenderingChoice;
@@ -512,6 +520,7 @@ export class Runtime {
     this.view.upscaledSize = this.upscaledSizeFor(this._rendering.upscale);
     markAppOverlay(this.handsObject); markAppOverlay(this.cursorObject); markAppOverlay(this.controllersObject);
     this.handsObject.overScene = options.handsOverScene !== false;
+    this.postProcess.covers = () => !this.presenting && !!(this.view.scenePass && this.view.upscaledSize || this.view.passes);
     this.rebuildPasses();
     this.rebuildScenePass();
     // A run from the panel follows the app's Render settings while it runs; a package keeps the ones it started with.
@@ -1520,7 +1529,7 @@ export class Runtime {
     const generation = ++this.scenePassGeneration;
     this.view.scenePass?.dispose(); this.view.scenePass = null;
     if (!this.upscaleHere || this._rendering.upscale === 'off') return;
-    createEyeScenePass(this.renderer, this._rendering).then((pass) => {
+    createEyeScenePass(this.renderer, this._rendering, this.postProcess).then((pass) => {
       if (this.disposed || generation !== this.scenePassGeneration) { pass?.dispose(); return; }
       if (pass) this.view.scenePass = pass; else this.reportUpscale('unused');
     }, (error) => { console.warn('Upscale unavailable; drawing at full size.', error); if (!this.disposed) this.reportUpscale('unused'); });
@@ -1531,7 +1540,7 @@ export class Runtime {
     const generation = ++this.passesGeneration;
     const contextMultisamples = this.renderer.getContextAttributes?.()?.antialias ?? false;
     if (!this.drawPasses || !needsPasses(this._rendering, contextMultisamples)) { this.view.passes?.dispose(); this.view.passes = null; return; }
-    createEyePasses(this.renderer, this._rendering, contextMultisamples).then((passes) => {
+    createEyePasses(this.renderer, this._rendering, this.postProcess, contextMultisamples).then((passes) => {
       if (this.disposed || generation !== this.passesGeneration) { passes?.dispose(); return; }
       this.view.passes?.dispose(); this.view.passes = passes;
     }, (error) => console.warn('Anti-aliasing passes unavailable; drawing directly.', error));

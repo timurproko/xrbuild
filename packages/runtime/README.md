@@ -56,6 +56,11 @@ app that never chose keeps rendering exactly as before.
   (1024, 2048 or 4096), PCF radius (1, 2 or 3 shadow texels) and bloom allowance (off for Low) in
   `runtime.rendering.qualityProfile`. Apply the recommendations to your lighting or post-processing code if wanted.
   The runtime does not mutate app lights or add bloom. Unset means no preset.
+- **Post-processing** (`runtime.postProcess`): register effects (grade, vignette, flares, glow) with `add({ id, glsl, uniforms, order })`,
+  or film grain with `setGrain(strength)` (peak-to-peak per channel in output colour). The runtime runs them after Upscale and
+  colour conversion, at output resolution, in its last draw of each eye. A direct draw, with no passes, runs none:
+  keep the app's own for an eye where `postProcess.appliedIn('left' | 'right')` is false. An effect defines
+  `vec3 postEffect(vec3 colour, vec2 uv, vec2 fragCoord)` and may sample `postInput`; helper function and uniform names must be unique.
 - **Ambient Occlusion** (`ambientOcclusion`): `off`, `half` or `full`. Low defaults to Off, Medium to Half and High
   to Full. Existing apps without a choice or preset stay Off. An explicit Off overrides the preset. The WebGL pass
   replays eligible opaque depth for the current eye, then shades supported opaque materials in the normal scene draw.
