@@ -61,7 +61,7 @@ import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
-import { takeOwnedLock } from './owned-lock.ts';
+import { takeExclusiveLock } from './private-storage.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
@@ -3847,15 +3847,9 @@ ${target.identity.slug}`;
   private headsetWakeLockFile(device: string) { return path.join(dataDir(), `headset-wake-${device}.lock`); }
   /** Owner-proven, cross-process lock of one verified Quest's sensor; throws while another live panel holds it. */
   private async lockHeadsetWake(device: string): Promise<() => Promise<void>> {
-    // The owned lock publishes its owner atomically and replaces only a leftover whose process has exited; a live owner or an unreadable lock refuses.
-    const file = this.headsetWakeLockFile(device), handle = await takeOwnedLock(file, 'headset wake', () => {});
-    const mine = await fs.readFile(file, 'utf8').catch(() => null);
-    return async () => {
-      await handle.close().catch(() => {});
-      // Never unlink a replacement lock another panel has taken since.
-      try { if (mine !== null && await fs.readFile(file, 'utf8') === mine) await fs.unlink(file); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    };
+    // No wait: a live owner means another panel holds this Quest's sensor, and Play must not send anything. An abandoned lock is taken over by exactly one panel.
+    const lock = await takeExclusiveLock(this.headsetWakeLockFile(device), { waitMs: 0, describe: 'Headset wake' });
+    return () => lock.release();
   }
   private async headsetWakeRecords(): Promise<string[]> {
     return (await fs.readdir(dataDir()).catch(() => [] as string[])).filter(name => /^headset-wake-[0-9a-f]{24}\.json$/.test(name));
