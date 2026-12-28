@@ -138,7 +138,7 @@ export default {
     // and Settings) are both live, and one shared button would end up in whichever was mounted last, often the hidden one.
     // The run bar hides these buttons with the tab: the extension host follows the Panels checkbox.
     host.runControls.register((slot: { element: HTMLElement }) => {
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'ds-run-button'; button.setAttribute('aria-label', 'Take screenshot'); button.dataset.tooltip = 'Take screenshot';
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'ds-run-button shot-camera'; button.setAttribute('aria-label', 'Take screenshot'); button.dataset.tooltip = 'Take screenshot';
       button.innerHTML = host.ui.iconSvg('camera');
       button.addEventListener('click', () => void take());
       buttons.add(button); syncButton();

@@ -27,3 +27,5 @@ dialog.shot-viewer[open] { display: flex; }
 .shot-stage .shot-frame[data-layout="sbs"] img { width: 200%; }
 .shot-stage .shot-frame[data-layout="sbs"][data-eye="right"] img { margin-left: -100%; }
 .shot-tile, .shot-tile:hover, .shot-tile:active, .shot-tile:focus { align-self: start; background: none; box-shadow: none; }
+/* The camera draws at 90% of the run bar icon size: at full size it looked too big beside Stop and Pause. */
+button.ds-run-button.shot-camera svg { width: calc(var(--ds-header-control-icon-size) * 0.9); height: calc(var(--ds-header-control-icon-size) * 0.9); }
