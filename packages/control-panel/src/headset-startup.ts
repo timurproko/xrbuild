@@ -258,16 +258,25 @@ export class HeadsetWake {
       if (!this.holding) {
         try { await this.o.taken(); } catch { this.o.event?.('proximity record not saved, put-on not sent'); return false; }
         this.holding = true;
-        // Stop during the record write: the hold is ours to give back, but no put-on follows it.
-        if (!this.open) return false;
+        // Stop or the no-page deadline during the record write: the hold is ours to give back, but no put-on follows it.
+        if (!this.open || this.fenced) return false;
       }
       return this.source.simulateWorn().catch(() => false);
     });
   }
 
+  /** After the deadline no put-on is sent; the app opens only if the headset reads as not asleep, never while it is known to sleep. */
+  private async afterFence(): Promise<boolean> {
+    if (!this.open) return false;
+    const reading = await this.read();
+    if (reading.state === 'asleep') return false;
+    this.confirmedAt = Date.now();
+    return this.open;
+  }
+
   /** True when the app may open now; false when the run ended first. `prefetched` is a reading started earlier in the run. */
   async untilAwake(prefetched?: { reading: Promise<HeadsetPowerReading>; at: number }): Promise<boolean> {
-    if (this.fenced) return this.open;
+    if (this.fenced) return this.afterFence();
     try {
       const reused = !!prefetched && Date.now() - prefetched.at <= READING_FRESH_MS;
       const first = reused ? await this.note(await prefetched!.reading) : await this.read();
@@ -276,7 +285,7 @@ export class HeadsetWake {
       this.o.event?.(this.worn ? 'headset asleep, put-on simulated' : 'headset asleep, put-on not sent');
       for (let poll = 1; this.open; poll++) {
         await new Promise<void>(resolve => { const timer = setTimeout(resolve, this.o.pollMs ?? WAKE_POLL_MS); timer.unref(); });
-        if (this.fenced) return this.open;
+        if (this.fenced) return this.afterFence();
         if (!this.open) break;
         // An unreadable reading while we know it slept is not awake: a connection that is truly gone ends the run instead.
         if ((await this.read()).state === 'awake') { this.confirmedAt = Date.now(); this.o.event?.('headset awake'); return this.open; }

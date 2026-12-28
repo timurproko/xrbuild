@@ -171,14 +171,37 @@ test('the first reading is logged even when it was read earlier in the run', asy
   assert.equal(events[0], 'headset power asleep/sleep');
 });
 
-test('after the no-page deadline the sensor is back and no later attempt takes it again, yet Play goes on', async () => {
-  const { wake, calls } = quest(['asleep', 'asleep']);
+test('after the no-page deadline the sensor is back and no later attempt takes it again; Play goes on only while the headset is not known asleep', async () => {
+  const { wake, calls } = quest(['asleep', 'asleep', 'awake']);
   const waiting = wake.untilAwake();
   await new Promise(resolve => setTimeout(resolve, 20));
   await wake.expire();
-  assert.equal(await waiting, true, 'the waiting attempt goes on');
+  assert.equal(await waiting, true, 'the waiting attempt reads again and the headset is awake');
   const before = calls.filter(call => call === 'worn').length;
   assert.equal(await wake.untilAwake(), true, 'a later attempt starts without a put-on');
   assert.equal(calls.filter(call => call === 'worn').length, before);
   assert.equal(calls.filter(call => call === 'back').length, 1);
+});
+
+test('after the no-page deadline a retry that still reads the headset asleep opens nothing and sends no put-on', async () => {
+  const { wake, calls } = quest(['asleep']);
+  const waiting = wake.untilAwake();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const worn = calls.filter(call => call === 'worn').length;
+  await wake.expire();
+  assert.equal(await waiting, false, 'the waiting attempt must not launch on a sleeping headset');
+  assert.equal(await wake.untilAwake(), false, 'neither must a retry');
+  assert.equal(calls.filter(call => call === 'worn').length, worn);
+});
+
+test('the no-page deadline during the record write sends no put-on, and the hold is handed back', async () => {
+  const gate = Promise.withResolvers<void>();
+  const { wake, calls } = quest(['asleep'], { slowTaken: gate.promise });
+  const waiting = wake.untilAwake();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const expiring = wake.expire();
+  gate.resolve();
+  await expiring;
+  assert.equal(await waiting, false);
+  assert.deepEqual(calls.filter(call => call !== 'power'), ['back'], 'handed back, never put on');
 });

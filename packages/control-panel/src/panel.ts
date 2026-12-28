@@ -3846,7 +3846,19 @@ ${target.identity.slug}`;
   headsetNoPageHandBackMs = 60_000;
   private headsetWakeLockFile(device: string) { return path.join(dataDir(), `headset-wake-${device}.lock`); }
   /** Owner-proven, cross-process lock of one verified Quest's sensor; throws while another live panel holds it. */
-  private lockHeadsetWake(device: string) { return acquireHostBuildLock(this.headsetWakeLockFile(device), () => {}); }
+  private async lockHeadsetWake(device: string): Promise<() => Promise<void>> {
+    const file = this.headsetWakeLockFile(device);
+    try { return await acquireHostBuildLock(file, () => {}); }
+    catch (error) {
+      // A creator that exited between creating the lock and writing its owner leaves an empty file no owner will ever fill.
+      const stale = await fs.stat(file).then(stat => stat.isFile() && stat.size === 0 && Date.now() - stat.mtimeMs > this.headsetWakeEmptyLockMs, () => false);
+      if (!stale) throw error;
+      await fs.rm(file, { force: true });
+      return acquireHostBuildLock(file, () => {});
+    }
+  }
+  /** How old an empty lock file must be before it counts as left by a creator that exited; longer than the lock's own write window. */
+  headsetWakeEmptyLockMs = 5_000;
   private async headsetWakeRecords(): Promise<string[]> {
     return (await fs.readdir(dataDir()).catch(() => [] as string[])).filter(name => /^headset-wake-[0-9a-f]{24}\.json$/.test(name));
   }
@@ -3886,8 +3898,11 @@ ${target.identity.slug}`;
       // A live panel that owns this Quest's lock keeps its hold; a dead owner's lock is recovered by the lock itself.
       const unlock = await this.lockHeadsetWake(device).catch(() => null);
       if (!unlock) return;
-      try { if (await link.handBackProximity(serial)) await fs.rm(this.headsetWakeFile(device), { force: true }).catch(() => {}); }
-      finally { await unlock().catch(() => {}); }
+      try {
+        // Another panel may have handed back and removed the record between the first look and the lock.
+        if (!await fs.stat(this.headsetWakeFile(device)).then(() => true, () => false)) return;
+        if (await link.handBackProximity(serial)) await fs.rm(this.headsetWakeFile(device), { force: true }).catch(() => {});
+      } finally { await unlock().catch(() => {}); }
     });
   }
   private async restoreHeadsetProximityAtStart(): Promise<void> {
@@ -4156,7 +4171,7 @@ ${target.identity.slug}`;
         if (connection === 'wifi') await link.rememberWifi(device.serial);
         check();
         const power = connection === 'cable' ? { reading: link.powerReading(device.serial), at: Date.now() } : undefined;
-        await this.restoreHeadsetProximity(link, device.serial).catch(() => {});
+        if (connection === 'cable') await this.restoreHeadsetProximity(link, device.serial).catch(() => {});
         return { link, serial: device.serial, browser: prepared.browser, runtime, prepared, power };
       }
     }
@@ -4166,7 +4181,7 @@ ${target.identity.slug}`;
     check();
     // Only the cable is gated on the headset being awake; Wi-Fi starts as before.
     const power = connection === 'cable' ? { reading: link.powerReading(serial), at: Date.now() } : undefined;
-    await this.restoreHeadsetProximity(link, serial).catch(() => {});
+    if (connection === 'cable') await this.restoreHeadsetProximity(link, serial).catch(() => {});
     check();
     const [browser, runtime] = await Promise.all([
       headsetStep(timing, 'fallback browser check', () => link.selectLaunch(serial)),
