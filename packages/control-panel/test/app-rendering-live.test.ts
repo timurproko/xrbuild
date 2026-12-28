@@ -89,7 +89,7 @@ test('the Render dropdowns stay editable during a run, and the runtime re-applie
   assert.match(runtime, /if \(next\.antialias !== previous\.antialias.*next\.ambientOcclusion !== previous\.ambientOcclusion\) this\.rebuildPasses\(\);/);
   // Off on a context made with the browser's multisampling draws each eye through an unsampled target.
   assert.match(runtime, /needsPasses\(this\._rendering, contextMultisamples\)/);
-  assert.match(runtime, /createEyePasses\(this\.renderer, this\._rendering, contextMultisamples\)/);
+  assert.match(runtime, /createEyePasses\(this\.renderer, this\._rendering, this\.postProcess, contextMultisamples\)/);
   // The app's own settings are the defaults for fields the panel leaves unset.
   assert.match(runtime, /resolved\.renderScale = this\.legacyResolutionScale/);
   // Built-in multisampling is fixed with the context: Auto chosen live on a context without it multisamples each eye.
