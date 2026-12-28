@@ -5,7 +5,8 @@ const LEASE_MS = 5_000;
 const NO_FRAME = 'The headset entered XR but the app did not draw a frame. Check that the app uses the runtime animation loop.';
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
-export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string }
+/** `mrFallback`: the saved Mode is MR, the browser has no mixed reality, and the page runs in VR. Per run, never saved. */
+export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean }
 export interface HeadsetReport { token?: unknown; stage?: unknown; document?: unknown; previous?: unknown }
 
 /** An Android VIEW intent opens a tab but does not own it. The lease owns only one SDK document at a time. */
@@ -16,6 +17,7 @@ export class ManualHeadsetStartup {
   private stopped = false;
   private phase: HeadsetStage = 'opening';
   private pageLoaded = false;
+  private mrFallback = false;
   private deadline?: ReturnType<typeof setTimeout>;
   private leaseTimer?: ReturnType<typeof setTimeout>;
   private drain?: () => void;
@@ -37,12 +39,12 @@ export class ManualHeadsetStartup {
     clearTimeout(this.leaseTimer);
     if (this.stopped) return;
     const frameDocument = this.phase === 'immersive' ? this.owner?.receipt : undefined;
-    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}) });
+    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}) });
     if (!this.owner || (this.phase !== 'session' && this.phase !== 'immersive')) return;
     // Lease expiry retires frame readiness, not the loaded page. Resume the frame deadline on the next lease.
     this.leaseTimer = setTimeout(() => {
       if (this.phase === 'session') { clearTimeout(this.deadline); this.deadline = undefined; }
-      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false });
+      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}) });
     }, Math.max(0, this.owner.until - Date.now()));
     this.leaseTimer.unref();
   }
@@ -126,6 +128,10 @@ export class ManualHeadsetStartup {
         if (this.phase !== 'session' && this.phase !== 'immersive') return 404;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
+        break;
+      // The page's own choice of session for this document, so only the run that holds the token can change it.
+      case 'mr-fallback': case 'mr-active':
+        this.mrFallback = input.stage === 'mr-fallback';
         break;
       case 'unsupported': case 'renderer': case 'rejected':
         this.fail(input.stage === 'unsupported' ? 'This app has no supported immersive WebXR session on the headset'

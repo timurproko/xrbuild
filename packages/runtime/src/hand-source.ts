@@ -19,6 +19,8 @@ export interface HeadsetInputs {
   handRay: boolean;
   /** how tracked controllers are drawn: models from the app's own files, the simple ray, or no ray line (cursor only) */
   controllerModels: 'realistic' | 'simple' | 'off';
+  /** what the session shows behind the app; absent on a page the panel did not stamp, which keeps the app's own `xr.mode` */
+  mode?: 'vr' | 'mr';
 }
 /**
  * A headset build's declared inputs (`__APP_XR_INPUTS__`, stamped with the hand policy). Hands need the WebXR hand
@@ -30,7 +32,7 @@ export function headsetInputs(policy: HandSourcePolicy, declared?: unknown): Hea
   const d = declared && typeof declared === 'object' && !Array.isArray(declared) ? declared as Record<string, unknown> : {};
   const hands = policy === 'webxr' && d.hands !== false;
   const controllerModels = d.controllerModels === 'realistic' || d.controllerModels === 'off' ? d.controllerModels : 'simple';
-  return { hands, controllers: d.controllers !== false, handRay: hands && d.handRay === true, controllerModels };
+  return { hands, controllers: d.controllers !== false, handRay: hands && d.handRay === true, controllerModels, ...(d.mode === 'vr' || d.mode === 'mr' ? { mode: d.mode } : {}) };
 }
 /** Exactly once, after provider panel conversion and before shared filtering/gestures. */
 export function prepareHandFrame(frame: HandsMessage, profile: HandProfile = handProfile()): HandsMessage {

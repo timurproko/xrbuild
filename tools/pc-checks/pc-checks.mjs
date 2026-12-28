@@ -49,6 +49,7 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
+  { id: 'mode', title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
@@ -471,6 +472,43 @@ export class AppRun {
         after = (await readback()) ?? after;
       }
       return { before, after };
+    } finally {
+      const active = await this.state();
+      if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
+      this.started = false;
+    }
+  }
+
+
+  /**
+   * One Mode on the Quest, by itself: the disposable app saves the Mode, starts over the cable, and the panel's own reading of the
+   * run is taken once the app has drawn. Resolves to what the run really used: the lane (XR Build Dev or Meta Browser), whether
+   * the panel saw a fallback from MR to VR, and whether XR Build Dev is installed on the Quest.
+   */
+  async runHeadsetMode(mode, seconds, step) {
+    await this.stopAny();
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
+    const { mode: _saved, ...general } = view.values.general ?? {};
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: mode === 'vr' ? { ...general, mode } : general } });
+    view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    this.started = true;
+    try {
+      await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
+      let drawn = null, prompted = false;
+      for (const deadline = Date.now() + 240000; Date.now() < deadline && !drawn; await sleep(500)) {
+        const { state } = await api(this.port, 'GET', '/api/run');
+        if (state.projectId !== this.project.id) continue;
+        if (state.phase === 'running' && state.headset?.frameReady) drawn = state.headset;
+        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; step('press Enter in Meta Browser on the headset to continue.'); }
+      }
+      if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
+      await sleep(seconds * 1000);
+      const { state } = await api(this.port, 'GET', '/api/run');
+      const now = state.projectId === this.project.id ? state.headset : null;
+      return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: state.phase === 'running' };
     } finally {
       const active = await this.state();
       if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
@@ -1307,6 +1345,26 @@ export function renderResults(variants) {
   return lines;
 }
 
+/** The Modes the mode check starts, each by itself. */
+export const MODE_VARIANTS = [{ mode: 'vr', name: 'VR' }, { mode: 'mr', name: 'MR' }];
+
+/**
+ * One line per Mode of what the run really used, then what the lane means. The panel reports a fallback only for MR, so an MR run
+ * with no fallback was accepted as mixed reality and a VR run was always VR.
+ */
+export function modeResults(variants) {
+  const lines = ['Headset Mode (what the run used, not what was saved):'];
+  for (const v of variants) {
+    const r = v.reading;
+    if (!r) { lines.push(`  ${v.name}: no reading`); continue; }
+    const used = !r.drawn ? 'no immersive frame was drawn' : v.mode === 'vr' ? 'VR' : r.fellBack ? 'VR (MR was not available, the blue notice shows)' : 'MR';
+    lines.push(`  ${v.name} saved: ${used}, started through ${r.lane}${r.stillRunning ? '' : ', but the run had ended when it was read'}`);
+  }
+  const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
+  lines.push('', lanes.length ? `Lane covered by this run: ${lanes.join(', ')}. Run the check again with XR Build Dev ${lanes[0] === 'XR Build Dev' ? 'removed (Remove under Headset in the panel)' : 'installed (Install under Headset in the panel)'} to cover the other lane.` : 'No lane was read.');
+  return lines;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The checks. Each one starts the app, holds its phases and returns the lines of its Results section.
 // docs/pc-checks.md says how to add one.
@@ -1424,6 +1482,16 @@ const RUNNERS = {
       variants.push({ ...variant, ...await run.runHeadsetRender(variant.render, variant.live, seconds, step) });
     }
     return { phases: [], results: renderResults(variants) };
+  },
+
+  // Each Mode starts the app again, so a refused or unsupported MR in one never reaches the other.
+  async mode(run, options, step) {
+    const seconds = secondsOf('mode', options), variants = [];
+    for (const variant of MODE_VARIANTS) {
+      step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at whether the room or the app's own background is behind it.`);
+      variants.push({ ...variant, reading: await run.runHeadsetMode(variant.mode, seconds, step) });
+    }
+    return { phases: [], results: modeResults(variants) };
   },
 
   async shake(run, options, step) {
@@ -2123,7 +2191,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, mode: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -2168,7 +2236,7 @@ export async function runCheck(options) {
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
-    if (check.id === 'headset' || check.id === 'render') {
+    if (check.id === 'headset' || check.id === 'render' || check.id === 'mode') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
@@ -2187,7 +2255,7 @@ export async function runCheck(options) {
   }
   step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-  const putBack = check.id !== 'headset' && check.id !== 'render' && run ? await run.restorePlatform() : null;
+  const putBack = check.id !== 'headset' && check.id !== 'render' && check.id !== 'mode' && run ? await run.restorePlatform() : null;
   try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
   for (const signal of INTERRUPTS) process.off(signal, interrupted);
   step('results');

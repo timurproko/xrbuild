@@ -35,6 +35,7 @@ export const BASELINE_FIELDS = {
     // Input and Controller models share one row (half columns); Hand ray is on the following switches line.
     fields: [
       { id: 'inputs', label: 'Input', control: 'multi-select', options: [['hand', 'Hands'], ['controller', 'Controllers']], default: ['hand', 'controller'] },
+      { id: 'mode', label: 'Mode', control: 'dropdown', options: [['vr', 'VR'], ['mr', 'MR']], default: 'mr' },
       { id: 'controllerModels', label: 'Controller models', control: 'dropdown', options: [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']], default: 'realistic', visibleWhen: 'Controllers selected' },
     ],
     switches: [{ id: 'handRay', label: 'Hand ray', default: false, visibleWhen: 'Hands selected' }],
@@ -70,10 +71,10 @@ export const BASELINE_CHIPS: Array<{ platform: BaselinePlatform; values: Record<
   { platform: 'desktop', values: { display: 'desktop', monitor: 1, inputs: [], fullscreen: true, flat: true }, chips: ['Monitor 2', 'Fullscreen', '2D'] },
   { platform: 'desktop', values: { display: 'desktop', monitor: 0, inputs: ['hand', 'mouse'], fullscreen: false, flat: true }, chips: ['Primary monitor', 'Hands, Mouse', '2D'] },
   { platform: 'browser', values: { platform: 'browser', display: 'desktop', monitor: 0, inputs: ['mouse'], fullscreen: true, flat: false }, chips: ['Primary monitor', 'Mouse', 'Fullscreen', '3D'] },
-  { platform: 'headset', values: { display: 'desktop', monitor: 0, inputs: ['hand', 'controller'], fullscreen: false, flat: false, headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } }, chips: ['Hands, Controllers', 'Realistic'] },
-  { platform: 'headset', values: { inputs: ['hand', 'controller'], headset: { hands: true, controllers: true, handRay: true, controllerModels: 'simple' } }, chips: ['Hands, Controllers', 'Hand ray', 'Simple ray'] },
-  { platform: 'headset', values: { inputs: ['hand'], headset: { hands: true, controllers: false, handRay: true, controllerModels: 'off' } }, chips: ['Hands', 'Hand ray'] },
-  { platform: 'headset', values: { inputs: ['controller'], headset: { hands: false, controllers: true, handRay: true, controllerModels: 'off' } }, chips: ['Controllers', 'Off'] },
-  { platform: 'headset', values: { inputs: [], headset: { hands: false, controllers: false, handRay: false, controllerModels: 'realistic' } }, chips: [] },
+  { platform: 'headset', values: { display: 'desktop', monitor: 0, inputs: ['hand', 'controller'], fullscreen: false, flat: false, headset: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' } }, chips: ['Hands, Controllers', 'MR', 'Realistic'] },
+  { platform: 'headset', values: { inputs: ['hand', 'controller'], headset: { hands: true, controllers: true, handRay: true, controllerModels: 'simple' } }, chips: ['Hands, Controllers', 'MR', 'Hand ray', 'Simple ray'] },
+  { platform: 'headset', values: { inputs: ['hand'], headset: { hands: true, controllers: false, handRay: true, controllerModels: 'off' } }, chips: ['Hands', 'MR', 'Hand ray'] },
+  { platform: 'headset', values: { inputs: ['controller'], headset: { hands: false, controllers: true, handRay: true, controllerModels: 'off' } }, chips: ['Controllers', 'MR', 'Off'] },
+  { platform: 'headset', values: { inputs: [], headset: { hands: false, controllers: false, handRay: false, controllerModels: 'realistic' } }, chips: ['MR'] },
 ];
 
