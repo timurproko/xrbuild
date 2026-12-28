@@ -24,11 +24,9 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
       assert.deepEqual((await client.view('launcher')).values.render, expected);
     };
     const pick = async (field: string, value: string) => {
-      // A save redraws the Render controls, which can close a list opened just before; open it again until it stays.
-      for (let i = 0; i < 20 && !(await evaluate(`!!document.querySelector('.dropdown-list [role="option"]')`)); i++) {
-        await evaluate(`document.querySelector('[name="rendering.${field}"]')?.closest('.dropdown')?.querySelector('button')?.click()`);
-        await sleep(250);
-      }
+      // A dropdown with a save under way is disabled and busy, as the panel does for any saving field; open it once the save ends.
+      await until(`(() => { const b = document.querySelector('[name="rendering.${field}"]')?.closest('.dropdown')?.querySelector('button'); return !!b && !b.disabled && b.getAttribute('aria-busy') !== 'true'; })()`);
+      await evaluate(`document.querySelector('[name="rendering.${field}"]').closest('.dropdown').querySelector('button').click()`);
       await until(`!!document.querySelector('.dropdown-list [role="option"]')`);
       return evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)})?.click()`);
     };
