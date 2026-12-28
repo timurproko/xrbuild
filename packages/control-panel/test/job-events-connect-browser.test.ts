@@ -46,7 +46,7 @@ test('the package dialog shows a line, stage and end its job sent before the App
       await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
         window.fetch = async (...args) => String(args[0]).endsWith('/package') && args[1]?.method === 'POST'
-          ? new Response(JSON.stringify(${JSON.stringify({ id: job.id, kind: 'package', state: 'running', title: job.title })}), { status: 202, headers: { 'content-type': 'application/json' } })
+          ? new Response(JSON.stringify(${JSON.stringify({ id: job.id, instance: job.instance, kind: 'package', state: 'running', title: job.title })}), { status: 202, headers: { 'content-type': 'application/json' } })
           : originalFetch(...args);
       ` });
       const until = async (expression: string, message: string) => {
