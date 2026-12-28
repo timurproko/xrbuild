@@ -22,11 +22,22 @@ test('Application follows reordered tabs and settings tabs use a pointing cursor
       for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); }
       assert.fail(expression);
     };
+    // Each panel redraw remounts the settings form; the first paint from the preloaded platform previews is followed by
+    // the authoritative one. Keyboard and drag checks start once the form has stayed the same for a while.
+    const settled = async () => {
+      for (let i = 0; i < 20; i++) {
+        await evaluate(`void (window.__settingsForm = document.querySelector('#component-settings'))`);
+        await sleep(500);
+        if (await evaluate(`window.__settingsForm === document.querySelector('#component-settings') && window.__settingsForm.isConnected`)) return;
+      }
+      assert.fail('the settings form kept remounting');
+    };
     await navigate(`${server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
     await until(`document.body?.hasAttribute('data-panel-loaded') && ${runSettingsRead('launcher')} && !!document.querySelector('.app-settings-card [name="appSettings.music"]')`);
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
     await until(`!!document.querySelector('.app-section-tabs [data-tab="own-sound"]')`);
+    await settled();
     await evaluate(`document.querySelector('.app-section-tabs [data-tab="own-sound"]').focus()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
@@ -35,6 +46,7 @@ test('Application follows reordered tabs and settings tabs use a pointing cursor
     const cursors = await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"], .app-section-tabs [role="tab"]')].map(tab => [tab.textContent.trim(), getComputedStyle(tab).cursor])`);
     assert.ok(cursors.length >= 5);
     assert.deepEqual(cursors.map(([, cursor]: [string, string]) => cursor), cursors.map(() => 'pointer'));
+    await settled();
     const dragging = await evaluate(`(async () => {
       const tab = document.querySelector('.app-section-tabs [data-tab="own-sound"]');
       const dataTransfer = new DataTransfer();
