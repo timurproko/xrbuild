@@ -86,7 +86,9 @@ test('each platform admits its own values and writes nothing', async t => {
   await assert.rejects(f.capture('browser-preview', view.receipt), status(409, /Run platform is Headset/));
   assert.equal((await f.capture('headset-run', view.receipt)).platform, 'headset');
   const published = await f.capture('publish', view.receipt);
-  assert.equal(published.target, 'webxr:headset'); assert.equal(published.hands, undefined); assert.deepEqual(published.references, {});
+  assert.equal(published.target, 'webxr:headset');
+  // The headset's hands come from WebXR; with no preset chosen the Hands library's Default values (its layers) still go with the page.
+  assert.deepEqual([published.hands!.policy, published.hands!.presetId, published.hands!.source], ['webxr', 'default', { owner: 'core', id: 'webxr' }]); assert.deepEqual(Object.keys(published.references), ['hands']);
   assert.deepEqual(projectRunOperation((await f.sources.app()).project.manifest!, published).headset, { hands: true, controllers: false });
   assert.deepEqual(await f.bytes(), before);
 });
@@ -121,11 +123,30 @@ test('a Hands or Debug library change before admission refuses, and after it nev
   await writeHandsState(f.core, f.workspace, (await readHandsState(f.core, f.workspace)).revision, () => ({ provider: { owner: 'workspace:trackers', id: 'native-a' } }));
   await assert.rejects(f.capture('native-run', receipt), status(409, /reload/)); assert.ok((await f.capture('native-run')).references.hands!.baseRevision);
 });
-test('Headset settings do not depend on the Hands or Debug libraries', async t => {
+// Asked for: "headset gets hands tab with presets that other platforms get". A preset made for a camera tracker still gives the
+// headset page its appearance, drawing and correction.
+test('a Headset takes the chosen Hands preset\'s layers through WebXR, whatever tracker the preset names, and a deleted preset refuses', async t => {
   const f = await fixture(t, { target: 'webxr', platform: 'headset', inputs: ['hand'] }); await f.choose('headset');
+  await f.hands(presets => { const one = f.preset('p-one', 'native-a'); one.profile.sizeFactor = 1.25; presets.push(one, f.preset('p-two', null)); });
+  await f.write('headset', { hands: { presetId: 'p-one' } });
+  const { receipt } = await f.view(), built = (await f.view('build')).receipt;
+  for (const [operation, given] of [['headset-run', receipt], ['publish', receipt]] as const) {
+    const admitted = await f.capture(operation, given);
+    assert.deepEqual([admitted.hands!.policy, admitted.hands!.presetId, admitted.hands!.source, admitted.hands!.runtimeName], ['webxr', 'p-one', { owner: 'core', id: 'webxr' }, undefined], operation);
+    assert.equal(admitted.hands!.profile.sizeFactor, 1.25, `${operation} carries the preset's profile`);
+  }
+  assert.equal((await f.capture('build', built)).hands!.presetId, 'p-one');
+  await f.hands(presets => { presets.splice(0, 1); });
+  await assert.rejects(f.capture('build', built), status(409, /reload/));
+  const fresh = (await f.view()).receipt;
+  await assert.rejects(f.capture('headset-run', fresh), status(409, /Hands preset/));
+});
+test('a Headset with Hands off reads no Hands preset, and the Debug library never matters', async t => {
+  const f = await fixture(t, { target: 'webxr', platform: 'headset', inputs: ['hand'], headset: { hands: false } }); await f.choose('headset');
   const { receipt } = await f.view(), built = (await f.view('build')).receipt;
   await f.hands(presets => { presets.push(f.preset('p-one', 'native-a')); }); f.world.debug!.libraryRevision = 'd2'; f.world.hands = [];
-  await f.capture('publish', receipt); f.world.debug = null; await f.capture('build', built);
+  const admitted = await f.capture('publish', receipt); assert.equal(admitted.hands, undefined); assert.deepEqual(admitted.references, {});
+  f.world.debug = null; await f.capture('build', built);
   f.world.packagers = []; await assert.rejects(f.capture('build', built), status(409, /not available/));
   assert.equal((await f.view('build')).problems[0].field, 'platform');
 });

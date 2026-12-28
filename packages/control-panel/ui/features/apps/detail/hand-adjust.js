@@ -276,6 +276,8 @@ export function readHandPresetStatus(snapshot) {
     readiness: handPresetReadiness(live ? { ...snapshot, running: false, delivery: null } : snapshot),
     live: live && { runEpoch: live.runEpoch, readiness: handPresetReadiness({ ...snapshot, ...live, problem: null }) },
     packageSupport: snapshot.packageSupport ?? null,
+    // Whether the preset names a hand mesh layer; a headset draws no such mesh, which its status says.
+    meshSelected: !!snapshot.choice?.selected && snapshot.choice.enabled !== false,
   };
 }
 

@@ -64,9 +64,10 @@ const TABS: Array<{ name: string; platform: keyof typeof MANIFEST; manifest: obj
   { name: 'Browser with a native-only Hands preset', platform: 'browser', manifest: { inputs: ['mouse', 'hand'] }, facts: { handsRun: false, debugAvailable: true }, tabs: ['mouse'] },
   { name: 'Browser Hands that runs in WebXR', platform: 'browser', manifest: { inputs: ['hand'] }, facts: { handsRun: true, debugAvailable: true }, tabs: ['hands'] },
   { name: 'Desktop building for a headset has no cursor', platform: 'desktop', manifest: {}, facts: { buildsForHeadset: true, debugAvailable: true }, tabs: ['debug'] },
-  { name: 'Headset defaults: both controllers', platform: 'headset', manifest: {}, facts: { handsRun: true, debugAvailable: true }, tabs: ['controller-left', 'controller-right'] },
-  { name: 'Headset hands only', platform: 'headset', manifest: { headset: { controllers: false } }, facts: { handsRun: true }, tabs: [] },
-  { name: 'Headset with saved desktop Hands input still has no Hands section', platform: 'headset', manifest: { inputs: ['hand'], headset: { hands: false } }, facts: { handsRun: true }, tabs: ['controller-left', 'controller-right'] },
+  { name: 'Headset defaults: both controllers', platform: 'headset', manifest: {}, facts: { handsRun: true, debugAvailable: true }, tabs: ['hands', 'controller-left', 'controller-right'] },
+  { name: 'Headset hands only', platform: 'headset', manifest: { headset: { controllers: false } }, facts: { handsRun: true }, tabs: ['hands'] },
+  { name: 'Headset Hands tab does not wait for a tracker that runs there', platform: 'headset', manifest: {}, facts: { handsRun: false, handsAvailable: false }, tabs: ['hands', 'controller-left', 'controller-right'] },
+  { name: 'Headset with Hands off has no Hands tab whatever the Desktop Hands input says', platform: 'headset', manifest: { inputs: ['hand'], headset: { hands: false } }, facts: { handsRun: true }, tabs: ['controller-left', 'controller-right'] },
 ];
 test('feature sections follow the declaration over stored values and supplied facts', () => {
   for (const c of TABS) {
@@ -131,7 +132,7 @@ for (const platform of ['desktop', 'browser'] as const) for (const available of 
 test('migration live Headset input: controllers, none and failure share one snapshot', () => {
   const entry = entryOf('headset'), base = Object.freeze({ headset: Object.freeze({ handRay: true }) });
   const rows = [
-    { inputs: ['hand'], fields: ['inputs', 'handRay'], tabs: [], chips: ['Hands', 'Hand ray'] },
+    { inputs: ['hand'], fields: ['inputs', 'handRay'], tabs: ['hands'], chips: ['Hands', 'Hand ray'] },
     { inputs: [], fields: ['inputs'], tabs: [], chips: [] },
   ];
   let state: any, shown: any = base, remembered = 'controller-left';
@@ -154,7 +155,7 @@ test('migration live Headset input: controllers, none and failure share one snap
   const restored = runSnapshot(entry.declaration, { manifest: refused.rolledBack! });
   assert.deepEqual(runFields(entry.declaration, { values: restored.values }).map(f => f.id), ['inputs', 'handRay', 'controllerModels']);
   const tabs = runFeatureTabs(entry.declaration, { values: restored.stored });
-  assert.deepEqual(tabs, ['controller-left', 'controller-right']);
+  assert.deepEqual(tabs, ['hands', 'controller-left', 'controller-right']);
   assert.deepEqual(settingsTabSelection(['run', ...tabs], remembered), { active: 'run', remember: null }, 'restoring Controllers does not resurrect LEFT');
   assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, restored.effective)), ['Hands, Controllers', 'Hand ray', 'Realistic']);
 });
@@ -162,8 +163,8 @@ test('migration live Headset input: controllers, none and failure share one snap
 // headset-inputs / run-switch-instant / run-field-layout: all visibility/chip combinations.
 // IDs are declaration order; real half-column layout and switches-line geometry remain page assertions.
 const HEADSET_ROWS = [
-  { name: 'both', hands: true, controllers: true, fields: ['inputs', 'handRay', 'controllerModels'], inputChip: 'Hands, Controllers', rayVisible: true, modelsVisible: true, tabs: ['controller-left', 'controller-right'] },
-  { name: 'Hands', hands: true, controllers: false, fields: ['inputs', 'handRay'], inputChip: 'Hands', rayVisible: true, modelsVisible: false, tabs: [] },
+  { name: 'both', hands: true, controllers: true, fields: ['inputs', 'handRay', 'controllerModels'], inputChip: 'Hands, Controllers', rayVisible: true, modelsVisible: true, tabs: ['hands', 'controller-left', 'controller-right'] },
+  { name: 'Hands', hands: true, controllers: false, fields: ['inputs', 'handRay'], inputChip: 'Hands', rayVisible: true, modelsVisible: false, tabs: ['hands'] },
   { name: 'Controllers', hands: false, controllers: true, fields: ['inputs', 'controllerModels'], inputChip: 'Controllers', rayVisible: false, modelsVisible: true, tabs: ['controller-left', 'controller-right'] },
   { name: 'none', hands: false, controllers: false, fields: ['inputs'], inputChip: '', rayVisible: false, modelsVisible: false, tabs: [] },
 ];

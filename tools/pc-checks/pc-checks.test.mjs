@@ -37,7 +37,8 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['13']), /There is no check 13\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\)\./);
+  assert.throws(() => parseCommand(['14']), /There is no check 14\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\)\./);
+  assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['11']).check, 'headset');
   assert.equal(parseCommand(['12']).check, 'shake');
   assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
@@ -1313,4 +1314,67 @@ test('the headset check does not count a reload that began before its edit and d
       assert.ok(!notes.some(line => line.includes('confirmed a fresh immersive draw after the source edit')), scenario);
     } finally { await new Promise(resolve => server.close(resolve)); }
   }
+});
+
+// Asked for: "Add check handpresets ... running the app with the first two Hands presets by itself", so the captain compares presets
+// without switching one by hand and the saved choice is left as it was found.
+test('the handpresets check starts the app with the first two Hands presets, one run each, and puts the saved choice back', async t => {
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-handpresets' });
+  const saved = { values: { general: { inputs: ['mouse', 'hand'] }, hands: { presetId: 'p-third' } }, revision: 'w1' };
+  const chosenAtStart = [], writes = [];
+  let phase = 'idle';
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, pageFps: 60, handsHz: 30, hands: 1, handState: 'running' };
+      if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
+      if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
+      if (url.pathname === '/api/hands/presets') return send({ presets: [{ id: 'default', name: 'Default' }, { id: 'p-first', name: 'First' }, { id: 'p-second', name: 'Second' }, { id: 'p-third', name: 'Third' }] });
+      if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status });
+      if (url.pathname === '/api/projects/launcher/portable-run' && req.method === 'GET') return send({ platform: 'desktop', receipt: 'receipt', workingRevision: saved.revision, values: saved.values });
+      if (url.pathname === '/api/projects/launcher/portable-run' && req.method === 'PUT') {
+        const write = JSON.parse(body);
+        if (write.revision !== saved.revision) return send({ error: 'stale' }, 409);
+        writes.push(write.values); saved.values = write.values; saved.revision = `w${writes.length + 1}`;
+        return send({});
+      }
+      if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') { chosenAtStart.push(saved.values.hands?.presetId); phase = 'running'; return send({}); }
+      if (url.pathname === '/api/run/stop') { phase = 'idle'; return send({}); }
+      if (url.pathname === '/api/run') return send({ log: [] });
+      send({ error: `no ${url.pathname}` }, 404);
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const before = structuredClone(saved.values);
+  const env = { unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
+  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
+  t.after(() => { if (env.unattended === undefined) delete process.env.XRB_PC_CHECKS_UNATTENDED; else process.env.XRB_PC_CHECKS_UNATTENDED = env.unattended; });
+  const files = await runCheck({ ...parseCommand(['handpresets', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
+  assert.deepEqual(chosenAtStart, ['p-first', 'p-second'], 'each run starts with the next listed preset, Default skipped');
+  assert.deepEqual(saved.values, before, 'the app\'s saved Hands preset is put back');
+  const text = fs.readFileSync(files[0], 'utf8');
+  assert.match(text, /Step 5 of 5: results/);
+  assert.match(text, /^First\s+page .* \| hands /m);
+  assert.match(text, /^Second\s+page .* \| hands /m);
+});
+
+test('the handpresets check stops before starting the app when fewer than two Hands presets are listed', async t => {
+  const server = http.createServer((req, res) => {
+    const send = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
+    if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
+    if (url.pathname === '/api/hands/presets') return send({ presets: [{ id: 'default', name: 'Default' }, { id: 'p-first', name: 'First' }] });
+    if (url.pathname === '/api/run/state') return send({ phase: 'idle', last: {} });
+    if (url.pathname === '/api/run') return send({ log: [] });
+    res.writeHead(500); res.end('{}');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const run = await runUnattended(t, ['handpresets', '--app', 'Launcher', '--port', String(server.address().port)]);
+  assert.match(run.log, /Stopped: XR Build lists one Hands preset, and this check runs the app with the first two\./);
 });

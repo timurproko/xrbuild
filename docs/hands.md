@@ -120,7 +120,7 @@ imported once into the workspace; successful import removes the browser copy, an
 Other browsers connected to the same workspace see the same presets and selection.
 
 An app whose Run platform runs its hands has a **Hands** section in its Runtime card (Desktop, and Browser when the chosen
-tracker runs there; never Headset). Its gear opens the Hands adjustments dialog. The dialog's sliders icon is disabled while
+tracker runs there). Headset has a **Hands** tab in its platform card while Hands is ticked in Input; it lists the same presets. Its gear opens the Hands adjustments dialog. The dialog's sliders icon is disabled while
 its presets first load. It then opens the Hands preset menu unless the app is running. The sliders icon in the Runtime
 header opens Run presets instead.
 Every app with that section has **Settings → Hands → Preset**. Its choices exactly match the names and
@@ -146,7 +146,7 @@ A tracker that works only on the desktop cannot run in a browser:
   used instead.
 - **Publish** for an app on Desktop or Browser still goes out, with Hand off in the published page and one line in the log that
   says why. The app's inputs and its Hands preset stay as they are.
-- **Headset** uses the headset's own hands, never a Hands preset or a desktop tracker.
+- **Headset** uses the headset's own hands, never a desktop tracker. Its Hands tab picks a Hands preset whose appearance, drawing and correction reach the headset page; a camera provider or a Desktop-only hand mesh does not apply there, and the tab's status pill says so.
 
 A preset that was deleted is refused in every case. A tracker that is missing, disabled or not yet chosen is left out of a
 Run the same way, with the reason in its log, and refused by Publish, Build and Export: Publish leaves out only a tracker that

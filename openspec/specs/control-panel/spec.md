@@ -1490,13 +1490,17 @@ On supported platforms, Debug Settings SHALL show Overlay enablement from revisi
 - **WHEN** the person explicitly saves Off while the app is idle with a nonempty layout selection
 - **THEN** another client and subsequent supported Run and Build use Off without erasing the selected layouts
 
-### Requirement: Headset apps omit the Hands settings
+### Requirement: Headset apps show the Hands preset tab
 
-The Hands group SHALL be shown only when the current Run platform uses an applicable Hands preset and hand input. It SHALL NOT appear for self-tracking Headset or a Browser unable to use the chosen tracker. Hiding the group SHALL NOT remove the saved Hand intent.
+The Hands group SHALL be shown only when the current Run platform uses an applicable Hands preset and hand input. It SHALL NOT appear for a Browser unable to use the chosen tracker. Headset SHALL show a Hands tab in its Run platform card while Hands is ticked in Input, listing every Hands preset and saving the choice with the Headset Run values. Where a preset part does not apply on a headset, the tab SHALL say so with the existing status pill and hint. Hiding the group SHALL NOT remove the saved Hand intent.
 
 #### Scenario: Headset selected
 - **WHEN** a hand-input app's Run platform becomes Headset
-- **THEN** Settings omits the Hands preset group and only applicable Headset input controls are offered
+- **THEN** the platform card shows a Hands tab with the same Hands preset menu other platforms have, and the choice reaches the headset page in Dev server, Publish and Build
+
+#### Scenario: Headset with Hands unticked
+- **WHEN** Hands is unticked in Input on Headset
+- **THEN** the Hands tab is not shown and the saved preset is kept
 
 #### Scenario: Browser with native-only hands
 - **WHEN** a Browser app retains Hand input with a native-only tracker

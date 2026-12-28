@@ -13,6 +13,9 @@ import type { PublicationIdentity } from '../src/publishers.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { headsetInputs } from '@app/runtime/core';
 import { runSettingsClient } from './run-settings.client.ts';
+import { handProfile } from '@app/runtime/core';
+import { readHandPresetsState, writeHandPresetsState } from '../src/hands-presets-state.ts';
+import { meshChoice } from '../src/hand-mesh-state.ts';
 
 type Headset = { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: string };
 const values = ({ hands, controllers, handRay, controllerModels }: Headset) => ({ general: { inputs: [...(hands ? ['hand'] : []), ...(controllers ? ['controller'] : [])], handRay, controllerModels } });
@@ -140,6 +143,28 @@ test('a preset and Custom values publish alike; old request fields, stale settin
   f.server.panel.packagers = { found: [], problems: [] };
   const refused = await f.request({}); assert.equal(refused.status, 409); assert.match(refused.body.error, /not available/);
   assert.equal(jobs.list().length, count, 'refused requests start no job');
+});
+
+// Asked for: "headset gets hands tab with presets that other platforms get". Publish and Build carry the chosen preset's profile
+// into the headset page, whatever tracker the preset names; with Hands off the page keeps the base profile.
+test('Publish and Build carry the Hands preset chosen for the Headset into its page', async t => {
+  const f = await fixture(t), panel = f.server.panel as any;
+  const original = await fs.readFile(path.join(f.dir, 'app.json'), 'utf8');
+  const library = await readHandPresetsState(REPO, f.workspace);
+  await writeHandPresetsState(REPO, f.workspace, library.revision, next => {
+    next.presets.push({ id: 'p-big', name: 'Big hands', provider: { owner: 'workspace:trackers', id: 'camera' }, profile: handProfile({ sizeFactor: 1.25 }), postprocessing: meshChoice(undefined) } as any);
+  });
+  await f.client.platform('sample', 'headset');
+  await f.client.choose('sample', { ...values({ hands: true, controllers: false, handRay: false, controllerModels: 'off' }), hands: { presetId: 'p-big' } });
+  const published = await f.publishPage();
+  assert.equal(published.page.__APP_HAND_POLICY__, 'webxr');
+  assert.equal(published.page.__APP_HAND_PROFILE__.sizeFactor, 1.25);
+  await f.write(path.join(f.dir, 'app.json'), { ...JSON.parse(original), target: 'webxr', platform: 'headset' });
+  const own = await f.project(), build = await panel.deliveryInputs(own.manifest, await panel.admitDelivery(own, 'build', {}));
+  await f.write(path.join(f.dir, 'app.json'), original);
+  assert.equal(build.selection.handProfile.sizeFactor, 1.25, 'Build stages the same profile');
+  await f.client.choose('sample', { ...values({ hands: false, controllers: true, handRay: false, controllerModels: 'off' }), hands: { presetId: 'p-big' } });
+  assert.equal((await f.publishPage()).page.__APP_HAND_PROFILE__.sizeFactor, 1, 'with Hands off the preset is not read: the page keeps the base profile');
 });
 
 // Intent: Headset's whole first settings block, Controllers included, is one Run preset system, so Publish on Headset

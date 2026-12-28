@@ -1,5 +1,5 @@
 import { pluginsView, monitorsRequest, monitorsQuiet, pluginRequests } from '../loading.js';
-import { projectSurface, runOverrides, projectRunning, refreshHandPresetStatus, currentHandPresetBadge } from '../detail.js';
+import { projectSurface, runOverrides, projectRunning, refreshHandPresetStatus, currentHandPresetBadge, handPresetStatus } from '../detail.js';
 import { hasProjectPublishers } from '../../../shared/models/project-workflow.js';
 import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.js';
 import { state } from '../core.js';
@@ -103,6 +103,16 @@ export function appModel(p, rp, hands) {
   return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
 }
 
+/** What a Hands preset holds that a headset cannot use, as the status pill of its Hands tab says it. */
+function headsetPresetBadge(presetId) {
+  const provider = pluginsView()?.handAvailability?.[presetId]?.native?.provider, skipped = [], camera = provider?.transport === 'native' ? provider : null;
+  if (camera) skipped.push(`${camera.label} runs on Desktop only; the headset's own hand tracking is used`);
+  if (handPresetStatus.get(presetId)?.value?.meshSelected) skipped.push('the hand mesh draws on Desktop only');
+  return skipped.length
+    ? { tone: 'neutral', label: 'Partly applies', tip: `On a headset ${skipped.join('; ')}. The preset's appearance, drawing and correction layers apply.` }
+    : { tone: 'neutral', label: 'Ready', tip: "The preset's appearance, drawing and correction layers apply to the headset's hands" };
+}
+
 /** Hands settings belong to apps that take hand input where the platform runs the preset's hands; its readiness shows beside it. */
 export function handsModel(p, rp) {
   const m = rp.manifest, presets = (rp.handPresets ?? []).filter(preset => preset.id !== 'default');
@@ -112,14 +122,16 @@ export function handsModel(p, rp) {
   const missingPreset = !!chosenPreset && !presets.some(preset => preset.id === chosenPreset);
   const appPreset = chosenPreset ?? presets[0]?.id ?? '', presetId = missingPreset ? '' : appPreset;
   if (presetId) refreshHandPresetStatus(presetId);
-  const badge = presetId ? currentHandPresetBadge(presetId, rp.id) : null;
+  // A headset's hands come from WebXR, so the preset's tracker and its hand mesh do not apply there; the rest does.
+  const headset = projectRunView(rp)?.entry.declaration.platform === 'headset';
+  const badge = presetId ? headset ? headsetPresetBadge(presetId) : currentHandPresetBadge(presetId, rp.id) : null;
   return {
     select: selectModel('handPreset', appPreset, { options: presets.map(preset => preset.id), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length,
       optionLabels: { ...Object.fromEntries(presets.map(preset => [preset.id, preset.name])), ...(missingPreset ? { [appPreset]: 'Deleted preset (not available)' } : {}) } }),
     presetId,
     status: badge ? { projectId: rp.id, tone: badge.tone ?? 'neutral', label: badge.label ?? '', tooltip: badge.tip ?? '' } : null,
     // What hand plugins use (e.g. the tracking library version), after the preset's status.
-    inUse: (state.plugins?.handsInUse ?? []).filter(item => item?.text).map(item => ({ text: item.text, running: !!item.running })),
+    inUse: headset ? [] : (state.plugins?.handsInUse ?? []).filter(item => item?.text).map(item => ({ text: item.text, running: !!item.running })),
   };
 }
 
