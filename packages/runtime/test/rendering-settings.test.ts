@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { FOVEATION, createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize, eyeWidthShare, isEyeWidthReport } from '../src/index.ts';
+import { FOVEATION, createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize, UPSCALER_TYPES, eyeWidthShare, isEyeWidthReport } from '../src/index.ts';
 import { createEyePasses, needsPasses } from '../src/render-passes.ts';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
 import { appRenderingReporter, reportAppRenderingBaseline } from '../src/app-rendering-client.ts';
 
-const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'linear', eyeWidth: 'full', foveation: 0.5 } as const;
+const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'fsr1', eyeWidth: 'full', foveation: 0.5 } as const;
 
 test('only managed launch context reports app-owned rendering inputs', t => {
   const requests: { url: string; init?: RequestInit }[] = [];
@@ -167,9 +167,11 @@ test('each eye is drawn through the anti-aliasing passes when present, into its 
   assert.deepEqual(calls.filter((c) => c.startsWith('passes') || c === 'direct' || c.startsWith('viewport')), ['viewport:0', 'passes:800x450', 'viewport:800', 'passes:800x450', 'viewport:0']);
 });
 
-// Intent: Upscale (Off, 75%, 67%, 50%) and Upscaler (Linear) reach every route the other Render fields use.
+// Intent: Upscale (Off, 75%, 67%, 50%) and Upscaler (Linear, FSR1) reach every route the other Render fields use, FSR1 is the Type
+// default (the plan's default_type answer) and a saved Linear stays Linear.
 test('Upscale and Upscaler validate, travel as launch parameters and are stamped into built pages', () => {
   assert.deepEqual(renderingChoiceErrors({ upscale: '50', upscaler: 'linear' }), []);
+  assert.deepEqual(renderingChoiceErrors({ upscaler: 'fsr1' }), []);
   assert.deepEqual(renderingChoiceErrors({ upscale: 'off' }, true), []);
   assert.deepEqual(renderingChoiceErrors({ upscale: null, upscaler: null }, true), []);
   assert.deepEqual(renderingChoiceErrors({ upscale: '60', upscaler: 'temporal' }).map(e => e.field), ['rendering.upscale', 'rendering.upscaler']);
@@ -179,6 +181,11 @@ test('Upscale and Upscaler validate, travel as launch parameters and are stamped
   const launched = new Map(renderingLaunchParameters(choice));
   assert.deepEqual(renderingFromLaunch(name => launched.get(name) ?? null), choice);
   assert.match(renderingDocument('<html><head></head></html>', choice), /__APP_RENDERING__=\{"upscale":"67","upscaler":"linear"\}/);
+  const fsr = new Map(renderingLaunchParameters({ upscaler: 'fsr1' }));
+  assert.deepEqual(renderingFromLaunch(name => fsr.get(name) ?? null), { upscaler: 'fsr1' });
+  assert.deepEqual(UPSCALER_TYPES, ['linear', 'fsr1']);
+  assert.equal(resolveRendering({ upscale: '50' }).upscaler, 'fsr1', 'with no choice the Type is FSR1');
+  assert.equal(resolveRendering({ upscale: '50', upscaler: 'linear' }).upscaler, 'linear', 'a saved Linear stays Linear');
   assert.deepEqual(patchRendering({ upscale: '50' }, { upscale: null }), {});
   assert.deepEqual(resolveRendering({ upscale: '75' }), { ...noPreset, antialias: 'auto', samples: 0, filter: 'none', renderScale: 1, upscale: '75' });
   assert.deepEqual(resolveRendering({ quality: 'high' }, { upscale: '50' }).upscale, '50', 'a preset leaves Upscale to its own choice');

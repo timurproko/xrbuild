@@ -128,7 +128,8 @@ test('a saved Render group keeps no field picked at the value its preset or app 
     assert.deepEqual(patchSavedRender(manifest, { [key]: other }, { [key]: inherited }), {}, `${key}: the inherited value clears the saved choice`);
   }
   assert.deepEqual(patchSavedRender(manifest, { antialias: 'off', renderScale: 1.25 }, { antialias: 'fxaa' }), { renderScale: 1.25 }, 'the other choices stay');
-  assert.deepEqual(patchSavedRender(manifest, { upscale: '50' }, { upscaler: 'linear' }), { upscale: '50' }, 'Type at its default Linear saves nothing');
+  assert.deepEqual(patchSavedRender(manifest, { upscale: '50' }, { upscaler: 'fsr1' }), { upscale: '50' }, 'Type at its default FSR1 saves nothing');
+  assert.deepEqual(patchSavedRender(manifest, { upscale: '50' }, { upscaler: 'linear' }), { upscale: '50', upscaler: 'linear' }, 'a chosen Linear is saved and stays Linear');
   // A saved preset replaces the app's own choices, so the preset's values are what a field inherits.
   assert.deepEqual(patchSavedRender(manifest, { preset: 'high', ambientOcclusion: 'off' }, { ambientOcclusion: 'full' }), { preset: 'high' });
   assert.deepEqual(patchSavedRender(manifest, { preset: 'high' }, { antialias: 'fxaa' }), { preset: 'high', antialias: 'fxaa' }, 'FXAA differs from High');
