@@ -607,6 +607,13 @@ test('App AI shows the Hands-style Local only status for either packaging cause 
     assert.equal(await evaluate(`document.activeElement===${badge} && ${badge}.matches(':focus-visible')`), true);
     await evaluate(`${badge}.blur(); window.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab'})); ${badge}.focus({preventScroll:true})`);
     await wait(`${tooltip}?.textContent===${JSON.stringify(relayTip)}`);
+    // Every panel redraw makes the App card again, and the panel redraws at moments the test does not choose while it
+    // finishes loading. A redraw it sends itself shows that the badge keeps keyboard focus and its tooltip through one.
+    await wait(`document.body.hasAttribute('data-panel-loaded')`);
+    for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
+    await evaluate(`window.__card = document.querySelector('#component-settings'); true`);
+    server.hub.send('hands-in-use', { handsInUse: [] });
+    await wait(`!window.__card.isConnected && document.activeElement===${badge} && ${tooltip}?.textContent===${JSON.stringify(relayTip)}`);
     await evaluate(`${badge}.blur()`);
     await evaluate(`document.querySelector('[data-collapse=app]').click()`);
     await wait(`!!${badge} && ${tab}.closest('[role=tablist]').hidden`);
@@ -2003,7 +2010,17 @@ test('Before its first answer the AI tab shows only the heading, then the saved 
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiSettings = { enabled: true }; window.__holdAiReads = new Promise(resolve => { window.releaseAiReads = resolve; });` });
+    // Each drawing of the tab until the read is released is recorded as it is drawn: a second after the read begins the
+    // Configure fallback replaces the bare heading, so a look at one later moment races that timer.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiSettings = { enabled: true };
+      window.__holdAiReads = new Promise(resolve => { window.releaseAiReads = () => { window.__aiReleased = true; resolve(); }; });
+      window.__drawnBeforeAnswer = [];
+      new MutationObserver(() => {
+        const section = document.querySelector('#app-section-ai');
+        if (!section || window.__aiReleased) return;
+        const drawn = JSON.stringify({ text: section.textContent.trim(), fields: ${aiFields}, access: !!${aiSwitch} });
+        if (window.__drawnBeforeAnswer.at(-1) !== drawn) window.__drawnBeforeAnswer.push(drawn);
+      }).observe(document, { subtree: true, childList: true, characterData: true });` });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -2018,7 +2035,9 @@ test('Before its first answer the AI tab shows only the heading, then the saved 
       oneGroup: new Set([...document.querySelectorAll('#app-section-ai input[type=number]')].map(input => input.closest('.ds-compact-fields'))).size === 1 && !!document.querySelector('#app-section-ai .ds-compact-fields input[type=number]'),
       row: !!document.querySelector('#app-section-ai .settings-ai-unconfigured'),
     })`;
-    assert.deepEqual(await evaluate(`[['','AI'].includes(document.querySelector('#app-section-ai').textContent.trim()), ${aiFields}, !!${aiSwitch}]`), [true, [], false]);
+    const drawn: Array<{ text: string; fields: string[]; access: boolean }> = (await evaluate('window.__drawnBeforeAnswer')).map((state: string) => JSON.parse(state));
+    assert.deepEqual([['', 'AI'].includes(drawn[0].text), drawn[0].fields, drawn[0].access], [true, [], false], `first drawing: ${JSON.stringify(drawn[0])}`);
+    for (const state of drawn) assert.deepEqual([state.fields, state.access], [[], false], `no field or switch before the answer: ${JSON.stringify(state)}`);
     await evaluate(`window.releaseAiReads()`);
     await wait(`!!${aiSwitch}`);
     assert.deepEqual(await evaluate(shown), {
@@ -2169,8 +2188,14 @@ test('Configure hides the gear without moving the arrow; both links reuse one Pl
     // Keep an unsent field in Apps; the link must not navigate or reload its document.
     await evaluate(`window.__sourceDocument=document; window.__draft=document.createElement('input'); window.__draft.name='fixture-draft';
       window.__draft.value='unsaved'; window.__draft.hidden=true; document.querySelector('#dashboard').append(window.__draft);`);
+    // Every panel redraw makes the App card again, and the panel redraws at moments the test does not choose while it
+    // finishes loading. A redraw it sends between focus and key shows that the link keeps keyboard focus through one.
     const enter = async (target: string) => {
-      await evaluate(`${target}.focus()`);
+      await wait(`document.body.hasAttribute('data-panel-loaded')`);
+      for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
+      await evaluate(`window.__card = document.querySelector('#component-settings'); ${target}.focus()`);
+      server.hub.send('hands-in-use', { handsInUse: [] });
+      await wait(`!window.__card.isConnected && document.activeElement === ${target}`);
       await send('Input.dispatchKeyEvent', {type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
       await send('Input.dispatchKeyEvent', {type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
     };
