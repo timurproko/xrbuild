@@ -10,7 +10,7 @@ void line(const char* fmt, ...);
 
 // What happened to a packaged app's folder from before the shared data folder.
 enum class DataMove { None, Moved, Conflict, Failed };
-// A shared folder name is one plain Windows folder name; the panel checks the same rules at Build.
+// A shared folder name is one plain Windows folder name; the panel checks these rules at Build and also refuses the build tool's own folder, a name the shipped host cannot hold.
 bool validDataFolder(const std::string& name);
 // Moves the app's old %LOCALAPPDATA%\<exe name> folder to `target` whole. An existing target (Conflict) or a failed
 // rename (Failed) leaves the old folder untouched.

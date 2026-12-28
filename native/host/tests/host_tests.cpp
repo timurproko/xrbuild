@@ -1659,7 +1659,7 @@ static void testMonitorPlacement() {
 // the app's earlier folder moves in whole, and a conflict or a failed move never destroys data.
 static void testSharedDataFolder() {
   EXPECT(logx::validDataFolder("Apps") && logx::validDataFolder("Acme Station"));
-  for (const char* bad : {"", "..", ".", "..\\Windows", "a/b", "C:", "Apps.", "con", "NUL.txt", "lpt1", "XRBuild", "xr-build apps"})
+  for (const char* bad : {"", "..", ".", "..\\Windows", "a/b", "C:", "Apps.", "con", "NUL.txt", "lpt1"})
     EXPECT(!logx::validDataFolder(bad));
   EXPECT(!logx::validDataFolder(std::string(65, 'x')));
 

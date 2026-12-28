@@ -70,9 +70,7 @@ bool validDataFolder(const std::string& name) {
   const std::string device = lower.substr(0, lower.find('.'));
   for (const char* reserved : {"con", "prn", "aux", "nul"}) if (device == reserved) return false;
   if (device.size() == 4 && (device.compare(0, 3, "com") == 0 || device.compare(0, 3, "lpt") == 0) && device[3] >= '0' && device[3] <= '9') return false;
-  std::string squeezed;
-  for (char c : lower) if (c != ' ' && c != '-' && c != '_') squeezed += c;
-  return squeezed.find("xrbuild") == std::string::npos;
+  return true;
 }
 
 DataMove adoptLegacyData(const std::wstring& legacy, const std::wstring& target) {
