@@ -11,6 +11,6 @@
 
 ## 3. Complete delivery guidance
 
-- [ ] Add the repeatable headset-package PC check and its coverage.
+- [ ] Verify the repeatable headset-package PC check and its coverage.
 - [x] Update the README, packager setup and Headset documentation.
 - [ ] Validate the change and complete independent review before publication.

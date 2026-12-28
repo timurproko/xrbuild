@@ -37,11 +37,13 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 17 \(mode\), 18 \(inputs\)\./);
+  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\)\./);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
   assert.equal(parseCommand(['17']).check, 'mode');
   assert.equal(parseCommand(['18']).check, 'inputs');
+  assert.equal(parseCommand(['16']).check, 'headset-package');
+  assert.equal(parseCommand(['headset-package']).check, 'headset-package');
   assert.equal(parseCommand(['11']).check, 'headset');
   assert.equal(parseCommand(['12']).check, 'shake');
   assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
@@ -49,6 +51,12 @@ test('an unknown check or option is refused with the reason the menu shows', () 
   assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
   assert.throws(() => parseCommand(['cameraview', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
+});
+
+test('the requested embedded package check is available from the real command line', () => {
+  const output = execFileSync(process.execPath, [script, '--list'], { encoding: 'utf8' });
+  assert.match(output, /headset-package/);
+  assert.equal(parseCommand(['headset-package']).check, 'headset-package');
 });
 
 test('a run writes its log into the folder of the script, and Git leaves that log out of the checkout', () => {
