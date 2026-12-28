@@ -10,6 +10,9 @@
 #include "include/cef_version.h"
 #include "include/cef_permission_handler.h"
 #include "include/cef_x509_certificate.h"
+#include "include/base/cef_callback.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
 #include "packaged_mesh.h"
 #include "host_page_channel.h"
 #include <filesystem>
@@ -25,9 +28,49 @@ std::string hash(CefRefPtr<CefBinaryValue> binary) {
   if (!ok) return "";
   std::string out; for (auto b : digest) { out += "0123456789abcdef"[b >> 4]; out += "0123456789abcdef"[b & 15]; } return out;
 }
+class FixtureRenderer : public HostRenderer {
+ public:
+  void OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extra) override {
+    holdingConnect_ = extra && extra->GetBool("fixtureHoldConnect");
+    HostRenderer::OnBrowserCreated(browser, extra);
+  }
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
+    if (!holdingConnect_ || source != PID_BROWSER || message->GetName() != "app-mesh-response")
+      return HostRenderer::OnProcessMessageReceived(browser, frame, source, message);
+    auto args = message->GetArgumentList();
+    auto body = args->GetSize() > 5 && args->GetType(5) == VTYPE_BINARY ? args->GetBinary(5) : nullptr;
+    if (!body || args->GetInt(2) != 200 || body->GetSize() > 4096)
+      return HostRenderer::OnProcessMessageReceived(browser, frame, source, message);
+    std::string bytes(body->GetSize(), '\0'); body->GetData(bytes.data(), bytes.size(), 0);
+    const auto hello = nlohmann::json::parse(bytes, nullptr, false);
+    if (!hello.is_object() || !hello.contains("protocolVersion"))
+      return HostRenderer::OnProcessMessageReceived(browser, frame, source, message);
+    // Deliver the real first reply after its deadline but before the retry's, even if both exchanges finish quickly.
+    if (held_.empty()) {
+      CefRefPtr<FixtureRenderer> self(this);
+      CefPostDelayedTask(TID_RENDERER, CefCreateClosureTask(base::BindOnce([](CefRefPtr<FixtureRenderer> renderer) {
+        renderer->holdingConnect_ = false;
+        for (const auto& reply : renderer->held_) {
+          if (reply.frame->IsValid()) renderer->HostRenderer::OnProcessMessageReceived(reply.browser, reply.frame, PID_BROWSER, reply.message);
+        }
+        if (renderer->held_.front().frame->IsValid()) {
+          auto frame = renderer->held_.front().frame;
+          frame->ExecuteJavaScript("console.log('MESH held connect replies released')", frame->GetURL(), 0);
+        }
+        renderer->held_.clear();
+      }, self)), 3000);
+    }
+    held_.push_back({browser, frame, message->Copy()});
+    return true;
+  }
+ private:
+  struct Reply { CefRefPtr<CefBrowser> browser; CefRefPtr<CefFrame> frame; CefRefPtr<CefProcessMessage> message; };
+  bool holdingConnect_ = false;
+  std::vector<Reply> held_;
+};
 class App : public CefApp, public CefBrowserProcessHandler {
  public:
-  App() : renderer(new HostRenderer) {}
+  App() : renderer(new FixtureRenderer) {}
   CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return renderer; }
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
   void OnBeforeCommandLineProcessing(const CefString&, CefRefPtr<CefCommandLine> command) override {
@@ -81,7 +124,11 @@ int main(int argc, char** argv) {
   std::unique_ptr<PackagedMesh> mesh;
   const bool policyOnly = argc == 7 && std::string(argv[6]) == "policy-only";
   const bool cadence = argc == 7 && std::string(argv[6]) == "cadence";
-  const auto packageRoot = argc == 6 ? std::filesystem::path(argv[5]) : std::filesystem::path{};
+  const bool lateConnect = argc == 7 && std::string(argv[6]) == "late-connect";
+  const auto packageRoot = argc == 6 || lateConnect ? std::filesystem::path(argv[5]) : std::filesystem::path{};
+  uint64_t firstConnectAt = 0;
+  int connectCount = 0;
+  nlohmann::json firstConnect, firstHello;
   std::vector<char> hands;
   { std::ifstream stream((packageRoot.empty() ? std::filesystem::path(argv[2]).parent_path() : packageRoot) / "sample-hands.bin", std::ios::binary); hands.assign(std::istreambuf_iterator<char>(stream), {}); }
   CefRefPtr<Client> client(new Client(argv[3], policy.origin));
@@ -97,7 +144,19 @@ int main(int argc, char** argv) {
       ++exchanges;
       if (!packageRoot.empty()) {
         if (!mesh) { mesh = std::make_unique<PackagedMesh>(); if (!mesh->startBridge(packageRoot, {{"version", 1}, {"manifest", "hand-mesh/mesh.json"}}, [current] { return current->load(); })) return reply; }
-        const auto response = mesh->exchange(route, request); return meshpage::Reply{response.status, response.state, response.statusText, response.body};
+        const auto response = mesh->exchange(route, request);
+        if (lateConnect && route == "/connect") {
+          const auto hello = nlohmann::json::parse(response.body.begin(), response.body.end(), nullptr, false);
+          if (++connectCount == 1) { firstConnectAt = GetTickCount64(); firstConnect = request; firstHello = hello; }
+          std::cout << "MESH connect attempt=" << connectCount << " status=" << response.status << " elapsed-ms=" << GetTickCount64() - firstConnectAt;
+          if (connectCount > 1) {
+            std::cout << " same-epoch=" << (request.at("epoch") == firstConnect.at("epoch"))
+              << " new-sequence=" << (request.at("sequence").get<int64_t>() > firstConnect.at("sequence").get<int64_t>())
+              << " same-run=" << (hello.is_object() && firstHello.is_object() && hello.at("runId") == firstHello.at("runId"));
+          }
+          std::cout << std::endl;
+        }
+        return meshpage::Reply{response.status, response.state, response.statusText, response.body};
       }
       const auto delay = request.value("testDelayMs", 0); if (delay > 0 && delay <= 2000) Sleep(delay);
       reply.status = 200; const std::string text = "{\"admitted\":true}"; reply.body.assign(text.begin(), text.end());
@@ -109,6 +168,7 @@ int main(int argc, char** argv) {
   info->SetBool("stereo", false);
   // Test-only old WebSocket reference. No production host field is added.
   if (cadence) info->SetString("fixtureChannelUrl", channel.url());
+  if (lateConnect) info->SetBool("fixtureHoldConnect", true);
   if (!packageRoot.empty()) {
     nlohmann::json config; std::ifstream configFile(packageRoot / "app.json"); if (configFile) { configFile >> config; if (config.contains("handProfile")) info->SetString("handProfileJson", config["handProfile"].dump()); }
   }

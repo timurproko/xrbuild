@@ -356,7 +356,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // 6cf43a93ed388403f3d06181a35e5376c68e36f6994d33e78fdfaa375e84b356 of the review above.
 // Recipe change: host-build.ts records a source fingerprint with each plugin build and judges plugin freshness by it. The
 // host's own build, its inputs, the prerequisite dialog and admission checks are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '3686412caf5f0efa89be6f75b414288b5a3f339b1c6678b86324b9e7af7e7672';
+// Published mesh connect retries reuse the epoch bound by mesh_admission.h before streaming and keep one in-flight
+// exchange in mesh_page_bridge.cpp. In packaged_mesh.cpp the first valid frame, not the connect reply, starts the
+// active-consumer watchdog for the bridge. Prerequisite capability, setup resources, dependency pins and recipe are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'ac26306e9af00c6da7cc750a7a59a0cf3ffcd2a38d291117b4ce77fa41708c1b';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
