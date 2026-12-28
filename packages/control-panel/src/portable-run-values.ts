@@ -29,7 +29,7 @@ export interface PortableRender extends RenderingChoice { preset?: QualityPreset
 export interface PortableRunValuesByPlatform {
   browser: { general?: GeneralHost; mouse?: PortableMouse; hands?: PortableHands; render?: PortableRender; plugins?: PluginBlock[] };
   desktop: { general?: GeneralDesktop & { display?: DisplayChoice }; mouse?: PortableMouse; hands?: PortableHands; debug?: PortableDebug; render?: PortableRender; plugins?: PluginBlock[] };
-  headset: { general?: GeneralHeadset; controllers?: PortableControllers; render?: PortableRender; plugins?: PluginBlock[] };
+  headset: { general?: GeneralHeadset; hands?: PortableHands; controllers?: PortableControllers; render?: PortableRender; plugins?: PluginBlock[] };
 }
 export type PortableRunValues<P extends RunPlatform = RunPlatform> = PortableRunValuesByPlatform[P];
 
@@ -84,7 +84,7 @@ const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
   desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
-  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
+  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
 };
 
 /**

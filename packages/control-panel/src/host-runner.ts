@@ -7,8 +7,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from './launch-aliases.ts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { Readable, Writable } from 'node:stream';
-import { CdpPipe } from './cdp-pipe.ts';
+import { previewPageCapture } from './preview-browser.ts';
 import type { ScreenshotPlatform } from './screenshots.ts';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
@@ -1064,16 +1063,13 @@ export class HostRunner extends EventEmitter {
     });
   }
 
-  private cdp = new WeakMap<ChildProcess, CdpPipe>();
-  /** The running browser preview's page as a PNG, read through the debugging pipe the browser was started with. */
+  /** The running browser preview's page as a PNG, read through the connection its browser was started with. */
   async capturePreviewPage(): Promise<Buffer> {
     const child = this.preview;
     if (!child || this.s.phase !== 'running' || this.s.platform !== 'browser') throw new Error('No browser preview is running');
-    const [, , , toBrowser, fromBrowser] = child.stdio;
-    if (!toBrowser || !fromBrowser) throw new Error('This browser was not started with a screenshot connection; Screenshots work in Chrome and Edge');
-    let pipe = this.cdp.get(child);
-    if (!pipe) this.cdp.set(child, pipe = new CdpPipe(toBrowser as Writable, fromBrowser as Readable));
-    return pipe.capturePage();
+    const capture = previewPageCapture(child);
+    if (!capture) throw new Error('This browser was not started with a screenshot connection. Stop the preview and start it again.');
+    return capture();
   }
 
   /** Publishes the accepted browser projection so the panel follows the live preview, not its launch preference. */

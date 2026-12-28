@@ -21,6 +21,8 @@ const SETTLE_S = 10;
 const EYE_WIDTH_S = 40;
 // Each Scene detail level is held this long, with the same settling and 30 s of readings.
 const SCENE_S = 40;
+// Each Hands preset is held this long, with the same settling and 30 s of readings.
+const HAND_PRESET_S = 40;
 // Each camera view state is held as long as the hands check records; its run's 60-second hand timeline ends meanwhile.
 const CAMERA_VIEW_S = 60;
 // A hand tracker's first start on TensorRT builds its models' engines for 1.5 to 4 minutes, and closing the app meanwhile
@@ -45,6 +47,7 @@ export const CHECKS = [
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
   { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest over cable and Wi-Fi, checking a reload and holding each run for ${s} s`, minutes: 5 },
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
+  { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
@@ -275,6 +278,8 @@ export class AppRun {
     // While the check runs the app on Desktop in place of its saved Run platform: that platform and the slot revision the
     // switch saved, which tells a later choice in the panel from the check's own.
     this.platformSwitch = null;
+    // While the check runs the app with a Hands preset of its own: the saved Run values it replaced, and the preset it chose.
+    this.handSwitch = null;
   }
 
   note(text) { this.log.say(`[${clock()}] ${text}`); }
@@ -474,10 +479,39 @@ export class AppRun {
   }
 
   /**
+   * Saves a Hands preset as the app's own for the next start, on Desktop where hands run, and keeps the values it replaced for
+   * restoreHandPreset. Nothing else of the app's Run values changes.
+   */
+  async chooseHandPreset(preset) {
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'desktop') view = await this.runOnDesktop(view);
+    if (!this.handSwitch) this.handSwitch = { values: structuredClone(view.values ?? {}) };
+    this.handSwitch.chosen = preset.id;
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'desktop', revision: view.workingRevision, values: { ...view.values, hands: { presetId: preset.id } } });
+    this.note(`${this.label} will start with the Hands preset ${preset.name}.`);
+  }
+
+  /** Puts back the Run values chooseHandPreset replaced, unless a Hands preset was chosen in the panel meanwhile, which stays. */
+  async restoreHandPreset(timeoutMs) {
+    const was = this.handSwitch;
+    if (!was) return;
+    this.handSwitch = null;
+    try {
+      const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`, undefined, timeoutMs);
+      if (view.platform !== 'desktop' || view.values?.hands?.presetId !== was.chosen) { this.note(`The Hands preset of ${this.label} was changed in the panel during the check, so the check left it as chosen.`); return; }
+      await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'desktop', revision: view.workingRevision, values: was.values }, timeoutMs);
+      this.note(`Put ${this.label}'s Hands preset back.`);
+    } catch (error) {
+      this.note(`The check could not put ${this.label}'s Hands preset back (${error.message}). Choose it again in the panel under Hands.`);
+    }
+  }
+
+  /**
    * Puts back the Run platform runOnDesktop switched, unless someone chose a platform in the panel meanwhile, which stays.
    * Resolves to the line the window should end with when the person has to put it back, else null.
    */
   async restorePlatform(timeoutMs) {
+    await this.restoreHandPreset(timeoutMs);
     const was = this.platformSwitch;
     if (!was) return null;
     this.platformSwitch = null;
@@ -1522,6 +1556,21 @@ const RUNNERS = {
     return { phases: results.map(r => r.phase), results: sceneResults(results) };
   },
 
+  // Each preset runs in its own start of the app: the panel reads an app's Hands preset when it starts it. The saved choice is
+  // put back when the check ends.
+  async handpresets(run, options, step) {
+    const listed = (await api(run.port, 'GET', '/api/hands/presets')).presets.filter(preset => preset.id !== 'default');
+    if (listed.length < 2) throw new Error(`XR Build lists ${listed.length === 1 ? 'one Hands preset' : 'no Hands presets'}, and this check runs the app with the first two. Add presets under Hands, then run this again.`);
+    const seconds = options.holdSeconds ?? HAND_PRESET_S, runs = [];
+    for (const preset of listed.slice(0, 2)) {
+      step(`Hands preset ${preset.name} for ${seconds} seconds: starting ${run.label} with it, which restarts for each preset. The first start after an update can take a few minutes. ${MOVE}`);
+      await run.chooseHandPreset(preset);
+      await run.start({ handTimeline: false });
+      runs.push({ preset, phase: await run.hold(preset.name, seconds) });
+    }
+    return { phases: runs.map(item => item.phase), results: handPresetResults(runs) };
+  },
+
   // Each camera view state runs in its own start of the app: a camera's frames come only from the hand timeline, which
   // covers 60 s from the start of a run. Each run is stopped and its host.log read before the next start replaces it.
   async cameraview(run, options, step) {
@@ -1546,6 +1595,15 @@ const RUNNERS = {
     };
   },
 };
+
+/** The results of the handpresets check: each preset's page and hand tracking rates after settling, and how the second differs from the first. */
+export function handPresetResults(runs) {
+  const rates = ({ phase }) => { const settled = phase.samples.filter(s => s.t >= SETTLE_S); return { page: median(settled.map(s => s.pageFps)), hands: median(settled.map(s => s.handsHz)) }; };
+  const out = runs.map(item => phaseSummary({ ...item.phase, name: item.preset.name }));
+  const [first, second] = runs.map(rates);
+  out.push('', `Second preset against the first: page ${signed(second.page - first.page)} fps | hands ${signed(second.hands - first.hands)} fps`);
+  return out;
+}
 
 const CAMERA_VIEWS = [{ name: 'View off', on: false }, { name: 'View on', on: true }];
 // Camera frames a second are read over the last 30 s of each run's hand timeline, when its camera view is switched and
@@ -2065,7 +2123,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { render: 8, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, shake: 13 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */

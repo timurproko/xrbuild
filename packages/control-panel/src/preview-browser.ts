@@ -1,12 +1,15 @@
 // The panel-owned browser window of a preview: which browser, which screen, and proof that it is there.
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { Readable, Writable } from 'node:stream';
+import { CdpPipe } from './cdp-pipe.ts';
 import { PANEL_DIR } from './env.ts';
 import type { Monitor } from './monitors.ts';
 import { identifiedMonitors, monitorUnavailable, type MonitorPlacement } from './run-local-bindings.ts';
+import { openBidiSession } from './webdriver-bidi.ts';
 
 /** The screen the one window of a browser is on (its current Windows name), or why there is no single answer. */
 export type PreviewWindowPlace = { device: string } | { device: null; reason: 'missing' | 'ambiguous' };
@@ -21,6 +24,23 @@ export interface PreviewLaunch {
   start?: typeof spawn;
 }
 const WINDOW_DEADLINE_MS = 15_000;
+
+/** How Screenshots reads each started preview's page as a PNG, set as its browser starts. */
+const pageCaptures = new WeakMap<ChildProcess, () => Promise<Buffer>>();
+export const previewPageCapture = (child: ChildProcess): (() => Promise<Buffer>) | undefined => pageCaptures.get(child);
+
+/** The engines of mainstream browsers on Windows: each is built on Chromium or on Firefox's Gecko. */
+export type BrowserEngine = 'chromium' | 'gecko';
+
+/**
+ * The engine of the browser at `executable`, read from its program files rather than its name, so a renamed or rebranded
+ * browser (LibreWolf, Waterfox, Brave, Opera, Vivaldi) is started the way its engine expects. A Gecko browser keeps its
+ * engine library, xul.dll, beside the program; no Chromium browser ships xul.dll.
+ */
+export async function browserEngine(executable: string): Promise<BrowserEngine> {
+  try { await fs.access(path.join(path.dirname(executable), 'xul.dll')); return 'gecko'; } catch { return 'chromium'; }
+}
+
 export function previewWindowPlace(pid: number, execute: typeof execFile = execFile): Promise<PreviewWindowPlace> {
   return new Promise(resolve => {
     execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(PANEL_DIR, 'src/preview-window.ps1'), String(pid), String(WINDOW_DEADLINE_MS)],
@@ -77,7 +97,7 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
     '}',
   ].join(' ');
   return new Promise((resolve, reject) => {
-    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, env: { ...process.env, XRB_PREVIEW_SCREEN: device ?? '' } }, (error, stdout) => {
+    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, env: { ...process.env, XRB_PREVIEW_SCREEN: device ?? '' } }, async (error, stdout) => {
       let resolved: { executable?: string; left?: number; top?: number; width?: number; height?: number } | null = null;
       try { resolved = JSON.parse(String(stdout ?? '').trim()); } catch { /* handled below */ }
       const executable = resolved?.executable?.trim();
@@ -92,19 +112,52 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
         const height = fullscreen ? screenHeight : Math.max(240, Math.min(856, screenHeight - 80));
         const left = fullscreen ? screenLeft : screenLeft + Math.floor((screenWidth - width) / 2);
         const top = fullscreen ? screenTop : screenTop + Math.floor((screenHeight - height) / 2);
-        const firefox = path.basename(executable).toLowerCase().startsWith('firefox');
-        const geometry = firefox
-          ? ['--left', String(left), '--top', String(top), '--width', String(width), '--height', String(height)]
-          : [`--window-position=${left},${top}`, `--window-size=${width},${height}`];
-        const args = firefox
-          ? ['--new-instance', '--profile', profile, ...geometry, fullscreen ? '--kiosk' : '--new-window', url]
-          : [`--user-data-dir=${profile}`, '--no-first-run', '--remote-debugging-pipe', '--new-window', ...geometry, ...(fullscreen ? ['--kiosk'] : []), url];
-        // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running. A Chromium
-        // browser also gets the two pipe handles Screenshots reads its page through (stdio 3 and 4); closing them ends it.
-        const child = start(executable, args, { detached: true, stdio: firefox ? 'ignore' : ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: false });
+        const engine = ENGINES[await browserEngine(executable)];
+        // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
+        const child = start(executable, engine.args(profile, url, { left, top, width, height }, fullscreen), { detached: true, stdio: engine.stdio, windowsHide: false });
         child.once('exit', () => setTimeout(() => void fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(() => {}), 1_000));
+        pageCaptures.set(child, engine.capture(child, profile));
         resolve(child);
       } catch (launchError) { reject(launchError); }
     });
   });
 }
+
+type WindowBox = { left: number; top: number; width: number; height: number };
+interface PreviewEngine {
+  args(profile: string, url: string, box: WindowBox, fullscreen: boolean): string[];
+  stdio: StdioOptions;
+  /** Opens the way Screenshots reads the page of `child`, which has just started with `profile`. */
+  capture(child: ChildProcess, profile: string): () => Promise<Buffer>;
+}
+
+const ENGINES: Record<BrowserEngine, PreviewEngine> = {
+  chromium: {
+    args: (profile, url, { left, top, width, height }, fullscreen) =>
+      [`--user-data-dir=${profile}`, '--no-first-run', '--remote-debugging-pipe', '--new-window', `--window-position=${left},${top}`, `--window-size=${width},${height}`, ...(fullscreen ? ['--kiosk'] : []), url],
+    // The two pipe handles Screenshots reads the page through (stdio 3 and 4); closing them ends the browser.
+    stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+    capture(child) {
+      let pipe: CdpPipe | undefined;
+      return () => {
+        const [, , , toBrowser, fromBrowser] = child.stdio;
+        if (!toBrowser || !fromBrowser) return Promise.reject(new Error('This browser was not started with a screenshot connection'));
+        return (pipe ??= new CdpPipe(toBrowser as Writable, fromBrowser as Readable)).capturePage();
+      };
+    },
+  },
+  gecko: {
+    // The launcher process hands the window to a child and exits at once unless told to wait for the browser; the panel
+    // would then count the preview as ended while its window stays open out of Stop's reach.
+    args: (profile, url, { left, top, width, height }, fullscreen) =>
+      ['--new-instance', '--wait-for-browser', '--profile', profile, '--remote-debugging-port', '0', '--left', String(left), '--top', String(top), '--width', String(width), '--height', String(height), fullscreen ? '--kiosk' : '--new-window', url],
+    stdio: 'ignore',
+    capture(child, profile) {
+      const session = openBidiSession(profile, { ended: () => child.exitCode !== null || child.signalCode !== null });
+      // A failed session is reported by the capture that needs it, not when nobody asked for a picture.
+      session.catch(() => {});
+      child.once('exit', () => void session.then(open => open.close(), () => {}));
+      return async () => (await session).capturePage();
+    },
+  },
+};

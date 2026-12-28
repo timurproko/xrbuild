@@ -1,7 +1,8 @@
-// Intent: the captain's Screenshots plan (XR2-766) and his note "screenshots need to be in panels and if panel disabled
-// capture icon hides in top bar": the panel lists captures with the left eye, the preview switches eyes and remembers it,
-// Show in folder and Delete sit in a right-click menu, and the camera follows the Panels checkbox. Built in XR2-785.
+// Intent: the Screenshots plan and the request "screenshots need to be in panels and if panel disabled capture icon hides
+// in top bar": the panel lists captures with the left eye, the preview switches eyes and remembers it, Show in folder and
+// Delete sit in a right-click menu, and the camera follows the Panels checkbox.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -30,10 +31,10 @@ function stereoPng(width: number, height: number): Buffer {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))), chunk('IEND', Buffer.alloc(0))]);
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind: 'app', entry: 'dist' }) {
   const root = await temporaryDirectory(t, { prefix: 'shots-ui' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
-  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify(manifest));
   const port = await freePort(), panel = createServer({ repo, workspace, port });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
@@ -44,7 +45,7 @@ async function fixture(t: TestContext) {
     await fs.writeFile(shot.target, stereoPng(width, 40));
     return store.commit({ ...shot, app: 'sample', appName: 'Sample', platform, layout, takenAt });
   };
-  return { panel, seed, workspace };
+  return { panel, seed, workspace, project };
 }
 
 test('Screenshots is a panel: tiles show the left eye, the preview switches eyes, and the camera follows the Panels checkbox', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
@@ -104,6 +105,68 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await shot('panel-off');
     await evaluate(`document.querySelector('[data-status-show="screenshots"]').click()`);
     await until(`${camera}.closest('.ds-run-extension').hidden === false`);
+  });
+});
+
+// Reported on a Headset run: the camera kept disappearing from the run bar while the app launched and ran, and its icon
+// was too big and should be 10% smaller. The camera used to move into the header's run control, hidden on the Apps page,
+// whenever either control redrew for a new run state. The Headset stages below are the ones a real Headset run reports.
+test('the run bar camera stays on screen on every frame while an app launches and runs, at 90% of the run bar icon size', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, project } = await fixture(t, { name: 'Sample', kind: 'app', entry: 'dist', target: 'webxr', display: 'desktop', inputs: ['mouse'] });
+  await fs.mkdir(path.join(project, 'dist'));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<h1>Sample</h1>');
+  // The preview browser is a stand-in: this test is about the panel page, and a real browser window would cover the screen.
+  let preview: (EventEmitter & { pid: number; exitCode: number | null }) | null = null;
+  panel.panel.launchBrowser = async () => (preview = Object.assign(new EventEmitter(), { pid: 43210, exitCode: null })) as any;
+  const runner = panel.panel.runner as any;
+  runner.kill = async () => { if (preview) { preview.exitCode = 0; preview.emit('close', 0); } };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    const shot = async (name: string) => {
+      if (!process.env.XRB_EVIDENCE_DIR) return;
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+    };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    const camera = `document.querySelector('#run-dock .ds-run-control button[aria-label="Take screenshot"]')`;
+    const start = `document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]')`;
+    await until(`!!${camera} && !!${start} && !${start}.disabled`);
+    const size = (button: string) => `${button}.querySelector('svg').getBoundingClientRect().width`;
+    const pause = `document.querySelector('#run-dock .ds-run-control .ds-run-pause, #run-dock .ds-run-control [data-run-pause]')`;
+    const [cameraIcon, pauseIcon] = [await evaluate(size(camera)) as number, await evaluate(size(pause)) as number];
+    // Layout rounds sizes to 1/64 px.
+    assert.ok(Math.abs(cameraIcon - 0.9 * pauseIcon) < 1 / 32, `the camera icon is 10% smaller than the other run bar icons: ${cameraIcon} px beside ${pauseIcon} px`);
+    // Counts painted frames on which the run bar shows no camera, from before Start until Stop.
+    await evaluate(`(()=>{window.cameraGone=[];const look=()=>{const c=${camera},r=c?.getBoundingClientRect();if(!c||!r.width||c.closest('[hidden]'))window.cameraGone.push(document.querySelector('#run-dock .ds-run-status')?.textContent);window.cameraLook=requestAnimationFrame(look)};look()})()`);
+    const header = `document.querySelector('.top [data-app-run-header]')`;
+    // Each step waits until the run bar shows `status` and, for a step that starts or stops the app's frames, until the
+    // header's run control has redrawn for it too, from its own once-a-second read of the run.
+    const step = async (readiness: object | null, status: string, redraws = true) => {
+      const before = await evaluate(`${header}.dataset.panelRunGeneration`);
+      if (readiness) runner.headsetReadiness(preview, readiness);
+      await until(`document.querySelector('#run-dock .ds-run-status').textContent.trim() === ${JSON.stringify(status)}${redraws ? ` && ${header}.dataset.panelRunGeneration !== ${JSON.stringify(before)}` : ''}`);
+      await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+    };
+    await shot('run-bar-ready');
+    await evaluate(`${start}.click()`);
+    await step(null, 'Running');
+    await until(`!!${camera} && !${camera}.disabled`);
+    await shot('run-bar-running-browser');
+    await step({ stage: 'opening', pageLoaded: false, frameReady: false }, 'Launching');
+    await shot('run-bar-launching');
+    await step({ stage: 'enter', pageLoaded: true, frameReady: false }, 'Running', false);
+    await step({ stage: 'session', pageLoaded: true, frameReady: true }, 'Running');
+    await step({ stage: 'immersive', pageLoaded: true, frameReady: true }, 'Running', false);
+    await shot('run-bar-running');
+    // Leaving immersive and entering it again, as a Headset run does when the person takes the headset off and on.
+    await step({ stage: 'enter', pageLoaded: true, frameReady: false }, 'Running');
+    await step({ stage: 'immersive', pageLoaded: true, frameReady: true }, 'Running');
+    assert.deepEqual(await evaluate('cancelAnimationFrame(window.cameraLook), window.cameraGone'), [], 'no painted frame lacks the camera');
+    await evaluate(`document.querySelector('#run-dock button.ds-run-button[aria-label="Stop"]').click()`);
+    await until(`!!${start}`);
+    await until(`${camera}.disabled`);
   });
 });
 

@@ -13,7 +13,7 @@ const FULL = {
     hands: { presetId: 'p-office' }, render: { antialias: 'auto', ambientOcclusion: 'off', renderScale: 1, quality: 'high', preset: 'low' }, plugins: [block] },
   desktop: { general: { display: 'provider:stereo-panel', monitor: 'slot:left-wall', inputs: ['keyboard'], fullscreen: true, perspective: false }, mouse: { cursor: 'arrow', cursorScale: 5 },
     hands: { presetId: 'p-1' }, debug: { layoutIds: ['fps', 'latency'] }, render: { renderScale: 0.5 }, plugins: [block] },
-  headset: { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' },
+  headset: { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' }, hands: { presetId: 'p-headset' },
     controllers: { left: { trigger: 'press' }, right: { trigger: 'press', 'button-a': 'fire' } }, plugins: [block] },
 };
 
@@ -60,6 +60,7 @@ test('Hands and Debug references are checked by shape only', () => {
   assert.deepEqual(parsePortableRunValues('browser', { hands: { presetId: 'p-deleted-long-ago' } }), { hands: { presetId: 'p-deleted-long-ago' } });
   assert.deepEqual(parsePortableRunValues('desktop', { debug: { layoutIds: ['deleted-layout'] } }), { debug: { layoutIds: ['deleted-layout'] } });
   for (const presetId of ['default', 'custom', '', 'office', `p-${'a'.repeat(65)}`, null, 3]) refused('desktop', { hands: { presetId } });
+  assert.deepEqual(parsePortableRunValues('headset', { hands: { presetId: 'p-1' } }), { hands: { presetId: 'p-1' } }); refused('headset', { hands: { presetId: 'default' } });
   refused('desktop', { hands: {} }); refused('desktop', { hands: { presetId: 'p-1', smoothing: 1 } });
   for (const id of ['none', '~custom', 'Upper', '', '../x', 'a'.repeat(49), 4]) refused('desktop', { debug: { layoutIds: [id] } });
   refused('desktop', { debug: {} }); refused('desktop', { debug: { layoutIds: ['a'], cards: [] } });
@@ -81,7 +82,7 @@ test('fields outside the portable payload are refused, not stripped', () => {
   }
   for (const plugins of [{ desktop: { monitor: 1 } }, { tracker: { serial: 'x' } }, 'x', null]) refused('desktop', { plugins });
   refused('browser', { general: { display: 'desktop' } }); refused('browser', { debug: { layoutIds: [] } });
-  for (const key of ['mouse', 'hands', 'debug']) refused('headset', { [key]: (FULL.desktop as any)[key] });
+  for (const key of ['mouse', 'debug']) refused('headset', { [key]: (FULL.desktop as any)[key] });
   for (const bad of [{ ambientOcclusion: 'off' }, { upscale: '50' }, { eyeWidth: 'panel' }, { quality: 'high' }, { preset: 'low' }]) refused('headset', { render: bad });
   for (const key of ['monitor', 'fullscreen', 'perspective']) refused('headset', { general: { [key]: (FULL.desktop.general as any)[key] } });
   for (const key of ['handRay', 'controllerModels']) refused('desktop', { general: { [key]: (FULL.headset.general as any)[key] } });

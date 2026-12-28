@@ -109,10 +109,10 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
 test('Settings shows Hands only for hand input, with the preset readiness beside its choice', async () => {
   const app = await appSource();
   // Settings reads the manifest and platform the tab shows (sm, sp: the saved Build choice while Build is locked).
-  // The Hands section is the declaration's `hands` feature (Desktop/Browser: hand input that runs here; the Headset
-  // declaration has none, as a Headset tracks hands itself); run-declaration-parity.test.ts pins those answers.
+  // The Hands section is the declaration's `hands` feature (Desktop/Browser: hand input that runs here; Headset: Hands ticked,
+  // its preset's layers apply while WebXR tracks); run-declaration-parity.test.ts pins those answers.
   const declarations = await fs.readFile(new URL('../ui/shared/models/platform-declarations.js', import.meta.url), 'utf8');
-  assert.match(app, /const features = runSettingsFeatures\(projectRunView\(rp\)[\s\S]*?const usesHands = features\.includes\('hands'\);/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group; nor where the platform cannot run the hands');
+  assert.match(app, /const features = runSettingsFeatures\(projectRunView\(rp\)[\s\S]*?const usesHands = features\.includes\('hands'\);/, 'no Hands group where the platform declares no Hands tab or cannot run the hands');
   assert.match(declarations, /\{ feature: 'hands', visibleWhen: \{ all: \[\{ includes: \[\{ param: 'inputs' \}, 'hand'\] \}, \{ equals: \[\{ fact: 'handsRun' \}, true\] \}\] \} \}/);
   const section = await fs.readFile(new URL('../ui/features/settings/sections/hands.tsx', import.meta.url), 'utf8');
   assert.match(app, /hands: handsPart,/);
