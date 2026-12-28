@@ -26,6 +26,9 @@ import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from
 import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
 import { dataDir, REPO } from '../src/env.ts';
 import { stageControllerModels } from '../src/controller-models.ts';
+import { handProfile } from '@app/runtime/core';
+import { readHandPresetsState, writeHandPresetsState } from '../src/hands-presets-state.ts';
+import { meshChoice } from '../src/hand-mesh-state.ts';
 
 async function headsetFixture(t: test.TestContext) {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url), panel = f.server.panel as any;
@@ -1109,3 +1112,59 @@ test('the panel shows no headset install or browser choice, and can Stop while w
       await until(() => evaluate(`${label}.textContent === 'Stopped'`), 'Stop restores the Stopped caption');
     });
   });
+
+// Asked for: "headset gets hands tab with presets that other platforms get ... so i can apply presets for headset apps for hands".
+// The page a headset opens carries the profile of the Hands preset the app chose, in Built and in Dev.
+async function chooseBigPreset(fixture: Fixture) {
+  const { f, client } = fixture, state = await readHandPresetsState(f.core, f.workspace);
+  await writeHandPresetsState(f.core, f.workspace, state.revision, next => {
+    next.presets.push({ id: 'p-big', name: 'Big hands', provider: { owner: 'workspace:trackers', id: 'camera' }, profile: handProfile({ sizeFactor: 1.25 }), postprocessing: meshChoice(undefined) } as any);
+  });
+  await client.choose('launcher', { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' }, hands: { presetId: 'p-big' } });
+}
+const pageProfile = (html: string) => JSON.parse(/__APP_HAND_PROFILE__=(\{.*?\});/.exec(html)![1]);
+test('a Built Headset page carries the chosen Hands preset\'s profile', { timeout: 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb } = fixture;
+  const devtools = await standInDevTools(adb);
+  onTeardown(t, () => devtools.close());
+  await chooseBigPreset(fixture);
+  assert.deepEqual(await device(fixture), readyQuest);
+  adb.reversed.add(49999);
+  const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened;
+  assert.equal((await request).status, 200);
+  const html = await (await fetch(page)).text(), doc = randomUUID();
+  assert.match(html, /__APP_XR_INPUTS__=\{"hands":true,/);
+  assert.equal(pageProfile(html).sizeFactor, 1.25);
+  assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
+  const stopping = stop(fixture);
+  await until(async () => (await frame(fixture, page, 'lease', doc)).status === 404, 'Stop retires the run');
+  await frame(fixture, page, 'left', doc);
+  assert.equal((await stopping).json.phase, 'idle');
+});
+test('a Dev Headset page head carries the chosen Hands preset\'s profile', { timeout: 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb, panel } = fixture;
+  await withRuntime(fixture);
+  panel.ensureDevInstalled = async () => {};
+  await chooseBigPreset(fixture);
+  const stamp = path.join(fixture.f.local, 'profile-head.txt');
+  await writeFile(stamp, '');
+  const dev = await viteServer({ root: fixture.f.local, configFile: false, logLevel: 'error', plugins: [devHead(stamp)], server: { host: '127.0.0.1', port: 0 } });
+  onTeardown(t, () => dev.close());
+  await dev.listen();
+  let head = '';
+  panel.runner.startDev = async (options: { devHead: string }) => {
+    head = options.devHead; await writeFile(stamp, head);
+    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+  };
+  const opened = nextLaunch(adb), starting = startHeadset(fixture, 'dev'), page = await opened;
+  const admitted = await admitRuntime(adb, page);
+  assert.equal((await admitted.report('session')).status, 204);
+  assert.equal((await admitted.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  assert.equal(pageProfile(head).sizeFactor, 1.25);
+  const stopping = stop(fixture);
+  await until(async () => (await admitted.report('lease')).status === 404, 'Stop retires the run');
+  await runtimeRequest(adb, '/__xrb-headset/reload', { cookie: admitted.cookie, body: {} }).catch(() => null);
+  await admitted.report('left');
+  assert.equal((await stopping).json.phase, 'idle');
+});

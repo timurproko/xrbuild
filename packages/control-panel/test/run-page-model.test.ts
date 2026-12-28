@@ -161,8 +161,8 @@ test('feature sections follow the declarations: Mouse, Hands, Debug, Left/Right 
   // A host platform's served capabilities answer for it (Station declaring no Debug overlay).
   assert.deepEqual(features({ ...DESKTOP, platform: 'station' }, { debugAvailable: true }, {}), ['mouse']);
   assert.deepEqual(features(BROWSER, { debugAvailable: true }), ['mouse']);
-  assert.deepEqual(features(HEADSET, { debugAvailable: true, handsRun: true }), ['controller-left', 'controller-right']);
-  assert.deepEqual(features({ ...HEADSET, headset: { controllers: false } }, {}), []);
+  assert.deepEqual(features(HEADSET, { debugAvailable: true, handsRun: true }), ['hands', 'controller-left', 'controller-right']);
+  assert.deepEqual(features({ ...HEADSET, headset: { controllers: false } }, {}), ['hands']);
   assert.deepEqual(runSettingsFeatures(null), []);
 });
 
