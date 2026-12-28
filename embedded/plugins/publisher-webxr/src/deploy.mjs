@@ -1,6 +1,14 @@
 import { execFile } from 'node:child_process';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Pages builds on GitHub-hosted runners. Its jobs take seconds, but each first waits for a free runner, and the
+// account's other workflows can hold every one: builds of 250 s and 384 s were almost all that queue. Queue time has no
+// fixed bound, so this wait is generous and separate from the reachability check that follows it.
+export const PAGES_WAIT_MS = 20 * 60_000;
+/** Error code of a Pages wait that ended while the build was still queued or running: the commit is not known bad. */
+export const PAGES_STILL_DEPLOYING = 'XRB_PAGES_STILL_DEPLOYING';
+
 async function gh(method, route, fields) {
   const args = ['api', route, '-X', method, '-H', 'Accept: application/vnd.github+json'];
   for (const [key, value] of Object.entries(fields ?? {})) args.push('-f', `${key}=${value}`);
@@ -32,7 +40,7 @@ export function createDeployment(config, deps = {}) {
     if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('invalid public site commit');
     await ready();
     const started = now();
-    const deadline = started + (config.verifyTimeoutMs ?? 300000);
+    const deadline = started + PAGES_WAIT_MS;
     const link = commitUrl(commit);
     log(`Waiting for Pages to deploy ${commit.slice(0, 12)} from the publication branch.`);
     while (now() < deadline) {
@@ -44,7 +52,7 @@ export function createDeployment(config, deps = {}) {
       }
       await sleep(3000);
     }
-    throw new Error(`Timed out waiting for Pages to deploy ${commit.slice(0, 12)}; inspect ${link} before retrying.`);
+    throw Object.assign(new Error(`Pages has not finished deploying ${commit.slice(0, 12)} after ${PAGES_WAIT_MS / 60_000} minutes; it stays pushed and goes live when Pages finishes. Inspect ${link}.`), { code: PAGES_STILL_DEPLOYING });
   }
   return { ready, deploy };
 }

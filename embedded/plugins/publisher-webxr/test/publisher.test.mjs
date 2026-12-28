@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { PAGES_STILL_DEPLOYING } from '../src/deploy.mjs';
 import { createProductionPublisher, verifyHosting } from '../src/production.mjs';
-import { config, fixture, git, id, log } from './fixture.mjs';
+import { config, fixture, git, id, log, stillBuildingPages } from './fixture.mjs';
 
 test('configured production engine retains service and route metadata', () => {
   const publisher = createProductionPublisher(config, {storageRoot:path.resolve('unused-test-cache'),associationsFile:path.resolve('unused-test-associations.json')});
@@ -203,6 +204,20 @@ test('failed deployment reverts only the output commit and redeploys the baselin
   assert.equal(git(f.root, '--git-dir', f.remote, 'show', 'main:source.txt'), 'Project source stays here');
   assert.equal((await f.plugin.status(publication)).state, 'unpublished');
   assert.equal(git(f.root, '--git-dir', f.remote, 'show', 'main:docs/index.html'), 'Root stays here');
+});
+
+// Bug fixed: a good publication whose Pages build was still running when the wait ended was reverted.
+test('Publish and Unpublish keep a change Pages is still building instead of reverting it', async (t) => {
+  const f = await fixture(t, { deployment: stillBuildingPages });
+  const publication = { id: id('1'), slug: 'first-app' };
+  const latest = () => git(f.root, '--git-dir', f.remote, 'log', '-1', '--format=%s', 'apps');
+  await assert.rejects(f.plugin.publish({ app: f.app, publication, log }), (error) => error.code === PAGES_STILL_DEPLOYING);
+  assert.equal(latest(), 'publish apps/first-app', 'no revert was pushed');
+  // The simulated origin serves the branch, as Pages does once its build finishes: the app goes live with no retry.
+  assert.equal((await f.plugin.status(publication)).state, 'published');
+  await assert.rejects(f.plugin.unpublish({ publication, log }), (error) => error.code === PAGES_STILL_DEPLOYING);
+  assert.equal(latest(), 'unpublish apps/first-app', 'no revert was pushed');
+  assert.equal((await f.plugin.status(publication)).state, 'unpublished');
 });
 
 test('verification failure reverts the publication commit and restores the seed site', async (t) => {
