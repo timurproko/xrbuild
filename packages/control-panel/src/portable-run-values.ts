@@ -84,7 +84,7 @@ const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
   desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
-  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
+  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
 };
 
 /**

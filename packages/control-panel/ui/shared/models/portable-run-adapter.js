@@ -91,9 +91,9 @@ export function projectPortableValues(platform, manifest, values = {}, { display
   if (platform === 'headset') {
     const headset = headsetValues(next, general);
     if (Object.keys(headset).length) next.headset = headset; else delete next.headset;
-    // Render holds Anti-aliasing, Render scale and Foveation here; a headset has no Quality preset to replace them.
-    if (render) next = withRenderIntent(next, { ...renderIntent(next), ...render });
-    if (hands) next.handPreset = hands.presetId; else delete next.handPreset;
+    // Render holds Anti-aliasing, Render scale and Foveation here; a headset has no Quality preset to replace them.
+    if (render) next = withRenderIntent(next, { ...renderIntent(next), ...render });
+    if (hands) next.handPreset = hands.presetId; else delete next.handPreset;
     return { manifest: next, flat: undefined, fullscreen: undefined };
   }
   if (general.inputs) { next.inputs = [...general.inputs]; delete next.input; }
