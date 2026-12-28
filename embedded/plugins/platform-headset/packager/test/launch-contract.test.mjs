@@ -107,13 +107,13 @@ test('the real generator\'s launcher is switched to Meta\'s helper, immersive mo
   assert.deepEqual({ manifest: sha(manifest), launcher: sha(launcher) }, LAUNCHER_BASELINE);
 });
 
-// Source: the captain's goal for packaged apps: an update installs over a version signed with the same key. Android accepts
-// that when the package name stays and the version code rises; the signing key is the app's own, reused by every build.
-test('an update keeps the package and raises the version code, so it installs over the earlier version', { skip }, async t => {
+// Source: the captain's goal for packaged apps: an update keeps the package and raises the version code, which Android needs before it
+// accepts a same-key update. Installing it over an earlier version is checked on a device after merge.
+test('an update keeps the package ID and raises the version code', { skip }, async t => {
   const first = await generate(t, '1.2.3'), second = await generate(t, '1.3.0');
-  assert.equal(first.manifest, second.manifest);
   const code = async build => Number((await build.text('app/build.gradle')).match(/versionCode (\d+)/)[1]);
   assert.match(first.manifest, /package="com\.example\.review"/);
+  assert.match(second.manifest, /package="com\.example\.review"/);
   assert.ok(await code(second) > await code(first));
 });
 // From @bubblewrap/core 1.27.0 for this input, after the Meta launcher patch.

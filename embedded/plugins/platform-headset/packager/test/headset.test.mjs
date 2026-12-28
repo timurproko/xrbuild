@@ -234,6 +234,7 @@ test("Meta's helper is used only when it matches its pinned digest, whether down
  await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'tampered');
  assert.equal(await verifiedMetaHelper(dir),null,'a cache-only check never accepts or repairs a corrupt copy');
  await assert.rejects(metaHelper(dir,{log(){},fetchImpl:()=>assert.fail('a present copy is never replaced')}),/does not match its pin/);
+ assert.equal(await fs.readFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'utf8'),'tampered','Setup leaves the corrupt file with its original bytes');
 });
 
 // Source: review finding that the normal panel Build refused every package: a tool read grant may not overlap the output
@@ -245,11 +246,16 @@ test('the build capability grants no read inside the output folder that holds th
 });
 
 // Source: review finding that Build could download Meta's helper without the license acknowledgment Setup collects.
-test('Build refuses to fetch Meta\'s helper when Setup has not recorded it',async t=>{
- const f=await fixture(t);let fetched=0;await fs.rm(path.join(f.config,'installed.json'));
- const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>{fetched++;return STUB_HELPER;}});
- await assert.rejects(p.prepare(f.options),/Install or repair Meta's Android Browser Helper in Setup first/);
- assert.equal(fetched,0);
+test('Build never reaches a download when Setup has not recorded the helper or the recorded copy is corrupt',async t=>{
+ const real=globalThis.fetch;let fetches=0,downloads=0;
+ globalThis.fetch=async()=>{fetches++;throw Error('no network in this test');};t.after(()=>{globalThis.fetch=real;});
+ const unrecorded=await fixture(t);await fs.rm(path.join(unrecorded.config,'installed.json'));
+ const corrupt=await fixture(t);
+ for(const f of [unrecorded,corrupt]){
+  const p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>{downloads++;return STUB_HELPER;}});
+  await assert.rejects(p.prepare(f.options),/Install or repair Meta's Android Browser Helper in Setup first/);
+ }
+ assert.equal(downloads,0);assert.equal(fetches,0);
 });
 
 // Source: review finding that a hand-made toolchain showed Setup ready without a recorded helper, so a replacement could remove the old APK before Build refused.
