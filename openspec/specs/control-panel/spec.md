@@ -2554,7 +2554,7 @@ Rebuild SHALL compile the host and the selected native plugins only when the fre
 - **WHEN** Rebuild is pressed while the host and plugins are current but a plugin's native-rebuild contribution, such as the camera bridge, reports that it is not current
 - **THEN** only that plugin's contributions run, the host and plugins are not compiled, and the log says the host and plugins are current
 
-#### Scenario: Rebuild everything from More
+#### Scenario: Rebuild all
 - **WHEN** Rebuild is chosen in More while everything is current
 - **THEN** components are built into a new generation and the host and plugins are compiled
 
@@ -2802,7 +2802,7 @@ The status bar SHALL show More before its console tabs. Its More menu SHALL list
 - **WHEN** the person opens More and chooses Rebuild
 - **THEN** a full rebuild starts
 
-#### Scenario: Maintenance below the tabs
+#### Scenario: Rebuild all below the tabs
 - **WHEN** the person opens More with console tab choices
 - **THEN** the separator follows the Panels choices and precedes Rebuild and Restart, in that order
 
@@ -4330,7 +4330,7 @@ No panel restart path (manual Restart from More, the Restart needed prompt, Rebu
 - **THEN** no dialog opens, the label shows, and the page swaps once the new panel is ready and the label clears without an inline Restart badge
 - **AND** the label uses the console labels’ text size, with a square spinner sized to one em
 
-#### Scenario: Restarting takes the maintenance item's place
+#### Scenario: Reloading takes the maintenance item's place
 - **GIVEN** the status bar shows Update with its dot and label
 - **WHEN** the panel restarts and the bar shows Restarting instead
 - **THEN** the spinner is on the dot's centre line and the Restarting text ends where the Update label did

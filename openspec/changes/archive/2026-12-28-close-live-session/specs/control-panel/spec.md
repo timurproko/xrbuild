@@ -137,9 +137,17 @@ The status bar SHALL show More before its console tabs. Its More menu SHALL list
 - **WHEN** the person opens More and chooses Rebuild
 - **THEN** a full rebuild starts
 
-#### Scenario: Maintenance below the tabs
+#### Scenario: Rebuild all below the tabs
 - **WHEN** the person opens More with console tab choices
 - **THEN** the separator follows the Panels choices and precedes Rebuild and Restart, in that order
+
+#### Scenario: Restart needed
+- **WHEN** a restart, update or rebuild is needed
+- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears at the bar's right end
+
+#### Scenario: Sides of the bar
+- **WHEN** a page shows the status bar with Rebuild needed
+- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Rebuild ends at the standard right page inset
 
 ### Requirement: Restart is one continuous transition
 
@@ -158,7 +166,7 @@ No panel restart path (manual Restart from More, the Restart needed prompt, Rebu
 - **THEN** no dialog opens, the label shows, and the page swaps once the new panel is ready and the label clears without an inline Restart badge
 - **AND** the label uses the console labels’ text size, with a square spinner sized to one em
 
-#### Scenario: Restarting takes the maintenance item's place
+#### Scenario: Reloading takes the maintenance item's place
 - **GIVEN** the status bar shows Update with its dot and label
 - **WHEN** the panel restarts and the bar shows Restarting instead
 - **THEN** the spinner is on the dot's centre line and the Restarting text ends where the Update label did
@@ -178,6 +186,126 @@ The control panel SHALL show no Rebuild item in the status bar and no Rebuild ne
 #### Scenario: Progress names the real step
 - **WHEN** a Rebuild job builds only apps
 - **THEN** its progress text names the app, such as `Build Sample…`, never `Build app-host…`
+
+### Requirement: Update completes setup and reports activation requirements
+
+Update SHALL prepare changed public core dependencies through the pinned frozen hook-disabled setup, prepare required changed bundled services and rebuild required native output. Each follow-up SHALL depend only on sources it actually consumes. Failures SHALL preserve fetched commits and retain only unfinished work for retry. Results SHALL distinguish disk changes from loaded code, state pending work, and restart automatically only an idle panel.
+
+#### Scenario: Public core dependencies changed
+
+- **WHEN** an accepted core fast-forward changes required public app dependency inputs
+- **THEN** Update runs the pinned frozen-lockfile install with lifecycle hooks disabled, streams its output and reports failure if dependencies cannot be prepared, even if workspace source update was refused
+
+#### Scenario: Native rebuild required
+
+- **WHEN** either repository advanced or has unfinished build work
+- **THEN** Update rebuilds safe native plugins and the host when missing or outdated, without automatically installing native prerequisites or private JS packages; work requiring a refused source alone is deferred and named
+
+#### Scenario: Panel activation
+
+- **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
+- **THEN** the Update dialog closes, the `Restarting` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
+
+#### Scenario: Panel activation past a workspace kept on its branch
+
+- **WHEN** core code changed during an Update that kept the workspace on its branch and had no other failure
+- **THEN** the panel restarts in place as after any successful Update, at once when idle or once the app run, recording or other panel work ends, without the attention dialog or a Restart click
+
+#### Scenario: Panel activation while busy
+
+- **WHEN** an Update that requires a restart succeeds while an app runs or other panel work is active
+- **THEN** the panel does not automatically stop that work and restarts in place once idle, without reopening the Update dialog
+- **AND** during a live app session it shows one quiet “Update installed” notice offering Restart now, with clear confirmation that this stops the app, and Later, which dismisses the notice without cancelling the idle restart
+- **AND** the originating panel owns the pending restart across browser reloads, page navigation or closure, without sending automatic restart requests to a replacement instance
+- **AND** other work that blocks restart is not interrupted even by a restart request
+
+#### Scenario: Workspace follow-up ready after activation
+
+- **WHEN** the workspace passed source checks but eligible plugin work must wait for the fresh panel
+- **THEN** Update succeeds with follow-up pending activation rather than reporting a failure
+- **AND** the fresh panel continues only that safe unfinished work, on the same core and workspace revisions, without repeating checkout or restarting again for the same change
+
+#### Scenario: Automatic restart refused
+
+- **WHEN** an Update that requires a restart succeeds and the panel refuses the automatic restart for a reason other than active work
+- **THEN** the Update dialog reopens, says in one short line that the panel could not restart by itself and offers Restart
+
+#### Scenario: Panel activation after partial failure
+
+- **WHEN** core code or loaded workspace plugin code changed during an Update that failed
+- **THEN** the result preserves the Restart requirement and offers the existing in-place Restart control without automatically restarting
+
+#### Scenario: Post-pull failure
+
+- **WHEN** preparation or rebuild fails after one or both repositories advanced
+- **THEN** Update reports the actual before/after commits, fails rather than claiming completion and retains resumable unfinished work without rerunning completed independent work unnecessarily
+
+#### Scenario: Public service inputs changed
+
+- **WHEN** Update pulls changed embedded service inputs
+- **THEN** it prepares current public services before reporting that preparation complete, and names any remaining preparation or activation needed
+
+#### Scenario: Retry at an unchanged commit
+
+- **WHEN** service preparation failed after a successful pull and Update is retried at the same commit
+- **THEN** it retries unfinished preparation and reports actual readiness instead of falsely claiming completion
+
+### Requirement: Rebuild after plugin code changed
+
+The app menu's Rebuild SHALL load changed plugin services without a Restart needed failure.
+
+#### Scenario: Rebuild after plugin code changed
+- **GIVEN** plugin code changed since the panel started
+- **WHEN** the person presses Rebuild
+- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Restarting` label when they cannot be swapped
+
+### Requirement: Rebuild skips current native output
+
+Rebuild SHALL compile the host and the selected native plugins only when the freshness check used before Run reports them missing or outdated, and SHALL name each skipped step in its log. Rebuild in More SHALL rebuild application components and compile the host and plugins regardless of their state, as Rebuild did before, with the same dialog, guards and cancellation as Rebuild.
+
+#### Scenario: Nothing changed
+- **WHEN** Rebuild is pressed while components, host and plugins are current
+- **THEN** no compiler or package manager runs, and the log says the host and plugins are current
+
+#### Scenario: Only components changed
+- **WHEN** Rebuild is pressed after an embedded plugin file changed and no native source changed
+- **THEN** application components are rebuilt and the native step is skipped
+
+#### Scenario: Only a plugin contribution is not current
+- **WHEN** Rebuild is pressed while the host and plugins are current but a plugin's native-rebuild contribution, such as the camera bridge, reports that it is not current
+- **THEN** only that plugin's contributions run, the host and plugins are not compiled, and the log says the host and plugins are current
+
+#### Scenario: Rebuild all
+- **WHEN** Rebuild is chosen in More while everything is current
+- **THEN** components are built into a new generation and the host and plugins are compiled
+
+### Requirement: Rebuild brings out-of-date workspace apps up to date
+
+After its host steps, Rebuild from More and the non-forced Rebuild SHALL run each workspace app's own Rebuild when its
+core copies differ from this core, an install after a refresh is unfinished, or its browser output has no matching
+build. Current apps SHALL be skipped with a log line, one app's failure SHALL NOT stop the others, and the job SHALL
+end with a summary naming failed apps. The Rebuild indicator SHALL show when apps need it, except for copy differences
+covered by an active dev link.
+
+#### Scenario: Out-of-date apps are rebuilt and current ones skipped
+
+- **GIVEN** one workspace app whose `runtime/` differs from this core and one that is current
+- **WHEN** the user chooses Rebuild in the status bar's More menu
+- **THEN** after the host steps the first app's copies are refreshed and it is rebuilt, and the log says the second is
+  current and skipped
+
+#### Scenario: One app's failure does not stop the others
+
+- **GIVEN** two workspace apps that need Rebuild, the first of which fails to build
+- **WHEN** the Rebuild runs
+- **THEN** the second app is still rebuilt, the log ends with a summary naming the failed app, and the dialog says
+  which apps could not be rebuilt
+
+#### Scenario: The indicator shows apps that need Rebuild
+
+- **GIVEN** host and components that are current and a workspace app whose build output is out of date
+- **WHEN** the status bar reads the panel's status
+- **THEN** Rebuild shows as needed with the reason naming that app
 
 ## ADDED Requirements
 
