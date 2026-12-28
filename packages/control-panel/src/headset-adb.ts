@@ -6,6 +6,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { HEADSET_ANDROID_TOOLS_SETUP as NO_TOOLS, HEADSET_CABLE_FIRST as PLUG_IN, HEADSET_WIFI_FIRST as WIFI_FIRST,
   HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, headsetDebugging } from '../ui/shared/headset-notices.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from './headset-runtime-gateway.ts';
@@ -115,6 +116,23 @@ const said = (result: AdbResult) => result.transportFailure === 'timeout' ? 'ADB
 const withoutDaemonNotices = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(line => !/^\* daemon (?:not running; starting now(?: at tcp:\d+)?|started successfully)\s*\*?$/i.test(line)).join('\n').trim();
 const absentPackage = (result: AdbResult, output: string, diagnostics: string) => !result.transportFailure && (result.code === 1 || result.code === 0) && !output && !diagnostics;
 export class HeadsetError extends Error {}
+
+const META_BROWSER_PROCESS = 'com.oculus.browser';
+const XR_CUSTOM_TAB = `${META_BROWSER_PROCESS}/${META_BROWSER_PROCESS}.WebXRCustomTabActivity`;
+
+/** A fresh fatal Android crash of the immersive activity, not a missing pid, quiet socket, or slow/sleeping launch. */
+export function isHeadsetLaunchCrash(log: string, since: number): boolean {
+  const attempts = new Map<string, boolean>();
+  for (const line of log.split(/\r?\n/)) {
+    const record = /^\s*(\d{10}\.\d{3,9})\s+(\d+)\s+\d+\s+E\s+AndroidRuntime:\s*(.*)$/.exec(line);
+    if (!record || Number(record[1]) <= since) continue;
+    const pid = record[2], message = record[3];
+    if (/^FATAL EXCEPTION:/.test(message)) attempts.set(pid, false);
+    else if (message === `Process: ${META_BROWSER_PROCESS}, PID: ${pid}` && attempts.has(pid)) attempts.set(pid, true);
+    else if (attempts.get(pid) && ['start', 'resume', 'destroy'].some(event => message.includes(`Unable to ${event} activity {${XR_CUSTOM_TAB}}:`))) return true;
+  }
+  return false;
+}
 /** Only fixed diagnostics. Safe to echo into the install job even if adb returned a serial or socket path. */
 export class RuntimePackageLookupError extends HeadsetError {}
 
@@ -348,16 +366,35 @@ export class HeadsetLink {
     if (result.code !== 0 || /error|exception/i.test(result.stdout + result.stderr)) throw new HeadsetError('Could not close the XR Build Dev launcher');
   }
 
-  async openRuntime(serial: string, address: URL, verifiedPath: string, current = () => true, sent?: () => void): Promise<void> {
+  async openRuntime(serial: string, address: URL, verifiedPath: string, current = () => true, sent?: (deviceTime: number | null) => void): Promise<void> {
     if (address.origin !== HEADSET_RUNTIME_ORIGIN || address.username || address.password || address.searchParams.get('app-headset-entry') !== 'runtime'
       || !/^[a-f0-9-]{36}$/.test(address.searchParams.get('app-immersive-run') ?? '')) throw new HeadsetError('Invalid XR Build Dev launch address');
-    await this.resetRuntime(serial, verifiedPath);
+    if (await this.runtimePackage(serial) !== verifiedPath) throw new HeadsetError('The installed XR Build Dev changed; try again');
     if (!current()) throw new HeadsetError('Headset Run stopped');
-    sent?.();
+    // Use the device's clock so a previous crash (including one before a panel restart) cannot trigger a retry.
+    const clock = sent && await this.run(['-s', serial, 'shell', 'date', '+%s.%N'], { timeoutMs: 350 }).catch(() => null);
+    const stamp = clock?.code === 0 ? withoutDaemonNotices(clock.stdout) : '';
+    if (!current()) throw new HeadsetError('Headset Run stopped');
+    sent?.(/^\d{10}\.\d{3,9}$/.test(stamp) ? Number(stamp) : null);
     const result = await this.run(['-s', serial, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
       '-n', `${HEADSET_RUNTIME_ID}/${HEADSET_RUNTIME_ID}.LauncherActivity`, '-d', shellQuote(address.href)], { timeoutMs: 6_000 });
     if (result.code !== 0 || !/^Status:\s*ok\s*$/im.test(result.stdout) || /^(?:Error|Exception|Status:\s*timeout)/mi.test(result.stdout + '\n' + result.stderr))
       throw new HeadsetError('Android did not open XR Build Dev');
+  }
+
+  async runtimeLaunchCrashed(serial: string, since: number, signal: AbortSignal, stillWaitingForPage: () => boolean): Promise<boolean> {
+    const started = performance.now();
+    try {
+      for (const probeAt of [1_450, 2_100]) {
+        await wait(Math.max(0, probeAt - (performance.now() - started)), undefined, { signal });
+        if (signal.aborted || !stillWaitingForPage()) return false;
+        // Bounded, read-only crash-buffer excerpts. Never retain or log the Android output.
+        const reply = await this.run(['-s', serial, 'logcat', '-b', 'crash', '-v', 'epoch', '-t', '96', '-s', 'AndroidRuntime:E'], { timeoutMs: 400 });
+        if (signal.aborted || !stillWaitingForPage()) return false;
+        if (reply.code === 0 && isHeadsetLaunchCrash(reply.stdout, since)) return true;
+      }
+    } catch { /* Missing or unrecognised diagnostics are not evidence of death. */ }
+    return false;
   }
 
   async holdsRuntimeReverse(serial: string, pcPort: number, timeoutMs = 850): Promise<boolean> {

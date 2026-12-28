@@ -46,6 +46,8 @@ export class HeadsetRuntimeProgress {
     return first;
   }
 
+  get pageStarted(): boolean { return this.seen.has('document') || this.seen.has('boot') || this.seen.has('loaded'); }
+
   describe(): string {
     const seconds = ((this.now() - this.started) / 1000).toFixed(1);
     const idle = ((this.now() - this.lastProgress) / 1000).toFixed(1);

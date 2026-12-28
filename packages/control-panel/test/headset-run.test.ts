@@ -137,7 +137,7 @@ test('owned XR Build Dev uses a fresh immersive VIEW and exact association over 
   assert.equal((await report('left')).status, 204);
   assert.equal((await stopping).json.phase, 'idle');
   assert.equal(adb.reversed.size, 0);
-  assert.deepEqual(adb.calls.filter(c => c.includes('force-stop')).map(c => [c[1], c.at(-1)]), [[adb.wifiLink, HEADSET_RUNTIME_ID], [adb.wifiLink, HEADSET_RUNTIME_ID]]);
+  assert.deepEqual(adb.calls.filter(c => c.includes('force-stop')).map(c => [c[1], c.at(-1)]), [[adb.wifiLink, HEADSET_RUNTIME_ID]], 'only Stop may fall back to closing the signed launcher');
   assert.equal(launches(adb).length, 1);
 });
 
@@ -385,6 +385,112 @@ test('a replaced Quest transport discards the dormant mapping and launches norma
   assert.equal((await stopping).json.phase, 'idle');
 });
 
+test('a confirmed pre-page crash retries XR Build Dev once with a fresh lease while the stand-in dialog remains open', { timeout: 15_000 }, async t => {
+  const f = await headsetFixture(t), { adb } = f;
+  await withRuntime(f); adb.runtimeCrashes = 1;
+  const opened = nextLaunch(adb), starting = startHeadset(f), page = await opened, sent = performance.now();
+  const retried = await Promise.race([nextLaunch(adb), sleep(3_200).then(() => assert.fail('confirmed crash did not retry promptly'))]);
+  const retryMs = Math.round(performance.now() - sent);
+  assert.ok(retryMs < 3_200);
+  if (process.env.XRB_TEST_HEADSET_TIMINGS) console.log({ firstViewToRetryMs: retryMs });
+  assert.equal(retried.searchParams.get('app-headset-entry'), 'runtime');
+  assert.notEqual(retried.searchParams.get('app-immersive-run'), page.searchParams.get('app-immersive-run'));
+  assert.equal(adb.runtimeViewsWhileDialogOpen, 1, 'recovery does not depend on dismissing the modal');
+  assert.ok(!adb.calls.some(call => call.includes('force-stop') || call.includes('input')));
+  assert.equal((await runtimeRequest(adb, page.pathname + page.search)).status, 404);
+  const active = await admitRuntime(adb, retried);
+  assert.equal((await active.report('session')).status, 204);
+  assert.equal((await active.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  assert.equal(launches(adb).length, 2);
+  const lines = (await f.f.request('GET', '/api/run')).json.log.join('\n');
+  assert.match(lines, /crashed before loading; retrying once/);
+  assert.ok(!lines.includes('FATAL EXCEPTION') && !lines.includes('PID: 5252'));
+  const stopping = stop(f);
+  await until(async () => (await active.report('lease')).status === 404, 'Stop revokes the retried lease');
+  await active.report('left'); await stopping;
+});
+
+test('a second confirmed crash falls back to Meta Browser without force-stopping it', { timeout: 15_000 }, async t => {
+  const f = await headsetFixture(t), { adb } = f;
+  await withRuntime(f); adb.runtimeCrashes = 2;
+  const opened = nextLaunch(adb), starting = startHeadset(f);
+  assert.equal((await opened).searchParams.get('app-headset-entry'), 'runtime');
+  assert.equal((await nextLaunch(adb)).searchParams.get('app-headset-entry'), 'runtime');
+  assert.equal((await nextLaunch(adb)).searchParams.get('app-headset-entry'), 'manual');
+  assert.equal((await starting).status, 200);
+  assert.equal(launches(adb).length, 3);
+  assert.ok(!adb.calls.some(call => call.includes('force-stop') || call.includes('input')));
+  assert.match((await state(f)).warning, /Close its error dialog/);
+  await stop(f);
+});
+
+test('an old crash or a slow unworn headset does not retry and Stop fences a pending crash check', { timeout: 20_000 }, async t => {
+  const f = await headsetFixture(t), { adb } = f;
+  await withRuntime(f);
+  adb.crashAt(Date.now() / 1000 - 20);
+  const opened = nextLaunch(adb), starting = startHeadset(f), page = await opened;
+  await sleep(2_650);
+  assert.equal(launches(adb).length, 1, 'no page is not proof of death');
+  const active = await admitRuntime(adb, page);
+  assert.equal((await active.report('session')).status, 204);
+  assert.equal((await active.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  const stopping = stop(f);
+  await until(async () => (await active.report('lease')).status === 404, 'Stop revokes lease');
+  await active.report('left'); await stopping;
+
+  const original = adb.run;
+  let release!: () => void, probed!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const probing = new Promise<void>(resolve => { probed = resolve; });
+  adb.run = async (args, opts) => {
+    if (args.includes('logcat') && args.includes('crash')) { probed(); await hold; }
+    return original(args, opts);
+  };
+  adb.runtimeCrashes = 1;
+  const dying = nextLaunch(adb), pending = startHeadset(f);
+  await dying; await probing;
+  try { assert.equal((await stop(f)).json.phase, 'idle'); } finally { release(); }
+  await pending; await sleep(125);
+  assert.equal(launches(adb).length, 2, 'no retry or fallback after Stop');
+});
+
+test('gateway document activity disables the early retry even if a fatal browser marker appears', { timeout: 15_000 }, async t => {
+  const f = await headsetFixture(t), { adb } = f;
+  await withRuntime(f);
+  const opened = nextLaunch(adb), starting = startHeadset(f), page = await opened;
+  const active = await admitRuntime(adb, page);
+  adb.crashAt(Date.now() / 1000 + 0.02);
+  await sleep(2_650);
+  assert.equal(launches(adb).length, 1);
+  assert.ok(!adb.calls.some(call => call.includes('logcat') && call.includes('crash')));
+  assert.equal((await active.report('session')).status, 204);
+  assert.equal((await active.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  const stopping = stop(f);
+  await until(async () => (await active.report('lease')).status === 404, 'Stop revokes the lease');
+  await active.report('left'); await stopping;
+});
+
+test('runtime Stop closes only the exact page before considering launcher cleanup', { timeout: 15_000 }, async t => {
+  const f = await headsetFixture(t), { adb } = f;
+  await withRuntime(f);
+  const tabs = await standInDevTools(adb); onTeardown(t, () => tabs.close());
+  const opened = nextLaunch(adb), starting = startHeadset(f), page = await opened;
+  tabs.targets.push({ id: 'run', url: page.href, type: 'page' }, { id: 'other', url: 'https://example.test/', type: 'page' });
+  const active = await admitRuntime(adb, page);
+  assert.equal((await active.report('session')).status, 204);
+  assert.equal((await active.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  const stopping = stop(f);
+  await until(async () => (await active.report('lease')).status === 404, 'Stop revokes lease');
+  await active.report('left'); await stopping;
+  assert.deepEqual(tabs.closed, ['run']);
+  assert.deepEqual(tabs.targets.map(target => target.id), ['other']);
+  assert.ok(!adb.calls.some(call => call.includes('force-stop')));
+});
+
 test('no XR Build Dev page or frame cannot leave its loading activity in front', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb } = f;
   await withRuntime(f);
@@ -393,7 +499,7 @@ test('no XR Build Dev page or frame cannot leave its loading activity in front',
   const fallback = nextLaunch(adb);
   assert.equal((await fallback).searchParams.get('app-headset-entry'), 'manual');
   assert.equal((await starting).status, 200);
-  assert.equal(adb.calls.filter(c => c.includes('force-stop') && c.at(-1) === HEADSET_RUNTIME_ID).length, 2);
+  assert.equal(adb.calls.filter(c => c.includes('force-stop') && c.at(-1) === HEADSET_RUNTIME_ID).length, 1);
   await stop(f);
 });
 

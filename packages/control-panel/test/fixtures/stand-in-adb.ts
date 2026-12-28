@@ -33,6 +33,16 @@ export class StandInAdb {
   runtimeSigner = 'local';
   runtimeDigestSupported = true;
   rejectRuntimeLaunch = false;
+  runtimeCrashes = 0;
+  crashDialogOpen = false;
+  runtimeViewsWhileDialogOpen = 0;
+  crashRecords = '';
+  crashAt(epoch = Date.now() / 1000): void {
+    this.crashDialogOpen = true;
+    this.crashRecords += ['FATAL EXCEPTION: main', 'Process: com.oculus.browser, PID: 5252',
+      'java.lang.RuntimeException: Unable to destroy activity {com.oculus.browser/com.oculus.browser.WebXRCustomTabActivity}: fixture failure',
+    ].map(line => `${epoch.toFixed(3)}  5252  5252 E AndroidRuntime: ${line}\r\n`).join('');
+  }
   launchGate?: Promise<void>;
   holder?: ChildProcess;
   readonly holdSerials: string[] = [];
@@ -97,6 +107,7 @@ export class StandInAdb {
       this.forwarded.add(this.devtoolsPort);
       return ok(`${this.devtoolsPort}\r\n`);
     }
+    if (verb === 'logcat' && tail.includes('crash')) return ok(this.crashRecords);
     if (verb === 'pull' && this.runtimeInstalled && tail[0] === this.runtimePath && tail[1]) { writeFileSync(tail[1], this.runtimeSigner); return ok('pulled'); }
     if (verb === 'install' && tail.length === 1) {
       if (this.runtimeInstalled) return fail('INSTALL_FAILED_ALREADY_EXISTS');
@@ -126,6 +137,7 @@ export class StandInAdb {
         if (this.activity?.hostname === 'localhost') this.activity = null;
         return ok();
       }
+      if (program === 'date' && flags[0] === '+%s.%N') return ok(`${(Date.now() / 1000).toFixed(3)}\r\n`);
       if (program === 'ip') {
         if (this.wifiAddressFailures > 0) { this.wifiAddressFailures--; return { code: 1, stdout: '', stderr: 'error: device offline' }; }
         const loopback = '1: lo: <LOOPBACK,UP> mtu 65536\r\n    inet 127.0.0.1/8 scope host lo\r\n';
@@ -137,7 +149,13 @@ export class StandInAdb {
         const address = (flags[flags.indexOf('-d') + 1] ?? '').replace(/^'|'$/g, '');
         if (runtime && this.rejectRuntimeLaunch || this.rejectLaunch) return ok(`Starting: Intent { dat=${address} }\r\nStatus: timeout\r\n`);
         this.activity = new URL(address);
+        if (runtime && this.crashDialogOpen) this.runtimeViewsWhileDialogOpen++;
         this.onLaunch?.(this.activity);
+        if (runtime && this.runtimeCrashes > 0) {
+          this.runtimeCrashes--;
+          this.crashAt(Date.now() / 1000 + 0.02);
+          this.activity = null;
+        }
         return ok(`Starting: Intent { dat=${address} }\r\nStatus: ok\r\nLaunchState: COLD\r\nWaitTime: 827\r\nComplete\r\n`);
       }
     }

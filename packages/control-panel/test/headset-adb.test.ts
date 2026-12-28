@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { execAdb, HeadsetLink, parseDevices, pinnedAdb, type AdbResult } from '../src/headset-adb.ts';
+import { execAdb, HeadsetLink, isHeadsetLaunchCrash, parseDevices, pinnedAdb, type AdbResult } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID } from '../src/headset-runtime-gateway.ts';
 import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 
@@ -175,6 +175,16 @@ test('Cable mode runs on the cable Quest and refuses when only Wi-Fi is left', a
   assert.equal(await link(adb).connect('cable', () => {}), SERIAL);
   adb.quest.cable = null;
   await assert.rejects(link(adb).connect('cable', () => {}), /Plug in the Quest/);
+});
+
+test('a late crash marker must name the Meta browser and the immersive activity in the same fatal block', () => {
+  const adb = new StandInAdb(), now = Date.now() / 1000;
+  adb.crashAt(now + 0.1);
+  assert.ok(isHeadsetLaunchCrash(adb.crashRecords, now));
+  assert.ok(!isHeadsetLaunchCrash(adb.crashRecords, now + 0.2));
+  assert.ok(!isHeadsetLaunchCrash(adb.crashRecords.replace('Process: com.oculus.browser,', 'Process: com.example.other,'), now));
+  assert.ok(!isHeadsetLaunchCrash(adb.crashRecords.replaceAll('WebXRCustomTabActivity', 'OtherActivity'), now));
+  assert.ok(!isHeadsetLaunchCrash(adb.crashRecords.replace('FATAL EXCEPTION: main', 'Sleep mode'), now));
 });
 
 test('Android refusal of the Meta VIEW redacts the receipt and never launches a fallback', async () => {

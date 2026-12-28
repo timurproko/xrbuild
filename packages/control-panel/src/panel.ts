@@ -4130,20 +4130,25 @@ ${target.identity.slug}`;
       let preparingAt = 0;
       let preparation = 'opening the loopback gateway';
       const live = () => current() && !closed && !retired;
-      type Attempt = { startup: ManualHeadsetStartup; lane: HeadsetLaunch; companions: AbortController; ready: ReturnType<typeof defer<string | null>>; progress?: HeadsetRuntimeProgress; command?: Promise<void>; settled: boolean; tidying?: Promise<void>; drew: boolean };
-      let active: Attempt | undefined;
+      class RuntimeLaunchCrash extends HeadsetError {
+        constructor() { super('Meta Browser crashed before loading XR Build Dev'); }
+      }
+      type Attempt = { startup: ManualHeadsetStartup; lane: HeadsetLaunch; companions: AbortController; ready: ReturnType<typeof defer<string | null>>; progress?: HeadsetRuntimeProgress; command?: Promise<void>; sent: boolean; settled: boolean; tidying?: Promise<void>; drew: boolean };
+      let active: Attempt | undefined, retriedCrash = false;
       const warn = (message: string) => { note(message); this.runner.previewFailure(child, message); };
-      const finish = async (item: Attempt, deadline: number) => {
+      const finish = async (item: Attempt, deadline: number, crashed = false) => {
         item.ready.resolve('Headset Run stopped');
         item.startup.revoke(); item.companions.abort();
         await Promise.all([item.tidying, item.startup.drained(950), item.command && within(item.command, 650, 'Headset launch reply').catch(() => {})]);
         if (this.headsetStartup === item.startup) { this.headsetStartup = null; this.headsetSourceOrigin = null; }
-        if (!item.command) return;
+        if (!item.sent || crashed) return;
         const close = (until: number) => link.closeOwnedPage(serial, item.startup.address, item.lane, until);
         if (item.lane.entry === 'runtime' && runtime?.remote) {
-          // Closing only our capture is safe even if no page ever registered; never stop Meta Browser itself.
-          await link.resetRuntime(serial, runtime.remote).catch(() => {});
-          await close(deadline).catch(() => {});
+          // End the SDK lease/session and close the exact page first. Killing the signed launcher can tear down a
+          // Custom Tab, so use it only if the owned run could not be closed cleanly, never before a new VIEW.
+          const result = await close(deadline - 700).catch(() => 'unavailable');
+          if (result === 'unavailable' || (result === 'absent' && !item.progress?.pageStarted))
+            await link.resetRuntime(serial, runtime.remote).catch(() => {});
         } else {
           const result = await close(deadline);
           if (result === 'unavailable' || (result === 'absent' && !item.settled)) this.retryHeadsetTab = () => close(Date.now() + 2_500);
@@ -4190,30 +4195,54 @@ ${target.identity.slug}`;
           if (automatic) { ready.resolve(message); if (!switching) change(false, new HeadsetError(message)); return; }
           warn(message); retire(); child.kill();
         }, automatic && dev ? 45_000 : undefined);
-        item = active = { startup, lane, companions: new AbortController(), ready, progress, settled: false, drew: false };
+        item = active = { startup, lane, companions: new AbortController(), ready, progress, sent: false, settled: false, drew: false };
         this.headsetStartup = startup;
         this.headsetSourceOrigin = automatic ? upstream.origin : null;
         this.runner.headsetReadiness(child, { stage: 'opening', pageLoaded: false, frameReady: false, ...(automatic ? { automatic: true } : {}) });
+        const attempt = item, crash = defer<RuntimeLaunchCrash>();
         const launch = async () => {
-          const sent = () => timing?.mark('VIEW sent');
-          if (automatic) await link.openRuntime(serial, startup.address, runtime!.remote!, () => live() && active === item, sent);
+          const waiting = () => live() && active === attempt && !progress?.pageStarted;
+          const sent = (deviceTime: number | null = null) => {
+            attempt.sent = true;
+            timing?.mark('VIEW sent');
+            if (automatic && deviceTime !== null) void link.runtimeLaunchCrashed(serial, deviceTime, attempt.companions.signal, waiting).then(confirmed => {
+              if (confirmed && waiting()) crash.resolve(new RuntimeLaunchCrash());
+            });
+          };
+          if (automatic) await link.openRuntime(serial, startup.address, runtime!.remote!, () => live() && active === attempt, sent);
           else { sent(); await link.open(serial, startup.address, lane); }
         };
-        item.command = Promise.resolve(headsetStep(timing, 'Android launch reply', launch)).finally(() => { item!.settled = true; });
-        if (!automatic) { await item.command; return; }
-        const result = await progress!.wait(Promise.race([ready.promise, item.command.then(() => ready.promise)]));
-        if (result) throw new HeadsetError(result);
+        attempt.command = Promise.resolve(headsetStep(timing, 'Android launch reply', launch)).finally(() => { attempt.settled = true; });
+        if (!automatic) { await attempt.command; return; }
+        try {
+          const result = await progress!.wait(Promise.race([ready.promise, attempt.command.then(() => ready.promise), crash.promise.then(error => { throw error; })]));
+          if (result) throw new HeadsetError(result);
+        } finally { attempt.companions.abort(); }
+      };
+      const startRuntime = async () => {
+        try { await start(XR_BUILD_DEV); }
+        catch (error) {
+          if (!(error instanceof RuntimeLaunchCrash) || retriedCrash || !live() || !active) throw error;
+          retriedCrash = true;
+          const item = active; active = undefined;
+          timing?.mark('XR Build Dev crash confirmed');
+          await finish(item, Date.now() + 1_000, true);
+          if (!live()) throw stopped();
+          note('XR Build Dev: Meta Browser crashed before loading; retrying once.');
+          await start(XR_BUILD_DEV); // A fresh lease; the retired address can never enter XR.
+        }
       };
       const fallback = async (error: unknown) => {
         const item = active; active = undefined;
         const reason = error instanceof HeadsetError || error instanceof HeadsetRuntimeTimeout ? error.message : 'could not prepare the local launcher or gateway';
         const lastStage = item?.progress?.describe() ?? `${preparation} after ${((performance.now() - preparingAt) / 1000).toFixed(1)}s`;
         note(`XR Build Dev fallback: ${reason}; last stage: ${lastStage}`);
-        if (item) await finish(item, Date.now() + 3_000);
-        else if (runtime?.remote) await link.resetRuntime(serial, runtime.remote).catch(() => {});
+        if (item) await finish(item, Date.now() + 3_000, error instanceof RuntimeLaunchCrash);
         await releaseRuntime();
         if (!live()) throw stopped();
-        warn('XR Build Dev could not start immersive mode. Switching to Meta Browser.');
+        warn(error instanceof RuntimeLaunchCrash
+          ? 'Meta Browser crashed. Close its error dialog in the headset if it is still open.'
+          : 'XR Build Dev could not start immersive mode. Switching to Meta Browser.');
         await start(browser);
       };
       function change(reload: boolean, reason?: HeadsetError) {
@@ -4224,7 +4253,7 @@ ${target.identity.slug}`;
           const item = active!; active = undefined;
           await finish(item, Date.now() + 3_000);
           if (!live()) throw stopped();
-          try { await start(XR_BUILD_DEV); }
+          try { await startRuntime(); }
           catch (error) { if (live()) await fallback(error); }
         })().catch(() => { if (live()) { warn('Could not reopen the headset app'); child.kill(); } }).finally(() => { switching = false; });
       }
@@ -4287,7 +4316,7 @@ ${target.identity.slug}`;
               releaseGateway = await headsetStep(timing, 'gateway reverse mapping', () => link.reverseRuntime(serial, port));
             }
             if (!live()) { await releaseRuntime(); throw stopped(); }
-            await start(XR_BUILD_DEV);
+            await startRuntime();
           } catch (error) { if (!live()) throw stopped(); await fallback(error); }
         } else {
           if (runtime && 'foreign' in runtime && runtime.foreign) warn(FOREIGN_RUNTIME);
