@@ -103,7 +103,7 @@ function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
   if (!status?.quest || !status.runtime) return null;
   const { installed, reason, outdated } = status.runtime;
   if (reason) return <Notice tone="info" data-headset-runtime-installed=""
-    message={<>XR Build Dev from another PC is installed on this Quest. <span style={{ display: 'block' }}>Remove it to install here.</span></>}
+    message="XR Build Dev from another PC is installed on this Quest. Remove it to install here."
     value={<Button size="sm" data-headset-runtime-remove="" onClick={actions.removeHeadsetRuntime}>Remove</Button>} />;
   if (installed) return outdated ? <Notice tone="info" data-headset-runtime-installed="" message="An older XR Build Dev is installed on this Quest."
     value={<Button size="sm" data-headset-runtime-remove="" onClick={actions.removeHeadsetRuntime}>Remove</Button>} /> : null;
