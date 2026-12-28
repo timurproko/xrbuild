@@ -19,7 +19,7 @@ A Headset package SHALL open the app's published page through Meta's Android Bro
 - **THEN** Setup offers the Packaging library step again to refresh it, and Build stays offline
 
 #### Scenario: Helper not installed
-- **WHEN** Setup has not recorded Meta's helper, including on a hand-made toolchain
+- **WHEN** Setup has not recorded Meta's helper or the recorded copy fails its digest, including on a hand-made toolchain
 - **THEN** Setup shows the helper step as not ready and Build refuses before removing any earlier package
 
 #### Scenario: Helper differs from its pin

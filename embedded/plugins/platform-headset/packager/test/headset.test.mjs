@@ -259,3 +259,10 @@ test('a hand-made toolchain is not ready, and the build preflight refuses, until
  assert.equal(status.steps.find(s=>s.id==='meta-helper').state,'missing');assert.notEqual(status.state,'ready');
  await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Install Meta's Android Browser Helper in Setup first/);
 });
+
+// Source: review finding that a present but invalid helper let a confirmed rebuild remove the earlier APK before the digest check failed.
+test('the build preflight verifies the recorded helper\'s digest, so an invalid copy refuses before any replacement',async t=>{
+ const f=await fixture(t);
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),ensureIdentity:async()=>{throw Error('preflight went past the helper check');}});
+ await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/does not match its pin/);
+});
