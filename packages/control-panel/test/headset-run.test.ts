@@ -1351,3 +1351,20 @@ test('Wi-Fi Play never hands back a recorded sensor: recovery is a cable matter'
   assert.ok(await markerText(), 'the record waits for the next cable connection');
   assert.equal((await stop(f)).status, 200); await starting.catch(() => {});
 });
+
+// Acceptance case "run-waits-then-launches" (captain, wake on Play): Run stays in its starting state while the headset sleeps,
+// even when the put-on is refused, and launches the app once when the headset is awake, with no Stop and rerun.
+test('acceptance run-waits-then-launches: Run stays starting while the Quest sleeps, then launches the app once when it is worn, with no Stop and rerun', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb } = fixture;
+  adb.refuseProximity = true;
+  const starting = startHeadset(fixture);
+  await sleep(500);
+  assert.equal(launches(adb).length, 0, 'nothing opens on a sleeping headset');
+  assert.equal((await state(fixture)).phase, 'starting', 'Run keeps waiting; it did not fail or stop');
+  const opened = nextLaunch(adb);
+  adb.power = 'awake';
+  await opened;
+  assert.equal((await starting).status, 200);
+  assert.equal(launches(adb).length, 1, 'launched once, without a rerun');
+  await stop(fixture);
+});
