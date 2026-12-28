@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
+import { isUiModule, serveUiModule } from '../src/ui-modules.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 
 test('the reviewed authored template is pinned and resources contain no authoring transport/recovery', async () => {
@@ -32,6 +33,7 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ items: [], downloadBytes: 0, installedBytes: 0, destination: 'home', input: { label: 'Surface archive', accept: '.zip' } }));
     }
     if (route.startsWith('/api/')) { uploads++; res.writeHead(500).end(); return; }
+    if (isUiModule(route)) return serveUiModule(res, ui, route);
     try {
       const name = route.replace(/^\/assets\//, '');
       const content = route.startsWith('/assets/') && Object.hasOwn(resources.files, name) ? resources.files[name] : await fs.readFile(path.join(ui, route.slice(1)), 'utf8');

@@ -1,5 +1,5 @@
 import type { AgentsFieldDecl, AgentsState, AppAiStorage } from '../../../src/agents-contract.ts';
-import { hasPluginSettings, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
+import { hasPluginSettings, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import { readStored, writeStored } from '../../shared/storage.ts';
 
 // A read-only view, not a settings backup. Free text and dynamic choice values are private by default.

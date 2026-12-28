@@ -1,8 +1,8 @@
 // One on/off switch behaviour for every plugin toggle on the Plugins page. A click moves the switch to the requested side,
 // locks it and shows the requested state at once; the switch unlocks only when the page confirms that state through
 // sync(), or returns to the confirmed side when the request fails. A repaint in between can never move it back, so
-// nothing flashes. The rule itself is shared/models/pending-state.js; this draws it on the checkbox.
-import { pendingState } from '../../shared/models/pending-state.js';
+// nothing flashes. The rule itself is shared/models/pending-state.ts; this draws it on the checkbox.
+import { pendingState } from '../../shared/models/pending-state.ts';
 
 /**
  * @param {HTMLInputElement} input checkbox with role="switch"

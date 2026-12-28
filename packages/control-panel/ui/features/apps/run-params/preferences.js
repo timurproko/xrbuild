@@ -1,6 +1,6 @@
-import { runPreferenceKeys, runPreferenceRead } from '../../../shared/models/run-page-model.js';
+import { runPreferenceKeys, runPreferenceRead } from '../../../shared/models/run-page-model.ts';
 import { preferenceId } from '../detail.js';
-import { platformChoiceOf } from '../../../shared/models/platform-choice.js';
+import { platformChoiceOf } from '../../../shared/models/platform-choice.ts';
 import { projectRunView } from './run-fields.js';
 
 /** Dev server is how this browser starts an app; it is the one Run choice that is not the app's. */

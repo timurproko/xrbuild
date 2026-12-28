@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { platformSlotsFor } from '../ui/shared/models/platform-order.js';
+import { platformSlotsFor } from '../ui/shared/models/platform-order.ts';
 import { ARCHIVE, discoverProjects, heldByAnotherProgram, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, replaceFile, retryHeldRename, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
 
 export const LAYOUT_FILE = 'xrb-panel.json';

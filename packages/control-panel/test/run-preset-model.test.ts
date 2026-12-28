@@ -1,7 +1,7 @@
 // The preset menu's pure decisions: names, Save and which background read shows.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CUSTOM_RUN, presetOrigin, readOutcome, saveDecision, saveStart, uniquePresetName } from '../ui/shared/models/run-preset-model.js';
+import { CUSTOM_RUN, presetOrigin, readOutcome, saveDecision, saveStart, uniquePresetName } from '../ui/shared/models/run-preset-model.ts';
 
 test('Save preset: an empty new name keeps Save disabled; names are trimmed and unique', () => {
   const presets = [{ id: 'p1', name: 'Wall' }];

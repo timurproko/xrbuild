@@ -1,9 +1,9 @@
 import { pluginsView } from '../loading.js';
-import { pageRunRegistry, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.js';
+import { pageRunRegistry, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.ts';
 import { state } from '../core.js';
 import { projectRunning, handsOffered, handsRunOnPlatform, projectSurface, runProject } from '../detail.js';
 import { activity, busyFields } from '../api.js';
-import { runEntryFor } from '../../../shared/models/run-model.js';
+import { runEntryFor } from '../../../shared/models/run-model.ts';
 import { renderDetail } from '../workflow.js';
 import { buildsForHeadset } from './settings-models.js';
 import { devPreference } from './preferences.js';

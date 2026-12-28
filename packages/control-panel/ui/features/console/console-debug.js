@@ -4,7 +4,7 @@
 // lower Settings, Debug (setLayouts, setOverlay): what a run launches with, applied live to a running app through
 // /api/debug/overlay. Both are the app's saved Run settings (its layouts are Run values, the switch is this computer's);
 // while the app runs, a change reaches that run only.
-import { createRunSettings, runGroupValues } from '../../shared/models/run-settings-state.js';
+import { createRunSettings, runGroupValues } from '../../shared/models/run-settings-state.ts';
 import { toast } from '../../design-system/enhancers/toast.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

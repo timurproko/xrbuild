@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pendingState } from '../ui/shared/models/pending-state.js';
+import { pendingState } from '../ui/shared/models/pending-state.ts';
 
 // The control-panel requirement "Plugin switches lock until confirmed": one request at a time, shown until the page
 // confirms it, and a failed one returns to the confirmed side.

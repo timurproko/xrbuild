@@ -13,7 +13,7 @@ import { handsMarkup, renderHands } from './helpers/hands-markup.ts';
 import { IMPORT_MAP, serveUiFile } from './helpers/ui-files.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { designSystemSource } from './design-system-source.ts';
-import { handMeshDisplayName } from '../ui/shared/hand-mesh-name.js';
+import { handMeshDisplayName } from '../ui/shared/models/hand-mesh-name.ts';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 test('Hands has minimal persistent panels, stable live mounts and scene-only controls', async () => {

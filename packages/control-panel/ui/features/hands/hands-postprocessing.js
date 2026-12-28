@@ -1,10 +1,10 @@
 import { installNumberSteppers } from '../../design-system/design-system.js';
-import { pendingState } from '../../shared/models/pending-state.js';
+import { pendingState } from '../../shared/models/pending-state.ts';
 import { drawPostprocessingForm } from './postprocessing.tsx';
 import { createLayerStore } from '../../state/hands-layer-store.ts';
-import { isPanelUnavailable } from '../../shared/panel-availability.js';
+import { isPanelUnavailable } from '../../shared/models/panel-availability.ts';
 import { openMeshSetup } from './hands-mesh-setup.js';
-import { handMeshDisplayName } from '../../shared/hand-mesh-name.js';
+import { handMeshDisplayName } from '../../shared/models/hand-mesh-name.ts';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
 const key = p => p ? `${p.owner}/${p.id}` : '';
