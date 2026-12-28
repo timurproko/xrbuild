@@ -1235,3 +1235,46 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
   assert.match(log, /first immersive draw over wifi \(XR Build Dev\)[\s\S]*fresh immersive draw after the source edit over wifi \(XR Build Dev\)[\s\S]*idle after wifi/);
   assert.equal((log.match(/Press Enter in Meta Browser on the headset/g) ?? []).length, 2, 'manual entry is prompted at launch and reload, not on the automatic path');
 });
+
+test('the headset check counts only a reload after its own source edit, not one during the unplug wait', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'pc-headset-baseline' });
+  const source = path.join(dir, 'index.html');
+  for (const drawsAfterEdit of [false, true]) {
+    fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+    let phase = 'idle', frameDocument, edited = false, pollsAfterEdit = 0;
+    const server = http.createServer((req, res) => {
+      const send = value => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+      switch (req.url) {
+        case '/api/projects/launcher/portable-run': return send({ platform: 'headset', receipt: {} });
+        case '/api/headset/device?connection=wifi': return send({ quest: { name: 'Fixture', transport: 'wifi' } });
+        case '/api/projects/launcher/headset-run': phase = 'running'; frameDocument = 'first'; return send({});
+        case '/api/run/state': return send({ phase, projectId: 'launcher' });
+        case '/api/run': {
+          edited = fs.readFileSync(source, 'utf8').includes('PC check wifi full reload');
+          if (edited && phase === 'running' && pollsAfterEdit++ > 0) {
+            if (drawsAfterEdit) frameDocument = 'after-edit';
+            else phase = 'idle'; // Ends the wait at once instead of after its deadline.
+          }
+          return send({ state: { phase, projectId: 'launcher', headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument } }, log: [] });
+        }
+        case '/api/run/stop': phase = 'idle'; return send({});
+        default: res.writeHead(404).end();
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const notes = [];
+      const run = new AppRun({ port: server.address().port, project: { id: 'launcher' }, label: 'Launcher' }, { say: text => notes.push(text), record() {} });
+      const checked = run.runOnHeadset('wifi', 0, source, () => {
+        frameDocument = 'reloaded-during-wait'; // A successor document drew before the check edits the file.
+      });
+      if (drawsAfterEdit) {
+        await checked;
+        assert.ok(notes.some(line => line.includes('confirmed a fresh immersive draw after the source edit')));
+      } else {
+        await assert.rejects(checked, /did not confirm an immersive draw in a new document after reload/);
+        assert.ok(!notes.some(line => line.includes('confirmed a fresh immersive draw after the source edit')));
+      }
+    } finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});

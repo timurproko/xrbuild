@@ -400,10 +400,14 @@ export class AppRun {
       const lane = draw => draw.runtime ? 'XR Build Dev' : 'Meta Browser';
       this.note(`Panel confirmed the first immersive draw over ${connection} (${lane(first)}). Check that the app is visible.`);
       await afterStart();
+      // The reload must follow the test's own edit: take the baseline now, after any wait, so a document that
+      // replaced the first one earlier (for example during the unplug wait) cannot count as the fresh draw.
+      const { state: beforeEdit } = await api(this.port, 'GET', '/api/run');
+      const baseline = (beforeEdit.projectId === this.project.id && beforeEdit.headset?.frameDocument) || first.document;
       fs.appendFileSync(source, `
 <!-- PC check ${connection} full reload -->
 `);
-      const reload = await waitForDraw(first.document, 45000);
+      const reload = await waitForDraw(baseline, 45000);
       this.note(`Panel confirmed a fresh immersive draw after the source edit over ${connection} (${lane(reload)}). Check that the app is visible again.`);
       await sleep(seconds * 1000);
       const after = await this.state();
