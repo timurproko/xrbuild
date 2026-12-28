@@ -1168,7 +1168,7 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, original);
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
-  let phase = 'idle', connection, copy, id, baseline, unplugged = false;
+  let phase = 'idle', connection, copy, id, baseline, unplugged = false, firstPoll = 0, reloadPoll = 0;
   const receipt = { platform: 'headset', revision: 'r'.repeat(64) }, requests = [];
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
@@ -1195,17 +1195,22 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
       if (body.mode !== 'dev' || body.receipt?.revision !== receipt.revision) return send({ error: 'Dev server receipt required' }, 409);
       requests.push(`start ${body.connection} with cable ${unplugged ? 'unplugged' : 'connected'}`);
       connection = body.connection; phase = 'running'; baseline = fs.readFileSync(copy, 'utf8');
+      firstPoll = 0; reloadPoll = 0;
       return send({ url: 'http://127.0.0.1:5321/' });
     }
     const state = { phase, projectId: id };
     if (route === '/api/run/state') return send(state);
     if (route === '/api/run') {
-      const log = ['[panel] Headset app drew its first immersive frame'];
-      if (connection && fs.readFileSync(copy, 'utf8') !== baseline) {
-        log.push('[panel] Headset Dev server requested a full reload', log[0]);
+      const automatic = connection === 'wifi';
+      const marker = '[panel] Headset app drew its first immersive frame' + (automatic ? ' (XR Build Dev: frame after 2.3s)' : '');
+      const reloading = connection && fs.readFileSync(copy, 'utf8') !== baseline;
+      const log = reloading || (automatic || firstPoll > 0) ? [marker] : [];
+      const frameReady = reloading ? reloadPoll++ > 0 : automatic || firstPoll++ > 0;
+      if (reloading && frameReady) {
+        log.push('[panel] Headset Dev server requested a full reload', marker);
         if (phase === 'running') requests.push(`read ${connection} reload`);
       }
-      return send({ state, log });
+      return send({ state: { ...state, headset: { automatic, frameReady, stage: frameReady ? 'immersive' : automatic ? 'opening' : 'enter' } }, log });
     }
     if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; return send({ phase }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') {
@@ -1222,6 +1227,7 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
   assert.equal(fs.readFileSync(source, 'utf8'), original);
   assert.equal(fs.existsSync(copy), false);
   const log = fs.readFileSync(file, 'utf8');
-  assert.match(log, /first immersive draw over cable[\s\S]*fresh immersive draw after the source edit over cable[\s\S]*idle after cable/);
-  assert.match(log, /first immersive draw over wifi[\s\S]*fresh immersive draw after the source edit over wifi[\s\S]*idle after wifi/);
+  assert.match(log, /first immersive draw over cable \(Meta Browser\)[\s\S]*fresh immersive draw after the source edit over cable \(Meta Browser\)[\s\S]*idle after cable/);
+  assert.match(log, /first immersive draw over wifi \(XR Build Dev\)[\s\S]*fresh immersive draw after the source edit over wifi \(XR Build Dev\)[\s\S]*idle after wifi/);
+  assert.equal((log.match(/Press Enter in Meta Browser on the headset/g) ?? []).length, 2, 'manual entry is prompted at launch and reload, not on the automatic path');
 });
