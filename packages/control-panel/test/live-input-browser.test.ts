@@ -69,7 +69,7 @@ test('Input updates General and the separate App card immediately; a failed writ
     })()`;
     const expectInputs = (state: unknown, inputs: string[]) => {
       const controllers = inputs.includes('controller');
-      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: controllers ? ['general', 'controllers'] : ['general'], active: 'general' });
+      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: ['general', ...inputs.includes('hand') ? ['hands'] : [], ...controllers ? ['controllers'] : []], active: 'general' });
     };
     const toggle = (label = 'Controllers') => evaluate(`(() => { ${option(label)}; return ${snapshot}; })()`);
     const toggleAndCheck = async (inputs: string[], label?: string) => {
