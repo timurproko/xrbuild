@@ -365,7 +365,7 @@ export class HeadsetLink {
 
   /** Read-only. Anything that does not read cleanly is `unknown`, never a reason to wait. */
   async powerReading(serial: string): Promise<HeadsetPowerReading> {
-    const reply = await this.run(['-s', serial, 'shell', 'dumpsys', 'power'], { timeoutMs: 1_200 }).catch(() => null);
+    const reply = await this.run(['-s', serial, 'shell', 'dumpsys', 'power'], { timeoutMs: 2_000 }).catch(() => null);
     return reply && reply.code === 0 ? readHeadsetPower(reply.stdout) : { state: 'unknown', words: 'unreadable' };
   }
   async power(serial: string): Promise<HeadsetPower> { return (await this.powerReading(serial)).state; }

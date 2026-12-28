@@ -25,6 +25,7 @@ import { HeadsetLink } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from '../src/headset-runtime-gateway.ts';
 import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
 import { dataDir } from '../src/env.ts';
+import { acquireHostBuildLock } from '../src/host-build-lock.ts';
 
 async function headsetFixture(t: test.TestContext) {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url), panel = f.server.panel as any;
@@ -1157,7 +1158,9 @@ test('a panel start hands back a sensor an earlier panel left taken, but never o
     assert.deepEqual(adb.proximity, [], why);
     assert.ok(await markerText(), `${why}: the record stays`);
   };
-  await keep({ device: mine, owner: process.ppid }, 'the owner process is alive: its hold is not ours to clear');
+  const other = await acquireHostBuildLock(path.join(dataDir(), `headset-wake-${mine}.lock`), () => {});
+  await keep({ device: mine, owner: 1 }, 'another live panel owns this Quest through the shared lock');
+  await other();
   await keep({ device: null, owner: 0 }, 'a record that names no headset is never a wildcard');
   await keep({ device: 'f'.repeat(24), owner: 0 }, 'a record for another headset');
   await writeFile(wakeMarker(), JSON.stringify({ device: mine, owner: 0 }) + '\n');
@@ -1261,4 +1264,28 @@ test('a reverse mapping that fails after the put-on still hands the sensor back,
   assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC]);
   assert.equal(launches(adb).length, 0);
   assert.equal(await markerText(), null);
+});
+
+test('a second panel cannot take a Quest another live panel holds, so it sends no put-on', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb } = fixture;
+  const mine = createHash('sha256').update(adb.hardwareSerial).digest('hex').slice(0, 24);
+  const other = await acquireHostBuildLock(path.join(dataDir(), `headset-wake-${mine}.lock`), () => {}).catch(async () => { await mkdir(dataDir(), { recursive: true }); return acquireHostBuildLock(path.join(dataDir(), `headset-wake-${mine}.lock`), () => {}); });
+  const starting = startHeadset(fixture);
+  await sleep(400);
+  assert.deepEqual(adb.proximity, [], 'the other panel owns the sensor');
+  await other();
+  assert.equal((await stop(fixture)).status, 200); await starting;
+});
+
+test('when Meta Browser accepts the launch but never reaches the page, the sensor is handed back without waiting for Stop', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb, panel } = fixture;
+  panel.headsetNoPageHandBackMs = 200;
+  const opened = nextLaunch(adb), starting = startHeadset(fixture);
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
+  adb.wakeReadings = ['awake'];
+  await opened;
+  await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'the sensor is handed back though no page loaded');
+  assert.equal(await markerText(), null);
+  assert.equal((await state(fixture)).phase, 'starting', 'the run itself is untouched');
+  await stop(fixture); await starting.catch(() => {});
 });

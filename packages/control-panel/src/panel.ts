@@ -61,6 +61,7 @@ import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
+import { acquireHostBuildLock } from './host-build-lock.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
@@ -3839,46 +3840,54 @@ ${target.identity.slug}`;
   }
   /** How often a sleeping headset is read while Play waits; tests shorten it. */
   headsetWakePollMs: number | undefined;
+  /** How long after the launch is accepted the sensor is handed back when the page never loads. */
+  headsetNoPageHandBackMs = 60_000;
+  /** The lock that makes this panel the only owner of the proximity sensor of one verified Quest. */
+  private headsetWakeUnlock: (() => Promise<void>) | null = null;
   private async headsetWakeMarker(): Promise<{ device: string | null; owner: number } | null> {
     try {
       const marker = JSON.parse(await fs.readFile(this.headsetWakeFile(), 'utf8'));
       return { device: typeof marker?.device === 'string' ? marker.device : null, owner: Number(marker?.owner) };
     } catch (error) { return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '') ? null : { device: null, owner: 0 }; }
   }
-  /** Throws when the record cannot be saved: nothing is then broadcast. */
+  private headsetWakeLockFile(device: string) { return path.join(dataDir(), `headset-wake-${device}.lock`); }
+  /** Owner-proven, cross-process lock of one verified Quest's sensor; throws while another live panel holds it. */
+  private lockHeadsetWake(device: string) { return acquireHostBuildLock(this.headsetWakeLockFile(device), () => {}); }
+  /** Throws when the Quest cannot be verified, another panel owns it or the record cannot be saved: nothing is then broadcast. */
   private headsetWakeTaken(link: HeadsetLink, serial: string): Promise<void> {
     return this.underWakeLock(async () => {
       const device = await link.identity(serial).catch(() => null);
+      if (!device) throw new Error('The Quest could not be verified');
       await fs.mkdir(path.dirname(this.headsetWakeFile()), { recursive: true });
       const existing = await this.headsetWakeMarker();
-      // Another live panel's hold is never overwritten: no put-on is sent then.
-      if (existing && existing.owner !== process.pid && existing.owner > 0 && this.headsetOwnerAlive(existing.owner)) throw new Error('The proximity record belongs to another panel');
-      if (existing && existing.device !== null && existing.device !== device && !this.headsetWakeHeld) throw new Error('A pending hand-back for another headset is kept');
-      await fs.writeFile(this.headsetWakeFile(), JSON.stringify({ device, owner: process.pid }) + '\n');
+      // A pending hand-back for another Quest is kept until that Quest is reached.
+      if (existing && existing.device !== device && !this.headsetWakeHeld) throw new Error('A pending hand-back for another headset is kept');
+      const unlock = await this.lockHeadsetWake(device);
+      try { await fs.writeFile(this.headsetWakeFile(), JSON.stringify({ device, owner: process.pid }) + '\n'); }
+      catch (error) { await unlock().catch(() => {}); throw error; }
+      this.headsetWakeUnlock = unlock;
       this.headsetWakeHeld = true;
     });
   }
   private headsetWakeReleased(handedBack: boolean): Promise<void> {
     return this.underWakeLock(async () => {
       this.headsetWakeHeld = false;
-      const marker = await this.headsetWakeMarker();
-      if (handedBack && marker?.owner === process.pid) await fs.rm(this.headsetWakeFile(), { force: true }).catch(() => {});
+      if (handedBack) await fs.rm(this.headsetWakeFile(), { force: true }).catch(() => {});
+      const unlock = this.headsetWakeUnlock; this.headsetWakeUnlock = null;
+      await unlock?.().catch(() => {});
     });
   }
-  private headsetOwnerAlive(pid: number): boolean {
-    try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
-  }
-  /** A run that ended without handing the sensor back leaves the file: hand it back to that same headset at the next connect or panel start. */
+  /** A run that ended without handing the sensor back leaves the record: hand it back to that same verified Quest at the next connect or panel start. */
   private restoreHeadsetProximity(link: HeadsetLink, serial: string): Promise<void> {
     return this.underWakeLock(async () => {
       if (this.headsetWakeHeld) return;
       const marker = await this.headsetWakeMarker();
-      if (!marker) return;
-      // Another live panel on this PC owns its own hold.
-      if (marker.owner !== process.pid && marker.owner > 0 && this.headsetOwnerAlive(marker.owner)) return;
-      // Only a headset that is known to be the one the record names gets the hand-back; an unreadable record is kept.
-      if (marker.device === null || await link.identity(serial).catch(() => null) !== marker.device) return;
-      if (await link.handBackProximity(serial)) await fs.rm(this.headsetWakeFile(), { force: true }).catch(() => {});
+      if (!marker || marker.device === null || await link.identity(serial).catch(() => null) !== marker.device) return;
+      // A live panel that owns this Quest's lock keeps its hold; a dead owner's lock is recovered by the lock itself.
+      const unlock = await this.lockHeadsetWake(marker.device).catch(() => null);
+      if (!unlock) return;
+      try { if (await link.handBackProximity(serial)) await fs.rm(this.headsetWakeFile(), { force: true }).catch(() => {}); }
+      finally { await unlock().catch(() => {}); }
     });
   }
   private async restoreHeadsetProximityAtStart(): Promise<void> {
@@ -4187,7 +4196,7 @@ ${target.identity.slug}`;
     const transport = checked ?? this.checkHeadsetForRun(connection, current, timing, warm);
     const cleanup = defer<void>();
     this.headsetCleanup = cleanup.promise;
-    let holder: ChildProcess | undefined, gate: HeadsetWake | undefined;
+    let holder: ChildProcess | undefined, gate: HeadsetWake | undefined, noPage: NodeJS.Timeout | undefined;
     const mappings: ((deadline?: number) => Promise<void>)[] = [];
     const stopped = () => new HeadsetError('Headset Run stopped');
     const note = (text: string) => this.runner.note(text);
@@ -4276,7 +4285,7 @@ ${target.identity.slug}`;
         const startup = new ManualHeadsetStartup(launchAddress.href, readiness => {
           if (!item || active !== item || !live()) return;
           // The app opened once its page is admitted, not when Android acknowledges the launch.
-          if (readiness.pageLoaded && !opened) { opened = true; void wake.release(); }
+          if (readiness.pageLoaded && !opened) { opened = true; clearTimeout(noPage); void wake.release(); }
           this.runner.headsetReadiness(child, automatic ? { ...readiness, automatic: true } : readiness);
           if (!automatic && readiness.pageLoaded && !item.tidying) {
             timing?.mark('manual page ready');
@@ -4304,6 +4313,8 @@ ${target.identity.slug}`;
           const waiting = () => live() && active === attempt && !progress?.pageStarted;
           const sent = (deviceTime: number | null = null) => {
             attempt.sent = true;
+            // Meta Browser can accept the launch and never reach the page: the sensor is then handed back anyway, not held until Stop.
+            if (!opened && !noPage) { noPage = setTimeout(() => { if (!opened) void wake.release(); }, this.headsetNoPageHandBackMs); noPage.unref(); }
             timing?.mark('VIEW sent');
             if (automatic && deviceTime !== null) void link.runtimeLaunchCrashed(serial, deviceTime, attempt.companions.signal, waiting).then(confirmed => {
               if (confirmed && waiting()) crash.resolve(new RuntimeLaunchCrash());
@@ -4429,6 +4440,7 @@ ${target.identity.slug}`;
     } catch (error) {
       // A hold taken before reverse mapping or the holder started is handed back on every exit, awaited.
       await gate?.close();
+      clearTimeout(noPage);
       if (holder) holder.kill();
       else { await Promise.allSettled(mappings.map(release => release())); cleanup.resolve(); }
       throw error;
