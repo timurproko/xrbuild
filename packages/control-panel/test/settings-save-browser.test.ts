@@ -125,7 +125,7 @@ test('rapid project settings edits persist without a reload modal; a conflict of
     const notice = await evaluate(`({
       title: ${toast}.querySelector('strong')?.textContent,
       reason: ${toast}.querySelector('.ds-toast-text')?.textContent,
-      actions: [...${toast}.querySelectorAll('.ds-toast-actions button')].map(button => button.textContent),
+      actions: [...${toast}.querySelectorAll('button.ds-toast-action')].map(button => button.textContent),
     })`);
     assert.equal(notice.title, 'Not saved');
     assert.match(notice.reason, /theme changed in another editor/);
@@ -140,7 +140,7 @@ test('rapid project settings edits persist without a reload modal; a conflict of
     await evaluate(`${start}.click(); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
     assert.deepEqual(await evaluate('window.launches'), [], 'failed settings never launch stale saved choices');
     await assertNoModal();
-    await evaluate(`${toast}.querySelector('.ds-toast-actions button').click()`);
+    await evaluate(`${toast}.querySelector('button.ds-toast-action').click()`);
     await waitForTheme('accent');
     await wait(`!${toast}`, 'the settings error toast did not close');
     assert.deepEqual(await evaluate('window.launches'), [], 'Retry does not resume a blocked launch');

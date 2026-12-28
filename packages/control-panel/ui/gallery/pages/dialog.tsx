@@ -39,14 +39,21 @@ export default definePage({
     { label: 'Form', plain: true, node: <Sample mode="form" /> },
     { label: 'Confirm', plain: true, node: <Sample mode="confirm" /> },
     { label: 'Wrapping title', plain: true, node: <Sample mode="long-title" /> },
-    { label: 'Cloudflare relay permissions', wide: true, frame: { src:'/gallery/fixtures/dialogs.html?state=relay-permissions', height:340 } },
+    { label: 'Relay permissions', wide: true, frame: { src:'/gallery/fixtures/dialogs.html?state=relay-permissions', height:340 } },
     { label: 'Danger', plain: true, node: <Sample mode="danger" /> },
     { label: 'Error content', plain: true, node: <ErrorExample /> },
-    { label: 'Busy (disabled, same label and size)', plain: true, node: <Sample mode="busy" /> },
+    { label: 'Busy (same width)', plain: true, node: <Sample mode="busy" /> },
   ],
   usage: {
-    import: "import { Dialog, DialogActions } from '/design-system/composites/index.ts';",
-    code: '<dialog className="ds-dialog ds-dialog-small"><Dialog title="Title" description="Description" actions={<DialogActions>…</DialogActions>}>…</Dialog></dialog>',
+    import: "import { Dialog, DialogActions, DialogDescription, DialogError, DialogHeader, ErrorDialog } from '/design-system/composites/index.ts';",
+    code: `<dialog className="ds-dialog ds-dialog-small"><Dialog title="Title" description="Description" actions={<DialogActions>…</DialogActions>}>…</Dialog></dialog>
+
+<ErrorDialog idPrefix="build-error" title="Build failed" message="Try again." retry onRetry={retryBuild} />
+
+// The same frame pieces can be used separately for larger tools.
+<DialogHeader><h3>Title</h3></DialogHeader>
+<DialogDescription>Description</DialogDescription>
+<DialogError>Could not save.</DialogError>`,
     live: <Sample mode="confirm" />,
   },
 });

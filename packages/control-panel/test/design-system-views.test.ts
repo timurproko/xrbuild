@@ -10,17 +10,19 @@ const render = (jsx: string, imports: string) => bundleUi<() => string>(`import 
   export default () => renderToStaticMarkup(${jsx});`).then(draw => draw());
 
 test('an error toast with an action keeps its id, tone, alert role, panel-write mark and Dismiss button', async () => {
-  const html = await render(`<Toast id="job" tone="err" title="Failed" message="Build broke" actions={[{ label: 'Retry', sendsToPanel: true, onPress() {} }]} />`, 'Toast');
-  const [card, close] = [html.slice(0, html.indexOf('<button type="button" ', html.indexOf('</div></div>'))), html.slice(html.indexOf('</div></div>') + '</div></div>'.length)];
-  assert.equal(card, '<div class="ds-toast" data-toast-id="job" data-tone="err" role="alert"><span class="ds-toast-dot" aria-hidden="true"></span><div class="ds-toast-body"><strong>Failed</strong><span class="ds-toast-text">Build broke</span><div class="ds-toast-actions"><button type="button" class="small" data-sends-to-panel="">Retry</button></div></div>');
-  assert.match(close, /^<button [^>]*class="ds-icon-button ds-toast-close"[^>]*><svg .*<\/svg><\/button><\/div>$/);
-  assert.match(close, /aria-label="Dismiss"/);
-  assert.match(close, /data-no-tooltip=""/);
+  const html = await render(`<Toast id="job" tone="err" title="Failed" message="Build broke" action={{ label: 'Retry', sendsToPanel: true, onPress() {} }} />`, 'Toast');
+  assert.match(html, /^<div class="ds-toast" data-toast-id="job" data-tone="err" role="alert">/);
+  assert.match(html, /<strong>Failed<\/strong><span class="ds-toast-text">Build broke<\/span>/);
+  assert.match(html, /<button (?=[^>]*class="small ds-toast-action")(?=[^>]*data-sends-to-panel="")[^>]*>Retry<\/button>/);
+  assert.match(html, /<button (?=[^>]*class="ds-icon-button ds-toast-close")(?=[^>]*aria-label="Dismiss")(?=[^>]*data-no-tooltip="")[^>]*><svg .*<\/svg><\/button><\/div>$/);
 });
 
-test('an info toast that cannot be dismissed has no message line, no actions and no close button; its role is status', async () => {
-  assert.equal(await render(`<Toast tone="info" title="Saved" dismissible={false} />`, 'Toast'),
-    '<div class="ds-toast" data-tone="info" role="status"><span class="ds-toast-dot" aria-hidden="true"></span><div class="ds-toast-body"><strong>Saved</strong></div></div>');
+test('an info toast without details has no message line or primary action but still offers Dismiss', async () => {
+  const html = await render(`<Toast tone="info" title="Saved" />`, 'Toast');
+  assert.match(html, /^<div class="ds-toast" data-tone="info" role="status">/);
+  assert.match(html, /<strong>Saved<\/strong><\/div>/);
+  assert.doesNotMatch(html, /ds-toast-text|ds-toast-action/);
+  assert.match(html, /aria-label="Dismiss"/);
 });
 
 test('the Dependencies checklist draws an install step, and a build-tools group that shows shared diagnostics once, escaped', async () => {
@@ -34,8 +36,8 @@ test('the Dependencies checklist draws an install step, and a build-tools group 
 
 test('the error dialog keeps the title, message and details hooks the script reads, and hides the recovery button it is not given', async () => {
   const html = await render(`<ErrorDialog idPrefix="e1" title="Failed" message="Oops" details="stack" retry />`, 'ErrorDialog');
-  assert.match(html, /<h3 id="e1-title" data-error-title="">Failed<\/h3>/);
-  assert.match(html, /<p class="muted" id="e1-message" data-error-message="">Oops<\/p>/);
+  assert.match(html, /<h3 (?=[^>]*id="e1-title")(?=[^>]*data-error-title="")[^>]*>Failed<\/h3>/);
+  assert.match(html, /<p (?=[^>]*id="e1-message")(?=[^>]*data-error-message="")(?=[^>]*class="ds-dialog-description muted")[^>]*>Oops<\/p>/);
   assert.match(html, /<div class="ds-copy-block ds-copy-block-area" data-error-block="">/);
   assert.match(html, /<pre class="log" aria-label="Error details" tabindex="0" data-error-details="">stack<\/pre>/);
   assert.match(html, /<div class="ds-dialog-actions"><button type="button" data-error-close="">Close<\/button><button type="button" class="primary" data-error-retry="">Retry<\/button><button type="button" class="primary" data-error-restart="" hidden="">Restart<\/button><\/div>/);

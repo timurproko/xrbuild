@@ -93,11 +93,11 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     const known = await storage.get(`dev:${id}`);
     if (known) return reply(200, publicDevice(known, true));
     const devices = [...(await storage.list({ prefix: `dev:` })).values()].filter(device => device.app === app);
-    if (devices.length >= MAX_DEVICES_PER_APP) throw new Refusal('This app has too many devices. Revoke some in Settings > Agents.', 429);
+    if (devices.length >= MAX_DEVICES_PER_APP) throw new Refusal('This app has too many devices. Revoke some in Plugins > AI > Devices.', 429);
     const settings = await readSettings();
     // A published page can be opened by anyone, so it always waits; an installed app follows the person's setting.
     const approved = platform !== 'page' && settings.newDevices === 'automatic';
-    if (!approved && devices.filter(device => device.state === 'waiting').length >= MAX_WAITING_PER_APP) throw new Refusal('Too many devices are waiting. Answer them in Settings > Agents.', 429);
+    if (!approved && devices.filter(device => device.state === 'waiting').length >= MAX_WAITING_PER_APP) throw new Refusal('Too many devices are waiting. Review them in Plugins > AI > Devices.', 429);
     const device = { id, app, name: clean(body.name, 80) || 'Unnamed device', platform, jwk, state: approved ? 'approved' : 'waiting', ...(approved ? {} : { code: newCode() }), createdAt: now(), lastCallAt: null };
     await storage.put(`dev:${id}`, device);
     return reply(200, publicDevice(device, true));
@@ -117,10 +117,10 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     const { app } = await authenticate(request, bytes, '/v1/ai', device);
     if (app !== device.app) throw new Refusal('This device belongs to another app.', 403);
     const body = parseJson(bytes);
-    if (device.state === 'revoked' || device.state === 'denied') throw new Refusal('This device was turned off in Settings > Agents.', 403, { state: device.state });
+    if (device.state === 'revoked' || device.state === 'denied') throw new Refusal('This device was turned off in Plugins > AI > Devices.', 403, { state: device.state });
     if (device.state === 'waiting') {
-      if (body.op === 'available') return reply(200, { available: false, state: 'waiting', code: device.code, reason: `This device is waiting for approval in Settings > Agents (code ${device.code}).`, images: false });
-      throw new Refusal('This device is waiting for approval in Settings > Agents.', 403, { state: 'waiting', code: device.code });
+      if (body.op === 'available') return reply(200, { available: false, state: 'waiting', code: device.code, reason: `This device is waiting for approval in Plugins > AI > Devices (code ${device.code}).`, images: false });
+      throw new Refusal('This device is waiting for approval in Plugins > AI > Devices.', 403, { state: 'waiting', code: device.code });
     }
     const config = await storage.get(`app:${app}`);
     if (!config?.enabled) {

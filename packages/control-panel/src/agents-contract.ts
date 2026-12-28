@@ -1,7 +1,7 @@
 // The versioned agents contract (version 1) between core and an Agents plugin. Core never names a provider: it knows
 // roles (a provider id the plugin lists, a model it offers) and these shapes. The plugin exposes two things on its
 // panel-extension instance:
-//   1. `request(action, method, body)` - the JSON operations the Settings > Agents page uses (AGENTS_ACTIONS).
+//   1. `request(action, method, body)` - the JSON operations the AI plugin page uses (AGENTS_ACTIONS).
 //   2. `agents` - the in-process service panel features and the app AI route call (AgentsServiceV1).
 // No prompt, answer, image or key is ever kept by either side; only token counts are.
 

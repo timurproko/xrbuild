@@ -23,8 +23,8 @@ const bundledDebugWrites = revisionedPatches({
   failed: id => toast({ id: `debug-save-${id}`, title: 'Not saved', message: 'Could not save. Try again.', tone: 'err' }),
 });
 
-function queueAppManifest(p, before, after, redraw = true) {
-  const saving = settingsWriter.enqueue(p.id, before, after, { rollbackOnError: true });
+function queueAppManifest(p, before, after, { redraw = true, rollbackOnError = true } = {}) {
+  const saving = settingsWriter.enqueue(p.id, before, after, { rollbackOnError });
   for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
   if (redraw) renderDetail(true);
   return saving;
@@ -110,7 +110,7 @@ export async function saveSettings(p, form, changedName, field = null) {
     if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
     const saved = { ...m.appSettingValues };
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
-    return queueAppManifest(p, previousManifest, { ...m, appSettingValues: saved }, !slider);
+    return queueAppManifest(p, previousManifest, { ...m, appSettingValues: saved }, { redraw: !slider });
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));
@@ -122,7 +122,8 @@ export async function saveSettings(p, form, changedName, field = null) {
       return applyRuntimeSettings(p, { componentSettings: { ...current, [group.id]: { ...current[group.id], [name]: get(changedName) } } });
     }
     const componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], [name]: get(changedName) } };
-    return queueAppManifest(p, previousManifest, { ...m, componentSettings });
+    // A conflicting library edit must remain available for Retry, unlike invalid app-defined input.
+    return queueAppManifest(p, previousManifest, { ...m, componentSettings }, { rollbackOnError: false });
   }
   if (changedName === 'platform-choice') m = selectPlatform(m, get('platform-choice'));
   // Live version is a deployment decision handled by its own confirmed flow, never a manifest save.

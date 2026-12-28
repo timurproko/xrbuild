@@ -291,7 +291,9 @@ test('over HTTP: Cancel on a background job in Jobs cancels it without the "not 
   assert.equal(second.cancelledByPerson, undefined, 'a job another action stopped is not held');
   // A late keepalive report from a stopped run is no person's action, whatever its validation answers.
   const third = hold();
-  const late = await f.request('POST', '/api/headset/frame', { token: 'a-stopped-run', stage: 'frame' });
+  const late = await fetch(new URL('/api/headset/frame', f.server.url), {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'a-stopped-run', stage: 'frame' }),
+  });
   assert.ok(late.status >= 400, 'the report is refused as before: ' + late.status);
   assert.ok(['queued', 'running'].includes(third.state), 'a headset frame report leaves a background job alive: ' + third.state);
   panel.jobs.cancel(third.id);

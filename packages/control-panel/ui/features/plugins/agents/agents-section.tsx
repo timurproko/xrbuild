@@ -330,7 +330,7 @@ function StorageFields({ selected, state, options, busy, run, choose, signIn, ca
   </>;
 }
 
-export function AgentsTabs({ count, devices, selected, select, id, disabled }: { count: number; devices: RelayDevice[]; selected: AgentsViewTab; select(tab: AgentsViewTab): void; id: string; disabled?: boolean }) {
+function AgentsTabs({ count, devices, selected, select, id, disabled }: { count: number; devices: RelayDevice[]; selected: AgentsViewTab; select(tab: AgentsViewTab): void; id: string; disabled?: boolean }) {
   const waiting = devices.some(device => device.state === 'waiting');
   return <Tabs label="AI settings and keys" idPrefix={`${id}-tab-`} className="ds-tabs-compact" selected={selected} onSelect={key => select(key as AgentsViewTab)}
     tabs={[{ key: 'settings', label: 'Settings', panelId: `${id}-settings`, disabled },

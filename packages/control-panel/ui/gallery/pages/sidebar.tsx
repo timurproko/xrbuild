@@ -81,8 +81,8 @@ export default definePage({
     { label: 'Compact rows', node: <Items compact /> },
     { label: 'Empty', node: <Empty /> },
     { label: 'Add action', node: <AddAction /> },
-    { label: 'Reconnecting (brief gap, controls paused)', node: <PluginGap long={false} /> },
-    { label: 'Unavailable plugin (restart needed)', node: <PluginGap long /> },
+    { label: 'Reconnecting', node: <PluginGap long={false} /> },
+    { label: 'Restart needed', node: <PluginGap long /> },
     { label: 'Scrolling', node: <Scrolling /> },
   ],
   usage: {

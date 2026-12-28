@@ -97,7 +97,8 @@ try {
   } else if (state === 'sign-out') {
     void confirmPanelAction(document, { title: 'Sign out of Cloudflare?', message: 'Your keys stay in your Cloudflare account. Apps on this PC that use them stop working until you sign in again.', ok: 'Sign out', danger: true });
   } else if (state === 'mesh-setup') {
-    void openSetupView({ adapter: { title: 'Install hand mesh', plan: async () => ({ message: 'Ready to install the sample mesh.', output: SIMULATED }), install: async () => ({ done: true }) } });
+    void openSetupView({ adapter: { title: 'Install hand mesh', plan: async () => ({ message: 'Ready to install the sample mesh.', output: SIMULATED }),
+      install: async () => ({ done: true }), error: () => ({ message: 'Sample setup failed.' }) } });
   } else if (state === 'error' || state === 'error-plain' || state === 'error-restart') {
     const notice = { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.',
       details: `${SIMULATED}\nCore: local changes would be overwritten\n  "src/panel.ts"\n  "ui/app.js"\nWorkspace: already up to date\nPending: Rebuild host` };

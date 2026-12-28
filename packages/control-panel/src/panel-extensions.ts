@@ -85,7 +85,7 @@ export class PanelExtensions {
     return null;
   }
   has(key: string) { return this.loaded.has(key); }
-  needsRestart(key?: string) {
+  needsRestart(key?: string): boolean {
     return key ? this.failed.has(key) || this.restartOwners.has(key) || this.blocked && this.executed.has(key)
       : [...this.wanted].some(owner => this.needsRestart(owner));
   }

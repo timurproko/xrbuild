@@ -7,7 +7,7 @@ const SHOW_AFTER = 5_000;
 
 /** Keep inventory-backed forms intact while discovery temporarily has no service-backed values. */
 export function mergePluginAvailability(current: Plugin, previous?: Plugin) {
-  const same = previous?.key === current.key && previous.enabled === current.enabled && previous.selected === current.selected;
+  const same = previous !== undefined && previous.key === current.key && previous.enabled === current.enabled && previous.selected === current.selected;
   if (current.availability?.state !== 'unavailable') return { ...current, availabilitySince: undefined, hasKnownContent: true };
   const known = same && previous?.hasKnownContent === true && !pluginIssue(previous);
   const content = known && previous ? { destinationStatus: previous.destinationStatus, config: previous.config, configValues: previous.configValues, configRevision: previous.configRevision,

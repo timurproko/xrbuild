@@ -47,9 +47,9 @@ export default definePage({
   usedIn: 'Every page',
   variants: [
     { label: 'Update available', wide: true, node: <Sample name="design-status-items" model={itemsModel} consoleTabs={tabs(null)} /> },
-    { label: 'Jobs (1 running) and Logs alert', wide: true, node: <Sample name="design-status-jobs" model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 1 }, log: { alert: true } })} /> },
-    { label: 'Jobs (none running) and Logs alert', wide: true, node: <Sample name="design-status-jobs-idle" model={base} consoleTabs={tabs(null, { log: { alert: true } })} /> },
-    { label: 'Jobs (12 running) and Logs alert', wide: true, node: <Sample name="design-status-jobs-twelve" model={base} consoleTabs={tabs(null, { jobs: { busy: 12 }, log: { alert: true } })} /> },
+    { label: '1 job and Logs alert', wide: true, node: <Sample name="design-status-jobs" model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 1 }, log: { alert: true } })} /> },
+    { label: 'Idle and Logs alert', wide: true, node: <Sample name="design-status-jobs-idle" model={base} consoleTabs={tabs(null, { log: { alert: true } })} /> },
+    { label: '12 jobs and Logs alert', wide: true, node: <Sample name="design-status-jobs-twelve" model={base} consoleTabs={tabs(null, { jobs: { busy: 12 }, log: { alert: true } })} /> },
     { label: 'Logs', wide: true, node: <Sample name="design-status-logs" model={base} consoleTabs={tabs('log', { log: { alert: true } })} /> },
     { label: 'Restarting', wide: true, node: <Sample name="design-status-restarting" model={restartingModel} consoleTabs={tabs(null)} /> },
     { label: 'Updating', wide: true, node: <Sample name="design-status-updating" model={{ ...base, working: { hidden: false, label: 'Updating', tooltip: 'Updating is running: Jobs shows its progress' } }} consoleTabs={tabs(null)} /> },

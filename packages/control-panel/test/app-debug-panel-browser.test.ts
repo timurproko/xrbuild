@@ -889,7 +889,7 @@ test('missing Hands provider is a deduplicated toast instead of a blocking launc
       assert.equal(await evaluate(`document.querySelectorAll('${toast}').length`), 1, 'repeated refusal leaves one toast');
       assert.equal(await evaluate(`document.querySelector('${toast}').getAttribute('role')`), 'alert');
       assert.match(await evaluate(`document.querySelector('${toast}').textContent`), /Hand requires a provider choice in Hands/);
-      assert.equal(await evaluate(`document.querySelector('${toast} .ds-toast-actions button').textContent`), 'Open Hands');
+      assert.equal(await evaluate(`document.querySelector('${toast} button.ds-toast-action').textContent`), 'Open Hands');
       assert.equal(await evaluate(`!!document.querySelector('dialog:modal')`), false);
       assert.equal(await evaluate(`${start}.getAttribute('aria-label')`), 'Start');
     }

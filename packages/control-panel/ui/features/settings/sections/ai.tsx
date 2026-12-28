@@ -122,7 +122,7 @@ function refresh(projectId: string): void {
   ).finally(() => { reading.delete(projectId); if (!knownOf(projectId).patch && reread.delete(projectId)) refresh(projectId); }));
 }
 
-export function refreshAppAi(projectId: string) {
+function refreshAppAi(projectId: string) {
   if (reading.has(projectId) || knownOf(projectId).patch) reread.add(projectId);
   else refresh(projectId);
 }

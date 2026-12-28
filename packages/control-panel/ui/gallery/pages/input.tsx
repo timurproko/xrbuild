@@ -18,8 +18,8 @@ export default definePage({
   variants: [
     { label: 'Default', node: <Field label="Text"><Input id="example-text" name="sample-input" defaultValue="Example" /></Field> },
     { label: 'Trailing action', node: <WithAction /> },
-    { label: 'Invalid with trailing action', node: <WithAction invalid /> },
-    { label: 'Disabled with trailing action', node: <WithAction disabled /> },
+    { label: 'Invalid + action', node: <WithAction invalid /> },
+    { label: 'Disabled + action', node: <WithAction disabled /> },
     { label: 'Small', node: <Field label="Text"><Input name="sample-input-small" size="sm" defaultValue="Example" /></Field> },
     { label: 'Invalid', node: <Field label="Text" error="Enter a name."><Input name="sample-input-invalid" invalid defaultValue="" /></Field> },
     { label: 'Disabled', node: <Field label="Text"><Input name="sample-input-disabled" disabled defaultValue="Unavailable" /></Field> },

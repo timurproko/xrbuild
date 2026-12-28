@@ -74,7 +74,7 @@ test('Calibration prerequisite notices retain result access and use shared expli
     await shot('runtime-failed');
     await browser.navigate(`http://127.0.0.1:${port}/calibration/?case=bridge-stale`, panelReady);
     const beforeRebuild = await browser.evaluate('Number(sessionStorage.views)');
-    await browser.evaluate("document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('.ds-toast-actions button').click()");
+    await browser.evaluate("document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('button.ds-toast-action').click()");
     for (let i = 0; i < 100; i++) { if (await browser.evaluate("!!document.querySelector('dialog[open]')")) break; await new Promise(resolve => setTimeout(resolve, 20)); }
     await shot('rebuild-progress');
     assert.deepEqual(await browser.evaluate('mutations'), ['/api/host/rebuild']);

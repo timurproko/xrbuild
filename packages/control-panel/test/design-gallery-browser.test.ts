@@ -722,7 +722,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     await openFixture('dialogs','state=error',navigate,f.url);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open] h3')].map(e=>e.textContent)`),['Update needs attention']);
     assert.match(await evaluate(`document.querySelector('[data-error-details]').textContent`),/Core:[\s\S]*Workspace:[\s\S]*Pending:/);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-ds-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`),['Copy error details','Close','Retry']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-ds-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`),['Close','Copy error details','Close','Retry']);
     await openFixture('dialogs','state=loading',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-loading-card h3').textContent,document.querySelector('.ds-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
     for(const [state,title,icon] of [['progress','Installing desktop prerequisites','running'],['success','Setup complete','done'],['failure','Setup failed','failed']] as const){
@@ -1273,7 +1273,7 @@ test('Dependencies, Progress dialog and Prerequisites share caption spacing, log
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
       const use=async(file:string,state:string)=>{await openFixture(file,`state=${state}`,navigate,f.url);await evaluate(`document.documentElement.dataset.theme='${theme}'`);await evaluate(`document.fonts.ready`);};
       await use('install-dependencies','blocked');
-      const reference=await evaluate(`(()=>{const e=document.querySelector('[data-desktop-error]'),card=document.querySelector('[data-desktop-group="toolchain"]'),buttons=document.querySelector('.ds-dialog-actions'),s=getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`) as any;
+      const reference=await evaluate(`(()=>{const e=document.querySelector('[data-desktop-error]'),card=document.querySelector('[data-desktop-group="toolchain"]'),buttons=e.closest('dialog').querySelector('.ds-dialog-actions'),s=getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`) as any;
       await use('dialogs','progress');
       const log=await evaluate(logStyle),standardFaces=await evaluate(faces);
       for(const state of states){

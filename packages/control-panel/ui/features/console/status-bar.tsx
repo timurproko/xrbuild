@@ -3,6 +3,7 @@
 // chips, the "Rebuilding" or "Updating" label that takes a chip's place while its job runs (or "Exporting" beside them
 // during a source export) and the "Reloading" label. status-bar.js and console.js decide what each part shows and publish
 // it here; this file draws it with the ids, classes and data attributes the panel's tests and styles read.
+import { useId } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../../state/store.ts';
@@ -86,14 +87,15 @@ function Bar({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers
 }
 
 function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers }) {
+  const panelsLabel = useId();
   const { model } = useStore(stores.bar);
   const tabs = useStore(stores.tabs).model;
   if (!model) return null;
   const maintenance = model.items.filter(item => item.inMenu);
   return <>
     {tabs?.length ? <>
-      <div role="group" aria-labelledby="status-panels-label">
-        <span className="label" id="status-panels-label">Panels</span>
+      <div role="group" aria-labelledby={panelsLabel}>
+        <span className="label" id={panelsLabel}>Panels</span>
         {inSavedOrder(tabs).map(tab => (
           <button key={tab.id} type="button" role="menuitemcheckbox" className="ds-status-show" aria-checked={tab.shown} data-status-show={tab.id}
             onClick={() => handlers.showTab(tab.id, !tab.shown)}>

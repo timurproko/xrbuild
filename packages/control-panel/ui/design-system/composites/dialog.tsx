@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
-import { Icon, join, type Attrs } from '../components/index.ts';
+import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type FormHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
+import { Icon, join } from '../components/index.ts';
 
 export interface DialogCloseProps {
   /** `button` for a dialog that closes by script; `submit` where a `<form method="dialog">` closes it. */
@@ -9,7 +9,7 @@ export interface DialogCloseProps {
   label?: string;
   /** The corner placement of the stylesheet's close button; off for one that sits in a row of corner actions. */
   corner?: boolean;
-  attributes?: Attrs;
+  attributes?: ButtonHTMLAttributes<HTMLButtonElement> & { [key: `data-${string}`]: string | number | boolean | undefined };
 }
 
 /** The corner close button every dialog repeats. */

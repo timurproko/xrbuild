@@ -27,7 +27,7 @@ const exists = file => fs.lstat(file).then(() => true, error => { if (error.code
 const javaOf = toolchain => path.join(toolchain.jdkPath, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
 const buildTools = toolchain => path.join(toolchain.sdkPath, 'build-tools', ANDROID_SDK.buildTools);
 
-export async function inspectRuntimeApk(file, toolchain, signal) {
+async function inspectRuntimeApk(file, toolchain, signal) {
   await plain(file);
   const signer = path.join(buildTools(toolchain), 'lib', 'apksigner.jar');
   await plain(signer);

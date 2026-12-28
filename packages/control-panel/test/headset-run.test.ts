@@ -306,7 +306,7 @@ test('Built headset document reuses the admitted app output instead of starting 
         identityBytes += plain.bytes; gzipBytes += zipped.bytes;
       }
       assert.ok(gzipBytes < identityBytes);
-      console.log({ builtScriptRequests:scripts.length, identityBytes, gzipBytes });
+      if (process.env.XRB_TEST_HEADSET_TIMINGS) console.log({ builtScriptRequests: scripts.length, identityBytes, gzipBytes });
     }
     assert.equal((await active.report('session')).status, 204);
     assert.equal((await active.report('frame')).status, 204);
@@ -317,7 +317,7 @@ test('Built headset document reuses the admitted app output instead of starting 
     assert.equal((await stopping).json.phase, 'idle');
   }
   assert.deepEqual(buildJobs, [1, 0]);
-  console.log({ builtDocumentAndAdmissionMs: documentTimes, extraBuildJobsAfterView: buildJobs });
+  if (process.env.XRB_TEST_HEADSET_TIMINGS) console.log({ builtDocumentAndAdmissionMs: documentTimes, extraBuildJobsAfterView: buildJobs });
 });
 
 test('Built Headset checks the saved receipt again after source changes and does not repeat a fresh discovery', { timeout: 25_000 }, async t => {

@@ -109,7 +109,8 @@ test('real headset app through the shipping Dev config and gateway', { skip: !so
     'app-preview-token': 'test-cold-app', 'app-preview-session': 'isolated-dev', 'app-resume': '1' }).toString();
   let begin=performance.now();
   const elapsed=()=>Math.round(performance.now()-begin);
-  const newAttempt = () => new ManualHeadsetStartup(url.href,()=>{},message=>{console.log('startup diagnostic:',message)});
+  let startupProblem: string | undefined;
+  const newAttempt = () => new ManualHeadsetStartup(url.href, () => {}, message => { startupProblem = message; });
   let startup = newAttempt(), reload: (() => void) | undefined, reloads = 0;
   const gate = await openHeadsetRuntimeGateway({ listenPort:HEADSET_RUNTIME_PORT, identity:{packageId:HEADSET_RUNTIME_ID,fingerprint:Array(32).fill('51').join(':')},upstream:new URL(dev.resolvedUrls!.local[0]),dev:true,matchLaunch:(u:URL)=>startup.matches(u),frame:body=>{const code=startup.receive(logical,body); if(body?.stage!=='lease' || code!==204)reports.push({stage:body?.stage,code,t:elapsed()});return code;},
     reload: () => { reloads++; reload?.(); }, compressAssets: (process.env.XRB_TEST_HEADSET_COMPRESSION ?? (bundle ? '1' : '0')) === '1',
@@ -148,8 +149,11 @@ test('real headset app through the shipping Dev config and gateway', { skip: !so
       await send('Page.navigate',{url:startup.address.href});
       for(let i=0;i<100 && !reports.some(r=>r.stage==='frame' && r.code===204);i++)await sleep(200);
       const page = await evaluate(`({entry:new URLSearchParams(location.search).get('app-headset-entry'),xr:new URLSearchParams(location.search).get('app-xr'),trace:window.__xrTrace??[],ready:document.readyState})`);
-      console.log(JSON.stringify({reports:reports.slice(0,14), page, code, scripts, uniqueScripts:uniqueScripts.size, transfers, marks,exceptions:exceptions.slice(0,8)},null,2));
-      for (const stage of ['boot', 'loaded', 'xr-requested', 'session', 'frame']) assert.ok(reports.some(r=>r.stage===stage && r.code===204), `the real Dev app reported ${stage}`);
+      const debug = () => JSON.stringify({ startupProblem, reports: reports.slice(0, 14), page, code, scripts, uniqueScripts: uniqueScripts.size, transfers, marks, exceptions: exceptions.slice(0, 8) }, null, 2);
+      if (process.env.XRB_TEST_HEADSET_TIMINGS) console.log(debug());
+      for (const stage of ['boot', 'loaded', 'xr-requested', 'session', 'frame']) {
+        if (!reports.some(r => r.stage === stage && r.code === 204)) assert.fail(`the real Dev app did not report ${stage}\n${debug()}`);
+      }
       assert.equal(page.entry, 'runtime'); assert.equal(page.xr, 'enter');
       assert.deepEqual(page.trace.map(({kind,mode}: {kind:string;mode:string}) => [kind,mode]), [['isSessionSupported','immersive-ar'], ['requestSession','immersive-ar']]);
       assert.ok(code['gateway:Script:200'] > 10 && marks.viteClient && marks['hmr-101'], 'the actual Vite module graph and HMR crossed the gateway');
@@ -181,7 +185,6 @@ test('real headset app through the shipping Dev config and gateway', { skip: !so
             if (!seen) await sleep(100);
           }
           assert.ok(seen, `${marker} reached the running app without another Play`);
-          console.log(`live edit received: ${marker}`);
           if (marker === '__fastSdkEdit') assert.ok(reloads > before, 'a changed SDK bundle used the gated Dev reload');
         }
       }

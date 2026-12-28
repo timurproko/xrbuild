@@ -1,4 +1,4 @@
-import { BusyMark, Button, Flex, Icon, Tooltip } from '/design-system/components/index.ts';
+import { BusyMark, Button, ButtonLink, Flex, Icon, Tooltip } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
@@ -6,6 +6,7 @@ export default definePage({
   usedIn: 'Every page',
   variants: [
     { label: 'Default', node: <Button>Default</Button> },
+    { label: 'Navigation link', node: <ButtonLink href="#design-page-title">Back to title</ButtonLink> },
     { label: 'Primary', node: <Button variant="primary">Primary</Button> },
     { label: 'Danger', node: <Button variant="danger">Danger</Button> },
     { label: 'Ghost', node: <Button variant="ghost">Ghost</Button> },
@@ -16,8 +17,8 @@ export default definePage({
     { label: 'Tool', plain: true, node: <Button variant="tool"><Icon name="camera" /><span>Take</span></Button> },
   ],
   usage: {
-    import: "import { Button, BusyMark } from '/design-system/components/index.ts';",
-    code: '<Button variant="primary" onClick={save}>Save</Button>',
+    import: "import { Button, ButtonLink, BusyMark } from '/design-system/components/index.ts';",
+    code: '<Button variant="primary" onClick={save}>Save</Button>\n<ButtonLink href="/settings/">Open settings</ButtonLink>',
     live: <Tooltip text="Shown on hover and focus"><Button variant="primary">Save</Button></Tooltip>,
   },
 });

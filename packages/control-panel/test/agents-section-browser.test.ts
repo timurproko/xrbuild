@@ -280,7 +280,7 @@ test('A remembered App AI view survives a slow read, preserves an early click, a
   });
 });
 
-test('App AI merges rapid edits and rebases conflicts without losing the last switch click', options, async t => {
+test('App AI locks pending edits and rebases conflicts without losing the admitted switch click', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate,evaluate,send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');`+STUB});
@@ -293,14 +293,15 @@ test('App AI merges rapid edits and rebases conflicts without losing the last sw
     await evaluate(`void (window.__holdNextAiPut=new Promise(r=>window.__releaseAi=r))`);
     await flip(true);
     await wait(`${calls}.length===1`);
-    await flip(false);
-    await flip(true);
-    await evaluate(`(() => {const e=document.querySelector('[name=ai-max-tokens]');e.focus();e.value='3072';e.blur()})()`);
-    assert.equal(await evaluate(`${calls}.length`),1,'while the first response waits, other clicks stay local');
+    await wait(`${toggle}?.disabled && document.querySelector('[name=ai-max-tokens]')?.disabled`);
+    await evaluate(`${toggle}.click()`);
+    assert.equal(await evaluate(`${calls}.length`),1,'the held write owns the lock');
     await evaluate(`window.__externalAiEdit={callsPerMinute:27};document.querySelector('.app-section-tabs [data-tab]:not([data-tab=ai])').click();window.__releaseAi()`);
-    await wait(`${calls}.length===3`);
+    await wait(`${calls}.length===2`);
     await evaluate(`document.querySelector('#app-tab-ai').click()`);
-    await wait(`${toggle}?.checked===true && document.querySelector('[name=ai-calls-per-minute]')?.value==='27'`);
+    await wait(`${toggle}?.checked===true && !${toggle}.disabled && document.querySelector('[name=ai-calls-per-minute]')?.value==='27'`);
+    await evaluate(`(() => {const e=document.querySelector('[name=ai-max-tokens]');e.focus();e.value='3072';e.blur()})()`);
+    await wait(`${calls}.length===3 && !${toggle}.disabled`);
     assert.deepEqual(await evaluate(`${calls}.map(({body})=>[body.revision,body.settings.enabled,body.settings.maxTokens,body.settings.callsPerMinute])`),[[1,true,2048,10],[2,true,2048,27],[3,true,3072,27]]);
     assert.equal(await evaluate(`!!${alert}`),false);
 
@@ -1224,13 +1225,14 @@ test('The AI header shows delayed Saving for a write, not its quiet read, and a 
     const retry = `[...document.querySelectorAll('[data-agents-section] button')].find(button=>button.textContent==='Retry')`;
     const position = () => evaluate(`(() => {const a=${slot}.getBoundingClientRect();return [a.left,a.width];})()`);
     await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!${slot} && !!${retry}`);
-    const initial = await position();
     assert.equal(await evaluate(`!!${spinner}`), false);
     await evaluate(`window.__pluginRefusal=null;window.__holdState=new Promise(r=>window.__releaseState=r);${retry}.click()`);
     await wait(`!!${spinner}`);
     await evaluate('window.__releaseState()');
     await wait(`!!document.querySelector('[data-tab=keys]')&&!${spinner}`);
-    await evaluate(`document.querySelector('[data-tab=keys]').click(); window.__holdAction='key/update';
+    await evaluate(`document.querySelector('[data-tab=keys]').click()`);
+    const initial = await position();
+    await evaluate(`window.__holdAction='key/update';
       window.__actionRelease=new Promise(r=>window.__finishWrite=r);document.querySelector('[data-agents-key] [role=switch]').click()`);
     await wait(`!!${spinner}`);
     assert.deepEqual(await position(), initial);
@@ -1533,7 +1535,7 @@ test('A provider without keys has a shared warning and Add key, with only trash 
     const added = `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Example AI')`;
     assert.deepEqual(await evaluate(`(() => { const node = ${added}, probe = document.createElement('span'); probe.style.color = 'var(--ds-interactive)'; node.append(probe);
       const shape = [node.disabled, node.getAttribute('aria-selected'), getComputedStyle(node).color === getComputedStyle(probe).color,
-        getComputedStyle(node,'::after').borderLeftColor === getComputedStyle(probe).color, getComputedStyle(node).opacity, getComputedStyle(node).cursor]; probe.remove(); return shape; })()`), [true, 'true', true, true, '1', 'default']);
+        getComputedStyle(node,'::after').content !== 'none', Number(getComputedStyle(node).opacity) < 1, getComputedStyle(node).cursor]; probe.remove(); return shape; })()`), [true, 'true', false, true, true, 'default']);
     await evaluate(`${added}.dispatchEvent(new MouseEvent('click',{bubbles:true})); document.body.click()`);
     assert.equal(await evaluate(`window.__calls.filter(c => c.action === 'provider/add').length`), 1, 'an already-added provider cannot be added twice');
     const shape = await evaluate(`(() => {
