@@ -147,7 +147,7 @@ function rememberInventory(inventory, workspace) {
 }
 
 /** The workspace's shared data folder name for packaged apps, as the panel last answered. */
-let appDataFolder = '';
+let appDataFolder = 'Apps';
 
 export async function loadManagedPlugins(afterDiscovery = false) {
   const read = ++inventoryRevision;
@@ -159,7 +159,9 @@ export async function loadManagedPlugins(afterDiscovery = false) {
     void api('GET', '/api/app-data-folder').then(saved => {
       if (saved.folder === appDataFolder) return;
       appDataFolder = saved.folder;
-      if (state.page === 'settings') renderGlobalSettings();
+      // The field is filled in place: a Settings re-render here would drop open tooltips and focus other tests and people rely on.
+      const field = document.querySelector('#panel-app-data [name="appDataFolder"]');
+      if (field && document.activeElement !== field) field.value = appDataFolder;
     }, () => {});
     const previous = state.managedPlugins.find(p => p.id === state.managedId);
     // A real reload of values may follow a sign-in or a saved destination; readiness updates alone don't reset the form.
