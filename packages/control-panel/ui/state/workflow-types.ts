@@ -124,6 +124,7 @@ export interface WorkflowActions {
   /** Installs Headset setup's platform-tools step for a Headset Run, after its license. */
   installHeadsetTools(): void;
   installHeadsetRuntime(): void;
+  removeHeadsetRuntime(): void;
   publish(operation: 'publish' | 'update'): void;
   activate(): void;
   unpublish(publisher: string): void;

@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useRuntime, useFrame } from '@app/runtime/react';
 import { useThree } from '@react-three/fiber';
-import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial, GlassCard } from '@app/runtime/ui/react';
+import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial } from '@app/runtime/ui/react';
 import { COLORS, accentThemeFor, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
 import { ArrowRight } from 'lucide';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -10,15 +10,12 @@ import { uiKitTheme } from './theme.ts';
 
 /** The middle row (round button, trackball, dial) shares one title line under its centres. */
 const MIDDLE_TITLE = 0.05;
-const CARD_BUTTON_X = 0.105;
 
 /** Scene content only: importing this module never starts an app or changes the page. */
 export interface UiKitSceneProps {
   theme?: UiKitThemeSelection; accentColor?: string;
   /** The controls fly in from outside the view, one after another, and settle in their places when the scene mounts. */
   reveal?: boolean;
-  /** Show the Glass card demo button and its card (on by default). */
-  glassCard?: boolean;
   /** Show the themed showcase board and backdrop without affecting lighting (on by default). */
   scenery?: boolean;
   /** Override the axis selector's title without changing its layout. */
@@ -27,15 +24,15 @@ export interface UiKitSceneProps {
   stepper?: UiKitStepper;
 }
 export interface UiKitStepper { title: string; labels: readonly string[]; labelSide?: 'top' | 'bottom' | 'none'; initialStep?: number; onStep?: (step: number) => void }
-export function UiKitScene({ theme, accentColor, stepper, reveal, glassCard = true, scenery = true, segmentedTitle }: UiKitSceneProps = {}) {
+export function UiKitScene({ theme, accentColor, stepper, reveal, scenery = true, segmentedTitle }: UiKitSceneProps = {}) {
   // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
-  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} glassCard={glassCard} scenery={scenery} segmentedTitle={segmentedTitle} /></UiKitThemeProvider>;
+  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} scenery={scenery} segmentedTitle={segmentedTitle} /></UiKitThemeProvider>;
 }
 /** Reveal timing: each control's flight, the delay between controls, and how far outside its place it starts. */
 const REVEAL_S = 0.7, REVEAL_STAGGER_S = 0.05, REVEAL_FROM_M = 0.55;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
-function UiKitContent({ stepper, reveal, glassCard, scenery, segmentedTitle }: Pick<UiKitSceneProps, 'stepper' | 'reveal' | 'segmentedTitle'> & { glassCard: boolean; scenery: boolean }) {
+function UiKitContent({ stepper, reveal, scenery, segmentedTitle }: Pick<UiKitSceneProps, 'stepper' | 'reveal' | 'segmentedTitle'> & { scenery: boolean }) {
   const app = useRuntime();
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
@@ -63,9 +60,7 @@ function UiKitContent({ stepper, reveal, glassCard, scenery, segmentedTitle }: P
       if (out.lengthSq() < 1e-6) out.set(0, -1, 0);
       const from = out.normalize().multiplyScalar(REVEAL_FROM_M);
       control.position.copy(from);
-      // Keep later controls on the same stagger even if the demo's slot is empty.
-      const slot = !glassCard && at.x > CARD_BUTTON_X ? i + 1 : i;
-      return { control, from, delay: slot * REVEAL_STAGGER_S };
+      return { control, from, delay: i * REVEAL_STAGGER_S };
     });
     elapsed.current = 0;
     return () => { for (const flight of flights.current ?? []) flight.control.position.set(0, 0, 0); flights.current = null; };
@@ -118,17 +113,6 @@ function UiKitContent({ stepper, reveal, glassCard, scenery, segmentedTitle }: P
     <Button ref={remember('dialogButton')} title="Dialog" shape="pill" text="Open" position={[-0.075, 0.125, 0]} enabled={enabled}
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />
     <Dialog ref={dialog} title="Dialog Title" text="A sheet 7 cm in front of the board." />
-    {glassCard ? <GlassCardDemo buttonRef={remember('cardButton')} enabled={enabled} /> : null}
-  </>;
-}
-
-function GlassCardDemo({ buttonRef, enabled }: { buttonRef: (control: Control | null) => void; enabled: boolean }) {
-  const [cardOpen, setCardOpen] = useState(false);
-  return <>
-    <Button ref={buttonRef} title="Glass card" shape="pill" text="Show" titleOffset={MIDDLE_TITLE} position={[CARD_BUTTON_X, 0.018, 0]} enabled={enabled}
-      onClick={() => setCardOpen(true)} />
-    <GlassCard title="Glass card" text="A block for an app's own content on the Board's surface: a bold title, a body that wraps to the card, and the kit's buttons along its bottom."
-      actions={['Close', 'Got it']} position={[0, 0.01, 0.08]} visible={cardOpen} interactive={cardOpen} onAction={() => setCardOpen(false)} />
   </>;
 }
 

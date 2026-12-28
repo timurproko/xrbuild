@@ -207,6 +207,12 @@ workflowActions = {
       await markHeadsetToolsInstalling(false, success, ticket);
     }
   }),
+  removeHeadsetRuntime: action(async () => {
+    const status = headsetStatus(), runtime = status?.runtime, connection = headsetConnection();
+    if (!status?.quest || !runtime || (!runtime.installed && !runtime.reason)) return;
+    if (!(await ask({ title: 'Remove XR Build Dev?', message: 'Removes XR Build Dev from the connected Quest. Its Runs stop until it is installed again.', ok: 'Remove', danger: true }))) return;
+    await api('POST', '/api/headset/runtime/remove', { connection });
+  }),
   installHeadsetRuntime: action(async () => {
     const status = headsetStatus(), runtime = status?.runtime, connection = headsetConnection();
     if (!status?.quest || !runtime || runtime.installed || runtime.reason) return;

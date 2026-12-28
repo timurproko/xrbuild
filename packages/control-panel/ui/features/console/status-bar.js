@@ -38,10 +38,10 @@ export const EXPORTING_LABEL = 'Exporting';
  * order is the priority when several run at once (Update first, as before).
  */
 export const PROGRESS_LABELS = Object.freeze({ update: UPDATING_LABEL, 'host-rebuild': REBUILDING_LABEL, package: 'Building',
-  'source-export': EXPORTING_LABEL, publication: 'Publishing', 'packager-setup': 'Setting up', 'tool-setup': 'Setting up',
+  'source-export': EXPORTING_LABEL, publication: 'Publishing', 'packager-setup': 'Setting up', 'tool-setup': 'Setting up', 'headset-runtime': 'Installing',
   'desktop-setup': 'Setting up', 'mesh-setup': 'Setting up' });
 /** The job kinds that set up tools rather than build or export. */
-export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'desktop-setup', 'mesh-setup']);
+export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'headset-runtime', 'desktop-setup', 'mesh-setup']);
 /**
  * The kinds of the jobs that block and label the bar. A background rebuild is the panel's own work: it gives way to every
  * action, so it blocks nothing and shows no Rebuilding.
