@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
-import { setupEmbeddedServices, embeddedServiceRuntime, serviceStateRoot, installedFingerprint, SERVICE_RECEIPT, SERVICE_LOCK } from '../src/service-artifacts.ts';
+import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness, serviceStateRoot, installedFingerprint, SERVICE_RECEIPT, SERVICE_LOCK } from '../src/service-artifacts.ts';
+import { pluginDiscoverySnapshot } from '../src/plugin-discovery.ts';
 import { discoverPublishers } from '../src/publishers.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { resolvePluginModule } from '../src/component-resolver.ts';
@@ -234,4 +235,145 @@ test('a lock left by an interrupted rebuild is recovered by Rebuild; a live or u
   assert.ok(f.lines.some(line => line.includes(lock) && /delete .* then choose Retry/.test(line)), 'the output names the file and what to do');
   assert.equal(await fs.readFile(lock, 'utf8'), 'foreign');
   await fs.unlink(lock);
+});
+
+// Intent (captain, XR2-763 part d-plugins-available): XR Build's own plugins stay listed from the last good built copy while
+// components are out of date, rebuilding, failed or cancelled; Build, Publish and Run still wait for a fresh build.
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+const GOOD = 'installed-public-dependency';
+const failingRun: JobContext = { line() {}, async run() { throw new Error('fixture failure'); } };
+async function listed(f: Fixture) {
+  const publishers = await discoverPublishers(f.user, f.core);
+  return { labels: publishers.found.map(item => item.publisher.label), problems: publishers.problems, loadedFrom: publishers.found.map(item => item.loaded?.runtimeRoot) };
+}
+const changeSource = (f: Fixture, n: number) => f.write('core/embedded/plugins/library/changed.mjs', `export const changed = ${n};`);
+
+test('changed sources keep the last good copy listed and loaded while Build, Publish and Run still need a rebuild', { timeout: 60000 }, async t => {
+  const f = await fixture(t), first = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  await changeSource(f, 1);
+  const readiness = await embeddedServiceReadiness(f.core, f.user);
+  assert.deepEqual([readiness.needsBuild, readiness.usable], [true, first.runtime]);
+  await assert.rejects(embeddedServiceRuntime(f.core, f.user), /choose Rebuild/);
+  assert.equal((await embeddedServiceRuntime(f.core, f.user, undefined, { stale: 'allow' })).root, first.runtime);
+  assert.deepEqual(await listed(f), { labels: [GOOD], problems: [], loadedFrom: [first.runtime] });
+  const snapshot = await pluginDiscoverySnapshot(f.core, f.user);
+  assert.equal(snapshot.problem, null);
+  assert.equal((await pluginDiscoverySnapshot(f.core, f.user)).revision, snapshot.revision, 'the revision holds until a new copy is complete');
+});
+
+test('a rebuild that is running, failed or cancelled leaves the last good copy listed, and a failure keeps naming it', { timeout: 120000 }, async t => {
+  const f = await fixture(t), first = await setupEmbeddedServices(f.core, f.user, f.ctx), state = serviceStateRoot(f.core, f.user), lock = path.join(state, SERVICE_LOCK);
+  const expected = { labels: [GOOD], problems: [], loadedFrom: [first.runtime] };
+  await changeSource(f, 1);
+  const { spawn } = await import('node:child_process');
+  const live = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)']); onTeardown(t, () => live.kill());
+  await fs.writeFile(lock, JSON.stringify({ pid: live.pid, started: new Date().toISOString() }));
+  const running = await embeddedServiceReadiness(f.core, f.user);
+  assert.deepEqual([running.needsBuild, running.usable], [true, first.runtime]);
+  assert.deepEqual(await listed(f), expected);
+  await fs.unlink(lock);
+  const cancel = new AbortController();
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, { signal: cancel.signal, line() {}, async run() { cancel.abort(); throw new Error('cancelled'); } }));
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable, first.runtime);
+  assert.deepEqual(await listed(f), expected);
+  for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
+  const failed = JSON.parse(await fs.readFile(path.join(state, SERVICE_RECEIPT), 'utf8'));
+  assert.equal(failed.status, 'failed');
+  assert.equal(path.join(f.user, failed.lastGood.runtime), first.runtime, 'a second failure still names the generation that works');
+  assert.deepEqual(await listed(f), expected);
+  delete failed.lastGood; await fs.writeFile(path.join(state, SERVICE_RECEIPT), JSON.stringify(failed));
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable, first.runtime, 'a failed receipt without the pointer finds the newest complete copy on disk');
+  await assert.rejects(embeddedServiceRuntime(f.core, f.user), /failed/, 'the strict reader behind Build and Publish still refuses');
+});
+
+test('a copy whose files changed, or no copy at all, is never used; a new complete copy replaces the old one', { timeout: 120000 }, async t => {
+  const f = await fixture(t), state = serviceStateRoot(f.core, f.user);
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable ?? null, null);
+  const first = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
+  await fs.writeFile(path.join(first.runtime, 'plugins/publisher/dist/publisher.mjs'), 'changed after the build');
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable, null, 'integrity is still checked against what the build recorded');
+  assert.equal((await listed(f)).labels.length, 0);
+  await assert.rejects(embeddedServiceRuntime(f.core, f.user, undefined, { stale: 'allow' }), /choose Rebuild/);
+  const second = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  assert.notEqual(second.runtime, first.runtime);
+  assert.deepEqual(await listed(f), { labels: [GOOD], problems: [], loadedFrom: [second.runtime] });
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).root, second.runtime);
+  await fs.rm(state, { recursive: true });
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable ?? null, null, 'a missing state directory has no copy');
+});
+
+test('a panel keeps listing its plugins through every out-of-date state and swaps to the new copy in one step', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await f.write('core/embedded/plugins/publisher/package.json', { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } });
+  const first = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  await server.panel.loadInitialServices();
+  const state = () => ({ labels: server.panel.publishers.found.map(item => item.publisher.label), absent: server.panel.pluginServicesAbsent(), problem: server.panel.pluginServiceStatus().problem });
+  try {
+    assert.deepEqual(state(), { labels: [GOOD], absent: false, problem: null });
+    server.panel.discoveryMaxAgeMs = 0;
+    await changeSource(f, 1);
+    await server.panel.synchronizePluginServices(true);
+    assert.deepEqual(state(), { labels: [GOOD], absent: false, problem: null }, 'out of date alone is no problem');
+    await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+    const manage = await fetch(server.url + 'api/plugins/manage').then(response => response.json()) as { plugins: Array<{ key: string; problem: string | null; availability?: unknown }>; services: { problem: string | null; recovery: string | null } };
+    const plugin = manage.plugins.find(item => item.key === 'bundled:publisher')!;
+    assert.deepEqual([plugin.problem, plugin.availability, manage.services.problem, manage.services.recovery], [null, { state: 'ready' }, null, null], 'the Plugins page reads a ready plugin while out of date');
+    assert.equal((await fetch(server.url + 'api/plugins').then(response => response.json()) as { servicesAbsent: boolean }).servicesAbsent, false);
+    assert.equal((await fetch(server.url + 'api/plugins/runtime').then(response => response.json()) as { available: boolean }).available, false, 'the rebuild hint still reads components as out of date');
+    await assert.rejects((server.panel as any).withPluginServices(async () => 'ran'), (error: any) => error.status === 409 && error.details?.needsRebuild === true && /choose Rebuild/.test(error.message), 'Publish and the other plugin actions still refuse outdated components');
+    assert.equal(await (server.panel as any).preparationNeeded({ action: 'browser' }), true, 'Run still waits for a rebuild');
+    assert.equal(await (server.panel as any).preparationNeeded({ action: 'package' }), true, 'Build and Publish still wait for a rebuild');
+    const second = await setupEmbeddedServices(f.core, f.user, f.ctx);
+    const samples: Array<{ labels: string[]; absent: boolean; problem: string | null; reloading: boolean }> = [];
+    let done = false;
+    const swap = server.panel.synchronizePluginServices(true).finally(() => { done = true; });
+    while (!done) {
+      const publication = await server.panel.publicationOf(null, true);
+      samples.push({ labels: publication.publishers.map(item => item.label ?? ''), absent: server.panel.pluginServicesAbsent(), problem: server.panel.pluginServiceStatus().problem, reloading: (server.panel as any).reloadingServices });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    await swap;
+    assert.ok(samples.some(sample => sample.reloading), 'a read was answered while the swap was running');
+    for (const sample of samples) assert.deepEqual({ labels: sample.labels, absent: sample.absent, problem: sample.problem }, { labels: [GOOD], absent: false, problem: null });
+    assert.deepEqual(server.panel.publishers.found.map(item => item.loaded?.runtimeRoot), [second.runtime]);
+    assert.notEqual(first.runtime, second.runtime);
+  } finally { await server.close(); }
+});
+
+test('a panel that starts after a failed rebuild uses the old copy; with none it still reports the rebuild it needs', { timeout: 120000 }, async t => {
+  const f = await fixture(t), first = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
+  const old = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  try {
+    assert.equal((await old.panel.prepareInitialServices()).problem, null);
+    await old.panel.loadInitialServices();
+    assert.deepEqual(old.panel.publishers.found.map(item => item.loaded?.runtimeRoot), [first.runtime]);
+    assert.equal(old.panel.pluginServiceStatus().problem, null);
+  } finally { await old.close(); }
+  const nothing = await fixture(t);
+  await assert.rejects(setupEmbeddedServices(nothing.core, nothing.user, failingRun), /fixture failure/);
+  const none = createServer({ repo: nothing.core, workspace: nothing.user, port: await freePort() });
+  try {
+    await assert.rejects(none.panel.prepareInitialServices(), /choose Rebuild/);
+    await none.panel.loadInitialServices();
+    assert.equal(none.panel.publishers.found.length, 0);
+    const pending = await (none.panel as any).preparations.pending({ action: 'rebuild', native: false });
+    assert.ok(pending.some((item: { entry: { id: string } }) => item.entry.id === 'services'), 'the background keeper sees components to build');
+  } finally { await none.close(); }
+});
+
+test('one plugin whose module fails to load never removes the others while components are out of date', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await f.write('core/embedded/plugins/second/xrb-plugin.json', { title: 'Second', type: 'publisher', version: '1.0.0' });
+  await f.write('core/embedded/plugins/second/package.json', { name: '@fixture/second', type: 'module', version: '1.0.0', scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/second.mjs' } });
+  await f.write('core/embedded/plugins/second/build.mjs', `import fs from 'node:fs/promises';await fs.mkdir('dist');await fs.writeFile('dist/second.mjs','throw new Error("second plugin is broken");');`);
+  await f.write('core/embedded/pnpm-lock.yaml', "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n  plugins/library: {}\n  plugins/second: {}\n  plugins/publisher:\n    dependencies:\n      '@fixture/library':\n        specifier: workspace:*\n        version: link:../library\n");
+  const first = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  await changeSource(f, 1);
+  const found = await discoverPublishers(f.user, f.core);
+  assert.deepEqual(found.found.map(item => [item.publisher.label, item.loaded?.runtimeRoot]), [[GOOD, first.runtime]]);
+  assert.equal(found.problems.length, 1);
+  assert.match(found.problems[0], /second/i);
 });

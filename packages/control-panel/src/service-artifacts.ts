@@ -86,16 +86,57 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
     await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'complete', runtime: relative, output }, core, workspace, () => throwIfJobCancelled(ctx)); committed = true;
     return { runtime, packages: built.packages };
   } catch (error) {
-    if (started && !ctx.signal?.aborted) await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'failed' }, core, workspace, () => throwIfJobCancelled(ctx));
+    // A failed rebuild keeps naming the last complete generation: it is still the copy the panel lists and loads.
+    if (started && !ctx.signal?.aborted) await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'failed', ...await previousGeneration(path.join(root, SERVICE_RECEIPT)) }, core, workspace, () => throwIfJobCancelled(ctx));
     throw error;
   } finally {
     await lock.close(); await fs.unlink(lockFile);
     if (committed) notifyOutputCommitted(core, workspace);
   }
 }
-export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean }
+/**
+ * `root` is the generation the receipt records while it is intact, even when `needsBuild`. `usable` is the verified
+ * generation the panel may list and load from while components are out of date, being rebuilt or failed to rebuild: that
+ * one, else the last complete one still on disk. Build, Publish and Run read `needsBuild`, never `usable`.
+ */
+export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean; usable?: string | null }
 export class ServiceRebuildRequired extends Error {
   readonly code = 'rebuild-required';
+}
+
+
+const GENERATION_PATH = /^build\/embedded\/e-[a-f0-9]{20}\/w-[a-zA-Z0-9]{6}\/workspace$/;
+const OUTPUT_HASH = /^[a-f0-9]{64}$/;
+/** What a failed receipt carries forward: the complete generation of the receipt it replaces, or the one that receipt carried. */
+async function previousGeneration(receipt: string): Promise<{ lastGood?: { runtime: string; output: string } }> {
+  const saved = await buildJson(receipt).catch(() => null);
+  const named = saved?.status === 'complete' ? saved : saved?.status === 'failed' ? saved.lastGood : null;
+  return named && GENERATION_PATH.test(String(named.runtime)) && OUTPUT_HASH.test(String(named.output)) ? { lastGood: { runtime: named.runtime, output: named.output } } : {};
+}
+/**
+ * The generation that may be loaded while the current one is not ready, or null. It must be a complete generation of this
+ * source whose files still hash to what its build recorded; anything else is never used. A receipt that names none (one
+ * written before failures kept it) falls back to the newest complete generation on disk.
+ */
+async function lastGoodGeneration(core: string, workspace: string, state: string, named: { runtime?: unknown; output?: unknown } | null | undefined): Promise<string | null> {
+  const expected = canonicalFuturePath(path.join(workspace, 'build', 'embedded', path.basename(state)));
+  const verified = async (relative: string, output: string): Promise<string | null> => {
+    const runtime = await containedPath(canonicalFuturePath(workspace), relative).catch(() => null);
+    if (!runtime || !withinRoot(expected, runtime)) return null;
+    return await installedFingerprint(runtime).then(value => value === output, () => false) ? runtime : null;
+  };
+  if (named && GENERATION_PATH.test(String(named.runtime)) && OUTPUT_HASH.test(String(named.output))) return verified(String(named.runtime), String(named.output));
+  const candidates: Array<{ relative: string; output: string; at: number }> = [];
+  for (const name of await fs.readdir(expected).catch(() => [] as string[])) {
+    if (!/^w-[a-zA-Z0-9]{6}$/.test(name)) continue;
+    const marker = path.join(expected, name, '.xrb-service-runtime.json');
+    const [value, stat] = await Promise.all([buildJson(marker).catch(() => null), fs.lstat(marker).catch(() => null)]);
+    if (value?.version !== 1 || value.status !== 'complete' || value.runtime !== 'workspace' || !OUTPUT_HASH.test(String(value.output)) || !stat?.isFile()
+      || value.core !== canonicalFuturePath(core) || value.source !== canonicalFuturePath(path.join(core, 'embedded'))) continue;
+    candidates.push({ relative: `build/embedded/${path.basename(state)}/${name}/workspace`, output: value.output, at: stat.mtimeMs });
+  }
+  for (const candidate of candidates.sort((a, b) => b.at - a.at)) { const runtime = await verified(candidate.relative, candidate.output); if (runtime) return runtime; }
+  return null;
 }
 
 /** Only owned, structurally valid stale/failed state is eligible for automatic rebuilding. */
@@ -107,19 +148,22 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   if (!await fs.lstat(state).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) return { root: null, installed: false, needsBuild: false };
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
-  if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK))) return { root: null, installed: true, needsBuild: true };
+  const outdated = async (saved: any): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true,
+    usable: await lastGoodGeneration(core, workspace, state, saved?.core === canonicalFuturePath(core) ? saved?.status === 'complete' ? saved : saved?.lastGood : null).catch(() => null) });
+  if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK)))
+    return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null));
   const receipt = await containedPath(state, SERVICE_RECEIPT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!receipt) return { root: null, installed: false, needsBuild: false };
   const saved = await buildJson(receipt);
   if (saved?.version !== 1 || saved.core !== canonicalFuturePath(core) || saved.source !== canonicalFuturePath(path.join(core, 'embedded'))
     || typeof saved.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputs)) throw new Error('Application component state is invalid or belongs to another source; preserve it for recovery before retrying Rebuild');
-  if (saved.status === 'failed' || saved.status === 'building') return { root: null, installed: true, needsBuild: true };
+  if (saved.status === 'failed' || saved.status === 'building') return outdated(saved);
   if (saved.status !== 'complete' || typeof saved.runtime !== 'string' || !/^build\/embedded\/e-[a-f0-9]{20}\/w-[a-zA-Z0-9]{6}\/workspace$/.test(saved.runtime)
     || typeof saved.output !== 'string' || !/^[a-f0-9]{64}$/.test(saved.output)) throw new Error('Application component state is incomplete or belongs to another source; inspect preserved state before retrying Rebuild');
   const expected = canonicalFuturePath(path.join(workspace, 'build', 'embedded', path.basename(state)));
   // A recorded runtime that was deleted afterwards is a stale record, not unsafe state: Rebuild replaces it.
   const runtime = await containedPath(canonicalFuturePath(workspace), saved.runtime).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-  if (!runtime) return { root: null, installed: true, needsBuild: true };
+  if (!runtime) return outdated(saved);
   const unsafe = () => new Error('Installed application component output changed or is unsafe; inspect preserved files before retrying Rebuild');
   if (!withinRoot(expected, runtime)) throw unsafe();
   const [output, inputs] = await Promise.allSettled([
@@ -129,11 +173,19 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   if (output.status === 'rejected') throw output.reason;
   if (output.value !== saved.output) throw unsafe();
   if (inputs.status === 'rejected') throw inputs.reason;
-  return { root: runtime, installed: true, needsBuild: saved.inputs !== inputs.value };
+  return { root: runtime, installed: true, needsBuild: saved.inputs !== inputs.value, usable: runtime };
 }
-export async function embeddedServiceRuntime(core: string, workspace: string, reading = embeddedServiceReadiness(core, workspace)): Promise<{ root: string | null; installed: boolean }> {
+/**
+ * The generation to use, and whether components are installed. By default components that need a build throw
+ * ServiceRebuildRequired. `stale: 'allow'` is for listing and loading what a panel already offers: it returns the verified
+ * last good generation, and throws only when there is none. Never use it where outdated code would be run or built.
+ */
+export async function embeddedServiceRuntime(core: string, workspace: string, reading = embeddedServiceReadiness(core, workspace), options: { stale?: 'allow' } = {}): Promise<{ root: string | null; installed: boolean; outdated?: true }> {
   const state = await reading;
-  if (state.needsBuild) throw new ServiceRebuildRequired('Application components changed or their rebuild failed or is unfinished; choose Rebuild to prepare them');
+  if (state.needsBuild) {
+    if (options.stale === 'allow' && state.usable) return { root: state.usable, installed: state.installed, outdated: true };
+    throw new ServiceRebuildRequired('Application components changed or their rebuild failed or is unfinished; choose Rebuild to prepare them');
+  }
   return { root: state.root, installed: state.installed };
 }
 export async function rebuildServiceInputs(core: string, workspace: string, ctx: JobContext): Promise<boolean> {
@@ -145,7 +197,7 @@ export async function rebuildServiceInputs(core: string, workspace: string, ctx:
 }
 export async function serviceModuleFile(plugin: ResolvedPlugin, sourceFile: string, workspace: string, core?: string) {
   if (plugin.origin !== 'bundled' || !core) return { file: sourceFile, runtimeRoot: null };
-  const runtime = await embeddedServiceRuntime(core, workspace);
+  const runtime = await embeddedServiceRuntime(core, workspace, undefined, { stale: 'allow' });
   if (!runtime.root) return { file: sourceFile, runtimeRoot: null };
   // Loaded modules stay in use for this process's life: its lease lapses when the process ends.
   const generation = path.dirname(runtime.root);

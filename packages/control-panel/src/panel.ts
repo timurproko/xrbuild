@@ -134,6 +134,8 @@ import { recordReleaseRetention } from './release-retention.ts';
 /** Providers compiled into app-host: never shipped as plugin folders. */
 /** How long Run and Preview wait for a plugin services update already in flight before refusing. */
 export const PLUGIN_CHANGE_WAIT_MS = 60_000;
+/** What Build and Publish tell a person while components are out of date; the words a failed discovery used. */
+const OUTDATED_COMPONENTS = 'Application components changed or their rebuild failed or is unfinished; choose Rebuild to prepare them';
 const PENDING_DISCOVERY_MAX_AGE_MS = 1000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
@@ -470,6 +472,11 @@ export class Panel {
   private servicesRevision: string | null = null;
   private servicesPending = false;
   private servicesProblem: string | null = null;
+  /**
+   * Set while application components are out of date and the plugins keep running from the last good copy. It gates Build,
+   * Publish and launches exactly as a problem did, but is no problem: nothing is hidden, emptied or marked.
+   */
+  private servicesOutdated: string | null = null;
   /** Set when executed plugin module code changed: only a panel restart clears servicesPending. */
   private servicesNeedRestart = false;
   private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void; serviceChange: Promise<void> | null } | null = null;
@@ -563,6 +570,13 @@ export class Panel {
     this.headsetStatusRead = null;
     this.retainServices('packager', value.found.map(f => ({ name: f.packager?.name, owner: f.plugin?.meta?.title ?? f.plugin?.key ?? f.dir, loaded: f.loaded, service: f.packager, entry: f })));
   }
+  /**
+   * While a new generation replaces the loaded one in place, the lists, names, platforms, settings and status read the
+   * previous generation's descriptions until every new service has loaded, then switch in one step. Actions never read this.
+   */
+  private swapView: { packagers: PackagerDiscovery; publishers: PublisherDiscovery } | null = null;
+  private get shownPackagers(): PackagerDiscovery { return this.swapView?.packagers ?? this.packagerState; }
+  private get shownPublishers(): PublisherDiscovery { return this.swapView?.publishers ?? this.publisherState; }
   /** publisher plugins found in the workspace (loadPublishers) */
   get publishers(): PublisherDiscovery { return this.publisherState; }
   set publishers(value: PublisherDiscovery) { this.publisherState = value; this.retainServices('publisher', value.found.map(f => ({ name: f.publisher?.name, owner: f.plugin?.meta?.title ?? f.plugin?.key ?? f.dir, loaded: f.loaded, service: f.publisher, entry: f }))); }
@@ -1057,7 +1071,7 @@ export class Panel {
     if (this.servicesWaiting()) return new HttpError(503, PLUGINS_WAITING_MESSAGE, { code: 'plugin-discovery-pending' });
     return this.servicesPending && this.servicesNeedRestart
       ? new HttpError(409, launchBlocker({ servicesPending: true, servicesNeedRestart: true })!.message, { reason: 'restart-required', restart: true })
-      : new HttpError(409, this.servicesProblem ?? fallback, { needsRebuild: true });
+      : new HttpError(409, this.servicesProblem ?? this.servicesOutdated ?? fallback, { needsRebuild: true });
   }
 
   /** The same background-work admission for manual quit/restart and automatic idle restart. */
@@ -1224,10 +1238,15 @@ export class Panel {
   }
 
   /** Changed plugin files that the panel loads by itself once running work ends: a deferred reload, not a problem. */
-  private servicesWaiting(): boolean { return this.servicesPending && !this.servicesProblem; }
+  /** Whether a discovered snapshot, loaded or not, leaves the components out of date; Build and Publish wait for a rebuild then. */
+  private noteOutdated(snapshot: DiscoverySnapshot): void {
+    this.servicesOutdated = snapshot.outdated ? OUTDATED_COMPONENTS : null;
+    if (snapshot.outdated) this.servicesPending = true;
+  }
+  private servicesWaiting(): boolean { return this.servicesPending && !this.servicesProblem && !this.servicesOutdated; }
 
   /** True while the packager and publisher lists are empty for a reload, or for a problem only a rebuild or restart clears. */
-  pluginServicesAbsent(): boolean { return this.reloadingServices || this.servicesProblem !== null; }
+  pluginServicesAbsent(): boolean { return this.reloadingServices && !this.swapView || this.servicesProblem !== null; }
   private reloadingServices = false;
 
   pluginServicesAvailability(): PluginServicesAvailability {
@@ -1359,9 +1378,14 @@ export class Panel {
         this.servicesCheckedMs = Date.now();
         if (this.servicesRevision === null && !snapshot.problem) {
           // Embedders/tests may have supplied service objects directly; establish their initial boundary.
-          this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); return;
+          this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); this.noteOutdated(snapshot); return;
         }
-        if (snapshot.revision === this.servicesRevision && !snapshot.problem) return;
+        if (snapshot.revision === this.servicesRevision && !snapshot.problem) {
+          // Sources back to what the loaded copy was built from end the wait by themselves.
+          if (this.servicesOutdated && !snapshot.outdated) { this.servicesOutdated = null; this.servicesPending = false; }
+          else this.noteOutdated(snapshot);
+          return;
+        }
         this.servicesPending = true;
         this.servicesProblem = snapshot.problem ?? null;
         const restartRequired = this.codeChanged(snapshot);
@@ -1417,7 +1441,7 @@ export class Panel {
    * with the new generation's services. Unknown when the current generation cannot be read (discovery reports why).
    */
   private async retiringServices(): Promise<LoadedService[]> {
-    const current = await embeddedServiceRuntime(this.repo, this.workspace).then(runtime => runtime.root, () => undefined);
+    const current = await embeddedServiceRuntime(this.repo, this.workspace, undefined, { stale: 'allow' }).then(runtime => runtime.root, () => undefined);
     if (current === undefined) return [];
     return [...this.retainedServices.values()].filter(entry => entry.runtimeRoot && entry.runtimeRoot !== current);
   }
@@ -1437,7 +1461,10 @@ export class Panel {
 
   private async loadPluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> {
     this.reloadingServices = true;
-    try { await this.replacePluginServices(expected, prepared); } finally { this.reloadingServices = false; }
+    // Offered from the start so no read sees services absent while the swap is still being worked out; a refresh that turns
+    // out not to be a swap withdraws it before the lists are emptied.
+    this.swapView = !expected && !prepared && (this.packagerState.found.length || this.publisherState.found.length) ? { packagers: this.packagerState, publishers: this.publisherState } : null;
+    try { await this.replacePluginServices(expected, prepared); } finally { this.reloadingServices = false; this.swapView = null; }
   }
 
   private async replacePluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> {
@@ -1449,7 +1476,9 @@ export class Panel {
       if (undeclared.length) throw this.swapFallback(`${undeclared.join(', ')} ${undeclared.length === 1 ? 'does' : 'do'} not declare xrBuild.reload "in-place"`);
     }
     const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
-    // Never retain the previous source as fallback after a committed selection change.
+    // Only a swap to a new generation of the same plugins keeps showing their descriptions; after a selection change the
+    // previous source is never retained as a fallback.
+    if (!swap) this.swapView = null;
     this.packagers = { found: [], problems: ['Plugin services are refreshing'] };
     this.publishers = { found: [], problems: ['Plugin services are refreshing'] };
     this.publicationStatuses.clear(); this.freshness = null; clearProviderCache();
@@ -1492,7 +1521,7 @@ export class Panel {
       }
     }
     this.packagers = packagers; this.publishers = publishers;
-    this.servicesRevision = after.revision; this.servicesPending = false; this.servicesNeedRestart = false; this.servicesProblem = null;
+    this.servicesRevision = after.revision; this.servicesPending = !!after.outdated; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null; this.servicesNeedRestart = false; this.servicesProblem = null;
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
     await this.extensions.refresh(prepared?.catalog);
     this.servicesCheckedMs = Date.now();
@@ -2574,7 +2603,7 @@ export class Panel {
       }));
       const packager = packages.find(pkg => pkg?.xrBuild?.packager !== undefined);
       const isPackager = !!packager;
-      const ownPublishers = this.publishers.found.filter(item => item.plugin?.key === plugin.key);
+      const ownPublishers = this.shownPublishers.found.filter(item => item.plugin?.key === plugin.key);
       const publisher = ownPublishers[0]?.publisher;
       // Identity for presentation can also be declared as package data; never import a disabled publisher for its icon.
       const publisherNames = [...new Set([...ownPublishers.map(item => item.publisher.name), ...packages.flatMap(pkg => {
@@ -2582,7 +2611,7 @@ export class Panel {
         return Array.isArray(config?.publishers) ? config.publishers.map((item: { name?: string }) => item?.name)
           : typeof config?.publisher === 'string' ? [config.publisherName] : [];
       })].filter((name): name is string => typeof name === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test(name)))];
-      const loadedPackager = this.packagers.found.find(item => item.plugin?.key === plugin.key);
+      const loadedPackager = this.shownPackagers.found.find(item => item.plugin?.key === plugin.key);
       const packagerLabel = loadedPackager?.packager.label;
       const declaredPackager = packager?.xrBuild?.packagerName;
       const packagerName = loadedPackager?.packager.name ?? (typeof declaredPackager === 'string' ? declaredPackager
@@ -2712,7 +2741,7 @@ export class Panel {
     if (snapshot.problem || this.codeChanged(snapshot)) {
       this.servicesPending = true; this.servicesNeedRestart = !snapshot.problem; this.servicesProblem = snapshot.problem ?? 'Plugin module code or dependencies changed; restart the panel'; return;
     }
-    this.servicesRevision = snapshot.revision; this.servicesPending = false; this.servicesNeedRestart = false; this.servicesProblem = null;
+    this.servicesRevision = snapshot.revision; this.servicesPending = !!snapshot.outdated; this.servicesOutdated = snapshot.outdated ? OUTDATED_COMPONENTS : null; this.servicesNeedRestart = false; this.servicesProblem = null;
     this.rememberPluginCode(snapshot); this.servicesCheckedMs = Date.now();
   }
 
@@ -2750,7 +2779,7 @@ export class Panel {
   }
 
   async publicationOf(m: Manifest | null, cachedOnly = false): Promise<{ available: boolean; publishers: Array<{ name: string; label?: string; origin: string; routePrefix?: string; releases: boolean; configured: boolean; configurationProblem?: string; settingsModule?: string }>; status: PublisherStatus | null; releases: PublicationReleases | null; reason: string | null }> {
-    const list = this.publishers.found.map(({ publisher, plugin }) => {
+    const list = this.shownPublishers.found.map(({ publisher, plugin }) => {
       const unconfigured = publisherUnconfigured(publisher);
       // An unconfigured destination's origin is a placeholder: never present it as a destination.
       return { name: publisher.name, label: publisher.label, origin: unconfigured ? '' : publisher.origin, routePrefix: publisher.routePrefix, releases: !!publisher.releases && !unconfigured,
@@ -3271,7 +3300,7 @@ ${target.identity.slug}`;
     return { m, selection, plugins, config, packaging, controllers };
   }
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
-  runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
+  runRegistry(): RunRegistry { return runRegistryOf(this.shownPackagers.found); }
   async packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
     // During refresh the service catalogs are deliberately empty: refuse admission before inspecting project or publication
     // state, just as the other service consumers do. A host Rebuild running or queued is waited for in the queue instead.
@@ -4582,7 +4611,7 @@ ${target.identity.slug}`;
   private launchState(p: Project): LaunchState {
     return {
       restartPending: this.restartPending, changingPlugins: this.changingPlugins || this.preparingRebuild, maintainingCache: this.maintainingCache,
-      servicesPending: this.servicesPending, servicesProblem: this.servicesProblem, servicesNeedRestart: this.servicesNeedRestart,
+      servicesPending: this.servicesPending, servicesProblem: this.servicesProblem ?? this.servicesOutdated, servicesNeedRestart: this.servicesNeedRestart,
       preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview, settingsSaving: this.settingsWrites.has(p.id),
     };
   }
@@ -5536,21 +5565,21 @@ ${target.identity.slug}`;
           agentsEnabled: activePlugins.some(plugin => plugin.key === 'bundled:agents' && !!plugin.meta.exports?.['panel-extension']),
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
-          packagers: platformsFor(this.packagers, 'host'), headsetPlatforms: platformsFor(this.packagers, 'webxr'), standaloneTargets,
-          packagerLabels: Object.fromEntries(this.packagers.found.filter(({ packager }) => packager.label)
+          packagers: platformsFor(this.shownPackagers, 'host'), headsetPlatforms: platformsFor(this.shownPackagers, 'webxr'), standaloneTargets,
+          packagerLabels: Object.fromEntries(this.shownPackagers.found.filter(({ packager }) => packager.label)
             .map(({ packager }) => [packager.name, packager.label])),
           // Declared platform capabilities only (booleans); a platform that declares none has its target's.
-          platformCapabilities: Object.fromEntries(this.packagers.found.flatMap(({ packager, run }) => {
+          platformCapabilities: Object.fromEntries(this.shownPackagers.found.flatMap(({ packager, run }) => {
             const capabilities = declaredCapabilities(packager, run ?? null);
             return capabilities ? [[packager.name, capabilities]] : [];
           })),
           // Checked Run declarations only: never the packager's own object, so nothing unchecked reaches the panel.
-          platformRuns: Object.fromEntries(this.packagers.found.flatMap(({ packager, run }) => run ? [[packager.name, run]] : [])),
+          platformRuns: Object.fromEntries(this.shownPackagers.found.flatMap(({ packager, run }) => run ? [[packager.name, run]] : [])),
           // Each declared platform's owner identity and the builds its values apply to, from the server's own registry: the
           // panel builds the same registry from these and the declarations above, never choosing an owner itself.
           platformRunOwners: Object.fromEntries(this.runRegistry().entries.filter((entry) => !entry.runPlatform.startsWith('core:'))
             .map((entry) => [entry.ownerKey, { runPlatform: entry.runPlatform, builds: entry.builds ?? null }])),
-          packagerProblems: this.packagers.problems, pluginProblems: catalog.problems });
+          packagerProblems: this.shownPackagers.problems, pluginProblems: catalog.problems });
         return true;
       }
       case 'GET plugins/cache':

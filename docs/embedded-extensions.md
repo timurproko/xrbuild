@@ -711,10 +711,13 @@ tools do not run ordinary user-package preparation as a side effect.
 
 `build/services/s-<core-key>/services.json` binds canonical core/source, current input content and installed-tree membership/
 stamps, with an exclusive PID/time lock. Dependencies and supported internal links must remain inside that snapshot.
-Missing/building/failed/stale/foreign/linked state never silently falls back after local activation exists. Old reserved or
+Foreign, linked or modified state never silently falls back after local activation exists. Stale, building, failed or
+cancelled state is not a fault: the panel keeps listing and loading the last complete generation (the failed record names
+it; a record that does not is read from the generations on disk, each checked against its recorded output) until a new one
+completes and replaces it in one step. Build, Publish and Run still refuse it and wait for a rebuild. Old reserved or
 published service generations are retained; operation locking reserves a generation before service publication can race
 working-cache cleanup. The panel remains available for explicit setup/recovery if service state is invalid. Existing
-consumers retain prior snapshots; new service/tool requests do not execute the previous source while refresh is pending.
+consumers retain prior snapshots; a request never executes a source other than the loaded generation.
 Input digests and installed-output membership/stamps have different integrity semantics; neither is a sandbox or license audit.
 
 ### Normal development and builds

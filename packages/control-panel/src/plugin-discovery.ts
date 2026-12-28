@@ -23,7 +23,7 @@ async function installedDependencies(dir: string, pkg: any): Promise<string> {
   return state.join('|');
 }
 
-export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null; problemCode?: 'rebuild-required'; catalog?: PluginCatalog }
+export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null; problemCode?: 'rebuild-required'; /** Listed from the last good copy while components await a rebuild: no problem, but Build and Publish wait. */ outdated?: true; catalog?: PluginCatalog }
 export async function pluginDiscoverySnapshot(core: string, workspace: string, stage: (name: string) => void = () => {}, readiness?: Promise<ServiceReadiness>): Promise<DiscoverySnapshot> {
   stage('catalog');
   const catalog = await resolvePluginCatalog(workspace, core, true), hash = createHash('sha256'), code = new Map<string, string>();
@@ -45,9 +45,10 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
       && (plugin.origin === 'bundled' && plugin.meta.panelTools?.length || Object.values(plugin.meta.references ?? {}).some(reference => reference.plugin.startsWith('bundled:')))) needsRuntime = true;
   }
   stage('runtime lookup');
-  let runtime: string | null = null, problem: string | null = null, problemCode: DiscoverySnapshot['problemCode'];
+  let runtime: string | null = null, problem: string | null = null, outdated: true | undefined, problemCode: DiscoverySnapshot['problemCode'];
   if (needsRuntime) {
-    try { runtime = (await embeddedServiceRuntime(core, workspace, readiness)).root; hash.update(runtime ?? 'packaged'); }
+    // Out of date alone is no problem: the last complete generation keeps the plugins listed until its replacement is ready.
+    try { const used = await embeddedServiceRuntime(core, workspace, readiness, { stale: 'allow' }); runtime = used.root; outdated = used.outdated; hash.update(runtime ?? 'packaged'); }
     catch (error) {
       problem = (error as Error).message;
       if (error instanceof ServiceRebuildRequired) problemCode = error.code;
@@ -91,5 +92,5 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     const stamp = await fs.lstat(file).then(stat => `${stat.ino}:${stat.size}:${stat.mtimeMs}`, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return 'absent'; throw error; });
     hash.update(`config\0${plugin.key}\0${stamp}\0`);
   }
-  return { revision: hash.digest('hex'), code, roots, problem, problemCode, catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
+  return { revision: hash.digest('hex'), code, roots, problem, problemCode, outdated, catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
 }

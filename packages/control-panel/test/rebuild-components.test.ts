@@ -109,7 +109,8 @@ test('explicit Rebuild installs missing service dependencies and refreshes idle 
   assert.equal((await f.request('/api/calibration', 'GET')).body.capture.reason, 'fixture before');
   await f.write('embedded/plugins/demo/calibration.mjs', `export function createCalibrationTools(){return {status:()=>({available:true,reason:'fixture after'}),handle:()=>false,close(){}};}`);
   await f.coreRepo.publish(); git(f.core, 'pull', '--ff-only');
-  assert.equal((await f.request('/api/calibration', 'GET')).body.recovery, 'rebuild');
+  // XR2-763 part d-plugins-available: outdated components keep Calibration running from the last good generation until the rebuild replaces it.
+  assert.equal((await f.request('/api/calibration', 'GET')).body.capture.reason, 'fixture before');
   const rebuild = await f.request('/api/host/rebuild');
   assert.equal((await f.server.panel.jobs.wait(f.server.panel.jobs.get(rebuild.body.id)!)).state, 'done');
   assert.equal((await f.request('/api/calibration', 'GET')).body.capture.reason, 'fixture after');
