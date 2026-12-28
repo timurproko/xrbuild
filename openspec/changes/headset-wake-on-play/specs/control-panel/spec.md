@@ -26,7 +26,7 @@ Before opening the app, Play over the cable SHALL read the headset's power over 
 
 ### Requirement: The proximity sensor is handed back
 
-Play SHALL hand the proximity sensor back to the headset once the app's page has loaded, at Stop, and after a failed start. When the headset cannot be reached then, the hand-back SHALL be sent at the next connect to the same headset or at the next panel start, never to a different headset and never clearing a hold another live panel owns. One owner per verified headset SHALL hold the sensor through a cross-process lock, and its record SHALL hold no serial or address, be published whole before any put-on and be read and removed only under that lock.
+Play SHALL hand the proximity sensor back to the headset once the app's page has loaded, at Stop, and after a failed start. When the headset cannot be reached then, the hand-back SHALL be sent at the next connect to the same headset or at the next panel start, never to a different headset and never clearing a hold another live panel owns.
 
 #### Scenario: Hand-back unreachable
 
@@ -37,3 +37,12 @@ Play SHALL hand the proximity sensor back to the headset once the app's page has
 
 - **WHEN** the browser accepts the launch and no page loads within 60 s
 - **THEN** the sensor is handed back, no retry or fallback takes it again, and the run is otherwise untouched
+
+### Requirement: One owner holds the sensor per headset
+
+One owner per verified headset SHALL hold the sensor through a cross-process lock. Its record SHALL hold no serial or address, be published whole before any put-on and be read and removed only under that lock.
+
+#### Scenario: Two panels share a headset
+
+- **WHEN** two panels recover the same abandoned hold
+- **THEN** exactly one becomes the owner and the other leaves the sensor alone
