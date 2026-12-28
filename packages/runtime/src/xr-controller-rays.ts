@@ -1,8 +1,8 @@
 // The visible part of a tracked controller in a headset session: a thin beam along its target ray and a small
-// cursor where the ray meets a control. Drawn shapes only (no models, no textures, nothing fetched); controller models,
-// when a headset build asks for them, are drawn by xr-controller-models.ts.
+// cursor where the ray meets a control. Controller models are drawn separately by xr-controller-models.ts.
 import * as THREE from 'three';
 import type { Interactor } from './interaction/core/interactor.ts';
+import { clearOverlayDepth } from './stereo.ts';
 
 /** Sizes in metres. */
 export const CONTROLLER_RAY_LOOK = { beamRadius: 0.0012, length: 0.6, cursorRadius: 0.005, color: '#ffffff', hitColor: '#7cc4ff' } as const;
@@ -21,7 +21,7 @@ interface Drawn {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
-const Z = new THREE.Vector3(0, 0, 1);
+const eye = new THREE.Vector3();
 
 export class ControllerRays extends THREE.Group {
   private readonly drawn = new Map<number, Drawn>();
@@ -59,9 +59,7 @@ export class ControllerRays extends THREE.Group {
       d.beam.material.color.set(hit ? CONTROLLER_RAY_LOOK.hitColor : CONTROLLER_RAY_LOOK.color);
       d.cursor.visible = !!hit;
       if (hit) {
-        // Facing back along the ray, a hair in front of the surface.
         d.cursor.position.copy(hit).addScaledVector(c.ray.direction, -0.001 * unitsPerMetre);
-        d.cursor.quaternion.setFromUnitVectors(Z, c.ray.direction.clone().negate());
         d.cursor.scale.setScalar(CONTROLLER_RAY_LOOK.cursorRadius * unitsPerMetre);
       }
     }
@@ -85,6 +83,13 @@ export class ControllerRays extends THREE.Group {
       const look = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
       d = { beam: new THREE.Mesh(this.beamGeometry, look(CONTROLLER_RAY_LOOK.color, 0.55)), cursor: new THREE.Mesh(this.cursorGeometry, look(CONTROLLER_RAY_LOOK.hitColor, 0.95)) };
       for (const m of [d.beam, d.cursor]) { m.raycast = () => {}; m.renderOrder = 1001; m.visible = false; m.name = `controller-${id}`; }
+      d.cursor.material.depthTest = false;
+      d.cursor.renderOrder = 1002;
+      d.cursor.onBeforeRender = (renderer, _scene, camera) => {
+        d!.cursor.lookAt(camera.getWorldPosition(eye));
+        d!.cursor.updateMatrixWorld(true);
+        clearOverlayDepth(renderer);
+      };
       this.add(d.beam, d.cursor);
       this.drawn.set(id, d);
     }
