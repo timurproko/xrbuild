@@ -20,6 +20,7 @@ import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
 import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
 import { exportSource } from '../src/source-export.ts';
 import { DeliveryGateError, verifyDelivery } from '../src/delivery-gates.ts';
+import { appContent } from '../src/package-content.ts';
 import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { runProcess } from '../src/jobs.ts';
@@ -82,6 +83,15 @@ async function buildToolNames(folder: string) {
   return found;
 }
 
+/** Check actual production bytes before packaging, using the same profile Station uses during verify. */
+async function verifyRuntimeBundle(dist: string, log: (line: string) => void) {
+  const { root, files } = await appContent(dist);
+  await verifyDelivery(root, Object.fromEntries(files.map(({ relative, hash }) => [relative, hash])), log, 'package');
+  const scripts = files.filter(({ relative }) => relative.endsWith('.js'));
+  const chunks = await Promise.all(scripts.map(({ relative }) => fs.readFile(path.join(root, relative), 'utf8')));
+  assert.ok(chunks.some(js => js.includes('run-ended-detail') && js.includes('appHeadsetEnded')), 'the shipped headset fallback must be present in the production bundle');
+}
+
 async function minimalSource(root: string) {
   const source = path.join(root, 'source');
   await fs.mkdir(path.join(source, 'src'), { recursive: true }); await fs.mkdir(path.join(source, 'runtime'));
@@ -140,6 +150,8 @@ test('public template and embedded apps pass desktop and source targets', { time
     pnpm(['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], template, log);
     pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], template, log);
     pnpm(['run', 'build'], template, log);
+    await t.test('fresh template bundles a neutral runtime', async () => report('template-runtime-bundle',
+      log => verifyRuntimeBundle(path.join(template, 'dist'), log)));
     // Test the generated dev import as a module, not just production bundling.
     const probeDev = async (scene: string, legacy = false) => {
     const viteServer = fork(fileURLToPath(new URL('./fixtures/vite-dev-probe.mjs', import.meta.url)), [template], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
@@ -217,6 +229,9 @@ test('public template and embedded apps pass desktop and source targets', { time
     await snapshot.run(ctx, 'projects/archive/hello-cube', 'build');
     await snapshot.run(ctx, 'projects/archive/hello-cube', 'test');
     await snapshot.run(ctx, 'projects/core/launcher', 'build');
+    await snapshot.run(ctx, 'projects/core/ui-kit', 'build');
+    await t.test('UI Kit bundles a neutral runtime', async () => report('ui-kit-runtime-bundle',
+      log => verifyRuntimeBundle(path.join(snapshot.snapshot, 'projects/core/ui-kit/dist'), log)));
     await snapshot.markWorking('complete');
     owner = snapshot.snapshot; embedded = path.join(owner, 'projects/archive/hello-cube');
     launcher = path.join(owner, 'projects/core/launcher');
