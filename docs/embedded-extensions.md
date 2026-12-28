@@ -714,7 +714,7 @@ stamps, with an exclusive PID/time lock. Dependencies and supported internal lin
 Foreign, linked or modified state never silently falls back after local activation exists. Stale, building, failed or
 cancelled state is not a fault: the panel keeps listing and loading the last complete generation (the failed record names
 it, from a receipt of this source, and the generation is checked against its recorded output; with no such record none is
-trusted) until a new one completes and replaces it in one step. Build, Publish and Run still refuse it and wait for a rebuild. Old reserved or
+trusted) until a new one completes and replaces it in one step. While it is listed, bundled plugins' metadata and declarations are read from that copy, with the code loaded from it; preferences and native source identity stay live, and a bundled plugin the copy lacks waits for the next copy. Build, Publish and Run still refuse it and wait for a rebuild. Old reserved or
 published service generations are retained; operation locking reserves a generation before service publication can race
 working-cache cleanup. The panel remains available for explicit setup/recovery if service state is invalid. Existing
 consumers retain prior snapshots; a request never executes a source other than the loaded generation.

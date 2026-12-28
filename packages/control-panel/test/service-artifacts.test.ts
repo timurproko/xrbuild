@@ -7,7 +7,7 @@ import { REPO } from '../src/env.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
 import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness, serviceStateRoot, installedFingerprint, SERVICE_RECEIPT, SERVICE_LOCK } from '../src/service-artifacts.ts';
 import { pluginDiscoverySnapshot } from '../src/plugin-discovery.ts';
-import { discoverPublishers } from '../src/publishers.ts';
+import { discoverPublishers, discoverPublishersWithCatalog } from '../src/publishers.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { resolvePluginModule } from '../src/component-resolver.ts';
 import { buildInventory } from '../src/embedded-inputs.ts';
@@ -243,7 +243,8 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 const GOOD = 'installed-public-dependency';
 const failingRun: JobContext = { line() {}, async run() { throw new Error('fixture failure'); } };
 async function listed(f: Fixture) {
-  const publishers = await discoverPublishers(f.user, f.core);
+  // As the panel lists them: from the catalog its discovery snapshot offers, which is the built copy's while out of date.
+  const publishers = await discoverPublishersWithCatalog(f.user, f.core, (await pluginDiscoverySnapshot(f.core, f.user)).catalog);
   return { labels: publishers.found.map(item => item.publisher.label), problems: publishers.problems, loadedFrom: publishers.found.map(item => item.loaded?.runtimeRoot) };
 }
 const changeSource = (f: Fixture, n: number) => f.write('core/embedded/plugins/library/changed.mjs', `export const changed = ${n};`);
@@ -263,6 +264,12 @@ test('changed sources keep the last good copy listed and loaded while Build, Pub
   assert.equal(snapshot.outdated, true);
   assert.equal(before.outdated, undefined);
   assert.equal(snapshot.revision, before.revision, 'an edit of the sources moves no listing revision: the list is judged by the copy until a new one is complete');
+  // Declarations and metadata edited in the sources stay out of the listing until the copy that has them is complete.
+  const declared = JSON.parse(await fs.readFile(path.join(f.embedded, 'plugins/publisher/package.json'), 'utf8'));
+  await f.write('core/embedded/plugins/publisher/package.json', { ...declared, xrBuild: { ...declared.xrBuild, publisher: './dist/renamed.mjs' } });
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { title: 'Renamed in sources', type: 'publisher', version: '2.0.0' });
+  assert.equal((await pluginDiscoverySnapshot(f.core, f.user)).revision, snapshot.revision, 'edited declarations move no listing revision');
+  assert.deepEqual(await listed(f), { labels: [GOOD], problems: [], loadedFrom: [first.runtime] }, 'the renamed module is not looked for until its copy exists');
   // A plugin added to the sources after the copy was built is not in the copy: it must not fail the others.
   await f.write('core/embedded/plugins/added/xrb-plugin.json', { title: 'Added', type: 'publisher', version: '1.0.0' });
   const withAdded = await pluginDiscoverySnapshot(f.core, f.user);
@@ -344,15 +351,29 @@ test('a panel keeps listing its plugins through every out-of-date state and swap
     assert.equal(await (server.panel as any).preparationNeeded({ action: 'package' }), true, 'Build and Publish still wait for a rebuild');
     const second = await setupEmbeddedServices(f.core, f.user, f.ctx);
     const samples: Array<{ labels: string[]; absent: boolean; problem: string | null; reloading: boolean }> = [];
+    const http: Array<{ absent: boolean; problem: string | null }> = [], generations = new Set<string>();
     let done = false;
     const swap = server.panel.synchronizePluginServices(true).finally(() => { done = true; });
+    // Cheap in-process reads and HTTP reads run side by side so both are answered while the swap is under way.
+    const readsOverHttp = (async () => {
+      while (!done) {
+        const page = await fetch(server.url + 'api/plugins').then(response => response.json()) as { servicesAbsent: boolean };
+        const manageNow = await fetch(server.url + 'api/plugins/manage').then(response => response.json()) as { plugins: Array<{ key: string; problem: string | null }> };
+        const found = manageNow.plugins.find(item => item.key === 'bundled:publisher');
+        http.push({ absent: page.servicesAbsent, problem: found ? found.problem : 'missing' });
+      }
+    })();
     while (!done) {
       const publication = await server.panel.publicationOf(null, true);
+      generations.add(String((server.panel as any).shownPublishers.found[0]?.loaded?.runtimeRoot));
       samples.push({ labels: publication.publishers.map(item => item.label ?? ''), absent: server.panel.pluginServicesAbsent(), problem: server.panel.pluginServiceStatus().problem, reloading: (server.panel as any).reloadingServices });
       await new Promise(resolve => setImmediate(resolve));
     }
+    await readsOverHttp;
     await swap;
     assert.ok(samples.some(sample => sample.reloading), 'a read was answered while the swap was running');
+    for (const sample of http) assert.deepEqual(sample, { absent: false, problem: null }, 'the Plugins and Settings reads never saw the plugin absent during the swap');
+    assert.deepEqual([...generations].sort(), [first.runtime, second.runtime].sort(), 'reads were sampled on the old generation and then the new one, with no empty moment between');
     for (const sample of samples) assert.deepEqual({ labels: sample.labels, absent: sample.absent, problem: sample.problem }, { labels: [GOOD], absent: false, problem: null });
     assert.deepEqual(server.panel.publishers.found.map(item => item.loaded?.runtimeRoot), [second.runtime]);
     assert.notEqual(first.runtime, second.runtime);

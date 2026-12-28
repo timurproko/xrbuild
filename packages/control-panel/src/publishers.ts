@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { effectiveSettings, type SettingValue } from './plugin-manager.ts';
-import { containedModule, containedPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
+import { containedModule, containedPath, pluginDeclarationDir, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { loadedFrom, type LoadedFrom } from './plugin-reload.ts';
@@ -279,7 +279,7 @@ export async function discoverPublishersWithCatalog(workspace: string, core: str
   const conflicts = new Set<string>();
   for (const { plugin, dir } of candidates) {
     let config: { publisher?: unknown; publishers?: unknown; reload?: unknown };
-    try { config = (JSON.parse(await fs.readFile(await containedPath(dir, 'package.json'), 'utf8')) as { xrBuild?: { publisher?: unknown; publishers?: unknown } }).xrBuild ?? {}; }
+    try { config = (JSON.parse(await fs.readFile(await containedPath(pluginDeclarationDir(plugin, dir), 'package.json'), 'utf8')) as { xrBuild?: { publisher?: unknown; publishers?: unknown } }).xrBuild ?? {}; }
     catch { continue; }
     if (config.publisher === undefined && config.publishers === undefined) continue;
     const where = `${plugin.origin}:${path.relative(plugin.workspaceRoot, dir)}`;

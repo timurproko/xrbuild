@@ -69,7 +69,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
   try {
     if (await preparedWithOneFingerprint(path.join(root, SERVICE_RECEIPT), current)) ctx.line(`Application components were ${UPGRADE_NOTE}`);
     throwIfJobCancelled(ctx);
-    // The setup lock already excludes readers. Keep the last published runtime intact until its replacement commits.
+    // The setup lock excludes readers that run or build code; the panel's listing reads the last published runtime, so keep it intact until its replacement commits.
     started = true;
     // The plan and inputs computed above are used for the whole rebuild. The output is fingerprinted twice (a change while
     // it is walked fails), then the whole input fingerprint, which covers every component input, is rechecked once.
@@ -144,7 +144,7 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
   const outdated = async (saved: any): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true,
-    usable: await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.lastGood : null).catch(() => null) });
+    usable: await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.status === 'failed' || saved.status === 'building' ? saved.lastGood : null : null).catch(() => null) });
   if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK)))
     return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null));
   const receipt = await containedPath(state, SERVICE_RECEIPT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });

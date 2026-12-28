@@ -23,6 +23,8 @@ export interface ResolvedPlugin extends NativeArtifacts {
   readOnly: boolean;
   legacyPreferences: boolean;
   meta: PluginMeta;
+  /** Set by catalogFromGeneration: the folder of the built copy that holds this plugin's declarations while the live sources are ahead of it. */
+  declarationRoot?: string;
 }
 export interface PluginCatalog {
   plugins: ResolvedPlugin[];
@@ -180,8 +182,30 @@ export function pluginPreferenceValues(plugin: ResolvedPlugin, prefs: PluginPref
 
 /** Package declarations belonging to one selected plugin; never scan linked child packages. */
 export async function pluginPackageDirs(plugin: ResolvedPlugin): Promise<string[]> {
-  const children = await fs.readdir(plugin.sourceRoot, { withFileTypes: true });
+  const children = await fs.readdir(plugin.declarationRoot ?? plugin.sourceRoot, { withFileTypes: true });
   return [plugin.sourceRoot, ...children.filter(entry => entry.isDirectory() && !entry.isSymbolicLink() && entry.name !== 'node_modules').map(entry => path.join(plugin.sourceRoot, entry.name))];
+}
+/** The folder whose package.json declares what `dir` (one of pluginPackageDirs) offers: the built copy's while the live sources are ahead of it. */
+export function pluginDeclarationDir(plugin: ResolvedPlugin, dir: string): string {
+  return plugin.declarationRoot ? path.join(plugin.declarationRoot, path.relative(plugin.sourceRoot, dir)) : dir;
+}
+/**
+ * The catalog as the built copy `runtimeRoot` knows it: each bundled plugin's metadata and declarations come from that copy,
+ * together with the code loaded from it, and a bundled plugin the copy lacks is left out until a new copy has it. Native
+ * source identity and the user's preferences stay live, and plugins of the user's workspace are unchanged.
+ */
+export async function catalogFromGeneration(catalog: PluginCatalog, runtimeRoot: string): Promise<PluginCatalog> {
+  const problems = catalog.problems.filter(problem => !problem.startsWith('bundled:')), map = new Map<ResolvedPlugin, ResolvedPlugin | null>();
+  for (const plugin of catalog.plugins) {
+    if (plugin.origin !== 'bundled') { map.set(plugin, plugin); continue; }
+    const declarationRoot = path.join(runtimeRoot, 'plugins', plugin.id);
+    try {
+      if (!await fs.lstat(path.join(declarationRoot, 'xrb-plugin.json')).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; })) { map.set(plugin, null); continue; }
+      map.set(plugin, { ...plugin, meta: await pluginMeta(runtimeRoot, plugin.id), declarationRoot });
+    } catch (error) { map.set(plugin, null); problems.push(`${plugin.key}: ${(error as Error).message}`); }
+  }
+  const mapped = (list: ResolvedPlugin[]) => list.flatMap(plugin => { const next = map.get(plugin); return next ? [next] : []; });
+  return { ...catalog, plugins: mapped(catalog.plugins), selected: mapped(catalog.selected), problems };
 }
 
 /** A scoped lookup still reads every live/archived, accepted/rejected claim to this exact folder name. */

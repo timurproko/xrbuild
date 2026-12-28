@@ -7,7 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { containedModule, containedPath, pluginPackageDirs, resolvePluginCatalog, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
+import { containedModule, containedPath, pluginDeclarationDir, pluginPackageDirs, resolvePluginCatalog, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { loadedFrom, type LoadedFrom } from './plugin-reload.ts';
@@ -347,7 +347,7 @@ export async function discoverPackagersWithCatalog(repo: string, workspace: stri
   for (const { dir, plugin } of candidates) {
     let decl: unknown, xrBuild: unknown;
     try {
-      xrBuild = (JSON.parse(await fs.readFile(await containedPath(dir, 'package.json'), 'utf8')) as { xrBuild?: { packager?: unknown } }).xrBuild;
+      xrBuild = (JSON.parse(await fs.readFile(await containedPath(plugin ? pluginDeclarationDir(plugin, dir) : dir, 'package.json'), 'utf8')) as { xrBuild?: { packager?: unknown } }).xrBuild;
       decl = (xrBuild as { packager?: unknown } | undefined)?.packager;
     } catch {
       continue;  // no package.json

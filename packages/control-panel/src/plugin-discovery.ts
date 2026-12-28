@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { resolvePluginCatalog, pluginEnabled, pluginPackageDirs, containedPath, type PluginCatalog } from './extension-catalog.ts';
+import { catalogFromGeneration, pluginDeclarationDir, resolvePluginCatalog, pluginEnabled, pluginPackageDirs, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { pluginPrefsRevision } from './plugin-manager.ts';
 import { metadataText } from './embedded-inputs.ts';
 import { embeddedServiceRuntime, ServiceRebuildRequired, type ServiceReadiness } from './service-artifacts.ts';
@@ -23,19 +23,18 @@ async function installedDependencies(dir: string, pkg: any): Promise<string> {
   return state.join('|');
 }
 
-export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null; problemCode?: 'rebuild-required'; /** Listed from the last good copy while components await a rebuild: no problem, but Build and Publish wait. */ outdated?: true; catalog?: PluginCatalog }
+export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null; problemCode?: 'rebuild-required'; /** Listed from the last good copy while components await a rebuild: no problem, but Build and Publish wait. */ outdated?: true; /** The copy being listed while components are out of date. */ runtime?: string; catalog?: PluginCatalog }
 export async function pluginDiscoverySnapshot(core: string, workspace: string, stage: (name: string) => void = () => {}, readiness?: Promise<ServiceReadiness>): Promise<DiscoverySnapshot> {
   stage('catalog');
-  const catalog = await resolvePluginCatalog(workspace, core, true), hash = createHash('sha256'), code = new Map<string, string>();
+  let catalog = await resolvePluginCatalog(workspace, core, true);
+  const hash = createHash('sha256'), code = new Map<string, string>();
   stage('declarations');
-  hash.update(await pluginPrefsRevision(workspace)); hash.update(JSON.stringify(catalog.problems));
   let needsRuntime = false;
   for (const plugin of catalog.plugins) {
-    hash.update(JSON.stringify([plugin.key, plugin.sourceRoot, plugin.meta]));
     for (const dir of await pluginPackageDirs(plugin)) {
       const file = await containedPath(plugin.sourceRoot, path.relative(plugin.sourceRoot, path.join(dir, 'package.json')).split(path.sep).join('/')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
       if (!file) continue;
-      const text = await metadataText(file); hash.update(text);
+      const text = await metadataText(file);
       if (plugin.origin === 'bundled' && catalog.selected.some(item => item.key === plugin.key) && pluginEnabled(plugin, catalog.prefs)) {
         let pkg: any; try { pkg = JSON.parse(text); } catch { continue; }
         needsRuntime ||= !!(pkg.xrBuild?.packager || pkg.xrBuild?.publisher || pkg.xrBuild?.publishers);
@@ -55,14 +54,21 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
       hash.update(`unavailable:${problem}`);
     }
   }
+  // Metadata and declarations of the bundled plugins are read from the copy being used, so they never run ahead of its code.
+  if (outdated && runtime) catalog = await catalogFromGeneration(catalog, runtime);
+  hash.update(await pluginPrefsRevision(workspace)); hash.update(JSON.stringify(catalog.problems));
+  for (const plugin of catalog.plugins) {
+    hash.update(JSON.stringify([plugin.key, plugin.sourceRoot, plugin.meta]));
+    for (const dir of await pluginPackageDirs(plugin)) {
+      const file = await containedPath(pluginDeclarationDir(plugin, dir), 'package.json').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      if (file) hash.update(await metadataText(file));
+    }
+  }
   stage('source scan');
-  const roots: string[] = [], notBuilt = new Set<string>();
+  const roots: string[] = [];
   const omit = new Set(['.git', '.xrbuild', '.artifacts', 'node_modules', 'bin', 'build', 'builds', 'third_party', 'logs', 'recordings', 'screenshots']);
   for (const plugin of catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs))) {
     const root = plugin.origin === 'bundled' && runtime ? path.join(runtime, path.relative(plugin.workspaceRoot, plugin.sourceRoot)) : plugin.sourceRoot;
-    // A bundled plugin added to the sources after the copy was built does not exist in it yet: it joins the list with the next
-    // copy, and its absence never fails the walk of the others.
-    if (outdated && plugin.origin === 'bundled' && !await fs.lstat(root).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; })) { notBuilt.add(plugin.key); continue; }
     roots.push(root);
     const visit = async (dir: string) => {
       for (const entry of (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -95,5 +101,5 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     const stamp = await fs.lstat(file).then(stat => `${stat.ino}:${stat.size}:${stat.mtimeMs}`, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return 'absent'; throw error; });
     hash.update(`config\0${plugin.key}\0${stamp}\0`);
   }
-  return { revision: hash.digest('hex'), code, roots, problem, problemCode, outdated, catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs) && !notBuilt.has(plugin.key)) } };
+  return { revision: hash.digest('hex'), code, roots, problem, problemCode, outdated, ...(outdated && runtime ? { runtime } : {}), catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
 }
