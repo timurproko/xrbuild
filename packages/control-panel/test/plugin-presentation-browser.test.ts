@@ -20,12 +20,28 @@ test('Plugins omit empty Settings and render Debug through the manifest emoji pa
   const panel = createServer({ repo, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   try {
-    await withBrowser(async ({ navigate, evaluate }) => {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      const webxr = JSON.parse(await fs.readFile(path.join(repo, 'embedded/plugins/publisher-webxr/xrb-plugin.json'), 'utf8'));
+      // This panel has no activated publisher service. Seed the ready inventory with its real settings declarations.
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+        const request = window.fetch;
+        const { settings, config } = ${JSON.stringify(webxr)};
+        window.fetch = async (input, init) => {
+          const response = await request(input, init);
+          if (!response.ok || new URL(String(input?.url ?? input), location.href).pathname !== '/api/plugins/manage') return response;
+          const inventory = await response.json();
+          const publisher = inventory.plugins.find(plugin => plugin.id === 'bundled:publisher-webxr');
+          Object.assign(publisher, { availability: { state: 'ready' }, settings, config,
+            values: Object.fromEntries(settings.map(setting => [setting.key, setting.default])),
+            destinationStatus: { localhost: { configured: true } } });
+          return Response.json(inventory);
+        };
+      }` });
       // The page menu is drawn before /api/navigation answers, and that answer lists Debug only after the server has
       // loaded the Debug plugin, which on a loaded runner can finish after the plugin list has drawn.
       await navigate(`${panel.url}plugins/`, `!!document.querySelector('[data-plugin="bundled:debug"]') && !!document.querySelector('[data-navigation="debug"]')`);
       await evaluate(`document.querySelector('[data-plugin="bundled:debug"]').click()`);
-      assert.equal(await evaluate(`!!document.querySelector('#plugin-detail .settings-owner-heading')`), false);
+      assert.equal(await evaluate(`!!document.querySelector('#plugin-detail :is(.settings-plugin-card, .settings-owner-heading)')`), false);
       const manifest = JSON.parse(await fs.readFile(path.join(repo, 'embedded/plugins/debug/xrb-plugin.json'), 'utf8'));
       assert.equal(manifest.glyph, '\u303d\ufe0f', 'the chosen zigzag requests emoji presentation');
       const glyph = await evaluate(`document.querySelector('[data-plugin="bundled:debug"] .plugin-symbol-emoji.plugin-symbol-tinted').textContent`);
@@ -42,7 +58,12 @@ test('Plugins omit empty Settings and render Debug through the manifest emoji pa
       assert.deepEqual(await evaluate(`(()=>{const debug=document.querySelector('[data-plugin="bundled:debug"] .plugin-symbol-emoji');return [getComputedStyle(debug).filter,getComputedStyle(debug).fontFamily]})()`),
         await evaluate(`(()=>{const hands=document.querySelector('[data-plugin="bundled:input-hands"] .plugin-symbol-emoji');return [getComputedStyle(hands).filter,getComputedStyle(hands).fontFamily]})()`), 'Debug uses the same tint/font rendering as Hands');
       await evaluate(`document.querySelector('[data-plugin="bundled:publisher-webxr"]').click()`);
-      assert.equal(await evaluate(`!!document.querySelector('#plugin-detail .settings-owner-heading')`), true, 'populated plugin settings remain');
+      assert.equal(await evaluate(`document.querySelector('#plugin-detail .settings-owner-heading h2')?.textContent`), 'Settings');
+      assert.deepEqual(await evaluate(`(() => {
+        const local = document.querySelector('#plugin-detail [data-destination="localhost"]');
+        const toggle = local.querySelector('input[name="localhost"]'), port = local.querySelector('input[name="localPort"]');
+        return [toggle.checked, toggle.disabled, port.checkVisibility(), port.value];
+      })()`), [true, false, true, '8443'], 'populated publisher settings include the interactive Localhost destination and its port');
 
       const order = () => evaluate(`[...document.querySelectorAll('#plugin-nav [data-plugin]')].map(row => [row.querySelector('.meta').textContent, row.querySelector('.name').textContent])`) as Promise<[string, string][]>;
       const byType = await order();
