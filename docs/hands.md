@@ -142,13 +142,15 @@ Stopping, failure or replacement discards overrides and pending run-bound drafts
 next launch starts from the saved app preset again. Late messages cannot target another run.
 
 A tracker that works only on the desktop cannot run in a browser:
-- **Run on Browser**, built or with the Dev server, is refused with the reason. Nothing opens and no browser hands are used instead.
+- **Run on Browser**, built or with the Dev server, opens without hand input, and its log says why once. No browser hands are
+  used instead.
 - **Publish** for an app on Desktop or Browser still goes out, with Hand off in the published page and one line in the log that
   says why. The app's inputs and its Hands preset stay as they are.
 - **Headset** uses the headset's own hands, never a Hands preset or a desktop tracker.
 
-A preset that was deleted, or a tracker that is missing or disabled, is refused in every case: only a tracker that is there
-but has no browser side is left out.
+A preset that was deleted is refused in every case. A tracker that is missing, disabled or not yet chosen is left out of a
+Run the same way, with the reason in its log, and refused by Publish, Build and Export: Publish leaves out only a tracker that
+is there but has no browser side.
 
 The source picker remains fixed to the running acquisition source; stop the app before choosing another provider. Hands does not
 open a second capture session while driving it. Grid, monitor resolution, axes, object and orbit controls remain preview-scene
