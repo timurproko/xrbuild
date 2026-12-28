@@ -633,7 +633,7 @@ Only the owning host's top-frame document matching its frozen published HTTPS UR
 - **THEN** it is refused even if it supplies the admitted app's identity
 
 ### Requirement: Published mesh capabilities retire with their document
-Ephemeral mesh capabilities SHALL be issued only after admission and bound to host instance, document generation, exact route and one consumer epoch. Navigation, redirect, context loss and host shutdown SHALL revoke admission before further mesh dispatch or delivery. Reused admission grants, retired credentials, duplicate requests and foreign epochs SHALL NOT attach another consumer or revive retired geometry. Credentials SHALL NOT enter URLs, logs or published output.
+Ephemeral mesh capabilities SHALL be issued only after admission and bound to host instance, document generation, exact route and one consumer epoch. Navigation, redirect, context loss and host shutdown SHALL revoke admission before further mesh dispatch or delivery. Reused grants, retired credentials, duplicate sequences and foreign epochs SHALL NOT attach another consumer or revive retired geometry. Credentials SHALL NOT enter URLs, logs or published output.
 
 #### Scenario: Redirect leaves the app
 - **WHEN** initial loading or later navigation redirects to a foreign origin or a different app route on the same origin
@@ -646,6 +646,14 @@ Ephemeral mesh capabilities SHALL be issued only after admission and bound to ho
 #### Scenario: Replayed capability or request
 - **WHEN** a captured grant, token or authenticated message is reused by another host, frame, document, consumer epoch or duplicate sequence
 - **THEN** it is refused without replacing the current consumer or extending its lease
+
+#### Scenario: Retry before streaming
+- **WHEN** the same admitted document retries an unanswered connect within its initial-consumer budget and before frame traffic starts
+- **THEN** a fresh request sequence for the bound epoch can finish negotiation without attaching another consumer, renewing the initial deadline or delivering a response from the superseded attempt
+
+#### Scenario: Connect after streaming begins
+- **WHEN** a connect is sent after the admitted document has started valid mesh frame traffic
+- **THEN** it is refused without resetting that consumer's frame sequence or active-consumer deadline
 
 #### Scenario: Same-address reload
 - **WHEN** the selected app reloads its exact address
@@ -910,12 +918,15 @@ An active managed owner's mesh gateway SHALL remain available when its view stop
 - **THEN** the request is rejected and the gateway and credentials remain retired
 
 ### Requirement: The SDK mesh consumer retries an unanswered connection
-
-A standard SDK mesh consumer whose connection attempt gets no reply within its two-second limit, or fails before any reply, SHALL try again with the same consumer epoch until an attempt connects or the consumer closes. The first retry SHALL follow at once and later ones after pauses of at most five seconds. A reply SHALL end the attempts, including a refusal or a negotiation the consumer cannot use.
+A standard SDK mesh consumer whose connection attempt gets no reply within its two-second limit, or fails before any reply, SHALL try again with the same consumer epoch until an attempt connects or the consumer closes. The first retry SHALL follow at once and later ones after pauses of at most five seconds. A gateway reply SHALL end the attempts, including a refusal or a negotiation the consumer cannot use. A local page-bridge deadline is not a gateway reply.
 
 #### Scenario: First connection reply arrives late
 - **WHEN** a managed gateway handles a consumer's first connection but its reply reaches the consumer after the two-second limit
 - **THEN** the consumer connects again with the same epoch, the gateway accepts it and the consumer's hand frames reach the gateway
+
+#### Scenario: Published bridge reply arrives late
+- **WHEN** the packaged gateway handles an admitted page's first mesh connect but the bridge does not deliver the reply within two seconds
+- **THEN** the page retries with the same epoch, exchanges hand frames for validated geometry and draws the mesh without reloading or interrupting skeleton input
 
 #### Scenario: Gateway refuses or cannot negotiate
 - **WHEN** the gateway answers a connection with a refusal or a negotiation the consumer cannot use
