@@ -42,7 +42,7 @@ final class EmbeddedServer {
             InputStream in = c.getInputStream(); OutputStream out = c.getOutputStream();
             String request = line(in); if (request == null) return;
             String[] parts = request.split(" ", -1);
-            if (parts.length != 3 || !(parts[0].equals("GET") || parts[0].equals("HEAD")) || !parts[2].matches("HTTP/1\\.[01]")) { reply(out, 405, "Method Not Allowed", "text/plain", new byte[0], false, null); return; }
+            if (parts.length != 3 || !parts[2].matches("HTTP/1\\.[01]")) { reply(out, 405, "Method Not Allowed", "text/plain", new byte[0], false, null); return; }
             String host = null, range = null; int total = 0;
             for (;;) {
                 String header = line(in); if (header == null) return;
@@ -54,6 +54,7 @@ final class EmbeddedServer {
                 if (name.equals("range")) { if (range != null) return; range = value; }
             }
             if (!("localhost:" + PORT).equalsIgnoreCase(host)) { reply(out, 403, "Forbidden", "text/plain", new byte[0], false, null); return; }
+            if (!(parts[0].equals("GET") || parts[0].equals("HEAD"))) { reply(out, 405, "Method Not Allowed", "text/plain", new byte[0], false, null); return; }
             String raw = parts[1].split("\\?", 2)[0];
             if (!raw.startsWith("/") || raw.startsWith("//") || raw.contains("\\")) { reply(out, 400, "Bad Request", "text/plain", new byte[0], false, null); return; }
             String path;
