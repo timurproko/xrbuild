@@ -171,10 +171,11 @@ async function resolveOperation(sources: RunOperationSources, intent: RunIntent,
     if (!reference) throw unavailable('Selected Hands preset', 'it was deleted; choose another one in Runtime > Hands', 'hands');
     const context = native ? 'native' : 'webxr', found = handAvailability({ exists: !!reference.provider, provider: reference.provider }, (await sources.hands()).providers, context);
     if (found.available) { hands = { ...reference, ...handSource(found.provider as HandProvider) }; return; }
-    // Only a web page that is published may leave Hand out, and only because its tracker never runs in a browser.
-    if (operation !== 'publish' || !found.mismatch) throw new HttpError(409, found.reason, { reason: 'hand-unavailable' });
+    // Run hides Hands wherever its tracker cannot run, so a run leaves it out for any such reason and says why in its log.
+    // A published page may leave it out only because its tracker never runs in a browser; Build and Export refuse.
+    if (!managed && (operation !== 'publish' || !found.mismatch)) throw new HttpError(409, found.reason, { reason: 'hand-unavailable' });
     selection.inputs = selection.inputs.filter(input => input !== 'hand');
-    notices.push(`Hand is off in the published page: ${found.reason}.`);
+    notices.push(managed ? `Hands: ${found.reason}; running without hand input.` : `Hand is off in the published page: ${found.reason}.`);
   });
   let debug: ResolvedRunDebug | undefined;
   if (platform === 'desktop' && native) await check('debug', () => { debug = debugSelection(intent); });

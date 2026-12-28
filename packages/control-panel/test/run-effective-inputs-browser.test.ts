@@ -4,9 +4,10 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-// A saved Hands the platform cannot use here (no hand provider) stays checked and reads "Hands (not available)"; it can be
-// unchecked, never newly checked, and a preset holds only what was chosen. The app's own Input is never rewritten.
-test('Desktop Input keeps an unavailable Hands checked as not available, removable but never added', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+// Asked for: "make hands hidden if they not avaliable on some platform". A saved Hands the platform cannot use here (no
+// hand provider) is not listed; editing the shown inputs keeps it saved, and a preset holds only what was chosen. The app's
+// own Input is never rewritten.
+test('Desktop Input hides an unavailable Hands and keeps it saved through edits and presets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] }) as any;
   assert.deepEqual((await f.get()).manifest.inputs, ['mouse', 'keyboard', 'hand'], 'the fixture saves Hands with no hand provider');
@@ -18,10 +19,10 @@ test('Desktop Input keeps an unavailable Hands checked as not available, removab
       return {value:JSON.parse(${input}.value),items};})()`);
     await navigate(f.server.url, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
-    await until(`!!${input} && ${drop}.dataset.options==='mouse|keyboard|hand' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
+    await until(`!!${input} && ${drop}.dataset.options==='mouse|keyboard' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
     const before = await shown();
-    assert.deepEqual(before.value, ['mouse', 'keyboard', 'hand']);
-    assert.deepEqual(before.items, [['Mouse', 'true'], ['Keyboard', 'true'], ['Hands (not available)', 'true']], 'the saved choice stays checked, named as not available');
+    assert.deepEqual(before.value, ['mouse', 'keyboard']);
+    assert.deepEqual(before.items, [['Mouse', 'true'], ['Keyboard', 'true']], 'the saved Hands is not listed');
     assert.equal(await evaluate(`!!document.querySelector('.run-chips')`), false, 'no summary chips');
 
     // A preset holds only what was chosen: the inputs are the app's own.
@@ -36,21 +37,17 @@ test('Desktop Input keeps an unavailable Hands checked as not available, removab
     const stored = (await client.presets('launcher')).find(preset => preset.name === 'Desk')!;
     assert.deepEqual(stored.values, {});
 
-    // Unchecking removes it from this app's Run values; it is then not offered to add again.
-    await evaluate(`(()=>{${input}.value='["mouse","keyboard"]';${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>JSON.stringify(s.values.general?.inputs)==='["mouse","keyboard"]')`);
-    await until(`${drop}.dataset.options==='mouse|keyboard'`);
-    await evaluate(`(()=>{${input}.value='["mouse","keyboard","hand"]';${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await sleep(500);
-    assert.deepEqual((await client.view('launcher')).values.general.inputs, ['mouse', 'keyboard'], 'an unoffered choice cannot be added');
+    // Unchecking Keyboard changes this app's Run values and keeps the hidden Hands in them.
+    await evaluate(`(()=>{${input}.value='["mouse"]';${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>JSON.stringify(s.values.general?.inputs)==='["mouse","hand"]')`);
     assert.deepEqual((await f.get()).manifest.inputs, ['mouse', 'keyboard', 'hand'], 'the app\'s own Input is not rewritten');
 
-    // Choosing the preset again puts the app's own inputs back, Hands not available again, and leaves the preset as it was.
+    // Choosing the preset again puts the app's own inputs back, Hands still hidden, and leaves the preset as it was.
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-presets [data-preset-id="${stored.id}"]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-id="${stored.id}"]').click()`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.choice.id==='${stored.id}')`);
-    await until(`${drop}.dataset.options==='mouse|keyboard|hand'`);
+    await until(`${drop}.dataset.options==='mouse|keyboard' && JSON.parse(${input}.value).join()==='mouse,keyboard'`);
     assert.deepEqual((await client.presets('launcher')).find(preset => preset.id === stored.id)!.values, {});
   });
 });

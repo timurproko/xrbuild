@@ -1017,7 +1017,7 @@ test('explicit app rebuild always runs current source and keeps the last success
   for (const expected of ['1', '2']) {
     const started = await request('POST', '/api/projects/force-rebuild/rebuild-app', { body: '{}' });
     assert.equal(started.status, 202, started.body);
-    assert.equal(started.json.title, 'rebuild: Force rebuild');
+    assert.equal(started.json.title, 'Rebuild: Force rebuild', 'job titles start with a capital letter');
     const done = await panel.panel.jobs.wait(panel.panel.jobs.get(started.json.id)!);
     assert.equal(done.state, 'done', [done.error, ...done.lines].join('\n'));
     assert.equal(await fs.readFile(path.join(repo, 'projects/Apps/force-rebuild/count.txt'), 'utf8'), expected,

@@ -87,22 +87,23 @@ export function runFieldViews(view, { sources = {}, live = {}, dialog = false, f
 
 /**
  * One field edit, written through its declaration under the checked owner: the new manifest, or the browser preference
- * to set. A multi-select's saved choice the platform does not offer now (Hands with no hand provider here) stays until it
- * is unchecked; a dropdown of a compound projection writes only what that choice sets.
+ * to set. A multi-select's saved choice the field does not show (Hands with no hand provider here) stays saved; a
+ * dropdown of a compound projection writes only what that choice sets.
  * @param {{ checked?: boolean, value?: string }} input the switch's state, or the dropdown's value (a multi-select's JSON list)
+ * @param {{ manifest: object, runDefaults?: object|null, factsPending?: boolean }} context `factsPending` as the field was drawn
  * @returns {{ param: object, value: unknown, manifest: object, preference: { name: string, value: boolean } | null } | null}
  */
-export function runParameterEdit(view, id, input, { manifest, runDefaults = null }) {
+export function runParameterEdit(view, id, input, { manifest, runDefaults = null, factsPending = false }) {
   const param = view.entry.declaration.parameters.find(candidate => candidate.id === id);
   if (!param) return null;
   const stored = view.snapshot.stored[id];
   let value;
   if (param.control === 'switch') value = input.checked === true;
   else if (param.control === 'multi-select') {
-    // The field shows a saved choice the platform does not offer now as "(not available)": unchecking it removes it, and
-    // one that is neither offered nor saved cannot be added.
-    const chosen = JSON.parse(input.value || '[]'), shown = runFieldViews(view).find(field => field.id === id)?.options ?? [];
-    value = chosen.filter(option => shown.some(item => item.value === option));
+    // Only what the field shows can be checked or unchecked: a hidden saved choice is kept for a platform that runs it.
+    const chosen = JSON.parse(input.value || '[]'), shown = runFieldViews(view, { factsPending }).find(field => field.id === id)?.options ?? [];
+    const hidden = Array.isArray(stored) ? stored.filter(option => !shown.some(item => item.value === option) && param.options?.some(item => item.value === option)) : [];
+    value = [...chosen.filter(option => shown.some(item => item.value === option)), ...hidden];
   } else {
     const projection = param.binding && 'projection' in param.binding ? runProjection(param.binding.projection) : null;
     value = projection ? projection.fromOption(input.value, stored) : input.value;

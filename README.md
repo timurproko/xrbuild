@@ -102,9 +102,11 @@ Everything else is a plugin in the selected workspace's or product `embedded/` w
 Each app has one saved **Run platform** (Desktop, Browser or Headset) and, per platform, its own Run settings, kept by the
 panel on this machine, not in the browser or in the app's files. **Run**, **Build** and **Publish** start with exactly what
 the page shows when pressed; later edits do not reach a job that waits, and a page that is out of date is asked to reload.
-A missing screen, display, tracker or plugin refuses with its name. Nothing else is used in its place. The one exception is
-**Publish** with a tracker that only works on the desktop: the page goes out with Hand off, and the log says why. The screen
-chosen for Run stays on this machine; no package, export or published page contains it.
+A missing screen, display, tracker or plugin refuses with its name. Nothing else is used in its place. Hand input is the
+exception: where its tracker cannot run on the Run platform, Input does not list **Hands** and **Run** goes without it, saying
+why in its log, and **Publish** with a tracker that only works on the desktop sends the page out with Hand off, saying why
+too. The saved choice stays for a platform that runs it. The screen chosen for Run stays on this machine; no package, export
+or published page contains it.
 
 An app selects **Mouse**, **Keyboard** and **Hand** as input methods. **Hands** in the app menu edits workspace
 presets containing the skeleton provider, position, size, drawing and Mesh settings; opening it starts no capture.

@@ -8,8 +8,8 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
   validate: () => [], build: async () => { throw new Error('fixture: no build'); } });
 
 // The HANDS section follows where the preset's hands run: Browser with a native-only preset has no HANDS on any workflow
-// tab, and General keeps the saved Hand input checked as "Hands (not available)"; if HANDS was the open tab, the first
-// remaining tab shows. Desktop keeps HANDS with its preset selector, Station follows Browser's Run slot; Headset shows only General and App. No
+// tab, and General does not list the saved Hand input (asked for: "make hands hidden if they not avaliable on some
+// platform"); if HANDS was the open tab, the first remaining tab shows. Desktop keeps HANDS with its preset selector, Station follows Browser's Run slot; Headset shows only General and App. No
 // placeholder tab stands in for a missing section.
 test('Settings has no HANDS where the platform does not offer Hands as an input', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const f = await componentSettingsFixture(t);
@@ -56,18 +56,20 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
         stacked: [...card.querySelectorAll('#settings-sections [data-settings-key]')].map(g => g.dataset.settingsKey),
         open: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null }; })()`) as Promise<any>;
 
-    const handsGeneral = () => evaluate(`(async()=>{const d=document.querySelector('#component-settings [name="inputs"]')?.closest('.dropdown');if(!d)return null;d.querySelector('.dropdown-btn').click();await new Promise(r=>setTimeout(r,100));
-      const items=[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>[e.textContent.trim(),e.getAttribute('aria-selected')]);d.querySelector('.dropdown-btn').click();return items.find(([label])=>label.startsWith('Hands'))??null;})()`);
+    const generalInputs = () => evaluate(`(async()=>{const d=document.querySelector('#component-settings [name="inputs"]')?.closest('.dropdown');if(!d)return null;d.querySelector('.dropdown-btn').click();await new Promise(r=>setTimeout(r,100));
+      const items=[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>[e.textContent.trim(),e.getAttribute('aria-selected')]);d.querySelector('.dropdown-btn').click();return items;})()`);
+    const inputsSettled = `!!document.querySelector('#component-settings [name="inputs"]') && document.querySelector('#component-settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').getAttribute('aria-busy') !== 'true'`;
     const before = JSON.stringify((await f.get()).manifest);
 
-    // Browser (WebXR, no platform): no HANDS on Run, Build or Publish; General keeps the Hand input as not available.
+    // Browser (WebXR, no platform): no HANDS on Run, Build or Publish; General does not list the Hand input.
     await choose('webxr', undefined);
     for (const surface of ['display', 'publish'] as const) {
       await open(surface);
       const v = await view();
       assert.ok(!v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser ${surface}: no HANDS (${v.tabs.join(', ')})`);
       assert.deepEqual(v.tabs.filter((tab: string) => !['general', 'mouse', 'hands', 'debug', 'render'].includes(tab)), [], 'no placeholder tab');
-      assert.deepEqual(await handsGeneral(), ['Hands (not available)', 'true'], `Browser ${surface}: General keeps the saved Hand input`);
+      await until(inputsSettled, `Browser ${surface}: Input knows what runs here`);
+      assert.deepEqual(await generalInputs(), [['Mouse', 'true'], ['Keyboard', 'true']], `Browser ${surface}: General does not list the saved Hand input`);
     }
     // HANDS was the open tab: the first remaining tab shows instead.
     await open('display', 'hands');

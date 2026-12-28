@@ -15,7 +15,8 @@ The former diagnostic and legacy hand-tracking page routes are removed (404, no 
 There is no generated preview, local fixture, fixture interaction target or laboratory navigation.
 Synthetic remains an ordinary installed provider choice, never a fallback. In Apps, **Settings → General → Input** labels
 the option Hands; its saved value remains `hand`, so existing app settings stay compatible. Where the Run platform cannot
-use the chosen tracker, a saved Hands stays checked as **Hands (not available)**: it can be unchecked, not newly checked.
+use the chosen tracker, Input does not list Hands. The saved choice stays for a platform that runs it, and Run starts
+without hand input, saying why once in its log.
 
 ## Between tracker poses
 

@@ -20,6 +20,12 @@ test('Restart stays available before Update starts, but waits for an active Upda
   assert.equal(maintenanceBlockers(['publication']).restart, 'Publication in progress');
 });
 
+// Asked for: "when app running restart also need to be disabled and when it is rebuilding rebuild need to be disabled in menu".
+test('More disables Restart while an app runs and Rebuild while a rebuild runs', () => {
+  assert.deepEqual(maintenanceBlockers([], { appRunning: true }), { restart: 'Stop the running app first', rebuild: 'Stop the running app first', update: '' });
+  assert.deepEqual(maintenanceBlockers(['host-rebuild']), { restart: 'Rebuild in progress', rebuild: 'Rebuild in progress', update: 'Rebuild in progress' });
+});
+
 test('browser asset state survives until a new document and can be recorded before the bar mounts', () => {
   const doc: { xrbPanelAssetsChanged?: boolean; xrbStatusBar?: { syncBlocked(): void } } = {};
   requirePanelAssetsRestart(doc);
