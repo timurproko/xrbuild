@@ -15,7 +15,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
     fs.readFile(path.join(ui, 'pages/fullscreen-preview.js'), 'utf8'),
   ]);
   // Run's own fields (Display, Input, Fullscreen, Camera Projection, Dev server) are declared data drawn by one renderer.
-  const [declarations, page] = await Promise.all(['shared/models/platform-declarations.js', 'shared/models/run-page-model.js'].map((file) => /(?:^|\/)app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')));
+  const [declarations, page] = await Promise.all(['shared/models/platform-declarations.ts', 'shared/models/run-page-model.ts'].map((file) => /(?:^|\/)app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(html, /id="global-settings"/);
   assert.match(navigation, /id:'settings',label:'Settings'/);
   assert.doesNotMatch(app, /camera-channel-options|camera-projection-options|Camera projection|saveCameraProjection|globalSettings/);
@@ -85,7 +85,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(fullscreenApp, /BroadcastChannel\('app-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);
   assert.match(app, /api\('POST', '\/api\/run\/view', \{ flat: preference\.value \}\)/);
 
-  const { settingsFilters } = await import('../ui/shared/models/plugin-model.js');
+  const { settingsFilters } = await import('../ui/shared/models/plugin-model.ts');
   assert.deepEqual([...settingsFilters([{ id: 'tracker', settings: [{}] }] as any[]).ids], ['all', 'control-panel', 'tracker'], 'All leads when a plugin has settings');
   assert.deepEqual([...settingsFilters([]).ids], ['control-panel'], 'Apps alone when none has');
   assert.match(app, /\{ id: 'all', name: 'All', meta: 'settings'/);

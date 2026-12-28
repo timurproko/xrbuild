@@ -10,7 +10,7 @@ test('Publish and Build separate publication from package actions without a stan
   const index = await fs.readFile(path.join(ui, 'pages/index.html'), 'utf8');
   const platformSave = app.slice(app.indexOf('async function writePlatformChoice'), app.indexOf('const platformFlow = createPlatformAdapters'));
   // Platform presses, queued writes and rebases are decided by platform-state.js; platform-adapters.js performs them.
-  const [platformState, platformAdapters] = await Promise.all(['shared/models/platform-state.js', 'shared/models/platform-adapters.js'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
+  const [platformState, platformAdapters] = await Promise.all(['shared/models/platform-state.ts', 'shared/models/platform-adapters.ts'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(app, /const actionName = published && versioned \? 'update' : 'publish';/, 'a release-capable publisher updates in place; a legacy publisher publishes again; the form has no Unpublish');
   assert.doesNotMatch(app, /id="act-unpublish"/, 'Unpublish is the Live row button only');
   assert.match(app, /actionName === 'publish' \|\| actionName === 'update' \? canPublish && versionValid/, 'Publish and Update availability remains state-specific');

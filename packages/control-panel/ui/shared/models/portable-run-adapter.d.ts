@@ -1,7 +1,7 @@
 // Types of the shared portable Run adapter (portable-run-adapter.js).
 import type { PortableRunValues, RunPlatform } from '../../../src/portable-run-values.ts';
 import type { HeadsetSettings, Manifest } from '../../../src/projects.ts';
-import type { PlatformSlotMapping } from './platform-order.js';
+import type { PlatformSlotMapping } from './platform-order.ts';
 
 type Surface = 'run' | 'build' | 'publish';
 export const RUN_SLOTS: Readonly<Record<RunPlatform, string>>;

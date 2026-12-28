@@ -3,10 +3,10 @@ import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { publicationResultHtml, publisherAccessExplains } from '../ui/shared/models/publisher-account.js';
+import { publicationResultHtml, publisherAccessExplains } from '../ui/shared/models/publisher-account.ts';
 import { appSource } from './app-source.ts';
 
-import { configControlValue, configDisabled, configIsDirty, hasPluginSettings, settingsFilters, shownConfigFields } from '../ui/shared/models/plugin-model.js';
+import { configControlValue, configDisabled, configIsDirty, hasPluginSettings, settingsFilters, shownConfigFields } from '../ui/shared/models/plugin-model.ts';
 import { loadReact } from './helpers/react-markup.ts';
 
 const source = (await appSource()).replace(/\r\n/g, '\n');

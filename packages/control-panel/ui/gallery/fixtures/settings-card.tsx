@@ -3,7 +3,7 @@
 import './memory-storage.ts';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { showSettingsCard } from '/features/settings/settings-card.tsx';
-import { GOVERNOR_TUNING } from '/shared/models/frame-governor-tuning.js';
+import { GOVERNOR_TUNING } from '/shared/models/frame-governor-tuning.ts';
 
 const select = (name: string, value: string, options: string[], labels: Record<string, string> = {}, extra: object = {}) => ({ name, value, options, labels, raw: true, ...extra });
 const state = new URLSearchParams(location.search).get('state') ?? 'full';

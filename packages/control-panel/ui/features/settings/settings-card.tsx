@@ -4,7 +4,7 @@
 // dots and collapse all follow the registry.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { settingsOrder } from '../../shared/models/run-model.js';
+import { settingsOrder } from '../../shared/models/run-model.ts';
 import { Card, CardHeading, FoldingTabControls, Stack, type TabModel } from '../../design-system/components/index.ts';
 import { useFoldingTabs } from './folding-tabs.ts';
 import { createRootMount } from '../../shared/mount.tsx';

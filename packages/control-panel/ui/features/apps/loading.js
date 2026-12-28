@@ -10,7 +10,7 @@ import { renderDetail } from './workflow.js';
 import { renderPanelFreshness, renderRun } from './host-run.js';
 import { hydrateRunOverrides, platformFlow, presentProject, publicationJobTarget, representProject, selected, setPublicationJobView } from './detail.js';
 import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
-import { servicesOf, withKnownServices } from '../../shared/models/known-services.js';
+import { servicesOf, withKnownServices } from '../../shared/models/known-services.ts';
 import { redrawSettingsCard } from './run-params.js';
 
 

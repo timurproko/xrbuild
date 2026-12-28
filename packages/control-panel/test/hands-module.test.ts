@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { logicalInputNames } from '../ui/shared/models/provider-choice.js';
+import { logicalInputNames } from '../ui/shared/models/provider-choice.ts';
 import { navigationItems } from '../ui/features/shell/navigation.js';
 import { validateToolLinks } from '../src/navigation.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';

@@ -2,7 +2,7 @@
 import { openFloating } from '../../design-system/design-system.js';
 import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountSectionMenu, updateIconMenu } from './page-menus.tsx';
 import { createVersionMenu } from '../shell/version-menu.js';
-import { versionFieldProblem } from '../../shared/models/package-version.js';
+import { versionFieldProblem } from '../../shared/models/package-version.ts';
 import { menuKeyboard } from '../shell/navigation.js';
 import { $, projectUrl, state } from './core.js';
 import { action, api, ask, report } from './api.js';

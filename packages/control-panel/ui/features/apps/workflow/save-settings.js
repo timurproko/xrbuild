@@ -2,13 +2,13 @@ import { projectRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runO
 import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
 import { shownSettings, api, settingsWriter, busyFields, renderSettingsStatus, ask, action } from '../api.js';
 import { patchSavedRender } from '../../../shared/models/render-settings.js';
-import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.js';
+import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.ts';
 import { projectUrl, state, $ } from '../core.js';
 import { loadProjects, allProjects } from '../loading.js';
-import { GOVERNOR_TUNING, governorTuningPosition } from '../../../shared/models/frame-governor-tuning.js';
-import { withShownPublication } from '../../../shared/models/settings-save-state.js';
-import { selectPlatform } from '../../../shared/models/platform-choice.js';
-import { versionFieldProblem } from '../../../shared/models/package-version.js';
+import { GOVERNOR_TUNING, governorTuningPosition } from '../../../shared/models/frame-governor-tuning.ts';
+import { withShownPublication } from '../../../shared/models/settings-save-state.ts';
+import { selectPlatform } from '../../../shared/models/platform-choice.ts';
+import { versionFieldProblem } from '../../../shared/models/package-version.ts';
 import { publishedVersions } from '../menus.js';
 import { ApiError } from '../../../shared/panel-api-error.js';
 import { toast } from '../../../design-system/enhancers/toast.js';

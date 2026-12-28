@@ -1,12 +1,12 @@
 import { isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
 import { api, report, shownSettings, busyFields, settingsWriter } from '../api.js';
 import { renderDetail } from '../workflow.js';
-import { platformChoiceOf } from '../../../shared/models/platform-choice.js';
+import { platformChoiceOf } from '../../../shared/models/platform-choice.ts';
 import { loadMonitors, loadProjects } from '../loading.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
-import { runParameterEdit, runEditEffects } from '../../../shared/models/run-page-model.js';
+import { runParameterEdit, runEditEffects } from '../../../shared/models/run-page-model.ts';
 import { state } from '../core.js';
-import { runFieldValues } from '../../../shared/models/run-settings-state.js';
+import { runFieldValues } from '../../../shared/models/run-settings-state.ts';
 import { signalPreviewProjection } from './managed-run.js';
 import { pendingRunValues } from '../run-params.js';
 import { renderSettingsRollback } from './number-sliders.js';

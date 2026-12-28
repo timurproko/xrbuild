@@ -1,6 +1,6 @@
 // Local-host adapter. A trusted dialog host supplies bridge; app pages receive no such bridge.
 import { openSetupView } from '../hands/mesh-setup-view.js';
-import { setupHelpLink } from '../../shared/models/setup-help.js';
+import { setupHelpLink } from '../../shared/models/setup-help.ts';
 const plain = (value, max) => typeof value === 'string' && value.trim() && value.length <= max && !/[\x00-\x1f\x7f<>]/.test(value);
 const only = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every(k => keys.includes(k));
 const failure = () => { throw new Error('Invalid local prerequisite response'); };

@@ -1,9 +1,9 @@
 import { pluginsView } from '../loading.js';
-import { PLATFORM_SLOT_MAPPING } from '../../../shared/models/platform-declarations.js';
-import { platformChoices } from '../../../shared/models/platform-choice.js';
-import { sizePairedPlatformSlots } from '../../../shared/models/platform-slot-width.js';
+import { PLATFORM_SLOT_MAPPING } from '../../../shared/models/platform-declarations.ts';
+import { platformChoices } from '../../../shared/models/platform-choice.ts';
+import { sizePairedPlatformSlots } from '../platform-slot-width.ts';
 import { refreshWorkflow } from '../workflow.js';
-import { platformOrderSurface, platformSlotsAfterDrop, platformSlotFor, orderedPlatformChoices } from '../../../shared/models/platform-order.js';
+import { platformOrderSurface, platformSlotsAfterDrop, platformSlotFor, orderedPlatformChoices } from '../../../shared/models/platform-order.ts';
 import { horizontalDropSlot, unchangedHorizontalDrop } from '../../../design-system/enhancers/horizontal-drop.js';
 import { state } from '../core.js';
 import { busyFields } from '../api.js';

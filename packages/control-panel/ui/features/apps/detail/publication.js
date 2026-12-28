@@ -2,7 +2,7 @@ import { state, projectUrl, $ } from '../core.js';
 import { ask, settingsWriter, api, withRunReceipt, report } from '../api.js';
 import { loadProjects, allProjects, servicesWait, componentsPending, quietJobs } from '../loading.js';
 import { renderDetail, saveSettings, showFieldErrors } from '../workflow.js';
-import { versionFieldProblem } from '../../../shared/models/package-version.js';
+import { versionFieldProblem } from '../../../shared/models/package-version.ts';
 import { publishedVersions, closeMenu, placeMenu } from '../menus.js';
 import { toast, closeToast } from '../../../design-system/enhancers/toast.js';
 import { jobFailureMessage } from '../../../shared/job-lines.js';

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { BUILTIN_RUN_DECLARATIONS } from '../ui/shared/models/platform-declarations.js';
+import { BUILTIN_RUN_DECLARATIONS } from '../ui/shared/models/platform-declarations.ts';
 import { validateRunDeclaration } from '../ui/shared/models/run-declaration.js';
-import { runFields } from '../ui/shared/models/run-model.js';
-import { runFieldValues } from '../ui/shared/models/run-settings-state.js';
+import { runFields } from '../ui/shared/models/run-model.ts';
+import { runFieldValues } from '../ui/shared/models/run-settings-state.ts';
 import { appSourceSync } from './app-source.ts';
 import { designSystemSource } from './design-system-source.ts';
 

@@ -1,8 +1,8 @@
 // What a plugin's settings forms show: the property each setting draws as, which fields share a configuration form,
-// and whether the typed drafts differ from what is saved. The rules live in shared/models/plugin-model.js; the
+// and whether the typed drafts differ from what is saved. The rules live in shared/models/plugin-model.ts; the
 // components in plugin-settings.tsx draw what this module returns and decide nothing.
 import type { Property } from '../../design-system/composites/index.ts';
-import { choiceDependencies, configDisabled, configFormId, configGroupFields, configIsDirty, configValue, shownConfigFields, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
+import { choiceDependencies, configDisabled, configFormId, configGroupFields, configIsDirty, configValue, shownConfigFields, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import type { PluginContext } from '../../state/models/plugin-view-models.ts';
 import { pluginConfigDrafts } from './plugin-ui.ts';
 

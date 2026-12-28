@@ -1,8 +1,8 @@
 // The portable Run values beside the manifest the app was made with: how a saved choice shows and runs, and which preset it
 // equals. Pure and shared by the panel server and the page; stores, devices and libraries are the caller's.
-import { GOVERNOR_TUNING } from './frame-governor-tuning.js';
-import { PLATFORM_SLOT_MAPPING } from './platform-declarations.js';
-import { platformChoiceOf, selectPlatform, switchRunSettings } from './platform-choice.js';
+import { GOVERNOR_TUNING } from './frame-governor-tuning.ts';
+import { PLATFORM_SLOT_MAPPING } from './platform-declarations.ts';
+import { platformChoiceOf, selectPlatform, switchRunSettings } from './platform-choice.ts';
 import { renderIntent, withRenderIntent } from './render-settings.js';
 
 /** The shared slot each Run platform is. */

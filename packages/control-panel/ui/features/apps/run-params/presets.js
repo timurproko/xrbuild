@@ -1,6 +1,6 @@
-import { runEntryFor } from '../../../shared/models/run-model.js';
+import { runEntryFor } from '../../../shared/models/run-model.ts';
 import { runPlatformOn } from '../../../shared/models/portable-run-adapter.js';
-import { platformChoiceOf } from '../../../shared/models/platform-choice.js';
+import { platformChoiceOf } from '../../../shared/models/platform-choice.ts';
 import { mountRunPresets } from '../run-presets.js';
 import { settingsOfShownTab, report } from '../api.js';
 import { projectById, projectRunning, runProject } from '../detail.js';

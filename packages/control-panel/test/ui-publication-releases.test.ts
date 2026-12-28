@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { compareVersions, nextPublicationVersion } from '../ui/shared/models/package-version.js';
+import { compareVersions, nextPublicationVersion } from '../ui/shared/models/package-version.ts';
 import { appSource } from './app-source.ts';
 import { designSystemSource } from './design-system-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
