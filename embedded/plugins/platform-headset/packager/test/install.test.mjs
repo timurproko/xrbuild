@@ -4,8 +4,9 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
-import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installAndroidSdk,installGradle,installJdk,installLibrary,installPlatformTools,installedAndroidSdk,installedGradle,installedJdk,installedPlatformTools} from '../src/install.mjs';
+import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installAndroidSdk,installGradle,installJdk,installLibrary,installMetaHelper,installPlatformTools,installedAndroidSdk,installedGradle,installedJdk,installedPlatformTools} from '../src/install.mjs';
 import {createPackager} from '../src/packager.mjs';
+import {META_HELPER} from '../src/meta-helper.mjs';
 if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
 const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
@@ -92,12 +93,19 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  await fs.mkdir(path.join(sdk,'build-tools','36.1.0'),{recursive:true});
  await fs.writeFile(path.join(f.config,'installed.json'),JSON.stringify({jdk:{path:jdk},androidSdk:{path:sdk},gradle:{path:gradle,command:path.join(gradle,'bin','gradle.bat'),userHome:path.join(legacy,'gradle-user')}}));
  await fs.mkdir(path.join(legacy,'gradle-user'),{recursive:true});
+ const helper={file:path.join(f.config,'tools','meta-helper','androidbrowserhelper-2.5.0.aar'),sha256:'1'.repeat(64)};
+ const fetchHelper=async dir=>{assert.equal(dir,path.join(f.config,'tools','meta-helper'));await fs.mkdir(dir,{recursive:true});await fs.writeFile(helper.file,'stub');return helper;};
+ const pending=(await p.setupStatus()).steps.find(s=>s.id==='library');
+ assert.equal(pending.state,'missing');assert.match(pending.detail,/Install Meta's Android Browser Helper first/);
+ const helperStep=(await p.setupStatus()).steps.find(s=>s.id==='meta-helper');
+ assert.equal(helperStep.state,'missing');assert.equal(helperStep.termsUrl,META_HELPER.license);
+ await assert.rejects(p.setup({log(){},acceptTerms:false,step:'meta-helper'}),/Accept the Meta Platform Technologies SDK License/);
+ await installMetaHelper(f.context,{log(){},metaHelper:fetchHelper});
  const offered=(await p.setupStatus()).steps.find(s=>s.id==='library');
  assert.equal(offered.state,'missing');assert.match(offered.detail,/Bubblewrap core 1\.27\.0/);
  await assert.rejects(p.setup({log(){},acceptTerms:false,step:'library'}),/Accept the packaging library license/);
  const lines=[],saved=[],modes=[];
- const helper=path.join(f.config,'helper-stub.aar');
- await installLibrary(f.context,{log:l=>lines.push(l),metaHelper:async dir=>{assert.equal(dir,path.join(f.config,'tools','meta-helper'));return helper;},serveIcon:async()=>({url:'http://127.0.0.1/icon.png',close:async()=>{}}),saveConfig:async v=>{saved.push(v);Object.assign(f.context.config.values,v);},
+  await installLibrary(f.context,{log:l=>lines.push(l),metaHelper:async dir=>{assert.equal(dir,path.join(f.config,'tools','meta-helper'));return helper;},serveIcon:async()=>({url:'http://127.0.0.1/icon.png',close:async()=>{}}),saveConfig:async v=>{saved.push(v);Object.assign(f.context.config.values,v);},
   npm:async(args,{cwd,env})=>{assert.deepEqual(args.slice(1),['ci','--ignore-scripts','--no-audit','--no-fund','--loglevel=warn']);assert.ok(env.npm_config_cache.startsWith(path.join(f.config,'tools')),'npm cache stays in tools/');
    const core=path.join(cwd,'node_modules','@bubblewrap','core');await fs.mkdir(path.join(core,'dist'),{recursive:true});await fs.writeFile(path.join(core,'dist','index.js'),'module.exports={};');await fs.writeFile(path.join(core,'LICENSE'),'Apache License 2.0');},
   gradle:async(command,dir,env)=>{const jar=path.join(env.GRADLE_USER_HOME,'caches','modules-2','files-2.1','agp.jar');await fs.mkdir(path.dirname(jar),{recursive:true});await fs.writeFile(jar,'jar');await fs.writeFile(path.join(env.GRADLE_USER_HOME,'caches','modules-2','modules-2.lock'),'');},
@@ -117,15 +125,20 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  assert.equal(Object.hasOwn(descriptor,'embeddedWebViewVersion'),false);
  assert.deepEqual(saved,[{toolchainConfigured:true,toolchainFile:'toolchain.json'}]);
  const status=await p.setupStatus();
- assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready','missing'],'platform-tools is the one step not installed here');
+ assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready','ready','missing'],'platform-tools is the one step not installed here');
  await installPlatformTools(f.context,{log(){},fetchImpl:async()=>body(Buffer.from('not platform-tools')),extract:async(archive,into)=>{await fs.mkdir(path.join(into,'platform-tools'),{recursive:true});await fs.writeFile(path.join(into,'platform-tools','adb.exe'),'');await fs.writeFile(path.join(into,'platform-tools','adb'),'');}}).catch(error=>assert.match(error.message,/does not match the pinned SHA-256/));
  assert.equal(await installedPlatformTools(f.context),null,'a download that fails its checksum installs nothing');
  for(const name of ['adb.exe','adb']){await fs.mkdir(path.join(f.config,'tools',`platform-tools-${PLATFORM_TOOLS.version}`),{recursive:true});await fs.writeFile(path.join(f.config,'tools',`platform-tools-${PLATFORM_TOOLS.version}`,name),'');}
  await installPlatformTools(f.context,{log(){},fetchImpl:async()=>{throw Error('installed platform-tools are not downloaded again');}});
  const done=await p.setupStatus();
- assert.equal(done.state,'ready');assert.deepEqual(done.steps.map(s=>s.state),['ready','ready','ready','ready','ready']);
+ assert.equal(done.state,'ready');assert.deepEqual(done.steps.map(s=>s.state),['ready','ready','ready','ready','ready','ready']);
  assert.equal(done.steps.at(-1).id,'platform-tools');assert.equal(done.steps.at(-1).termsUrl,PLATFORM_TOOLS.license);
  assert.ok(lines.some(l=>/Offline Gradle cache ready/.test(l)));
+ // Source: review finding on workspaces set up before Meta's helper: the old offline cache cannot resolve its dependencies.
+ const file=path.join(f.config,'installed.json'),recorded=JSON.parse(await fs.readFile(file,'utf8'));
+ delete recorded.library.metaHelper;await fs.writeFile(file,JSON.stringify(recorded));
+ const stale=(await p.setupStatus()).steps.find(s=>s.id==='library');
+ assert.equal(stale.state,'missing');assert.match(stale.detail,/Refresh the offline cache/);assert.equal(stale.installable,true);
 });
 
 test('installing the SDK after tools moved out of toolchain/ starts Java from its new folder',async t=>{

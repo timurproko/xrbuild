@@ -8,7 +8,7 @@ import {identityErrors,versionCode} from './identity.mjs';
 import {RUN_DECLARATION} from './run-declaration.mjs';
 import {signingDir,signingKey,signingStep,signingGuidance,redacting} from './signing.mjs';
 import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
-import {installAndroidSdk,installGradle,installJdk,installLibrary,installPlatformTools} from './install.mjs';
+import {installAndroidSdk,installGradle,installJdk,installLibrary,installMetaHelper,installPlatformTools,installedMetaHelper} from './install.mjs';
 import {buildApk} from './mobile-build.mjs';
 import {ensureIdentity} from './identity-lifecycle.mjs';
 import {signingHelper} from './apk-signing.mjs';
@@ -44,7 +44,7 @@ export async function createPackager(context,dependencies={}){
    if(steps.every(step=>step.state==='ready'))return{state:'ready',steps};
    return{state:'setup-required',steps,reason:'Headset builds need a reviewed Android toolchain: run Headset setup from the Build tab, or add your own toolchain.json to config/plugins/platform-headset and set toolchainConfigured to true in its config.json.'};
   },
-  async setup(o){if(o.step==='platform-tools'){if(!o.acceptTerms)throw Error('Accept the Android SDK license before installing');await installPlatformTools(context,{log:o.log,signal:o.signal});return;}if(o.step==='library'){if(!o.acceptTerms)throw Error('Accept the packaging library license before installing');await installLibrary(context,{log:o.log,signal:o.signal,buildApk,serveIcon,metaHelper:dir=>(dependencies.metaHelper??metaHelper)(dir,{log:o.log,signal:o.signal}),saveConfig:async values=>{const file=context.config.file;let current={};try{current=JSON.parse(await fs.readFile(file,'utf8'));}catch{}await fs.writeFile(file,JSON.stringify({...current,...values},null,2)+'\n');Object.assign(context.config.values,values);}});return;}if(o.step==='gradle'){if(!o.acceptTerms)throw Error('Accept the Gradle license before installing');await installGradle(context,{log:o.log,signal:o.signal});return;}if(o.step==='android-sdk'){if(!o.acceptTerms)throw Error('Accept the Android SDK license before installing');await installAndroidSdk(context,{log:o.log,signal:o.signal});return;}if(o.step==='jdk'){if(!o.acceptTerms)throw Error('Accept the JDK license before installing');await installJdk(context,{log:o.log,signal:o.signal});return;}if(!o.acceptTerms)throw Error('Review the external toolchain licenses before setup');await toolchainDescriptor(context);o.log('Configured headset toolchain verified; no tools or keys installed');},
+  async setup(o){if(o.step==='platform-tools'){if(!o.acceptTerms)throw Error('Accept the Android SDK license before installing');await installPlatformTools(context,{log:o.log,signal:o.signal});return;}if(o.step==='meta-helper'){if(!o.acceptTerms)throw Error('Accept the Meta Platform Technologies SDK License before installing');await installMetaHelper(context,{log:o.log,signal:o.signal,metaHelper:dependencies.metaHelper});return;}if(o.step==='library'){if(!o.acceptTerms)throw Error('Accept the packaging library license before installing');await installLibrary(context,{log:o.log,signal:o.signal,buildApk,serveIcon,metaHelper:dependencies.metaHelper,saveConfig:async values=>{const file=context.config.file;let current={};try{current=JSON.parse(await fs.readFile(file,'utf8'));}catch{}await fs.writeFile(file,JSON.stringify({...current,...values},null,2)+'\n');Object.assign(context.config.values,values);}});return;}if(o.step==='gradle'){if(!o.acceptTerms)throw Error('Accept the Gradle license before installing');await installGradle(context,{log:o.log,signal:o.signal});return;}if(o.step==='android-sdk'){if(!o.acceptTerms)throw Error('Accept the Android SDK license before installing');await installAndroidSdk(context,{log:o.log,signal:o.signal});return;}if(o.step==='jdk'){if(!o.acceptTerms)throw Error('Accept the JDK license before installing');await installJdk(context,{log:o.log,signal:o.signal});return;}if(!o.acceptTerms)throw Error('Review the external toolchain licenses before setup');await toolchainDescriptor(context);o.log('Configured headset toolchain verified; no tools or keys installed');},
   async prepareBuild({identity,log,signal}){
    const errors=identityErrors(identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
    const toolchain=await load(context);
@@ -60,14 +60,14 @@ export async function createPackager(context,dependencies={}){
    const launch=launcherRoute(launchUrl),toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
    const out=await writable(paths,o.out);
    for(const tree of[o.built,o.source])if(inside(tree.root,out)||inside(out,tree.root))throw Error('Headset output aliases a verified input');
-   const helperFile=await (dependencies.metaHelper??metaHelper)(path.join(out,'.headset-cache','meta-helper'),{log:o.log,signal:o.signal});
+   const recordedHelper=await installedMetaHelper(context),helper=await (dependencies.metaHelper??metaHelper)(recordedHelper?.path??path.join(out,'.headset-cache','meta-helper'),{log:o.log,signal:o.signal});
    const key=await signingKey(paths,id),keyBefore=await read(key.keystore,8*1024*1024),secretFile=path.join(signingDir(paths,id),'secret.json'),secretBefore=await read(secretFile);
    const lock=path.join(signingDir(paths,id),'operation.lock');
    // Only the reviewed native operation sees these resources. Build receives no key, password,
    // toolchain paths, source options, command, or callback accepting caller-controlled arguments.
    const defaultIcon=o.built.files['app-icon.png']?null:(await import(pathToFileURL(context.pluginApi??process.env.XRB_PLUGIN_API??path.join(paths.core,'packages/plugin-api/index.ts')).href)).defaultIcon(512,iconColor);
    const work=path.join(out,'.headset-work',id,'g-'+randomUUID());
-   return{packageHeadset:{reads:[signingHelper,toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,toolchain.gradleReadOnlyCache,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
+   return{packageHeadset:{reads:[...(inside(out,helper.file)?[]:[helper.file]),signingHelper,toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,toolchain.gradleReadOnlyCache,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
     async run(){return redacting(key.password,()=>locked(lock,async()=>{
      if(!(await read(key.keystore,8*1024*1024)).equals(keyBefore)||!(await read(secretFile)).equals(secretBefore))throw Error('Headset signing identity changed before build');
      await fs.mkdir(path.dirname(work),{recursive:true});await fs.mkdir(work);
@@ -76,7 +76,7 @@ export async function createPackager(context,dependencies={}){
       const icon=defaultIcon??await read(path.join(o.built.root,'app-icon.png'),8*1024*1024);
       if(icon.length<24||icon.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Headset icon must be PNG');
       const local=await serveIcon(icon);let apk;
-      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,metaHelper:helperFile,version,versionCode:versionCode(version),assets,...key,signal:o.signal,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
+      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,metaHelper:helper,version,versionCode:versionCode(version),assets,...key,signal:o.signal,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
       if(!inside(work,path.resolve(apk)))throw Error('Headset toolchain output escaped its generation');
       const bytes=await read(apk,256*1024*1024);if(!bytes.length)throw Error('Headset toolchain produced an empty package');
       verifyApkAssets(bytes,assets);

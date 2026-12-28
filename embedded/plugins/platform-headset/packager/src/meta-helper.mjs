@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {plain,read} from './ownership.mjs';
-import {download} from './install.mjs';
+import {download} from './download.mjs';
 
 /** Meta's Android Browser Helper, under the Meta Platform Technologies SDK License. Never committed: fetched from this pinned address and digest. */
 export const META_HELPER=Object.freeze({
@@ -19,7 +19,7 @@ export const META_HELPER_DEPENDENCIES=Object.freeze([
 export const metaHelperDigest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exists=file=>fs.lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
 
-/** The pinned helper in `dir`, downloaded on a cache miss only; whatever sits there is checked against the pin on every call. */
+/** The pinned helper in `dir`, downloaded on a cache miss only; whatever sits there is checked against the pin on every call. Returns the file and the digest it was verified to have. */
 export async function metaHelper(dir,{log,signal,fetchImpl=globalThis.fetch}){
  await plain(dir,true);
  const file=path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`);
@@ -29,5 +29,5 @@ export async function metaHelper(dir,{log,signal,fetchImpl=globalThis.fetch}){
   try{log(`Downloading Meta's Android Browser Helper ${META_HELPER.version}`);await download(META_HELPER.url,staging,{expected:META_HELPER.sha256,size:META_HELPER.size,log:()=>{},fetchImpl,signal});await fs.rename(staging,file);}finally{await fs.rm(staging,{force:true});}
  }
  if(metaHelperDigest(await read(file,META_HELPER.size))!==META_HELPER.sha256)throw Error("Meta's Android Browser Helper does not match its pin");
- return file;
+ return {file,sha256:META_HELPER.sha256};
 }

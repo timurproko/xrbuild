@@ -4,11 +4,19 @@
 
 ### Requirement: Headset packages open immersive in Meta's browser
 
-A Headset package SHALL open the app's published page through Meta's Android Browser Helper, with its focus activity, `horizonos.pwa.APP_MODE` set to `immersive` and the VR launcher category on the launcher activity, so Meta's browser shows the page in its immersive WebXR tab. The helper SHALL be downloaded from its pinned release only when no copy is cached, checked against the pinned digest before every build, and never stored in the repository. The package SHALL carry no copy of the app.
+A Headset package SHALL open the app's published page through Meta's Android Browser Helper, with its focus activity, `horizonos.pwa.APP_MODE` set to `immersive` and the VR launcher category on the launcher activity, so Meta's browser shows the page in its immersive WebXR tab. The helper SHALL be downloaded from its pinned release only after the person acknowledges its license, checked against the pinned digest before every build, and never stored in the repository. The package SHALL carry no copy of the app.
 
 #### Scenario: Package of a published app
 - **WHEN** the person builds a headset package for a published app
 - **THEN** the package declares Meta's helper, the immersive app mode and the VR launcher category, and opens the published address
+
+#### Scenario: Setup before first use
+- **WHEN** the person installs Meta's helper in Setup
+- **THEN** Setup requires acknowledging its license first and records the verified copy, and the Packaging library step stays unavailable until then
+
+#### Scenario: Workspace set up before the helper
+- **WHEN** the recorded offline Gradle cache predates the helper's dependencies
+- **THEN** Setup offers the Packaging library step again to refresh it, and Build stays offline
 
 #### Scenario: Helper differs from its pin
 - **WHEN** the cached helper does not match the pinned digest

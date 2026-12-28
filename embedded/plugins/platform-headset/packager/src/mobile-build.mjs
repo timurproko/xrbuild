@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import {sourceAssets,verifyApkAssets} from './apk-assets.mjs';
 import {signApk} from './apk-signing.mjs';
 import {stopChild} from './private-process.mjs';
-import {META_HELPER,META_HELPER_DEPENDENCIES,metaHelperDigest} from './meta-helper.mjs';
+import {META_HELPER_DEPENDENCIES,metaHelperDigest} from './meta-helper.mjs';
 
 // Nonempty so the Gradle asset merger does not restore its default dot/underscore filters.
 // This pattern matches only '.', which cannot be an inventoried filename.
@@ -46,12 +46,13 @@ async function patchOnce(file,pattern,replacement){
  * exactly once so a generator update fails the build instead of silently producing a flat app.
  */
 export async function useMetaLauncher(projectDir,helper,packageId){
- if(!helper)throw Error('Headset packages need Meta\'s browser helper');
+ if(!helper?.file||!helper.sha256)throw Error('Headset packages need Meta\'s browser helper');
  const app=path.join(projectDir,'app'),main=path.join(app,'src/main'),manifest=path.join(main,'AndroidManifest.xml');
  await fs.mkdir(path.join(app,'libs'),{recursive:true});
- // The bytes verified are the bytes Gradle compiles: read once, checked, then written, never a second read of the cached file.
- const bytes=await read(helper,META_HELPER.size);
- if(metaHelperDigest(bytes)!==META_HELPER.sha256)throw Error("Meta's Android Browser Helper does not match its pin");
+ // helper.sha256 is the digest metaHelper() verified against the pin. The bytes checked here are the bytes Gradle compiles:
+ // read once, compared, then written, never a second read of the cached file.
+ const bytes=await read(helper.file,64*1024*1024);
+ if(metaHelperDigest(bytes)!==helper.sha256)throw Error("Meta's Android Browser Helper changed since it was verified");
  await fs.writeFile(path.join(app,'libs',META_HELPER_FILE),bytes,{flag:'wx'});
  await patchOnce(path.join(app,'build.gradle'),/^[ \t]*implementation 'com\.google\.androidbrowserhelper:androidbrowserhelper:[^']+'[ \t]*$/m,
   [`implementation files('libs/${META_HELPER_FILE}')`,...META_HELPER_DEPENDENCIES.map(d=>`implementation '${d}'`)].join('\n    '));

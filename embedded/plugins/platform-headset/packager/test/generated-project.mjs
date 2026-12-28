@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { metaHelper } from '../src/meta-helper.mjs';
+import { createHash } from 'node:crypto';
 
 /** The parts of @bubblewrap/core 1.27.0's generated Android project that the Meta launcher patch edits, cut from its real output. */
 export async function writeGeneratedProject(dir, packageId) {
@@ -22,7 +22,9 @@ export async function writeGeneratedProject(dir, packageId) {
   await write(path.join(java, 'DelegationService.java'), 'public class DelegationService extends\n        com.google.androidbrowserhelper.trusted.DelegationService {}\n');
 }
 
-/** Meta's pinned helper, fetched as a real build does: the build refuses any other bytes, so a stand-in file cannot be used. */
-export async function fetchHelper(root) {
-  return metaHelper(path.join(root, 'meta-helper'), { log() {} });
+/** A helper handle as metaHelper() returns it: the file and the digest it was verified to have. The build only copies the bytes. */
+export async function writeHelper(root) {
+  const file = path.join(root, 'meta-helper-fixture.aar'), bytes = Buffer.from('PK fixture archive bytes, copied but never compiled here');
+  await fs.writeFile(file, bytes);
+  return { file, sha256: createHash('sha256').update(bytes).digest('hex') };
 }

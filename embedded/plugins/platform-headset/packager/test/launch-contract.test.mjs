@@ -8,9 +8,8 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { buildApk, twaManifestData, useMetaLauncher } from '../src/mobile-build.mjs';
 import { launcherRoute } from '../src/packager.mjs';
-import { writeGeneratedProject, fetchHelper } from './generated-project.mjs';
+import { writeGeneratedProject, writeHelper } from './generated-project.mjs';
 import { versionCode } from '../src/identity.mjs';
-import { META_HELPER } from '../src/meta-helper.mjs';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
@@ -45,7 +44,7 @@ test('every build generates the project only through the library\'s online gener
     TwaGenerator: class { async createTwaProject(dir, manifest) { generated.push(manifest.data); await writeGeneratedProject(dir, 'com.example.app'); } },
   };
   const assets = { source: { root, files: {} } };
-  await assert.rejects(buildApk({ projectDir: path.join(root, 'mobile'), packageId: 'com.example.app', title: 'Demo', host: 'example.test', scopePath: '/apps/demo/', iconUrl: 'http://127.0.0.1:1/icon.png', version: '1.0.0', versionCode: 10000, keystore: 'k', alias: 'a', password: 'test-only-secret', assets, metaHelper: await fetchHelper(root), log() {} },
+  await assert.rejects(buildApk({ projectDir: path.join(root, 'mobile'), packageId: 'com.example.app', title: 'Demo', host: 'example.test', scopePath: '/apps/demo/', iconUrl: 'http://127.0.0.1:1/icon.png', version: '1.0.0', versionCode: 10000, keystore: 'k', alias: 'a', password: 'test-only-secret', assets, metaHelper: await writeHelper(root), log() {} },
     { library, jdkPath: root, sdkPath: root, gradleCommand: process.execPath, manifestOptions: {} }, async (_command, dir) => {
       await fs.mkdir(path.join(dir, 'app/build/outputs/apk/release'), { recursive: true }); await fs.writeFile(path.join(dir, 'app/build/outputs/apk/release/app-release-unsigned.apk'), 'apk');
     }), /stop after generation/);
@@ -74,18 +73,18 @@ async function generate(t, version) {
   const root = await temporaryDirectory(t, { prefix: 'launch-real' });
   const library = { ...real, JdkHelper: class {}, AndroidSdkTools: { async create() { return { checkBuildTools: async () => true }; } } };
   const stopped = Error('stop before native compilation');
-  const project = path.join(root, 'mobile');
+  const project = path.join(root, 'mobile'), helper = await writeHelper(root);
   await assert.rejects(buildApk({ projectDir: project, cacheDir: path.join(root, 'cache'), packageId: 'com.example.review', title: 'Review app', host: 'example.test', scopePath: '/apps/review/',
     iconUrl: `http://127.0.0.1:${server.address().port}/icon.png`, version, versionCode: versionCode(version), keystore: path.join(root, 'existing.keystore'), alias: 'mobile', password: 'test-only-not-a-real-key',
-    metaHelper: await fetchHelper(root), assets: { source: { root, files: {} } }, log() {} }, { library, jdkPath: root, sdkPath: root, gradleCommand: 'not-invoked', manifestOptions: { minSdkVersion: 24 } }, async () => { throw stopped; }), /stop before native compilation/);
+    metaHelper: helper, assets: { source: { root, files: {} } }, log() {} }, { library, jdkPath: root, sdkPath: root, gradleCommand: 'not-invoked', manifestOptions: { minSdkVersion: 24 } }, async () => { throw stopped; }), /stop before native compilation/);
   const text = async file => (await fs.readFile(path.join(project, file), 'utf8')).replaceAll('\r\n', '\n');
-  return { project, text, manifest: await text('app/src/main/AndroidManifest.xml'), launcher: await text('app/src/main/java/com/example/review/LauncherActivity.java') };
+  return { project, helper, text, manifest: await text('app/src/main/AndroidManifest.xml'), launcher: await text('app/src/main/java/com/example/review/LauncherActivity.java') };
 }
 
 // Source: the captain's goal for packaged apps: Meta's helper with FocusActivity, horizonos.pwa.APP_MODE immersive and the
 // VR launcher category, so Meta's browser opens the published page in its immersive WebXR tab instead of flat.
 test('the real generator\'s launcher is switched to Meta\'s helper, immersive mode and the VR launcher category', { skip }, async t => {
-  const { project, text, manifest, launcher } = await generate(t, '1.2.3');
+  const { project, helper, text, manifest, launcher } = await generate(t, '1.2.3');
   assert.match(launcher, /public class LauncherActivity\s+extends com\.meta\.androidbrowserhelper\.trusted\.LauncherActivity \{/);
   assert.doesNotMatch(launcher, /FLAG_ACTIVITY|startActivity\(|Intent\(/);
   assert.doesNotMatch(manifest + launcher + await text('app/src/main/java/com/example/review/DelegationService.java'), /com\.google\.androidbrowserhelper/);
@@ -102,7 +101,7 @@ test('the real generator\'s launcher is switched to Meta\'s helper, immersive mo
   assert.match(gradle, /implementation files\('libs\/androidbrowserhelper-meta\.aar'\)/);
   assert.doesNotMatch(gradle, /com\.google\.androidbrowserhelper/);
   assert.match(gradle, /launchUrl: '\/apps\/review\/\?app-xr=enter'/);
-  assert.equal(createHash('sha256').update(await fs.readFile(path.join(project, 'app/libs/androidbrowserhelper-meta.aar'))).digest('hex'), META_HELPER.sha256);
+  assert.equal(createHash('sha256').update(await fs.readFile(path.join(project, 'app/libs/androidbrowserhelper-meta.aar'))).digest('hex'), helper.sha256);
   // Byte pins of the patched launcher (line endings normalized): a library or template change shows up here.
   const sha = value => createHash('sha256').update(value).digest('hex');
   assert.deepEqual({ manifest: sha(manifest), launcher: sha(launcher) }, LAUNCHER_BASELINE);
@@ -120,12 +119,12 @@ test('an update keeps the package and raises the version code, so it installs ov
 // From @bubblewrap/core 1.27.0 for this input, after the Meta launcher patch.
 const LAUNCHER_BASELINE = { manifest: '81727917413bf60add985ab7e68d3eb5360717dbb8a45e2a132f1ca87a97b435', launcher: '01ac3f2c54acdfce9bf699149f9e85388d11d44ebf4e535e0675c7513151ef62' };
 
-// Source: review finding on staging Meta's helper: Gradle must only ever compile bytes that match the pin.
-test('Meta\'s helper is staged only when it matches the pin, and nothing is staged otherwise', async t => {
+// Source: review finding on staging Meta's helper: Gradle must only ever compile the bytes that were verified.
+test('Meta\'s helper is staged only when its bytes are the verified ones, and nothing is staged otherwise', async t => {
   const root = await temporaryDirectory(t, { prefix: 'launch-tampered' });
   await writeGeneratedProject(path.join(root, 'mobile'), 'com.example.app');
-  const tampered = path.join(root, 'tampered.aar');
-  await fs.writeFile(tampered, Buffer.alloc(META_HELPER.size, 7));
-  await assert.rejects(useMetaLauncher(path.join(root, 'mobile'), tampered, 'com.example.app'), /does not match its pin/);
+  const helper = await writeHelper(root);
+  await fs.writeFile(helper.file, 'bytes changed after verification');
+  await assert.rejects(useMetaLauncher(path.join(root, 'mobile'), helper, 'com.example.app'), /changed since it was verified/);
   await assert.rejects(fs.access(path.join(root, 'mobile/app/libs/androidbrowserhelper-meta.aar')));
 });
