@@ -83,6 +83,18 @@ test('an axis selector title override keeps the original title and status placem
  renamed.select(2,'hand');assert.equal(trackball.axis,'y');
  }finally{await state.dispose();}
 });
+test('an axis selector keeps the chosen axis when only its title changes',async()=>{
+ // A new title rebuilds the selector, but not the trackball: Full only does something if the selector no longer claims it.
+ const state=await componentApp(root);try{
+ const {UiKitScene}=await state.importEntry();
+ const trackball=all(state).find(c=>c.title.text==='Trackball');
+ all(state).find(c=>c.title.text==='Segmented').select(2,'hand');assert.equal(trackball.axis,'y');
+ await state.act(()=>state.handle.update(React.createElement(UiKitScene,{segmentedTitle:'Orientation axis'})));
+ const renamed=all(state).find(c=>c.title.text==='Orientation axis');
+ assert.equal(renamed.index,2,'the selector starts on the axis the trackball uses');
+ renamed.select(0,'hand');assert.equal(trackball.axis,'free','Full takes effect');
+ }finally{await state.dispose();}
+});
 for(const glassCard of [undefined,false])test(`reveal and stepper with Glass card ${glassCard===false?'omitted':'shown by default'}`,async()=>{
  const state=await componentApp(root);try{
  const {UiKitScene}=await state.importEntry();

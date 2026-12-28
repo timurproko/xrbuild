@@ -692,8 +692,8 @@ recovery sentence fully wrapped. Once the new panel instance answers `/api/ping`
 ### Quiet restart
 
 No restart opens a dialog. Every path (**More → Restart**, the Restart needed prompt's Restart, Rebuild's restart when
-idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label,
-**Reloading**, beside More (`ui/features/shell/panel-away.js`). During warm preparation the old
+idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label beside More:
+**Restarting** for a restart, **Reloading** for a development page reload (`ui/features/shell/panel-away.js`). During warm preparation the old
 panel is still usable: only Update, Rebuild and changes to runtime files wait. At transfer, the page stays visible and
 readable while sending controls pause. A responsive old worker preparing a replacement does not count toward the
 30 s missing-panel allowance. Failure shows the Restart failed notice with Restart and Close.
@@ -709,14 +709,14 @@ on Hands, Debug and Calibration, it saves its view (`ui/shared/view-state.js`: s
 typed but not saved) to `sessionStorage` and replaces the document at the same address. On Apps, Plugins and Settings
 (`index.html` opts in with `data-background-swap`), Chrome first loads the new page out of sight with a speculation-rules
 prerender (`ui/features/shell/background-swap.js`) while the old page keeps working: it scrolls, answers the pointer and keeps
-**Reloading** moving, while sending controls stay paused. The hidden page reports through `localStorage`
+**Restarting** moving, while sending controls stay paused. The hidden page reports through `localStorage`
 (`ui/design-system/theme.js`) once it has drawn and its startup reads have finished (`data-panel-loaded`); the old page switches to it
 as soon as no press, key or write is under way, and the shown page restores the saved view. A write from the old page
 loads the hidden page again. A hidden page that has not drawn after 60 seconds, or not finished its reads 10 seconds after
 drawing, is shown as it is. Where the browser cannot load it out of sight (another browser, the preload setting off, a
 background tab, DevTools attached to the page, or no start within 3 seconds), the replacement restores the view once the
 startup reads settle (`page-loading.js`); when the browser supports a same-origin view transition, it keeps the outgoing
-frame and **Reloading** status visible until then, without a fade. If the browser skips the transition or the view
+frame and **Restarting** status visible until then, without a fade. If the browser skips the transition or the view
 still is not ready after 20 seconds, the replacement shows a loading message without a dialog. This only applies to
 reloads the panel initiates; it does not intercept the browser’s Refresh command.
 While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
@@ -805,7 +805,7 @@ host and plugins even when they are current. A host build whose portable fingerp
 while that runtime still matches its receipt, keeps the runtime (`Host output is unchanged: keeping runtime r-…`)
 instead of copying and verifying it again; any other output publishes a new verified runtime. A comment-only source
 change still changes `app-host.exe` (its PDB records source checksums), so it publishes a new runtime.
-After the host steps, Rebuild and Rebuild all bring the workspace apps up to date: each live workspace app with a build
+After the host steps, **More → Rebuild** brings the workspace apps up to date: each live workspace app with a build
 script whose core copies differ from this core, whose install after a refresh did not finish, or whose browser output
 has no matching build receipt gets the app's own Rebuild (core copies with backups, install, browser output). Current
 apps are skipped with a line, each app's lines start with its name, one app's failure does not stop the others, and

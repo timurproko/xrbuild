@@ -39,6 +39,8 @@ function UiKitContent({ stepper, reveal, glassCard, scenery, segmentedTitle }: P
   const app = useRuntime();
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
+  // A new title builds a new selector; the trackball keeps its axis, so the selector must start on it.
+  const axisIndex = useRef(0);
   const [enabled, setEnabled] = useState(true);
   const remember = (name: string) => (control: Control | null) => {
     if (control) controls.current.set(name, control); else controls.current.delete(name);
@@ -107,8 +109,11 @@ function UiKitContent({ stepper, reveal, glassCard, scenery, segmentedTitle }: P
     <Slider ref={remember('slider')} title="Slider" value={0.5} length={0.13} position={[0.19, -0.105, 0]} enabled={enabled} />
     <Trackball ref={value => { trackball.current = value; remember('trackball')(value); }} title="Trackball" radius={0.05} titleOffset={MIDDLE_TITLE} position={[0, 0.018, 0.02]} enabled={enabled} />
     {/* The label is set at construction; a new title replaces only this selector. */}
-    <Segmented key={segmentedTitle ?? 'Segmented'} ref={remember('mode')} title={segmentedTitle ?? 'Segmented'} options={['Full', 'X', 'Y', 'Z']} initialIndex={0} latchSelected={false} position={[0, -0.105, 0]} enabled={enabled}
-      onChange={event => { if (trackball.current) trackball.current.axis = (['free', 'x', 'y', 'z'] as const)[event.index as number]; }} />
+    <Segmented key={segmentedTitle ?? 'Segmented'} ref={remember('mode')} title={segmentedTitle ?? 'Segmented'} options={['Full', 'X', 'Y', 'Z']} initialIndex={axisIndex.current} latchSelected={false} position={[0, -0.105, 0]} enabled={enabled}
+      onChange={event => {
+        axisIndex.current = event.index as number;
+        if (trackball.current) trackball.current.axis = (['free', 'x', 'y', 'z'] as const)[axisIndex.current];
+      }} />
     <Dial ref={remember('dial')} title="Dial" titleOffset={MIDDLE_TITLE} position={[0.215, 0.018, 0]} enabled={enabled} />
     <Button ref={remember('dialogButton')} title="Dialog" shape="pill" text="Open" position={[-0.075, 0.125, 0]} enabled={enabled}
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />

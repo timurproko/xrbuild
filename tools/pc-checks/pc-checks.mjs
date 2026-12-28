@@ -373,6 +373,8 @@ export class AppRun {
     try {
       const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
       const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
+      // A reload of an earlier Run, or of this Run before the edit, must never count as the draw that followed the edit.
+      let runStartedMs;
       const waitForDraw = async (previousDocument, duration) => {
         const deadline = Date.now() + duration;
         let prompted = false;
@@ -380,7 +382,8 @@ export class AppRun {
           const { state } = await api(this.port, 'GET', '/api/run');
           if (state.projectId === this.project.id) {
             const { frameReady, frameDocument, automatic } = state.headset ?? {};
-            if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument) {
+            if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument && (previousDocument === null || state.startedMs === runStartedMs)) {
+              if (previousDocument === null) runStartedMs = state.startedMs;
               return { document: frameDocument, runtime: automatic === true };
             }
             if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
@@ -400,10 +403,15 @@ export class AppRun {
       const lane = draw => draw.runtime ? 'XR Build Dev' : 'Meta Browser';
       this.note(`Panel confirmed the first immersive draw over ${connection} (${lane(first)}). Check that the app is visible.`);
       await afterStart();
-      // The reload must follow the test's own edit: take the baseline now, after any wait, so a document that
-      // replaced the first one earlier (for example during the unplug wait) cannot count as the fresh draw.
-      const { state: beforeEdit } = await api(this.port, 'GET', '/api/run');
-      const baseline = (beforeEdit.projectId === this.project.id && beforeEdit.headset?.frameDocument) || first.document;
+      // The reload must follow the test's own edit. A reload that began earlier (for example during the unplug wait) may
+      // still be under way, so edit only once this Run shows a drawn document, and take that one as the baseline.
+      let baseline;
+      for (const settled = Date.now() + 20000; ; await sleep(250)) {
+        const { state } = await api(this.port, 'GET', '/api/run');
+        const { frameReady, frameDocument } = state.headset ?? {};
+        if (state.projectId === this.project.id && state.phase === 'running' && state.startedMs === runStartedMs && frameReady && frameDocument) { baseline = frameDocument; break; }
+        if (Date.now() > settled) throw new Error(`The app was still reloading over ${connection}, so the check did not edit its source.`);
+      }
       fs.appendFileSync(source, `
 <!-- PC check ${connection} full reload -->
 `);

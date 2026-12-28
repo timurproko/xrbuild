@@ -1278,3 +1278,39 @@ test('the headset check counts only a reload after its own source edit, not one 
     } finally { await new Promise(resolve => server.close(resolve)); }
   }
 });
+
+test('the headset check does not count a reload that began before its edit and drew after it, nor a draw of another Run', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'pc-headset-reload-began' });
+  const source = path.join(dir, 'index.html');
+  for (const scenario of ['reload under way at the edit', 'another Run draws after the edit']) {
+    fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+    let phase = 'idle', frameDocument, frameReady = true, startedMs = 1, reloadPolls = 0, edited = false, polls = 0;
+    const server = http.createServer((req, res) => {
+      const send = value => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+      switch (req.url) {
+        case '/api/projects/launcher/portable-run': return send({ platform: 'headset', receipt: {} });
+        case '/api/headset/device?connection=wifi': return send({ quest: { name: 'Fixture', transport: 'wifi' } });
+        case '/api/projects/launcher/headset-run': phase = 'running'; frameDocument = 'first'; return send({});
+        case '/api/run/state': return send({ phase, projectId: 'launcher' });
+        case '/api/run': {
+          edited = fs.readFileSync(source, 'utf8').includes('PC check wifi full reload');
+          if (scenario === 'reload under way at the edit' && !frameReady && ++reloadPolls > 2) { frameReady = true; frameDocument = 'began-before-edit'; }
+          if (edited && polls++ > 0) {
+            if (scenario === 'another Run draws after the edit' && polls < 4) { startedMs = 2; frameDocument = 'other-run'; } else phase = 'idle'; // The idle end stops the wait early.
+          }
+          return send({ state: { phase, projectId: 'launcher', startedMs, headset: { automatic: true, frameReady, stage: 'immersive', frameDocument: frameReady ? frameDocument : undefined } }, log: [] });
+        }
+        case '/api/run/stop': phase = 'idle'; return send({});
+        default: res.writeHead(404).end();
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const notes = [];
+      const run = new AppRun({ port: server.address().port, project: { id: 'launcher' }, label: 'Launcher' }, { say: text => notes.push(text), record() {} });
+      const checked = run.runOnHeadset('wifi', 0, source, () => { if (scenario === 'reload under way at the edit') frameReady = false; });
+      await assert.rejects(checked, scenario === 'reload under way at the edit' ? /did not confirm an immersive draw in a new document after reload/ : /did not confirm an immersive draw|did not leave the panel idle/, scenario);
+      assert.ok(!notes.some(line => line.includes('confirmed a fresh immersive draw after the source edit')), scenario);
+    } finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});

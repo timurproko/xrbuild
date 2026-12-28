@@ -57,6 +57,16 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     const badgeGap = `document.querySelector('[data-headset-status]').getBoundingClientRect().left - document.querySelector('.platform-options').getBoundingClientRect().right`;
     assert.equal(await evaluate(badgeGap), 16, 'the disconnected badge uses the same horizontal gap as a field with status');
 
+    // With no Quest there is nothing to install on: the panel may know the runtime is missing, but the page offers nothing.
+    const gated = panel.headsetStatus.bind(panel);
+    let readsWithoutQuest = 0;
+    panel.headsetStatus = async (connection: string) => { readsWithoutQuest++; return { ...await gated(connection), runtime: { installed: false, termsUrl: 'https://developer.oculus.com/licenses/oculussdk/' } }; };
+    for (let i = 0; i < 160 && readsWithoutQuest < 2; i++) await sleep(50);
+    assert.ok(readsWithoutQuest >= 2, 'the page read the status again with the runtime in it');
+    await sleep(100);
+    assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime], [data-headset-runtime-offer]')`), false, 'no Runtime badge or Install offer without a Quest');
+    panel.headsetStatus = gated;
+
     const trigger = `document.querySelector('#act-wifi').closest('.dropdown').querySelector('.dropdown-btn')`;
     const label = `${trigger}.querySelector('.ds-option-label').textContent.trim()`;
     const appearance = `(() => { const s = getComputedStyle(${trigger}); return [s.backgroundColor, s.color, s.borderColor, s.width]; })()`;
@@ -124,13 +134,15 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     panel.headsetRuntimeSetup = async (connection: string, acceptTerms: boolean) => {
       received.push({ connection, acceptTerms });
       if (received.length === 1) return { id: 501, instance: 'new-panel-install', kind: 'tool-setup', title: 'Install XR Build Dev', state: 'failed', error: 'The Quest disconnected.', lines: ['[Quest] The Quest disconnected.'] };
+      // Still running when answered; the test then clears it from the page and the panel, as Jobs > Clear finished does after a failure.
+      if (received.length === 2) return { id: 503, instance: 'new-panel-cleared', kind: 'tool-setup', title: 'Install XR Build Dev', state: 'running' };
       installed = true;
       return { id: 502, instance: 'new-panel-retry', kind: 'tool-setup', title: 'Install XR Build Dev', state: 'done' };
     };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('.project-hero').style.maxWidth = ''`);
     await until(`!!document.querySelector('[data-headset-runtime-offer]')`, 'optional runtime row becomes available');
-    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-offer]').textContent`), 'Install development runtime to run apps in immersive mode.Install');
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-offer]').textContent`), "Optional: install the development runtime to enter immersive mode automatically. Without it, press Enter in Meta's browser.Install");
     const runtimeLayout = `(() => {
       const line = document.querySelector('.platform-line'), status = line.querySelector('[data-headset-status]').getBoundingClientRect();
       const runtime = line.querySelector('[data-headset-runtime]').getBoundingClientRect();
@@ -168,8 +180,18 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await evaluate(`document.querySelector('#job-progress-retry').click()`);
     await until(`document.querySelector('#ask').open`);
     await evaluate(`document.querySelector('#ask-ok').click()`);
+    await until(`document.querySelector('[data-headset-runtime-install]').getAttribute('aria-busy') === 'true'`, 'the retry is installing');
+    // The job vanishes from the page before the page saw it end, and the panel no longer has it.
+    await evaluate(`(async () => {
+      const url = performance.getEntriesByType('resource').find(entry => entry.name.endsWith('/features/apps/core.js')).name;
+      (await import(url)).state.jobs.delete(503);
+    })()`);
+    await until(`!document.querySelector('[data-headset-runtime-install]').disabled && !document.querySelector('[data-headset-runtime-install]').hasAttribute('aria-busy')`, 'Install is usable again after its job was cleared');
+    await evaluate(`document.querySelector('[data-headset-runtime-install]').click()`);
+    await until(`document.querySelector('#ask').open`);
+    await evaluate(`document.querySelector('#ask-ok').click()`);
     await until(`document.querySelector('[data-headset-runtime]').classList.contains('ok') && !document.querySelector('[data-headset-runtime-offer]')`, 'installed tag is green and the offer disappears');
-    assert.deepEqual(received, [{ connection: 'cable', acceptTerms: true }, { connection: 'cable', acceptTerms: true }]);
+    assert.deepEqual(received, Array(3).fill({ connection: 'cable', acceptTerms: true }));
     assert.equal(await evaluate(badgeGap), 16);
     assert.deepEqual(await evaluate(runtimeLayout), grouped);
     await save('runtime-installed');
