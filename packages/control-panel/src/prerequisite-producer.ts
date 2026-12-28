@@ -356,7 +356,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // 6cf43a93ed388403f3d06181a35e5376c68e36f6994d33e78fdfaa375e84b356 of the review above.
 // Recipe change: host-build.ts records a source fingerprint with each plugin build and judges plugin freshness by it. The
 // host's own build, its inputs, the prerequisite dialog and admission checks are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '641374f2954a942c262dc423e57037c84dd46bf63fac526251c74d95e29a4d5d';
+export const REVIEWED_PREREQUISITE_PRODUCER = '3686412caf5f0efa89be6f75b414288b5a3f339b1c6678b86324b9e7af7e7672';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

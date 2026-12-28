@@ -240,7 +240,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Action menu positioning changes minified locals only in setup; unminified executable bytes are unchanged.
   // Floating scrollports ignore page chrome without changing window clipping; no new branded markers.
   // Job identity checks changed minifier names only; the two bundles without identifier minification are byte-identical.
-  'setup.mjs': ['91db2693d9f60859e00450a3260b680fba5a40c15c8502c5f2df134f88f0023e', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'setup.mjs': ['bca5e82764178da0d504f6a6e9e24d75c826ba1951ebb083801320debd2d6ee9', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -328,7 +328,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Run headers reserve the widest caption with even padding. Setup has no run header; markers unchanged.
   // The dialog close glyph uses equal corner insets for ordinary and progress headers. No marker changes.
   // Neighbouring chips share one spacing token across filters, tooltips and header rates. No marker changes.
-  'design-system.css': ['5695bb4b6b2ab40e2f8d134f9d8c5b63b7a419c9cf73f5ebdcb96cb09245ab45', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'design-system.css': ['cff8525324cc98fed9363ba50a3ed50f50214467088522fb8d68c85cc4349422', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
