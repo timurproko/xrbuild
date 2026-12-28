@@ -205,13 +205,15 @@ export function AiSettings({ projectId, state, packagingWarning, configureHref, 
   const live = state.liveAnswer;
   const fresh = (id: AppAiStorage) => !!live && !state.locked && live.storeProviders?.[id] !== null
     && (live.storeOffers ? !!live.storeOffers[id]?.length : id === (live.settings.storage ?? 'this-pc'));
-  const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={configureHref ? <ButtonLink size="sm" data-ai-configure="" href={configureHref} target={AI_SETTINGS_TARGET}>Configure</ButtonLink> : undefined} />;
+  // A panel redraw makes the App card's controls again and gives focus back to a control found by its id or name
+  // (settingsFocus), so Configure and the Local only badge carry ids: keyboard focus on them survives the redraw.
+  const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={configureHref ? <ButtonLink size="sm" id="app-ai-configure" data-ai-configure="" href={configureHref} target={AI_SETTINGS_TARGET}>Configure</ButtonLink> : undefined} />;
   const picker = storagePicker(answer?.storageOptions, storage);
   const hint = packagingWarning === 'local-storage' ? 'Choose Cloudflare to use AI in built apps.' : 'Turn on Packaged apps to use AI in built apps.';
   const storageField = <SelectField label="Key storage" name="ai-storage" value={storage} raw {...picker} options={stores}
     labels={stores.includes(storage) ? picker.labels : { ...picker.labels, [storage]: `${picker.labels[storage]} (unavailable)` }}
     disabled={!stores.some(fresh)} disabledOptions={stores.filter(id => !fresh(id))}
-    after={<>{packagingWarning ? <Badge tone="busy" tabIndex={0} {...tip(hint)} data-app-ai-local="">{AI_LOCAL_ONLY}</Badge> : null}</>}
+    after={<>{packagingWarning ? <Badge tone="busy" tabIndex={0} id="app-ai-local" {...tip(hint)} data-app-ai-local="">{AI_LOCAL_ONLY}</Badge> : null}</>}
     onChange={id => { const first = isAiStorage(id) ? state.offers[id]?.[0] : undefined; if (isAiStorage(id) && id !== storage && first && fresh(id)) void save(projectId, routeFor(id, first)); }} />;
   if (!hasProviders || !enabled) return <>
     {packagingWarning ? <Grid className="settings-grid app-ai-fields">{storageField}</Grid> : null}

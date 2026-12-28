@@ -55,7 +55,7 @@ pendingRunValues = state.pendingRunValues;
  */
 cursorPreviewImages = new Map();
 
-ANTIALIAS_MENU_CHOICES = [...ANTIALIAS_CHOICES].sort(([a], [b]) => antialiasOrder(a) - antialiasOrder(b));
+ANTIALIAS_MENU_CHOICES = ANTIALIAS_CHOICES.filter(([id]) => id !== 'on').sort(([a], [b]) => antialiasOrder(a) - antialiasOrder(b));
 
 // Mouse Scale and App ranges: the number is the form field; the slider only mirrors and commits it (drawn by the React blocks).
 wiredSliders = new WeakSet();
@@ -95,7 +95,7 @@ export { saveRunChoice, editRunParameter } from './run-params/run-edit.js';
 export { runPresetMenu, runPresetSlot, runPresetFor } from './run-params/presets.js';
 export { cursorScaleRange, rememberedCursorDot, rememberCursorDot } from './run-params/cursor.js';
 export { settingsManifestFor, setGovernorTuningLive } from './run-params/settings-models.js';
-export { FOLLOW_RENDERING, appSettingRun } from './run-params/rendering-model.js';
+export { FOLLOW_RENDERING, HEADSET_RENDER_DEFAULTS, appSettingRun, headsetRender, headsetRenderValues } from './run-params/rendering-model.js';
 export { wireNumberSlider, clearAppSettingError, currentNumberValue, restoreNumberSlider, discardNumberEdit, renderSettingsRollback, syncNumberSlider, restoreAppSettingsFields, hasAppSettingSlider } from './run-params/number-sliders.js';
 export { settingsHost, showSettings, focusIn, giveFocusBack, settingsFocus, dropSettings, redrawSettingsCard, refreshSettings } from './run-params/settings-card.js';
 export { previewTokenKey, startManagedRun, stopManagedRun, vscodeLink } from './run-params/managed-run.js';

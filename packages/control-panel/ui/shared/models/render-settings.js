@@ -1,9 +1,9 @@
 // Saved intent is sparse; only delivery expands a complete preset into runtime choices.
 export const RENDER_FIELDS = ['ambientOcclusion', 'antialias', 'renderScale', 'eyeWidth'];
 /** Render choices the Low, Medium and High presets leave alone (the captain's choice on Upscale); their defaults are Off and Linear. */
-export const UPSCALE_FIELDS = ['upscale', 'upscaler'];
-/** Defaults of the fields a preset may leave unset; Eye width is a preset field whose default is Full. */
-export const UPSCALE_DEFAULTS = Object.freeze({ upscale: 'off', upscaler: 'linear', eyeWidth: 'full' });
+export const UPSCALE_FIELDS = ['upscale', 'upscaler', 'foveation'];
+/** Defaults of the fields a preset may leave unset; Eye width is a preset field whose default is Full. Foveation's is the runtime's FOVEATION.default. */
+export const UPSCALE_DEFAULTS = Object.freeze({ upscale: 'off', upscaler: 'linear', eyeWidth: 'full', foveation: 0.5 });
 export const RENDER_RECIPES = Object.freeze({
   low: Object.freeze({ quality: 'low', ambientOcclusion: 'off', antialias: 'off', renderScale: .75, eyeWidth: 'panel' }),
   medium: Object.freeze({ quality: 'medium', ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1, eyeWidth: 'panel' }),

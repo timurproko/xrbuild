@@ -29,7 +29,7 @@ export interface PortableRender extends RenderingChoice { preset?: QualityPreset
 export interface PortableRunValuesByPlatform {
   browser: { general?: GeneralHost; mouse?: PortableMouse; hands?: PortableHands; render?: PortableRender; plugins?: PluginBlock[] };
   desktop: { general?: GeneralDesktop & { display?: DisplayChoice }; mouse?: PortableMouse; hands?: PortableHands; debug?: PortableDebug; render?: PortableRender; plugins?: PluginBlock[] };
-  headset: { general?: GeneralHeadset; hands?: PortableHands; controllers?: PortableControllers; plugins?: PluginBlock[] };
+  headset: { general?: GeneralHeadset; hands?: PortableHands; controllers?: PortableControllers; render?: PortableRender; plugins?: PluginBlock[] };
 }
 export type PortableRunValues<P extends RunPlatform = RunPlatform> = PortableRunValuesByPlatform[P];
 
@@ -60,7 +60,7 @@ const required = (key: string, check: Field): Field => (value, field) => {
 };
 const rendering = (key: keyof RenderingChoice): Field => (value, field) => {
   if (renderingChoiceErrors({ [key]: value }).length) return refuse(field);
-  return key === 'renderScale' ? Math.round((value as number) * 4) / 4 : value;
+  return key === 'renderScale' ? Math.round((value as number) * 4) / 4 : key === 'foveation' ? Math.round((value as number) * 10) / 10 : value;
 };
 
 const host = { monitor: matches(MONITOR), inputs: inputs('mouse', 'keyboard', 'hand'), fullscreen: bool, perspective: bool };
@@ -70,7 +70,7 @@ const debug = required('layoutIds', (value, field) => {
   const ids = plainList(value, field, MAX_LAYOUTS);
   return ids.every(id => typeof id === 'string' && LAYOUT.test(id) && id !== 'none') ? [...new Set(ids as string[])].sort() : refuse(field);
 });
-const render = group({ antialias: rendering('antialias'), ambientOcclusion: rendering('ambientOcclusion'), renderScale: rendering('renderScale'), upscale: rendering('upscale'), upscaler: rendering('upscaler'), eyeWidth: rendering('eyeWidth'), quality: rendering('quality'), preset: when(isQualityPreset) });
+const render = group({ antialias: rendering('antialias'), ambientOcclusion: rendering('ambientOcclusion'), renderScale: rendering('renderScale'), upscale: rendering('upscale'), upscaler: rendering('upscaler'), eyeWidth: rendering('eyeWidth'), foveation: rendering('foveation'), quality: rendering('quality'), preset: when(isQualityPreset) });
 const governorTuning = Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, when(value => isGovernorTuning(setting, value))]));
 const plugins: Field = value => { const blocks = parsePluginBlocks(value); return blocks.length ? blocks : undefined; };
 /** Both hands are stored together, so a preset carries a whole mapping and never mixes one hand with the app's other. */
@@ -84,7 +84,7 @@ const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
   desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
-  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), hands, controllers, plugins },
+  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
 };
 
 /**
