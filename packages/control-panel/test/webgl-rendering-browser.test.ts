@@ -166,7 +166,7 @@ test('WebGL paints both eyes and mono with each AA mode and compiles transmissiv
   await withBrowser(async ({ evaluate }) => {
     const { results, errors } = await evaluate(`(() => { ${bundle.output[0].code}\nreturn renderProbe(); })()`);
     assert.deepEqual(errors, [], 'custom and physical WebGL shaders compiled');
-    assert.equal(results.length, 14);
+    assert.equal(results.length, 16);
     for (const { stereo, antialias, passes, error, pixels } of results) {
       assert.equal(error, 0, `${stereo}/${antialias}`);
       assert.equal(passes, antialias !== 'auto' && antialias !== 'on', `pass path for ${stereo}/${antialias}`);

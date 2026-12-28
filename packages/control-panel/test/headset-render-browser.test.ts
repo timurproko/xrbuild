@@ -25,6 +25,7 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
     };
     const pick = async (field: string, value: string) => {
       await evaluate(`document.querySelector('[name="rendering.${field}"]').closest('.dropdown').querySelector('button').click()`);
+      await until(`!!document.querySelector('.dropdown-list [role="option"]')`);
       return evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)})?.click()`);
     };
     const type = (field: string, value: string) => evaluate(`{const n=document.querySelector('input[type="number"][name="rendering.${field}"]'); n.value=${JSON.stringify(value)}; n.dispatchEvent(new Event('change',{bubbles:true}))}`);
@@ -38,6 +39,7 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
     await evaluate(`document.querySelector('[name="rendering.antialias"]').closest('.dropdown').querySelector('button').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o=>o.textContent.trim())`), ['Auto', 'On', 'Off']);
     await evaluate(`document.querySelector('.dropdown-list [role="option"]').click()`);
+    await until(`!document.querySelector('.dropdown-list [role="option"]')`);
     await pick('antialias', 'On');
     await saved({ antialias: 'on' });
     await pick('antialias', 'Auto');
