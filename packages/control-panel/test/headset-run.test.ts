@@ -1,6 +1,6 @@
 // Local Headset Run uses stand-in adb and WebXR; no phone, Quest or running panel is touched.
 import assert from 'node:assert/strict';
-import { cp, mkdir, utimes, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, link, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
@@ -25,7 +25,14 @@ import { HeadsetLink } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from '../src/headset-runtime-gateway.ts';
 import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
 import { dataDir } from '../src/env.ts';
-import { acquireHostBuildLock } from '../src/host-build-lock.ts';
+import { takeOwnedLock } from '../src/owned-lock.ts';
+import { spawnSync } from 'node:child_process';
+
+/** Another live panel's lock on one Quest, taken the way the panel takes it. */
+async function holdLock(file: string) {
+  const handle = await takeOwnedLock(file, 'headset wake', () => {});
+  return async () => { await handle.close(); await rm(file, { force: true }); };
+}
 
 // The panel's data folder holds the wake records and locks; every test here uses a throwaway one, never the real app data.
 const APP_DATA = temporaryDirectorySync(undefined, { prefix: 'headset-appdata' });
@@ -1162,7 +1169,7 @@ test('a panel start hands back a sensor an earlier panel left taken to that same
   adb.wakeReadings = [];
   await mkdir(dataDir(), { recursive: true });
   await writeFile(wakeMarker(DEVICE), JSON.stringify({ device: DEVICE, owner: 1 }) + '\n');
-  const other = await acquireHostBuildLock(path.join(dataDir(), `headset-wake-${DEVICE}.lock`), () => {});
+  const other = await holdLock(path.join(dataDir(), `headset-wake-${DEVICE}.lock`));
   await panel.restoreHeadsetProximityAtStart();
   assert.deepEqual(adb.proximity, [], 'another live panel owns this Quest through the shared lock');
   assert.ok(await markerText(), 'its record stays');
@@ -1257,8 +1264,8 @@ test('a second panel cannot take a Quest another live panel holds, so it sends n
   // The other Quest's lock and pending record are created after the fixture's cleanup and stay through both Plays.
   const stranger = deviceOf('ANOTHERQUEST0002'), record = JSON.stringify({ device: stranger, owner: 1 }) + '\n';
   await writeFile(wakeMarker(stranger), record);
-  const elsewhere = await acquireHostBuildLock(lockOf(stranger), () => {});
-  const held = await acquireHostBuildLock(lockOf(DEVICE), () => {});
+  const elsewhere = await holdLock(lockOf(stranger));
+  const held = await holdLock(lockOf(DEVICE));
   const denied = Promise.withResolvers<void>(), lock = panel.lockHeadsetWake.bind(panel);
   panel.lockHeadsetWake = (device: string) => lock(device).catch((error: Error) => { denied.resolve(); throw error; });
   const starting = startHeadset(fixture);
@@ -1275,7 +1282,7 @@ test('a second panel cannot take a Quest another live panel holds, so it sends n
   await until(async () => adb.proximity.includes(PROX_CLOSE), 'a lock on another Quest does not stop this one being woken');
   assert.equal((await stop(fixture)).status, 200); await again;
   assert.equal(await markerText(stranger), record, 'the other Quest keeps its pending record');
-  await assert.rejects(acquireHostBuildLock(lockOf(stranger), () => {}), /already running/, 'and its lock is still held');
+  await assert.rejects(takeOwnedLock(lockOf(stranger), 'headset wake', () => {}), /Another XR Build panel/, 'and its lock is still held');
   await elsewhere();
 });
 
@@ -1292,14 +1299,32 @@ test('when Meta Browser accepts the launch but never reaches the page, the senso
   await stop(fixture); await starting.catch(() => {});
 });
 
-test('a creator that died while publishing its lock leaves no lock behind, so the Quest can still be woken', { timeout: 20_000 }, async t => {
+test('a lock left complete by an exited owner (its private name still linked) is replaced, so the Quest can still be woken', { timeout: 20_000 }, async t => {
   const fixture = await sleepingQuest(t), { adb } = fixture;
   await mkdir(dataDir(), { recursive: true });
-  // Publication writes a private file and links it into place: a creator that died before the link leaves only this file.
-  await writeFile(path.join(dataDir(), `headset-wake-${DEVICE}.lock.99999.00000000-0000-4000-8000-000000000000.tmp`), '');
+  const lock = path.join(dataDir(), `headset-wake-${DEVICE}.lock`), gone = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+  // An owner that exited between linking its lock into place and removing its private name leaves two links to a complete record.
+  await writeFile(`${lock}.${gone}.leftover.tmp`, JSON.stringify({ pid: gone, started: new Date().toISOString() }));
+  await link(`${lock}.${gone}.leftover.tmp`, lock);
   const starting = startHeadset(fixture);
-  await until(async () => adb.proximity.includes(PROX_CLOSE), 'a half-published lock does not block the put-on');
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'the exited owner\'s lock does not block the put-on');
+  assert.equal(JSON.parse(await readFile(lock, 'utf8')).pid, process.pid, 'the lock is now this panel\'s');
   assert.equal((await stop(fixture)).status, 200); await starting.catch(() => {});
+});
+
+test('a lock that cannot be read as an owner is never removed, so no put-on is sent over it', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb, panel } = fixture;
+  await mkdir(dataDir(), { recursive: true });
+  const lock = path.join(dataDir(), `headset-wake-${DEVICE}.lock`), denied = Promise.withResolvers<void>(), take = panel.lockHeadsetWake.bind(panel);
+  await writeFile(lock, '{"pid":');
+  panel.lockHeadsetWake = (device: string) => take(device).catch((error: Error) => { denied.resolve(); throw error; });
+  const starting = startHeadset(fixture);
+  await denied.promise;
+  assert.deepEqual(adb.proximity, []);
+  assert.equal(await readFile(lock, 'utf8'), '{"pid":');
+  adb.wakeReadings = ['awake'];
+  assert.equal((await starting).status, 200);
+  await stop(fixture);
 });
 
 test('a record another panel already handed back and removed is not handed back again once the lock is taken', { timeout: 20_000 }, async t => {

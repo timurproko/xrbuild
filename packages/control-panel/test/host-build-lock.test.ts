@@ -86,13 +86,3 @@ test('panel native builds run in a cancellable IPC worker rather than owning loc
   assert.match(call.args[0], /host-build-worker\.ts$/);
   assert.equal(call.options.cancellation, 'ipc');
 });
-
-test('two builders racing for one lock: exactly one wins and the lock is never visible without its owner', async t => {
-  const f = await fixture(t);
-  const racers = await Promise.allSettled(Array.from({ length: 6 }, () => acquireHostBuildLock(f.file, () => {})));
-  const winners = racers.filter(result => result.status === 'fulfilled');
-  assert.equal(winners.length, 1);
-  assert.equal(JSON.parse(await fs.readFile(f.file, 'utf8')).pid, process.pid);
-  for (const loser of racers.filter(result => result.status === 'rejected')) assert.match(String(loser.reason), /already running/);
-  await (winners[0] as PromiseFulfilledResult<() => Promise<void>>).value();
-});

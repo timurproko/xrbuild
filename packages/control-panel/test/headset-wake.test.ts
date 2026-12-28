@@ -190,11 +190,11 @@ test('after the no-page deadline a known-sleeping start keeps waiting, unreadabl
   const worn = calls.filter(call => call === 'worn').length;
   await wake.expire();
   const retry = wake.untilAwake();
-  let settled = false;
-  void Promise.all([waiting, retry]).then(() => { settled = true; });
+  const settled = { waiting: false, retry: false };
+  void waiting.then(() => { settled.waiting = true; }); void retry.then(() => { settled.retry = true; });
   world.readings = ['throw'];
   await new Promise(resolve => setTimeout(resolve, 60));
-  assert.equal(settled, false, 'still launching: asleep and unreadable are not awake');
+  assert.deepEqual(settled, { waiting: false, retry: false }, 'both still launching: asleep and unreadable are not awake');
   world.readings = ['awake'];
   assert.deepEqual(await Promise.all([waiting, retry]), [true, true]);
   assert.equal(calls.filter(call => call === 'worn').length, worn, 'no put-on after the deadline');
