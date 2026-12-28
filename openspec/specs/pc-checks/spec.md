@@ -17,8 +17,8 @@ Defines the one script used for every check that needs the PC with the 3D displa
 
 #### Scenario: Unknown check
 
-- **WHEN** a person types `13` at the menu
-- **THEN** the script names the checks 1 to 12 and asks again, running nothing
+- **WHEN** a person types `16` at the menu
+- **THEN** the script names the checks 1 to 15 and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 
@@ -361,3 +361,17 @@ Every hand timeline summary SHALL give, above its wrist steps line, the root mea
 #### Scenario: A host without wrist records
 - **WHEN** the export comes from a host built before wrist records
 - **THEN** the line says the host records no wrist and to use Update, then Rebuild
+
+### Requirement: The wake check reports only what the run log shows
+
+Check 15, `wake`, SHALL let the headset sleep, press Play over the cable without touching the headset, and measure whether an app survives the headset sleeping again after the proximity sensor is handed back. Each result line SHALL be qualified by the run log: an asleep reading before Play, the put-on, an awake reading, the hand-back, and whether Enter had to be pressed by hand.
+
+#### Scenario: Headset read as awake before Play
+
+- **WHEN** the log shows no asleep reading before Play
+- **THEN** the result says waking was not exercised rather than that Play woke the headset
+
+#### Scenario: Cable run ends early
+
+- **WHEN** the cable run ends before the headset slept again
+- **THEN** the result says survival was not measured
