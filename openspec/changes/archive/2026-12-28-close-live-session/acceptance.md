@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "Focused checks passed for packaging, publication shutdown, audited prerequisite resources, Headset Run, WebXR, Agents, panel UI, Debug, UI Kit and PC checks, using Chrome or stand-ins where applicable.",
     "Hardware, provisioned Android tools and private-app fixture probes are not part of local verification. The existing live panels and private workspace were left untouched."
   ],
-  "archiveDigest": "51cb8665eb4de1a7245cfe0a63c377cb34505cd78ee790c7b541c8c5a7ea014c",
-  "specDigest": "e62d04ca1200a4aec184c43494058eb09f6590f27fffa3d632aec1fc19c79018",
+  "archiveDigest": "c2b1d3b5451eedc6d5e7378c4d11f20701884797673b3924c59a2b478fd9d6f6",
+  "specDigest": "ede96ee13ddb72df63d56fcbd444ba1f2eefe1100d496ae4b5c0d54bfd7329ac",
   "tasksDigest": "98d6ed79176808fae5f4e9e3ba587f7eb169002610ea5ee6d063c36bb0a4d89f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
