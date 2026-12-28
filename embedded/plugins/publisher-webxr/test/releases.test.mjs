@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { catalogRevision, normalizeCatalog } from '../src/production.mjs';
 import { createPublisher as localPublisher } from '../src/local-service.mjs';
 import { normalizeInventory as launcherInventory } from './launcher-contract.mjs';
-import { config, fixture, git, id, log } from './fixture.mjs';
+import { PAGES_STILL_DEPLOYING } from '../src/deploy.mjs';
+import { config, fixture, git, id, log, stillBuildingPages } from './fixture.mjs';
 
 const show = (f, file) => git(f.root, '--git-dir', f.remote, 'show', `${config.branch}:${file}`);
 const tree = (f) => git(f.root, '--git-dir', f.remote, 'ls-tree', '-r', '--name-only', config.branch);
@@ -258,6 +259,20 @@ test('a failed activation restores and verifies the previous release instead of 
   assert.equal(show(f, 'apps/first-app/index.html'), '<html>v2</html>');
   assert.equal((await f.plugin.releases.catalog(publication)).liveReleaseId, v2.releaseId);
   assert.equal((await f.plugin.status(publication)).state, 'published');
+});
+
+// Bug fixed: a good release whose Pages build was still running when the wait ended was reverted.
+test('a release Pages is still building stays requested and goes live without a revert', async (t) => {
+  const f = await fixture(t, { deployment: stillBuildingPages });
+  const publication = { id: id('1'), slug: 'first-app' };
+  const catalog = await f.plugin.releases.catalog(publication);
+  await assert.rejects(f.plugin.releases.publish({ app: f.app, publication, version: '0.1.0', expectedRevision: catalog.revision, log }), (error) => error.code === PAGES_STILL_DEPLOYING);
+  assert.equal(git(f.root, '--git-dir', f.remote, 'log', '-1', '--format=%s', config.branch), 'publish apps/first-app 0.1.0', 'no revert was pushed');
+  // The simulated origin serves the branch, as Pages does once its build finishes.
+  const after = await f.plugin.releases.catalog(publication);
+  assert.deepEqual(after.releases.map((r) => r.version), ['0.1.0']);
+  assert.equal(after.requestedReleaseId, after.releases[0].releaseId);
+  assert.equal(after.liveReleaseId, after.releases[0].releaseId);
 });
 
 test('an interrupted candidate reports requested and unverified state without claiming Live', async (t) => {
