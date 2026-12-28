@@ -32,6 +32,8 @@ export async function verifiedMetaHelper(dir){
 
 /** Setup's installer: keeps a verified copy and downloads when none is there. A copy that is present but fails the pin is refused and left for the person to remove. */
 export async function metaHelper(dir,{log,signal,fetchImpl=globalThis.fetch}){
+ // Before anything is created: a linked or shared parent must stop the installer, not be written through.
+ await plain(dir,true);
  const kept=await verifiedMetaHelper(dir);if(kept)return kept;
  const file=helperFile(dir);
  if(await exists(file))throw Error("Meta's Android Browser Helper does not match its pin");

@@ -776,7 +776,7 @@ A Headset package SHALL open the app's published page through Meta's Android Bro
 
 #### Scenario: Package of a published app
 - **WHEN** the person builds a headset package for a published app
-- **THEN** the package declares Meta's helper, the immersive app mode and the VR launcher category, and opens the published address
+- **THEN** the package declares Meta's helper, the immersive app mode and the VR launcher category, and opens the published address. Build downloads nothing: it reuses the verified helper from Setup's cache and runs Gradle offline from the Packaging library's read-only dependency cache
 
 #### Scenario: Setup before first use
 - **WHEN** the person installs Meta's helper in Setup

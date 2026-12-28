@@ -268,3 +268,11 @@ test('the build preflight verifies the recorded helper\'s digest, so an invalid 
  await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Install or repair Meta's Android Browser Helper in Setup first/);
  assert.equal((await p.setupStatus({identity:f.options.project.identity})).steps.find(s=>s.id==='meta-helper').state,'missing');
 });
+
+// Source: review finding that the installer must refuse a linked parent before it creates or writes anything (the project's ownership rule).
+test('Setup\'s helper installer refuses a linked parent folder before creating anything',async t=>{
+ const f=await fixture(t),real=path.join(f.root,'real'),link=path.join(f.root,'link');
+ await fs.mkdir(real);await fs.symlink(real,link,'junction');
+ await assert.rejects(metaHelper(path.join(link,'meta-helper'),{log(){},fetchImpl:()=>assert.fail('nothing is downloaded through a link')}),/plain and unlinked/);
+ assert.deepEqual(await fs.readdir(real),[]);
+});
