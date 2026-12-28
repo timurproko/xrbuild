@@ -61,26 +61,32 @@ final class EmbeddedServer {
             if (path.indexOf('\\') >= 0 || path.indexOf('\0') >= 0 || path.contains("%") || path.contains("//")) { reply(out, 400, "Bad Request", "text/plain", new byte[0], false, null); return; }
             for (String segment : path.split("/", -1)) if (segment.equals(".") || segment.equals("..")) { reply(out, 403, "Forbidden", "text/plain", new byte[0], false, null); return; }
             String asset = path.equals("/.well-known/assetlinks.json") ? "assetlinks.json" : "app/" + (path.equals("/") ? "index.html" : path.substring(1));
-            byte[] data;
-            try (InputStream source = assets.open(asset); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            int length;
+            try (InputStream source = assets.open(asset)) {
                 byte[] buffer = new byte[16384]; int n; long size = 0;
-                while ((n = source.read(buffer)) != -1) { size += n; if (size > 268435456L) throw new IOException(); bytes.write(buffer, 0, n); }
-                data = bytes.toByteArray();
+                while ((n = source.read(buffer)) != -1) { size += n; if (size > 268435456L) throw new IOException(); }
+                length = (int) size;
             } catch (IOException e) { reply(out, 404, "Not Found", "text/plain", new byte[0], false, null); return; }
-            int start = 0, end = data.length - 1; String extra = null; int code = 200;
+            int start = 0, end = length - 1; String extra = null; int code = 200;
             if (range != null) {
                 try {
                     if (!range.matches("bytes=\\d*-\\d*") || range.equals("bytes=-")) throw new IllegalArgumentException();
                     String[] bounds = range.substring(6).split("-", -1);
-                    if (bounds[0].isEmpty()) { long suffix = Long.parseLong(bounds[1]); if (suffix <= 0) throw new IllegalArgumentException(); start = (int)Math.max(0, data.length - suffix); }
-                    else { long first = Long.parseLong(bounds[0]); if (first >= data.length) throw new IllegalArgumentException(); start = (int)first; }
-                    if (!bounds[1].isEmpty() && !bounds[0].isEmpty()) end = (int)Math.min(data.length - 1L, Long.parseLong(bounds[1]));
+                    if (bounds[0].isEmpty()) { long suffix = Long.parseLong(bounds[1]); if (suffix <= 0) throw new IllegalArgumentException(); start = (int)Math.max(0, length - suffix); }
+                    else { long first = Long.parseLong(bounds[0]); if (first >= length) throw new IllegalArgumentException(); start = (int)first; }
+                    if (!bounds[1].isEmpty() && !bounds[0].isEmpty()) end = (int)Math.min(length - 1L, Long.parseLong(bounds[1]));
                     if (end < start) throw new IllegalArgumentException();
-                    extra = "Content-Range: bytes " + start + "-" + end + "/" + data.length + "\r\n"; code = 206;
-                } catch (IllegalArgumentException e) { reply(out, 416, "Range Not Satisfiable", "text/plain", new byte[0], false, "Content-Range: bytes */" + data.length + "\r\n"); return; }
+                    extra = "Content-Range: bytes " + start + "-" + end + "/" + length + "\r\n"; code = 206;
+                } catch (IllegalArgumentException e) { reply(out, 416, "Range Not Satisfiable", "text/plain", new byte[0], false, "Content-Range: bytes */" + length + "\r\n"); return; }
             }
-            byte[] selected = java.util.Arrays.copyOfRange(data, start, end + 1);
-            reply(out, code, code == 206 ? "Partial Content" : "OK", mime(asset), selected, parts[0].equals("HEAD"), extra);
+            int remaining = end - start + 1;
+            headers(out, code, code == 206 ? "Partial Content" : "OK", mime(asset), remaining, extra);
+            if (!parts[0].equals("HEAD")) try (InputStream source = assets.open(asset)) {
+                int skipped = 0; byte[] buffer = new byte[16384];
+                while (skipped < start) { int n = source.read(buffer, 0, Math.min(buffer.length, start - skipped)); if (n < 0) throw new EOFException(); skipped += n; }
+                while (remaining > 0) { int n = source.read(buffer, 0, Math.min(buffer.length, remaining)); if (n < 0) throw new EOFException(); out.write(buffer, 0, n); remaining -= n; }
+            }
+            out.flush();
         } catch (IOException ignored) { }
     }
     private static String line(InputStream in) throws IOException {
@@ -89,8 +95,11 @@ final class EmbeddedServer {
         return null;
     }
     private static void reply(OutputStream out, int code, String status, String type, byte[] bytes, boolean head, String extra) throws IOException {
-        String headers = "HTTP/1.1 " + code + " " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + bytes.length + "\r\nAccept-Ranges: bytes\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n" + (extra == null ? "" : extra) + "\r\n";
-        out.write(headers.getBytes(StandardCharsets.US_ASCII)); if (!head) out.write(bytes); out.flush();
+        headers(out, code, status, type, bytes.length, extra); if (!head) out.write(bytes); out.flush();
+    }
+    private static void headers(OutputStream out, int code, String status, String type, int length, String extra) throws IOException {
+        String headers = "HTTP/1.1 " + code + " " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + length + "\r\nAccept-Ranges: bytes\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n" + (extra == null ? "" : extra) + "\r\n";
+        out.write(headers.getBytes(StandardCharsets.US_ASCII));
     }
     private static String mime(String name) {
         String lower = name.toLowerCase(Locale.ROOT);

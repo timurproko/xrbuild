@@ -78,12 +78,14 @@ export async function useEmbeddedLauncher(projectDir,packageId,port,fingerprint)
  await fs.mkdir(path.join(main,'res/xml'),{recursive:true});
  await fs.writeFile(path.join(main,'res/xml/embedded_network_security.xml'),'<network-security-config><base-config cleartextTrafficPermitted="false"/><domain-config cleartextTrafficPermitted="true"><domain>localhost</domain></domain-config></network-security-config>',{flag:'wx'});
  await fs.mkdir(path.join(main,'assets'),{recursive:true});
- await fs.writeFile(path.join(main,'assets/assetlinks.json'),JSON.stringify([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:packageId,sha256_cert_fingerprints:[fingerprint]}}]),{flag:'wx'});
+ const association=Buffer.from(JSON.stringify([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:packageId,sha256_cert_fingerprints:[fingerprint]}}]));
+ await fs.writeFile(path.join(main,'assets/assetlinks.json'),association,{flag:'wx'});
  await patchOnce(manifest,/<manifest\b[^>]*>/,match=>`${match}<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>`);
  await patchOnce(manifest,/<application\b/, '<application android:networkSecurityConfig="@xml/embedded_network_security"');
  await patchOnce(manifest,/android:name="(?:\.\s*)?LauncherActivity"/, 'android:name=".EmbeddedLauncher"');
  await patchOnce(manifest,/<\/application>/, '<service android:name=".EmbeddedService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Serve the embedded app while its browser task is open"/></service></application>');
  await patchOnce(manifest,/<meta-data android:name="android\.support\.customtabs\.trusted\.DEFAULT_URL"\s+android:value="[^"]+"\s*\/>/, `<meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="http://localhost:${port}/?app-xr=enter" />`);
+ return association;
 }
 export function jobLog(log,secret){const scrub=m=>String(m).split(secret).join('***');return{verbose:false,debug(){},info:m=>log(scrub(m)),warn:m=>log('warning: '+scrub(m)),error:m=>log('error: '+scrub(m)),setVerbose(){}};}
 export function twaManifestData(o,options={}){return{
@@ -120,7 +122,7 @@ export async function buildApk(o,toolchain,runGradle=gradle,runSigner=signApk){
   await useMetaLauncher(o.projectDir,o.metaHelper,o.packageId);
   if(o.embedded){
    const fingerprint=await certificateFingerprint(o,toolchain,path.join(temp,'certificate.der'));
-   await useEmbeddedLauncher(o.projectDir,o.packageId,embeddedPort(o.packageId),fingerprint);
+   o.assets.association=await useEmbeddedLauncher(o.projectDir,o.packageId,embeddedPort(o.packageId),fingerprint);
   }
   await embedAssets(o.projectDir,o.assets);
   await configureAssetPackaging(o.projectDir);

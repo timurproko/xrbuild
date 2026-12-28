@@ -30,6 +30,7 @@ export function assetInventory(assets){
  */
 export function verifyApkAssets(bytes,assets){
  const expected=assetInventory(assets),seen=new Set();
+ if(assets.association)expected.set('assets/assetlinks.json',{hash:hash(assets.association)});
  const fail=reason=>{throw Error(`Headset APK: ${reason}`);};
  if(!Buffer.isBuffer(bytes)||bytes.length<22||bytes.length>MAX_ENTRY)fail('invalid or oversized ZIP');
  let end=-1;
@@ -48,7 +49,7 @@ export function verifyApkAssets(bytes,assets){
   if(!Buffer.from(name,'utf8').equals(rawName)||!name||name.includes('\\')||name.includes('\0')||name.startsWith('/')||name.split('/').some(p=>p==='.'||p==='..')||seen.has(name))fail(`ambiguous ZIP member ${name}`);
   seen.add(name);cursor=next;
   const entry=expected.get(name);
-  if(!entry){if((name.startsWith('assets/source/')||name.startsWith('assets/app/'))&&!name.endsWith('/'))fail(`unexpected verified-tree asset ${name}`);continue;}
+  if(!entry){if(((name.startsWith('assets/source/')||name.startsWith('assets/app/'))&&!name.endsWith('/'))||name==='assets/assetlinks.json')fail(`unexpected verified-tree asset ${name}`);continue;}
   if(flags&1||![0,8].includes(method)||length>MAX_ENTRY||compressed>MAX_ENTRY||local+30>offset||bytes.readUInt32LE(local)!==0x04034b50)fail(`unsupported ZIP member ${name}`);
   const localNameLength=bytes.readUInt16LE(local+26),localExtraLength=bytes.readUInt16LE(local+28),start=local+30+localNameLength+localExtraLength;
   if(start+compressed>offset||bytes.readUInt16LE(local+6)!==flags||bytes.readUInt16LE(local+8)!==method||!bytes.subarray(local+30,local+30+localNameLength).equals(rawName))fail(`inconsistent ZIP member ${name}`);

@@ -35,6 +35,9 @@ test('final APK verifier requires exact stored or deflated inventory bytes, incl
  for(const name of['assets/app/index.html','assets/app/_chunks/data.js'])assert.throws(()=>verifyApkAssets(zipFixture([...entries,[name,'<html>local</html>']]),f.assets),/unexpected verified-tree asset/);
  const embedded={built:f.built,source:f.assets.source},embeddedEntries=await assetEntries(embedded);
  assert.equal(verifyApkAssets(zipFixture(embeddedEntries),embedded),true);
+ const association=Buffer.from('[{"relation":["delegate_permission/common.handle_all_urls"]}]');
+ assert.equal(verifyApkAssets(zipFixture([...embeddedEntries,['assets/assetlinks.json',association]]),{...embedded,association}),true);
+ assert.throws(()=>verifyApkAssets(zipFixture([...embeddedEntries,['assets/assetlinks.json','changed']]),{...embedded,association}),/hash mismatch/);
  assert.throws(()=>verifyApkAssets(zipFixture(entries),embedded),/missing verified asset assets\/app\/index.html/);
  assert.throws(()=>verifyApkAssets(zipFixture(embeddedEntries.map(([name,bytes])=>[name,name==='assets/app/index.html'?'changed':bytes])),embedded),/hash mismatch/);
  const written=path.join(f.root,'written');await embedAssets(written,embedded);
