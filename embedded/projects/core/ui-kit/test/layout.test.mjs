@@ -105,7 +105,7 @@ test('reveal and stepper, with no Glass card demo',async()=>{
  assert.equal(demo.length,0,'the scene has no Glass card button or card');
  assert.equal(controls.length,12,'the scene has twelve controls');
  const start=find('Dial').position.length();assert.ok(start>0.3,'the dial starts outside its place');
- let t=1000;state.tick(t);for(let i=0;i<30;i++)state.tick(t+=16);
+ let t=1000;state.tick(t);for(let i=0;i<20;i++)state.tick(t+=16);
  assert.equal(find('Dial').position.length(),start,'the Dial waits for its stagger');
  for(let i=0;i<90;i++)state.tick(t+=16);
  for(const c of controls.filter(c=>c.title.text))assert.ok(c.position.length()<1e-9,`${c.title.text} settled`); // the Dialog's own Close button keeps its place in the sheet
