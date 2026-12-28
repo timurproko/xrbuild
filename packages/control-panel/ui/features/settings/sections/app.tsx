@@ -34,8 +34,9 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
   const configureHref = model.ai && model.ai.agentsEnabled !== false ? aiSettingsHref(ai.settings.storage ?? 'this-pc') : undefined;
   // Configure is the only link in the unconfigured state. Cached paint alone cannot show the header link on load.
+  // The id is how a panel redraw, which makes the card again, gives keyboard focus back to the gear (settingsFocus).
   const aiActions = configureHref && ai.liveAnswer && ai.hasProviders && !ai.services.servicesAbsent ? <>{aiSwitch}
-    <a className="ds-icon-button" aria-label="AI settings" data-ai-settings="" href={configureHref} target={AI_SETTINGS_TARGET}><Icon name="settings" /></a>
+    <a className="ds-icon-button" id="app-ai-settings" aria-label="AI settings" data-ai-settings="" href={configureHref} target={AI_SETTINGS_TARGET}><Icon name="settings" /></a>
   </> : aiSwitch;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
