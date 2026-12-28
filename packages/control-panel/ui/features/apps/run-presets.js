@@ -48,10 +48,10 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
   }
   const menu = mountPresetMenu(slot, {
     classPrefix: 'run', noun: 'Run', onError, bound: true, scope: scopeKey, nameProblem: runPresetNameProblem,
-    disabledReason: () => locked() ? 'Stop the app to change its Run presets' : !view() ? 'Run presets are not available yet' : null,
+    disabledReason: () => locked() ? 'Stop the app to change its Run presets' : !view() && !settings.problem(projectId) ? 'Run presets are not available yet' : null,
     label: () => `${PLATFORM_NAMES[scope()?.platform ?? platform() ?? settings.view(projectId)?.platform] ?? ''} Run presets`.trim(),
     load: async () => {
-      if (!scope() || !view() && !settings.problem(projectId)) await settings.settled(projectId);
+      if (!scope() || !view()) await settings.settled(projectId);
       return view();
     },
     readOnRefresh: () => false,
@@ -59,5 +59,5 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     reset: async () => { unlocked(); const expected = view()?.platform; if (expected) { await settings.clear(projectId, expected); after(); } },
   });
   menu.refresh(view());
-  return { refresh: () => menu.refresh(view()), close: () => menu.close(), dispose: () => menu.dispose() };
+  return { refresh: () => menu.refresh(view() ?? undefined), close: () => menu.close(), dispose: () => menu.dispose() };
 }

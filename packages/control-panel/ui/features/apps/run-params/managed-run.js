@@ -8,6 +8,7 @@ import { loadRun } from '../loading.js';
 import { isRestartingResponse } from '../../shell/navigation.js';
 import { isPanelNetworkError } from '../../../shared/panel-availability.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
+import { preparationStepText } from '../../../shared/job-lines.js';
 import { previewProjectionChannel, legacyPreviewProjectionChannel } from '../run-params.js';
 
 export const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
@@ -27,7 +28,8 @@ export async function startManagedRun(p, mode, flat, request) {
   while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
   if (settingsWriter.entry(p.id)?.error) { renderSettingsStatus(); return; }
   const previousRun = state.run;
-  state.run = { projectId: p.id, mode, flat, phase: 'starting', startedMs: Date.now() };
+  const startedMs = Date.now();
+  state.run = { projectId: p.id, mode, flat, phase: 'starting', startedMs };
   renderDetail(true);
   renderRun();
   try {
@@ -39,6 +41,10 @@ export async function startManagedRun(p, mode, flat, request) {
         onRetry: () => startManagedRun(p, mode, flat, request),
         onJob(job) {
           state.jobs.set(job.id, job); renderJobsSoon();
+          const run = state.run;
+          if (run?.phase !== 'starting' || run.projectId !== p.id || run.startedMs !== startedMs) return;
+          const step = preparationStepText(job);
+          if (run.step !== step) { state.run = { ...run, step }; renderRun(); }
         },
       });
       if (done?.state !== 'done') {

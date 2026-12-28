@@ -147,8 +147,9 @@ export function generalModel(rp, { renderShown = true } = {}) {
   const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!rp.runSettingsView && !shownSettings(rp.id).problem(rp.id));
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
     runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
-  // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
-  const projectionWaiting = core && !rp.runShown && !view.facts.running;
+  // A platform preview can paint projection, but only the active view admits an idle edit.
+  // Live edits use the running app's reported projection instead.
+  const projectionWaiting = core && !view.facts.running && (!rp.runShown || shownSettings(rp.id).view(rp.id)?.platform !== rp.runSettingsPlatform);
   const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
     runSwitchModel(projectionWaiting && f.id === 'flat' ? { ...f, disabled: true } : f, core));
   return dropdowns.length || switches.length ? { dropdowns, switches } : null;

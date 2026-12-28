@@ -11,7 +11,7 @@ export const DEBUG_RUN_ID = 'debug:background';
  * A native run still starting whose page already draws reads Running. Headset reports when its page loads, separately from XR.
  */
 export function appRunStatusLabel(run, status = run?.status) {
-  if (run?.phase === 'starting' && status?.pageFps == null && !run.paused) return 'Launching';
+  if (run?.phase === 'starting' && status?.pageFps == null && !run.paused) return run.step || 'Launching';
   return lifecycleStatusLabel(run?.phase, { startedMs: run?.startedMs, pageFps: status?.pageFps, paused: run?.paused });
 }
 

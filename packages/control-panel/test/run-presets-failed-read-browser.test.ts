@@ -44,7 +44,7 @@ test('refused Run settings are read again on opening the presets menu and on Ret
     // The app starting and stopping redraws Settings and the run dock; the presets icon locks and unlocks with them.
     const run = { ...f.server.panel.runner.state(), projectId: 'launcher', phase: 'running', startedMs: Date.now() };
     (f.server.panel.runner as any).s = run; f.server.hub.send('run', run);
-    await until(`${icon}.disabled`, 'the presets icon locks while the app runs');
+    await until(`${icon}.disabled && ${icon}.dataset.tooltip === 'Stop the app to change its Run presets'`, 'the presets icon locks while the app runs and says why');
     const idle = { ...run, phase: 'idle' };
     (f.server.panel.runner as any).s = idle; f.server.hub.send('run', idle);
     await until(`!${icon}.disabled`, 'the presets icon unlocks once the app stops');

@@ -137,16 +137,25 @@ test('Input updates General and the separate App card immediately; a failed writ
       assert.equal(await evaluate(anchored), false);
     }
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
+    const platformSettled = `(async () => {
+      const url = performance.getEntriesByType('resource').find(entry => entry.name.endsWith('/features/apps/detail.js')).name;
+      await (await import(url)).platformFlow.settled('launcher');
+    })()`;
     for (const [choice, platform] of [['host:', 'desktop'], ['webxr:', 'browser']]) {
       await evaluate(`document.querySelector('[data-choice="${choice}"]').click()`);
       await saved(`v.platform==='${platform}'`);
+      // A platform preview can show the Input field while the page is still settling its platform save.
+      await evaluate(platformSettled);
       await until(`!!document.querySelector('[name="inputs"]') && !document.querySelector('.runtime-settings').textContent.includes('Refreshing') && ${menu}.querySelector('[data-presets-button]').getAttribute('aria-label').toLowerCase().startsWith('${platform}')`);
       await open('inputs');
       if (!await evaluate(`JSON.parse(document.querySelector('[name="inputs"]').value).includes('mouse')`)) {
         await evaluate(option('Mouse'));
         await saved(`v.values.general?.inputs?.includes('mouse')===true`);
       }
-      assert.equal(await evaluate(`(()=>{${option('Mouse')};return !!document.querySelector('.settings-section-tabs [data-tab="mouse"]');})()`), false, `${choice}: hides MOUSE`);
+      const mouse = `document.querySelector('.settings-section-tabs [data-tab="mouse"]')`;
+      await until(`!!${mouse}`);
+      assert.equal(await evaluate(`(()=>{window.__hold=true; ${option('Mouse')}; return !!${mouse};})()`), false, `${choice}: immediately hides MOUSE before the write returns`);
+      await release();
       await saved(`v.values.general?.inputs?.includes('mouse')===false`);
       await evaluate(`document.querySelector('#project-tools').focus();document.body.click()`);
     }

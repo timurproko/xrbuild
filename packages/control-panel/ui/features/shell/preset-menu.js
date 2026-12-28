@@ -16,7 +16,7 @@ const { bindPresetReorder, drawPresetMenu, drawPresetSave } = typeof document ==
  * revision the caller sends, so a list changed elsewhere meanwhile is refused instead of edited.
  * `onChoose(id)` hears a row's click at once, before the wait for a list read still out and before `mutate('select')`;
  * the function it returns is called once that choice has ended, whether it was made or refused.
- * `readOnRefresh()` says whether `refresh()` without a list reads it again; opening the menu and Retry always read.
+ * `readOnRefresh()` says whether mounting or refreshing without a list reads it; opening the menu and Retry always read.
  * `scope()` identifies the list currently shown. Changing it closes the list and invalidates reads, edits and dialogs.
  */
 export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onChoose = () => () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null, waitForInitialLoad = false, readOnRefresh = () => true, scope = () => null }) {
@@ -222,7 +222,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   doc.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden && !event.defaultPrevented) { event.preventDefault(); close(); button.focus(); } }, { signal });
   doc.addEventListener('scroll', () => { if (!menu.hidden) positionFloating(menu, placement()); }, { capture: true, signal });
   doc.defaultView.addEventListener('resize', close, { signal });
-  void refreshRead();
+  if (readOnRefresh()) void refreshRead();
   syncLock();
   return { close, refresh(next) {
     syncScope(); syncLock();
