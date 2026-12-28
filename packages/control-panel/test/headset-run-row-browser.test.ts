@@ -196,6 +196,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
       // The panel's answer reaches the page after the button turns busy; clear the job only once the page holds it.
       while (!state.jobs.has(503)) await new Promise(resolve => setTimeout(resolve, 10));
       state.jobs.delete(503);
+      document.xrbStatusBar?.syncBlocked();
     })()`);
     await until(`!document.querySelector('[data-headset-runtime-install]').disabled && !document.querySelector('[data-headset-runtime-install]').hasAttribute('aria-busy')`, 'Install is usable again after its job was cleared');
     await evaluate(`document.querySelector('[data-headset-runtime-install]').click()`);
