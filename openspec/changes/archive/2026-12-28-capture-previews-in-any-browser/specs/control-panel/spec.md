@@ -1,9 +1,4 @@
-## RENAMED Requirements
-
-- FROM: `### Requirement: Firefox preview screenshots`
-- TO: `### Requirement: Browser preview screenshots in any browser`
-
-## MODIFIED Requirements
+## ADDED Requirements
 
 ### Requirement: Browser preview screenshots in any browser
 
