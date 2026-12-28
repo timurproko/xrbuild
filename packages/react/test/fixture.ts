@@ -20,6 +20,8 @@ export function fixture() {
     getSession: () => session,
     async setSession(value: typeof session) { session = value; value?.addEventListener('end', () => { session = null; }); },
     setReferenceSpaceType() {},
+    setFramebufferScaleFactor() {},
+    setFoveation() {},
     getReferenceSpace: () => null,
     getFrame: () => null,
     setAnimationLoop() { calls.push('xr.loop'); },

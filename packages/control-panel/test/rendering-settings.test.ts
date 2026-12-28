@@ -34,7 +34,7 @@ test('the panel choices and complete recipes agree with the runtime', () => {
     assert.equal(RENDER_RECIPES[key].eyeWidth, RENDER_PROFILES[key].eyeWidth);
   }
   assert.doesNotMatch(app, /App default|usually Off|usually 100%|Preset \(\$/);
-  assert.match(app, /function renderModel\(p\) \{\s*const m = p\.manifest;\s*if \(m\?\.kind !== 'app' \|\| isHeadset\(m\)\) return null;/);
+  assert.match(app, /function renderModel\(p\) \{\s*const m = p\.manifest;\s*if \(m\?\.kind !== 'app' \|\| isHeadset\(m\) && !headsetRender\(p\)\) return null;/);
 });
 
 test('runs and deliveries project the preset into existing runtime inputs', () => {

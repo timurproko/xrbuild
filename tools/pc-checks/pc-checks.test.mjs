@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -37,8 +37,9 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['14']), /There is no check 14\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\)\./);
+  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\)\./);
   assert.equal(parseCommand(['13']).check, 'handpresets');
+  assert.equal(parseCommand(['14']).check, 'render');
   assert.equal(parseCommand(['11']).check, 'headset');
   assert.equal(parseCommand(['12']).check, 'shake');
   assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
@@ -1314,6 +1315,18 @@ test('the headset check does not count a reload that began before its edit and d
       assert.ok(!notes.some(line => line.includes('confirmed a fresh immersive draw after the source edit')), scenario);
     } finally { await new Promise(resolve => server.close(resolve)); }
   }
+});
+
+// XR2-763 part f-headset-render: the render check reports what the session read back, and says what that means for jagged edges.
+test('render results give each variant\'s readback and say whether Auto already has anti-aliasing', () => {
+  const read = (antialias, foveation) => ({ contextAntialias: antialias, layer: 'projection', width: 1680, height: 1760, foveation, foveationSupported: true, framebufferScale: 1, chosen: { antialias: 'auto', renderScale: 1, foveation } });
+  const variants = RENDER_VARIANTS.map(v => ({ ...v, before: read(v.render.antialias !== 'off', v.render.foveation ?? 0.5), after: v.live ? read(true, v.live.foveation) : null }));
+  const lines = renderResults(variants);
+  assert.match(lines.join('\n'), /Anti-aliasing Off: context antialias off, projection layer 1680x1760, foveation 0\.5/);
+  assert.match(lines.join('\n'), /after Foveation 1 while running: context antialias on, projection layer 1680x1760, foveation 1,/);
+  assert.match(lines.at(-1), /Auto already creates the context with anti-aliasing and Off turns it off: the jagged edges are not from the Auto choice/);
+  assert.match(renderResults([{ ...RENDER_VARIANTS[0], before: read(false, 0.5) }]).at(-1), /Auto creates the context without anti-aliasing/);
+  assert.match(renderResults([{ ...RENDER_VARIANTS[0], before: null }]).at(-1), /no readback/);
 });
 
 // Asked for: "Add check handpresets ... running the app with the first two Hands presets by itself", so the captain compares presets

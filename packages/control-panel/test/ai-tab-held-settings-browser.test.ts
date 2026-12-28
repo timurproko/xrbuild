@@ -36,6 +36,6 @@ test('a Headset app whose plugin list is pending keeps the App card\'s saved AI 
     assert.deepEqual(await evaluate(seen), { runtime: [], app: ['library-bundled-ui-kit', 'ai'], shown: ['ai'], saved: 'ai' }, 'the held plugin list leaves the saved AI tab selected and the Runtime card without tabs');
     await evaluate(`window.releasePlugins()`);
     await until(`${tabs('settings-section-tabs')}.includes('controllers')`, 'the platform sections appear');
-    assert.deepEqual(await evaluate(seen), { runtime: ['general', 'hands', 'controllers'], app: ['library-bundled-ui-kit', 'ai'], shown: ['ai'], saved: 'ai' });
+    assert.deepEqual(await evaluate(seen), { runtime: ['general', 'hands', 'render', 'controllers'], app: ['library-bundled-ui-kit', 'ai'], shown: ['ai'], saved: 'ai' });
   });
 });

@@ -118,6 +118,8 @@ export interface PreviewRequest {
   headsetTiming?: import('./headset-run-timing.ts').HeadsetRunTiming;
   /** Start optional read-only device checks while waiting for Vite. Fenced to this runner epoch. */
   headsetPrepare?: (current: () => boolean) => void;
+  controllerAssets?: string;
+  headsetAssetsPrepare?: (current: () => boolean) => Promise<string>;
   headsetDev?: import('./headset-dev-prewarm.ts').PreparedHeadsetDev;
   captureInputKinds?: string[];
   projectId: string;
@@ -605,6 +607,8 @@ export class HostRunner extends EventEmitter {
     if (links.length) {
       for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
     }
+    if (req.controllerAssets) env.XRB_CONTROLLER_ASSETS = req.controllerAssets;
+    else delete env.XRB_CONTROLLER_ASSETS;
     if (req.devHead) {
       const head = path.join(dataDir(), `dev-head-${randomUUID()}.html`);
       await fs.writeFile(head, req.devHead);
@@ -681,6 +685,8 @@ export class HostRunner extends EventEmitter {
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     try {
       req.headsetPrepare?.(current);
+      if (req.headsetAssetsPrepare) req.controllerAssets = await req.headsetAssetsPrepare(current);
+      if (!current()) throw new Error('The preview was stopped');
       const dev = () => this.startDev(req, current);
       const devUrl = mode === 'dev' ? await (req.headsetTiming ? req.headsetTiming.step('Dev server ready', dev) : dev()) : null;
       if (!current()) throw new Error('The preview was stopped');

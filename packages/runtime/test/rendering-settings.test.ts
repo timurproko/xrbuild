@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize, eyeWidthShare, isEyeWidthReport } from '../src/index.ts';
+import { FOVEATION, createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize, eyeWidthShare, isEyeWidthReport } from '../src/index.ts';
 import { createEyePasses, needsPasses } from '../src/render-passes.ts';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { StereoRenderer } from '../src/stereo.ts';
 import { appRenderingReporter, reportAppRenderingBaseline } from '../src/app-rendering-client.ts';
 
-const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'linear', eyeWidth: 'full' } as const;
+const noPreset = { quality: null, qualityProfile: null, ambientOcclusion: 'off', upscale: 'off', upscaler: 'linear', eyeWidth: 'full', foveation: 0.5 } as const;
 
 test('only managed launch context reports app-owned rendering inputs', t => {
   const requests: { url: string; init?: RequestInit }[] = [];
@@ -365,4 +365,18 @@ test('Panel draws each eye at the shown width in its own viewport while the canv
   view.applyCanvasSize();
   assert.equal(style.imageRendering, '', 'Full returns to ordinary sampling');
   assert.deepEqual(view.drawingSize(), { width: 4800, height: 2700 });
+});
+
+// The headset Render tab (Anti-aliasing On, Foveation): a headset session takes the context's anti-aliasing, so On is its own choice.
+test('On asks for the browser multisampling whatever the view, and Foveation is a 0 to 1 choice that rides the launch', () => {
+  assert.equal(rendererOptions({ antialias: 'on' }).antialias, true);
+  assert.deepEqual(renderingChoiceErrors({ foveation: 0.5 }), []);
+  assert.deepEqual(renderingChoiceErrors({ foveation: 1.5 }).map(e => e.field), ['rendering.foveation']);
+  assert.deepEqual(renderingChoiceErrors({ foveation: 0.25 }).map(e => e.field), ['rendering.foveation'], 'steps of 0.1');
+  assert.equal(resolveRendering({ foveation: '0.3' }).foveation, 0.3, 'a launch parameter is text');
+  assert.equal(resolveRendering().foveation, FOVEATION.default);
+  assert.ok(FOVEATION.default < FOVEATION.max, 'smoother than the 1 three.js uses when nothing sets it');
+  const launched = new Map(renderingLaunchParameters({ foveation: 0 }));
+  assert.deepEqual([...launched], [['app-foveation', '0']]);
+  assert.deepEqual(renderingFromLaunch(name => launched.get(name) ?? null), { foveation: 0 }, 'Foveation 0 is a choice, not an absent one');
 });
