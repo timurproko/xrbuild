@@ -38,12 +38,18 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
       window.__start=async()=>{const {updateInPlace}=await import('/features/console/rebuild-dialog.js');return updateInPlace(location.origin);};`);
     await evaluate('__start()');
     const width = `document.querySelector('${dialog}').getBoundingClientRect().width`;
+    const viewportSize = `innerWidth + 'x' + innerHeight`, ownViewport = await evaluate(viewportSize);
     assert.equal(await evaluate(`document.querySelector('${dialog}').matches('.ds-dialog-small')`), true, 'Update uses the shared small dialog frame');
     for (const viewport of [900, 380]) {
       await send('Emulation.setDeviceMetricsOverride', { width: viewport, height: 800, deviceScaleFactor: 1, mobile: false });
       assert.equal(await evaluate(width), Math.min(420, viewport - 32), `the shared stylesheet bounds the dialog at ${viewport}px`);
     }
     await send('Emulation.clearDeviceMetricsOverride');
+    // Chrome answers the clear before the page has its own size back, and the page can show the first emulated size on
+    // the way. The Copy press below clicks a position, so the button is measured only at the page's own size: measured
+    // sooner, the click lands beside the button and nothing is copied.
+    for (let i = 0; i < 100 && await evaluate(viewportSize) !== ownViewport; i++) await sleep(30);
+    assert.equal(await evaluate(viewportSize), ownViewport, 'the page has its own size back once emulation is cleared');
     const details = await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`);
     const state = await evaluate(`(()=>{const d=document.querySelector('${dialog}'),p=d.querySelector('[data-error-message]'),log=d.querySelector('pre');return {
       title:d.querySelector('h3').textContent, message:p.textContent, tooltip:!!p.closest('[title],[data-tooltip],[data-ds-tooltip-title]'),
@@ -60,6 +66,7 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
     const copy = await evaluate(`(()=>{const r=document.querySelector('${dialog} [data-error-copy]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...copy, button: 'left', clickCount: 1 });
     for (let i = 0; i < 50 && !await evaluate(`!!document.querySelector('${dialog} .ds-copy-pill.is-shown')`); i++) await sleep(20);
+    assert.equal(await evaluate(`document.querySelector('${dialog} .ds-copy-pill')?.textContent ?? null`), 'Copied', 'pressing Copy copies the details and confirms it');
     const copied = await evaluate('navigator.clipboard.readText()');
     assert.equal(copied.replace(/\r\n/g, '\n'), details);
     await evaluate(`document.querySelector('${dialog} [data-error-close]').click()`);
