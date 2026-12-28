@@ -1,5 +1,5 @@
 // Match the standalone sign-in result card without loading panel CSS, fonts, or code into an app.
-const title = 'Run ended', detail = 'Start it again in XR Build.';
+const title = 'Run ended', detail = 'Start it again in the development panel.';
 const icon = { viewBox: '0 0 28 28', width: '28', height: '28', 'aria-hidden': 'true' };
 const mark = {
   circle: { cx: '14', cy: '14', r: '13', fill: 'none', stroke: 'currentColor', 'stroke-width': '2' },
