@@ -34,13 +34,3 @@ Check 15, `wake`, SHALL let the headset sleep, press Play over the cable without
 
 - **WHEN** the cable run ends before the headset slept again
 - **THEN** the result says survival was not measured
-
-### Requirement: A finished run keeps the survival result
-
-A run that ends SHALL NOT discard the survival result, and the panel's run state SHALL be kept apart from the wearer's answer.
-
-#### Scenario: Run ends after the wearer answered
-
-- **WHEN** the run ends after the wearer reported whether the app survived
-- **THEN** the survival result is still reported
-
