@@ -51,7 +51,6 @@ export const ALLOWANCE: ReadonlyArray<readonly [file: string, target: string]> =
   ['src/packaging.ts', 'ui/shared/job-lines.js'],
   ['src/headset-adb.ts', 'ui/shared/headset-notices.ts'],
   ['src/panel.ts', 'ui/shared/headset-notices.ts'],
-  ['src/hand-mesh-setup.ts', 'ui/shared/hand-mesh-name.js'],
   ['src/navigation.ts', 'ui/services/hands-routes.js'],
   ['src/server.ts', 'ui/services/hands-routes.js'],
   ['src/dev.ts', 'ui/design-system/enhancers/preparation-progress.js'],
@@ -65,8 +64,6 @@ export const ALLOWANCE: ReadonlyArray<readonly [file: string, target: string]> =
   ['src/panel-handoff.ts', 'src/server.ts'],
   ['src/panel-worker.ts', 'src/server.ts'],
   // A shared model imports a ui module that is not a model.
-  ['ui/shared/models/plugin-model.js', 'ui/shared/hand-mesh-name.js'],
-  ['ui/shared/models/run-settings-state.js', 'ui/shared/panel-availability.js'],
 ];
 
 /** Why an import from `file` (in layer `from`) to `to` breaks a rule, or null when it does not. */
