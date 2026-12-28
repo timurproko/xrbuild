@@ -89,7 +89,7 @@ class ManualImmersivePreview {
   exited(): void { this.drew = false; this.report('exited'); }
 
   private send(stage: string): Promise<Response> {
-    // The same-origin XR Build Dev gateway issued an HttpOnly admission cookie with the document.
+    // The local same-origin launcher gateway issued an HttpOnly admission cookie with the document.
     // The manual Meta Browser path still authenticates to the panel without cookies.
     return fetch(this.endpoint!, { method: 'POST', credentials: this.automatic ? 'same-origin' : 'omit', keepalive: true, referrerPolicy: 'origin', signal: AbortSignal.timeout(2_000),
       body: JSON.stringify({ token: this.token, document: this.id, stage, ...(stage === 'loaded' && this.previous ? { previous: this.previous } : {}) }) });

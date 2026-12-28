@@ -593,6 +593,13 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.equal(panel.runner.captureState().running, false);
   assert.equal((await frame(fixture, page, 'frame', document)).status, 204);
   assert.equal(panel.runner.captureState().running, true);
+  const frameDocument = (await state(fixture)).headset?.frameDocument;
+  assert.ok(frameDocument && frameDocument !== document, 'frame identity is opaque');
+  assert.equal((await frame(fixture, page, 'exited', document)).status, 204);
+  assert.equal((await state(fixture)).headset?.frameDocument, undefined);
+  assert.equal((await frame(fixture, page, 'session', document)).status, 204);
+  assert.equal((await frame(fixture, page, 'frame', document)).status, 204);
+  assert.equal((await state(fixture)).headset?.frameDocument, frameDocument, 'same-document re-entry does not prove a reload');
   await until(async () => (await state(fixture)).headset?.frameReady === false, 'an expired lease retires frame readiness');
   assert.equal((await state(fixture)).headset?.stage, 'immersive');
   assert.equal((await state(fixture)).phase, 'running');
@@ -616,7 +623,7 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.ok(!adb.calls.some(call => call.includes('force-stop')));
   const retired = await fetch(page);
   assert.equal(retired.status, 410);
-  assert.match(await retired.text(), /<h1[^>]*>Run ended<\/h1><p[^>]*>Start it again in XR Build\.<\/p>/);
+  assert.match(await retired.text(), /<h1[^>]*>Run ended<\/h1><p[^>]*>Start it again in the development panel\.<\/p>/);
   const lines = (await f.request('GET', '/api/run')).json.log.join('\n');
   assert.match(lines, /drew its first immersive frame/);
   assert.ok(!lines.includes(page.searchParams.get('app-immersive-run')));
@@ -862,6 +869,8 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       const owner = await evaluate(`sessionStorage.getItem('app.headset.owner').split(':')[1]`);
       await evaluate(`window.immersion = 'same document'; ${enter}.click()`);
       await until(async () => (await state(fixture)).headset?.frameReady, 'first Vite XR frame');
+      const firstDocument = (await state(fixture)).headset?.frameDocument;
+      assert.ok(firstDocument);
       await writeFile(path.join(f.local, 'sample.css'), css('blue'));
       await until(() => evaluate(`getComputedStyle(document.querySelector('main')).color === 'rgb(0, 0, 255)'`), 'real HMR CSS change');
       assert.equal(await evaluate('window.immersion'), 'same document');
@@ -876,6 +885,8 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       assert.deepEqual(reloaded.headset, { stage: 'enter', pageLoaded: true, frameReady: false });
       await evaluate(`${enter}.click()`);
       await until(async () => (await state(fixture)).headset?.frameReady, 'first XR frame after reload');
+      const nextDocument = (await state(fixture)).headset?.frameDocument;
+      assert.ok(nextDocument && nextDocument !== firstDocument, 'a new admitted document owns the frame after reload');
       await evaluate(`(() => {const a=document.querySelector('#app-dialog'); a.style.marginTop='60px'; a.showModal(); window.endedSince=Date.now();})()`);
       adb.devtoolsPort = null; // Existing fallback: a selected browser socket unavailable during Stop.
       assert.equal((await stop(fixture)).json.phase, 'idle');
@@ -885,7 +896,7 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       assert.equal(await evaluate(`!!${fallback}`), false, 'no flash while the browser is being asked to close the page');
       await until(() => evaluate(`!!${fallback}`), 'the page that could not be closed gets the fallback');
       const dialog = `${fallback}.shadowRoot.querySelector('dialog')`;
-      assert.deepEqual(await evaluate(`[${dialog}.matches(':modal'), ${dialog}.querySelector('h1').textContent, ${dialog}.querySelector('p').textContent, document.body.inert, Date.now()-endedSince >= 3800]`), [true, 'Run ended', 'Start it again in XR Build.', true, true]);
+      assert.deepEqual(await evaluate(`[${dialog}.matches(':modal'), ${dialog}.querySelector('h1').textContent, ${dialog}.querySelector('p').textContent, document.body.inert, Date.now()-endedSince >= 3800]`), [true, 'Run ended', 'Start it again in the development panel.', true, true]);
       assert.ok(await evaluate(`document.querySelector('#app-dialog').open && document.activeElement === ${fallback}`), 'the prior app-owned dialog is behind the fallback');
       await proof(send, 'ended-dialog');
       await evaluate(`document.querySelector('#app-dialog').close()`);
