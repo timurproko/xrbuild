@@ -294,12 +294,12 @@ test('stale diagnostic tool declarations cannot register or return to navigation
 
 test('adjustment save failures show as a toast with Retry instead of an inline block', async () => {
   const ui = path.resolve(import.meta.dirname, '../ui');
-  const [js, css] = await Promise.all(['features/hands/hands-adjustments.js', 'features/hands/hands.css'].map(file => fs.readFile(path.join(ui, file), 'utf8')));
+  const [js, view] = await Promise.all(['features/hands/hands-adjustments.js', 'features/hands/adjustments.tsx'].map(file => fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(js, /toast\(\{ id: TOAST_ID, title: 'Hand adjustments', message: text, tone: 'err', timeoutMs: 0,/);
   assert.match(js, /label: 'Retry', onClick: \(\) => retryNow\(\) \}/);
   assert.match(js, /function retryNow\(\) \{\s*if \(busy\) return;/, 'Retry does nothing while a save is in flight');
   assert.match(js, /if \(!text\) \{ closeToast\(TOAST_ID\); return; \}/);
-  assert.match(css, /\.hands-adjustments-recovery \{ display: none !important; \}/);
+  assert.match(view, /<Recovery[^>]*discardOnly hidden=\{!recovery\.discard\}/, 'only a conflict offers inline Use saved; ordinary save failures use the toast');
 });
 
 test('a post-processing layer at work shows after its name in Display, and Display hides a running mesh', async () => {

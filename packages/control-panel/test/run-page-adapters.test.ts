@@ -51,10 +51,16 @@ test('a start sends the receipt and launch mode without settings values or diagn
 test('an app on Headset starts on the chosen connection, from source when Dev server is on', async () => {
   const cable = starter('headset', { dev: true });
   await cable.start();
-  assert.deepEqual(cable.requests.slice(1), [['dev', false], ['POST', '/projects/app-id/headset-run', { receipt: cable.receipt, mode: 'dev', token: 'token', connection: 'cable' }], ['token-key', 'token']]);
-  const wifi = starter('headset', { connection: 'wifi' });
-  await wifi.start();
-  assert.deepEqual(wifi.requests.at(-2), ['POST', '/projects/app-id/headset-run', { receipt: wifi.receipt, mode: 'built', token: 'token', connection: 'wifi' }]);
+  assert.deepEqual(cable.requests.slice(1, 2), [['dev', false]]);
+  for (const [run, mode, connection] of [[cable, 'dev', 'cable'], [starter('headset', { connection: 'wifi' }), 'built', 'wifi']] as const) {
+    if (run !== cable) await run.start();
+    const [method, route, { clickedAt, sentAt, clientSteps, ...body }] = run.requests.at(-2)!;
+    assert.deepEqual([method, route, body], ['POST', '/projects/app-id/headset-run', { receipt: run.receipt, mode, token: 'token', connection }]);
+    assert.ok(Number.isFinite(clickedAt) && sentAt >= clickedAt);
+    assert.equal(clientSteps.length, 4);
+    assert.ok(clientSteps.every((ms: number) => Number.isInteger(ms) && ms >= 0));
+    assert.deepEqual(run.requests.at(-1), ['token-key', 'token']);
+  }
 });
 
 /** `prefs` are this browser's; `panel.fullscreen/flat` ones stand for the app's saved choices. A numeric monitor is the saved screen. */
@@ -81,6 +87,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
   };
   const api = new Function('io', 'model', `const {${Object.keys(io)}}=io; const {${Object.keys(models)}}=model; ${seams}
     return { devPreference, projectRunView, pickedMonitor, autoCursorFor };`)(io, models);
+  p.runSettingsView = view;
   return { p, api, trace, fields, prefs, plugins };
 }
 
@@ -122,11 +129,12 @@ test('the switches are the app\'s saved ones; what this browser kept before is n
 
 test('the saved screen: by what choosing it sends while it is connected, by its name once it is gone', () => {
   const monitors = [{ index: 0, name: 'Main', primary: true }, { index: 2, name: 'Work screen' }];
-  assert.deepEqual(fixture({ kind: 'app' }, { monitors }).api.pickedMonitor({ id: 'app-id', runShown: true }), { option: 'primary' });
+  const picked = (f: ReturnType<typeof fixture>) => f.api.pickedMonitor(f.p);
+  assert.deepEqual(picked(fixture({ kind: 'app' }, { monitors })), { option: 'primary' });
   const second = { kind: 'app', plugins: { desktop: { monitor: 2 } } };
-  assert.deepEqual(fixture(second, { monitors }).api.pickedMonitor({ id: 'app-id', runShown: true }), { option: 'handle-2' });
-  assert.deepEqual(fixture(second, { monitors: monitors.slice(0, 1) }).api.pickedMonitor({ id: 'app-id', runShown: true }), { option: 'slot:2', label: 'Monitor 3' });
-  assert.deepEqual(fixture(second, { monitors, view: { pendingMonitor: 'handle-9', values: {} } }).api.pickedMonitor({ id: 'app-id', runShown: true }), { option: 'handle-9' }, 'a screen just chosen shows before it is saved');
+  assert.deepEqual(picked(fixture(second, { monitors })), { option: 'handle-2' });
+  assert.deepEqual(picked(fixture(second, { monitors: monitors.slice(0, 1) })), { option: 'slot:2', label: 'Monitor 3' });
+  assert.deepEqual(picked(fixture(second, { monitors, view: { pendingMonitor: 'handle-9', values: {} } })), { option: 'handle-9' }, 'a screen just chosen shows before it is saved');
 });
 
 // The page draws no summary chips: the Settings header's Run presets menu says which preset the values equal

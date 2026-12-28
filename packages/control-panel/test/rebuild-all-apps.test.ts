@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { APP_RUNTIME_SOURCE } from '../src/app-runtime.ts';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -67,7 +68,7 @@ test('a change only in the core runtime makes a workspace app with a current bui
   const dir = await app(workspace, 'headset-sample', 'Headset sample', writes('sample'));
   const pkg = JSON.parse(await fs.readFile(path.join(dir, 'package.json'), 'utf8'));
   await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ ...pkg, dependencies: { '@app/runtime': 'file:./runtime' } }));
-  const runtime = path.join(core, 'packages/runtime');
+  const runtime = path.join(core, APP_RUNTIME_SOURCE);
   await fs.mkdir(path.join(runtime, 'src'), { recursive:true });
   await fs.writeFile(path.join(runtime, 'package.json'), JSON.stringify({ name:'@app/runtime' }));
   const stereo = path.join(runtime, 'src/stereo.ts');
