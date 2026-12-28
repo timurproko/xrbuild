@@ -6,7 +6,7 @@ Packaged headset apps are built with Bubblewrap and Google's Android Browser Hel
 
 ## Goals / Non-Goals
 
-Package apps with Meta's helper so they open the published page immersive. Keep apps pointing at their published page with no bundled copy, keep the signing key and update path unchanged, and keep Build offline. No embedded-app packaging and no change to publishing; the publisher's association record for the package remains the person's step.
+Package apps with Meta's helper so they open the published page immersive. Keep apps pointing at their published page with no executable copy of the app (the retained source archive stays), keep the signing key and update path unchanged, and keep Build offline. No embedded-app packaging and no change to publishing; the publisher's association record for the package remains the person's step.
 
 ## Decisions
 

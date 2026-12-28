@@ -250,3 +250,12 @@ test('Build refuses to fetch Meta\'s helper when Setup has not recorded it',asyn
  await assert.rejects(p.prepare(f.options),/Install Meta's Android Browser Helper in Setup first/);
  assert.equal(fetched,0);
 });
+
+// Source: review finding that a hand-made toolchain showed Setup ready without a recorded helper, so a replacement could remove the old APK before Build refused.
+test('a hand-made toolchain is not ready, and the build preflight refuses, until Meta\'s helper is recorded',async t=>{
+ const f=await fixture(t);await configuredTools(f);await fs.rm(path.join(f.config,'installed.json'));
+ await f.write(path.join(f.config,'installed.json'),JSON.stringify({}));
+ const p=await createPackager(f.context),status=await p.setupStatus({identity:f.options.project.identity});
+ assert.equal(status.steps.find(s=>s.id==='meta-helper').state,'missing');assert.notEqual(status.state,'ready');
+ await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Install Meta's Android Browser Helper in Setup first/);
+});

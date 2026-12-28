@@ -61,10 +61,10 @@ export async function toolchainSteps(context){
  const gradle={id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'};
  const recorded=await installedTools(context),helperInstalled=!!await installedMetaHelper(context);
  // A workspace set up before Meta's helper joined packaged apps has an offline Gradle cache without the helper's dependencies:
- // its library row is offered again so Setup regenerates the cache. A hand-made toolchain has no record and is left alone.
+ // its library row is offered again so Setup regenerates the cache. A hand-made toolchain has no record and is left alone, but still needs the recorded helper, which Build requires.
  const cacheStale=ready.library&&!!recorded.library&&recorded.library.metaHelper!==META_HELPER.version;
  ready.library=ready.library&&!cacheStale;
- ready['meta-helper']=helperInstalled||(ready.library&&!recorded.library);
+ ready['meta-helper']=helperInstalled;
  const toolsReady=ready.jdk&&ready['android-sdk']&&ready.gradle,libraryInstallable=process.platform==='win32'&&toolsReady&&helperInstalled;
  const helperStep={id:'meta-helper',label:"Meta's Android Browser Helper",installable:process.platform==='win32',termsUrl:META_HELPER.license,detail:`Version ${META_HELPER.version}, about ${Math.round(META_HELPER.size/1024)} KB; packaged apps carry it so Meta's browser opens them immersive. Meta Platform Technologies SDK License`};
  const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:cacheStale?"Refresh the offline cache so packaged apps resolve Meta's helper dependencies":!toolsReady?'Install Java JDK, Android SDK and Gradle first':!helperInstalled?"Install Meta's Android Browser Helper first":`Bubblewrap core ${LIBRARY.version} and offline caches for published apps, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`};
