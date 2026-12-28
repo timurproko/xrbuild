@@ -127,12 +127,12 @@ test('Screenshots with none yet says No screenshots yet, centered in the tab', {
     })()`;
     const offset = await evaluate(centered) as { x: number; y: number };
     assert.ok(offset.x <= 2 && offset.y <= 2, `the empty text is centered (off by ${JSON.stringify(offset)})`);
-    // Asked for: the platform dropdown is centered in the header's middle slot.
+    // Asked for: the platform dropdown is centered across the whole header, not just its middle slot.
     const dropdownOffset = await evaluate(`(() => {
-      const slot = document.querySelector('#activity-screenshots-center').getBoundingClientRect(), box = document.querySelector('#activity-screenshots-center .dropdown-btn').getBoundingClientRect();
-      return Math.abs(box.left + box.width / 2 - (slot.left + slot.width / 2));
+      const header = document.querySelector('#activity-screenshots-center').closest('.ds-tab-toolbar').getBoundingClientRect(), box = document.querySelector('#activity-screenshots-center .dropdown-btn').getBoundingClientRect();
+      return Math.abs(box.left + box.width / 2 - (header.left + header.width / 2));
     })()`) as number;
-    assert.ok(dropdownOffset <= 2, `the platform dropdown is centered in its slot (off by ${dropdownOffset}px)`);
+    assert.ok(dropdownOffset <= 2, `the platform dropdown is centered in the header (off by ${dropdownOffset}px)`);
     if (process.env.XRB_EVIDENCE_DIR) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, 'screenshots-empty.png'), Buffer.from(data, 'base64'));
