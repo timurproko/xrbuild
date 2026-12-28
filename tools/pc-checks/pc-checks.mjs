@@ -15,6 +15,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { headsetPackageCheck } from './headset-package.mjs';
 
+export function prepareHeadsetPackageReadme(projectsRoot, project, folder) {
+  const root = fs.realpathSync(projectsRoot), readme = fs.realpathSync(path.resolve(root, project.dir, 'README.md'));
+  const relative = path.relative(root, readme);
+  if (relative.startsWith('..') || path.isAbsolute(relative) || path.basename(path.dirname(readme)) !== folder || fs.statSync(readme).nlink !== 1)
+    throw new Error('The headset package check’s disposable README is not inside the new project.');
+  fs.writeFileSync(readme, '# Embedded Check\n');
+}
+
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const PANEL_PORTS = [5180, 5181, 5192];
 const SETTLE_S = 10;
@@ -2327,9 +2335,10 @@ export async function runCheck(options) {
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
     if (check.id === 'headset-package') {
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
-      const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'XRB Embedded Check';
+      const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'Embedded Check';
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
+      prepareHeadsetPackageReadme(panel.projectsRoot, project, folder);
       run = new AppRun({ ...panel, project, label: name }, log);
     } else if (check.id === 'headset' || check.id === 'render' || check.id === 'mode' || check.id === 'inputs') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');

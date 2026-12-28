@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import readline from 'node:readline/promises';
 
 const exec = promisify(execFile);
-const ID = 'com.xrbuild.embeddedcheck';
+const ID = 'dev.embeddedcheck.app';
 const port = 20000 + Number(BigInt('0x' + createHash('sha256').update(ID).digest('hex')) % 20000n);
 const within = (root, file) => { const rel = path.relative(root,file); return rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
 
@@ -43,7 +43,7 @@ export async function headsetPackageCheck(run, step, api, sleep) {
     catch (error) { if(error.code!==1)throw error; }
     if(present)throw new Error('The test package is already installed. Preserve it; this check does not replace existing apps.');
     const check = await api(run.port,'GET',`/api/projects/${run.id}`);
-    const headset={...(check.manifest.plugins?.headset ?? {}),id:ID,title:'XRB Embedded Check',version:'1.0.0'};
+    const headset={...(check.manifest.plugins?.headset ?? {}),id:ID,title:'Embedded Check',version:'1.0.0'};
     delete headset.embed;
     const manifest={...check.manifest,target:'webxr',platform:'headset',plugins:{...check.manifest.plugins,headset}};
     await api(run.port,'PUT',`/api/projects/${run.id}/manifest`,{manifest,mtimeMs:check.manifestMtimeMs});

@@ -247,7 +247,7 @@ export function packageModel(p, lastPublicationText = null) {
   const needsPublication = packageNeedsPublication(p);
   const publicationPending = needsPublication && (publicationState === 'checking' || publicationState === 'pending');
   if (needsPublication && (publicationPending ? lastPublicationText : !packagePublicationReady(p))) {
-    const label = state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager;
+    const label = pk.packager === 'desktop-package' ? 'Desktop' : state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager;
     return { ...none, publicationText: `Publish this app before building for ${label}.` };
   }
   const usesHands = appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest);
