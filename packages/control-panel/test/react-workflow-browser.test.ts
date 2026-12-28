@@ -95,11 +95,12 @@ test('a card locked by a running app keeps its content visible but unusable, one
     assert.equal(await evaluate(`document.querySelector('#act-package').nextElementSibling?.textContent.trim()`), 'Building');
     assert.equal(await evaluate(`!!document.querySelector('[data-services-wait]')`), false);
 
-    // The publish notice is a Builds row in the warning tone holding only its sentence, in regular weight.
+    // The warning sends the person to the existing Publish tab, not a publish action.
     await open(browser, base, 'build-unpublished');
-    assert.deepEqual(await evaluate(`(() => { const notice = document.querySelector('[data-package-publication-text]'), title = notice.querySelector('.title');
-      return [notice.classList.contains('item'), notice.classList.contains('tone-warn'), title.textContent, getComputedStyle(title).fontWeight, notice.querySelectorAll('button').length]; })()`),
-      [true, true, 'Publish this app before building for Headset.', '400', 0]);
+    assert.deepEqual(await evaluate(`[!!document.querySelector('#build-settings, #act-package'), !!document.querySelector('#packages .item')]`), [false, true], 'the package form and action are gone, not the Builds list');
+    assert.deepEqual(await evaluate(`(() => { const notice = document.querySelector('[data-package-publication-text]'), message = notice.querySelector('.item-message'), action = notice.querySelector('.value button.small');
+      return [notice.classList.contains('item'), notice.classList.contains('tone-warn'), message.textContent, getComputedStyle(message).fontWeight, action.textContent, action.getAttribute('data-ds-tooltip-title')]; })()`),
+      [true, true, 'Publish this app before building for Headset.', '400', 'Publish', 'Open the Publish tab']);
 
     await open(browser, base, 'manifest-errors');
     assert.equal(await evaluate(`!!document.querySelector('[role=tablist]')`), false);

@@ -3,18 +3,18 @@ import type { ResolvedPlugin } from './extension-catalog.ts';
 import { readUserPluginConfig, type UserPluginConfig } from './plugin-config.ts';
 import { isIssuedDevelopmentIdentityStore, type DevelopmentIdentityStoreRef } from './dev-identity-store.ts';
 
-/** A notice for every open panel page (shown as a toast). Actions can only open panel links. */
-export interface PanelToast { title: string; message?: string; tone?: 'info' | 'ok' | 'warn' | 'err'; id?: string; actions?: { label: string; href: string }[] }
+/** A notice for every open panel page (shown as a toast). The optional action can only open a panel link. */
+export interface PanelToast { title: string; message?: string; tone?: 'info' | 'ok' | 'warn' | 'err'; id?: string; action?: { label: string; href: string } }
 let notifier: ((toast: PanelToast) => void) | null = null;
 /** The running panel registers how toasts reach its pages. */
 export function setPanelNotifier(fn: ((toast: PanelToast) => void) | null): void { notifier = fn; }
 /** Validates and sends a toast; malformed toasts are dropped. */
-export function notifyPanel(toast: PanelToast): void {
+export function notifyPanel(toast: PanelToast & { actions?: unknown }): void {
   if (!notifier || !toast || typeof toast.title !== 'string' || !toast.title.trim()) return;
   const tone = ['info', 'ok', 'warn', 'err'].includes(toast.tone ?? '') ? toast.tone : 'info';
-  const actions = (Array.isArray(toast.actions) ? toast.actions : []).filter(a => a && typeof a.label === 'string' && typeof a.href === 'string' && a.href.startsWith('/')).slice(0, 2);
+  const action = [toast.action, ...(Array.isArray(toast.actions) ? toast.actions : [])].find(a => typeof a?.label === 'string' && typeof a.href === 'string' && /^\/(?![\\/])[^\x00-\x1f]*$/.test(a.href));
   notifier({ title: toast.title.slice(0, 120), ...(typeof toast.message === 'string' ? { message: toast.message.slice(0, 400) } : {}), tone,
-    ...(typeof toast.id === 'string' ? { id: toast.id.slice(0, 80) } : {}), actions });
+    ...(typeof toast.id === 'string' ? { id: toast.id.slice(0, 80) } : {}), ...(action ? { action: { label: action.label, href: action.href } } : {}) });
 }
 
 /** Factories receive the owning source and selected writable workspace, not process-global environment state. */

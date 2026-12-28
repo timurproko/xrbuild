@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { openFloating } from '../design-system.js';
+import { openFloating, ownsFloatingScroll } from '../design-system.js';
 import { Menu } from './menu.tsx';
 
 export interface ContextMenuProps {
@@ -29,7 +29,7 @@ export function ContextMenu({ label, at, host, className, onClose, children }: C
   }, [at]);
   useEffect(() => {
     if (!at) return;
-    const outside = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node)) onClose({ escape: false }); };
+    const outside = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node) && !ownsFloatingScroll(menu.current, event.target)) onClose({ escape: false }); };
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); onClose({ escape: true }); } };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', key);

@@ -11,7 +11,8 @@ import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 test('the reviewed authored template is pinned and resources contain no authoring transport/recovery', async () => {
   const source = await fs.readFile(new URL('../ui/features/hands/mesh-setup-view.js', import.meta.url), 'utf8');
   const template = /dialog.innerHTML = `([\s\S]*?)`;/.exec(source)![1].replace(/\r\n/g, '\n');
-  assert.equal(createHash('sha256').update(template).digest('hex'), 'ab3c3970fc54bd150901e0ca43510a88026ab243803f031f34538eadee513346');
+  // Reviewed difference: the action row uses the shared dialog class and a dedicated local hook.
+  assert.equal(createHash('sha256').update(template).digest('hex'), '93f1701b74dd6ae1c484d0c692c9809359dfd5d90fb5218ed62194ca54f22f9b');
   const resources = await buildPrerequisiteResources();
   for (const [file, text] of Object.entries(resources.files)) assert.doesNotMatch(text, /XR Build|\/api\/|setup-input|XMLHttpRequest|Choose Rebuild|https?:\/\//i, file);
   for (const [file, path] of [['design-system.css', 'design-system/design-system.css'], ['style.css', 'pages/style.css'], ['hands.css', 'features/hands/hands.css']]) {

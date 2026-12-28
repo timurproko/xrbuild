@@ -13,10 +13,10 @@ lists them, and the panel reads them without writing. A person saves a binding c
 this store.
 
 They are also built-in **Headset Run presets** (`src/portable-run-builtins.ts`): the Headset Run presets menu lists
-Default, Left-handed mirror and Trigger only first in every workspace, with or without a store. Each carries only that
-schema's bindings, so choosing one sets both controllers and returns the block's other values to their defaults. They
-are read-only: choose one or **Duplicate** it to make your own; they cannot be renamed, deleted, dragged or
-overwritten, no preset can take their names, and they are never written to `config/run/portable-presets.json`.
+Default, Left-handed mirror and Trigger only first in a fresh workspace, with or without a store. Each carries only that
+schema's bindings, so choosing one sets both controllers and returns the block's other values to their defaults. Choose
+one or **Duplicate** it to make your own. You can move these rows with your saved presets; the library stores their order,
+not their payloads. Built-ins cannot be renamed, overwritten or deleted, and their names are reserved.
 
 | Id | Name | Left hand | Right hand |
 | --- | --- | --- | --- |

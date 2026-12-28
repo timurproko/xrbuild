@@ -1,459 +1,536 @@
-// The Agents service: provider list, key flows and the in-process AI calls behind the agents contract (version 1).
-// Nothing here keeps a prompt, an answer or a key: the state file holds counts, names, model ids and test times only.
+// The Agents v1 service. Only metadata and usage counts go in its state file.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CallError } from './http.mjs';
+import { CallError, redact } from './http.mjs';
+import { keyNameProblem, keyNameRule } from './key-name.mjs';
 import { providerAdapters, providerCatalog } from './providers/index.mjs';
+import { basicChatModel, chatModels } from './providers/chat-models.mjs';
 import { createRelay, RELAY_FIELDS } from './relay.mjs';
 import { cloudflareStore } from './stores/cloudflare.mjs';
 import { thisPcStore } from './stores/this-pc.mjs';
+import { CLOUDFLARE, THIS_PC, STORAGE_IDS, emptyState, legacyMetadata, splitLegacy } from './storage-migration.mjs';
 
 export class Refusal extends Error { constructor(message, status = 400) { super(message); this.name = 'Refusal'; this.status = status; } }
+const KEY_OFF = 'The key chosen for this app is switched off.';
+const KEY_DELETED = 'This key was deleted. Add it again.';
+const CLOUD_CHECK_MS = 10_000;
+const KEY_CHANGES = new Set(['key/save', 'key/update', 'key/remove', 'provider/remove']);
+const credentialId = key => key.credentialId ?? key.id;
+const dropKey = (entry, id) => { entry.keys = entry.keys.filter(key => key.id !== id); if (!entry.keys.length) entry.models = []; };
+const adapterOf = id => providerAdapters.get(id) ?? (() => { throw new Refusal('Unknown provider', 404); })();
+const failureOf = error => ({ ok: false, problem: error.problem, status: error.status, ...([401, 403].includes(error.upstreamStatus) ? { field: 'key' } : {}) });
+const keyRefused = (problem, status, field) => ({ result: { ok: false, problem, status, ...(field ? { field } : {}) } });
 
-const EMPTY = () => ({ version: 1, storage: { selected: '', values: {}, cloudflare: {} }, providers: [], usage: {} });
-const MAX_TOKENS = 32768;
-/** Operations that can add or drop a saved key, after which the relay's list of key ids is brought up to date. */
-const KEY_CHANGES = new Set(['key/save', 'key/remove', 'provider/remove', 'storage/select']);
-
-/** Reads the single-key state as each provider's `default` key, which is already that key's gateway alias and credential
- * name, so nothing in the account or Credential Manager changes. Earlier months' tokens were all that key's. */
-function migrate(state) {
-  for (const entry of state.providers) {
-    if (Array.isArray(entry.keys)) continue;
-    const { state: saved, ...fields } = entry.key ?? {};
-    entry.keys = saved === 'saved' ? [{ id: 'default', ...fields }] : [];
-    delete entry.key;
-  }
-  const secrets = state.storage.cloudflare?.secrets;
-  if (secrets) state.storage.cloudflare.secrets = Object.fromEntries(Object.entries(secrets).map(([name, record]) => [name.includes(':') ? name : `${name}:default`, record]));
-  for (const bucket of Object.values(state.usage)) bucket.keys ??= Object.fromEntries(Object.entries(bucket.providers ?? {}).map(([provider, total]) => [`${provider}:default`, total]));
-  return state;
-}
-const cloudflareNote = 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.';
-
-/** `endpoints` (Cloudflare's addresses and callback port) is a test seam: no setting or request can change where sign-in and keys are sent. */
-export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints, relayLink = null }) {
+/** Network addresses, credentials and clock are test seams, not driven by settings or requests. */
+export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints, relayLink = null, relayFirstAnswerMs, relayFirstPollMs, appStorage }) {
   const file = path.join(workspace, 'config', 'plugins', pluginId, 'state.json');
-  let data = await load();
-  let saving = Promise.resolve(), lock = Promise.resolve(), closed = false, moves = 0;
-  const inflight = new Set();
+  const loaded = await load();
+  const data = loaded.version === 2 ? loaded : emptyState();
+  const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
+  let saving = Promise.resolve(), lock = Promise.resolve(), migration, loadedDefaults, defaultsDirty = false, closed = false;
+  const inflight = new Map();
 
   async function load() {
     try {
       const json = JSON.parse(await fs.readFile(file, 'utf8'));
-      return json?.version === 1 ? migrate({ ...EMPTY(), ...json, storage: { ...EMPTY().storage, ...json.storage } }) : EMPTY();
+      if (json?.version === 1) return legacyMetadata(json);
+      if (json?.version === 2 && json.storage?.cloudflare && STORAGE_IDS.every(id => Array.isArray(json.stores?.[id]?.providers) && json.stores[id].usage)) return json;
+      throw new Error('Unsupported settings format');
     } catch (error) {
-      if (error.code === 'ENOENT') return EMPTY();
-      throw new Refusal('The Agents settings file is unreadable. Fix or delete it, then reload.', 409);
+      if (error.code === 'ENOENT') return emptyState();
+      throw new Refusal('The AI plugin’s settings file is unreadable. Fix or delete it, then reload.', 409);
     }
   }
-  /** Atomic: a crash leaves the old file or the new one, never half of it. */
-  function save() {
-    const run = saving.catch(() => {}).then(async () => {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-      await fs.writeFile(temporary, JSON.stringify(data, null, 2));
-      await fs.rename(temporary, file);
-    });
-    saving = run;
-    return run;
+  async function write(target, value) {
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    const temporary = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    try { await fs.writeFile(temporary, JSON.stringify(value, null, 2)); await fs.rename(temporary, target); }
+    finally { await fs.rm(temporary, { force: true }).catch(() => {}); }
   }
-  /** One state-changing operation at a time, so a slow key test cannot interleave with a remove. */
-  function exclusive(work) {
-    const run = lock.then(work, work);
-    lock = run.catch(() => {});
-    return run;
+  const save = () => saving = saving.catch(() => {}).then(() => write(file, data));
+  function exclusive(work) { const result = lock.then(work, work); lock = result.catch(() => {}); return result; }
+
+  async function migrate() {
+    const migrated = await splitLegacy(loaded, async (id, key) => {
+      if (!credentials) throw new Refusal('Windows Credential Manager is needed to check where the old keys are saved.', 409);
+      try { return await thisPc.hasKey(id, key); }
+      catch { throw new Refusal('Windows Credential Manager could not check the old keys. Try again before changing AI settings.', 409); }
+    }, id => providerAdapters.has(id));
+    if (closed) return;
+    const backup = path.join(path.dirname(file), 'state.before-storage-split.json');
+    if (!(await fs.stat(backup).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; }))) await write(backup, loaded);
+    await write(file, migrated);
+    Object.assign(data, migrated);
+  }
+  async function ready() {
+    if (closed) throw new Refusal('The AI plugin is closed', 409);
+    if (loaded.version === 1 && !data.legacy) await (migration ??= migrate().finally(() => { migration = undefined; }));
+    await (loadedDefaults ??= exclusive(async () => {
+      for (const storage of STORAGE_IDS) for (const entry of providersOf(storage)) {
+        if (providerAdapters.has(entry.id) && normalizeDefault(storage, entry)) defaultsDirty = true;
+      }
+      if (defaultsDirty) { await save(); defaultsDirty = false; }
+    }).catch(error => { loadedDefaults = undefined; throw error; }));
+    await cloudflare?.init();
+    if (closed) throw new Refusal('The AI plugin is closed', 409);
   }
 
-  const persist = { read: () => data.storage.cloudflare ?? {}, write: facts => { data.storage.cloudflare = facts; return save(); } };
-  const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
-  const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints, listen, now, timeoutMs, onSignedIn: () => scheduleMove() }) : null;
-  const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare: () => data.storage.selected === 'cloudflare', data, save, now, link: relayLink,
-    keyIds: () => Object.fromEntries(data.providers.map(entry => [entry.id, savedKeys(entry).map(key => key.id)])) });
-  const stores = [cloudflare ?? unavailableCloudflare(credentialsProblem), thisPc];
-  // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
-  const booted = (cloudflare?.init() ?? Promise.resolve()).then(() => { if (data.storage.moveFromThisPc) scheduleMove(); });
-  const selectedStore = () => stores.find(store => store.id === data.storage.selected) ?? stores[0];
-  const storeFor = () => selectedStore();
-
-  function unavailableCloudflare(problem) {
-    return { id: 'cloudflare', label: 'Cloudflare', note: cloudflareNote, fields: [], describe: () => ({ state: 'unavailable', problem: problem || 'Cloudflare sign-in needs Windows Credential Manager.' }) };
-  }
-
+  const persist = { read: () => data.storage.cloudflare, write: facts => { data.storage.cloudflare = facts; return save(); }, commit: exclusive };
+  const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints, listen, now, timeoutMs }) : null;
+  const stores = [thisPc, cloudflare ?? { id: CLOUDFLARE, label: 'Cloudflare', note: 'Keys stay in your Cloudflare account.', fields: [],
+    describe: () => ({ state: 'unavailable', problem: credentialsProblem || 'Cloudflare sign-in needs Windows Credential Manager.' }) }];
+  const storeFor = (id = THIS_PC) => stores.find(store => store.id === id) ?? (() => { throw new Refusal('Unknown key storage', 404); })();
+  const providersOf = id => data.stores[id].providers;
   const month = () => new Date(now()).toISOString().slice(0, 7);
-  const entryOf = id => data.providers.find(entry => entry.id === id);
-  const adapterOf = id => providerAdapters.get(id) ?? (() => { throw new Refusal('Unknown provider', 404); })();
-  const tokens = id => data.usage[month()]?.providers?.[id] ?? 0;
-  const keyTokens = (id, keyId) => data.usage[month()]?.keys?.[`${id}:${keyId}`] ?? 0;
+  const callOptions = signal => ({ signal, fetch: fetchImpl });
 
-  function storageState() {
-    const options = stores.map(({ id, label, note }) => ({ id, label, note }));
-    if (!data.storage.selected) return { selected: '', options, state: 'signed-out' };
-    const store = selectedStore(), view = store.describe(), keys = (store.fields ?? []).map(field => field.key);
-    const leaving = leavingView();
-    return { selected: store.id, options, ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}), ...(leaving ? { leaving } : {}), ...(data.storage.moveFromThisPc && view.state === 'ready' && moves > 0 ? { moving: true } : {}),
-      ...(store.fields?.length ? { fields: store.fields, values: Object.fromEntries(keys.map(key => [key, data.storage.values[key] ?? ''])) } : {}) };
+  function viewOf(storage, entry, key) {
+    if (storage !== CLOUDFLARE) return key;
+    const record = persist.read().secrets?.[`${entry.id}:${key.id}`];
+    return record?.secretId && record.configId ? { ...key, name: record.name, createdAt: record.createdAt } : null;
   }
-  const usesCloudKey = () => selectedStore() === cloudflare && !data.storage.moveFromThisPc;
-  /** A saved key as the page and calls see it: through Cloudflare only while the account holds it, with the account's name and date. */
-  const viewOf = (entry, key) => {
-    if (!usesCloudKey()) return key;
-    const cloud = cloudflare.keyMetadata(entry.id, key.id);
-    return cloud ? { ...key, ...cloud } : null;
-  };
-  const savedKeys = entry => entry.keys.map(key => viewOf(entry, key)).filter(Boolean);
-  /** With no `keyId`, the provider's default key, which is its first. */
-  const findKey = (entry, keyId) => { const keys = savedKeys(entry); return keyId ? keys.find(key => key.id === keyId) : keys[0]; };
-  const dropKey = (entry, keyId) => { entry.keys = entry.keys.filter(key => key.id !== keyId); if (!entry.keys.length) entry.models = []; };
-  const keyNames = () => data.providers.flatMap(entry => savedKeys(entry).map(key => key.name)).filter(Boolean);
-  /** An app keeps a key's id as its choice, so an id is never given to a second key of the provider. */
-  function newKeyId(entry) {
-    const taken = new Set([...entry.keys.map(key => key.id), ...(cloudflare?.keysOf(entry.id) ?? [])]);
-    for (;;) { const id = `k${crypto.randomBytes(4).toString('hex')}`; if (!taken.has(id)) return id; }
+  const savedKeys = (storage, entry) => entry.keys.map(key => viewOf(storage, entry, key)).filter(Boolean);
+  const activeKeys = (storage, entry) => savedKeys(storage, entry).filter(key => key.enabled !== false);
+  const findKey = (storage, entry, id) => id ? savedKeys(storage, entry).find(key => key.id === id) : activeKeys(storage, entry)[0];
+  const storeOptions = () => stores.map(({ id, label, note, describe }) => {
+    const { state, account } = describe();
+    return { id, label, note, state, ...(account ? { account } : {}) };
+  });
+  const modelKey = (storage, entry) => findKey(storage, entry) ?? savedKeys(storage, entry)[0];
+  // Before per-key lists existed, use the stored provider list without re-testing a credential on load.
+  const listedModels = (entry, key) => key?.models ?? entry.models ?? [];
+  function modelChoices(entry, key) {
+    const policy = adapterOf(entry.id).chatPolicy, models = chatModels(listedModels(entry, key), policy).sort();
+    return { models, defaultModel: !entry.defaultModelAutomatic && models.includes(entry.defaultModel) ? entry.defaultModel : basicChatModel(listedModels(entry, key), policy) };
   }
-  /** A record the account holds for the provider that no listed key owns is picked up by the next Add, so a retry after a save
-   * stopped partway neither makes a second secret nor leaves a dangling configuration behind. */
-  const reusableRecord = (entry, name) => storeFor() === cloudflare
-    ? cloudflare.keysOf(entry.id).find(keyId => !entry.keys.some(key => key.id === keyId) && cloudflare.reusable(entry.id, keyId, name)) : undefined;
-  function providerState(entry) {
-    const adapter = adapterOf(entry.id), view = storeFor().describe(), keys = savedKeys(entry);
-    return { id: entry.id, label: adapter.label, enabled: entry.enabled,
-      keys: keys.map(key => ({ id: key.id, name: key.name ?? '', ...(key.createdAt ? { createdAt: key.createdAt } : {}), ...(adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}),
-        ...(key.testedAt ? { testedAt: key.testedAt } : {}), ...(key.problem ? { problem: key.problem } : {}), tokensMonth: keyTokens(entry.id, key.id) })),
-      tokensMonth: tokens(entry.id), models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
-      imageModels: adapter.imageModels(entry.models), ready: entry.enabled && keys.length > 0 && view.state === 'ready' && !data.storage.moveFromThisPc };
+  function normalizeDefault(storage, entry) {
+    const { defaultModel } = modelChoices(entry, modelKey(storage, entry));
+    const cleared = Object.hasOwn(entry, 'defaultModelCleared');
+    delete entry.defaultModelCleared;
+    if (entry.defaultModel === defaultModel) return cleared;
+    entry.defaultModel = defaultModel;
+    entry.defaultModelAutomatic = true;
+    return true;
   }
-  const state = () => ({ version: 1, storage: storageState(), catalog: providerCatalog(), providers: data.providers.map(providerState), relay: relay.describe() });
-
-  const requireStoreReady = () => {
-    if (!data.storage.selected) throw new Refusal('Select a key storage provider first.', 409);
-    const view = storeFor().describe();
-    if (view.state !== 'ready') throw new Refusal(view.state === 'signed-out' || view.state === 'signing-in' ? 'Sign in to Cloudflare first.' : view.problem || 'The key store is not ready.', 409);
-  };
-  const callOptions = signal => ({ fetch: fetchImpl, signal });
-  const failureOf = error => ({ ok: false, problem: error instanceof CallError ? error.problem : 'The key could not be tested.', ...(error?.status ? { status: error.status } : {}) });
-
-  async function testDirect(entry, key) {
-    const adapter = adapterOf(entry.id);
-    const signal = AbortSignal.timeout(20_000);
-    try { return { ok: true, models: await adapter.listModels({ key, headers: {} }, entry.values, callOptions(signal)) }; }
-    catch (error) { if (error instanceof CallError) return failureOf(error); throw error; }
+  function providerState(storage, entry) {
+    const adapter = adapterOf(entry.id), keys = savedKeys(storage, entry), usage = data.stores[storage].usage[month()];
+    const primary = modelKey(storage, entry);
+    return { id: entry.id, label: adapter.label,
+      keys: keys.map(key => ({ id: key.id, name: key.name ?? '', enabled: key.enabled !== false, ...(key.createdAt ? { createdAt: key.createdAt } : {}), ...(adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}),
+        ...(key.testedAt ? { testedAt: key.testedAt } : {}), ...(key.problem ? { problem: key.problem } : {}), tokensMonth: usage?.keys[`${entry.id}:${key.id}`] ?? 0 })),
+      tokensMonth: usage?.providers[entry.id] ?? 0, ...modelChoices(entry, primary), imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
+      imageModels: adapter.imageModels(listedModels(entry, primary)), ready: keys.some(key => key.enabled !== false) && storeFor(storage).describe().state === 'ready' };
   }
-  async function testSaved(entry, key) {
-    const adapter = adapterOf(entry.id), store = storeFor();
-    let route;
-    try { route = key && await store.route(adapter, entry.id, key.id); } catch (error) { if (error instanceof CallError) return failureOf(error); throw error; }
-    if (!route) return { ok: false, problem: 'No key is saved.' };
-    try { return { ok: true, models: await adapter.listModels(route, entry.values, callOptions(AbortSignal.timeout(20_000))) }; }
-    catch (error) {
-      if (!(error instanceof CallError)) throw error;
-      await checkFailedCloudCall(store, entry, error, true);
-      return failureOf(error);
-    }
-  }
-  function acceptModels(entry, models) {
-    entry.models = models;
-    if (entry.defaultModel && !models.includes(entry.defaultModel)) entry.defaultModel = '';
-    if (!entry.defaultModel && models.length === 1) entry.defaultModel = models[0];
-    if (entry.imageModel && models.length && !models.includes(entry.imageModel)) entry.imageModel = '';
+  function state(storage) {
+    const store = storeFor(storage), record = data.stores[storage];
+    return { version: 1, storage: { selected: storage, options: storeOptions(), ...store.describe(),
+      ...(store.fields?.length ? { fields: store.fields, values: record.values } : {}) },
+    catalog: providerCatalog(), keyNameRule, providers: record.providers.map(entry => providerState(storage, entry)),
+    ...(storage === CLOUDFLARE ? { relay: relay.describe() } : {}) };
   }
 
-  /** Takes a key out of the stores that hold something for it; a failed delete in the account throws, so the record stays and nothing looks removed. */
-  async function forget(entry, keyId) {
-    const onThisPc = entry.keys.some(key => key.id === keyId) && (data.storage.moveFromThisPc || selectedStore() === thisPc);
-    if (onThisPc) await thisPc.removeKey(entry.id, keyId).catch(() => {});
-    if (selectedStore() !== cloudflare || !cloudflare.holds(entry.id, keyId)) return;
-    try { await cloudflare.removeKey(entry.id, keyId); }
-    catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 409 ? 409 : 503); throw error; }
+  const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, data, save, now, link: relayLink, firstAnswerMs: relayFirstAnswerMs, firstPollMs: relayFirstPollMs,
+    keyIds: () => Object.fromEntries(providersOf(CLOUDFLARE).flatMap(entry => {
+      const ids = activeKeys(CLOUDFLARE, entry).map(key => key.id);
+      return ids.length ? [[entry.id, ids]] : [];
+    })) });
+  const cloudReady = () => cloudflare?.describe().state === 'ready';
+  let cloudCheck = null, nextCloudCheck = 0, relayCheck = null, forceRelayCheck = false;
+  function refreshRelay(force = false) {
+    forceRelayCheck ||= force;
+    return relayCheck ??= exclusive(() => relay.refresh(forceRelayCheck)).finally(() => { relayCheck = null; forceRelayCheck = false; });
   }
-  /** The listed keys and any record the account still holds for the provider, such as one from a save that stopped partway. */
-  const keyIdsOf = entry => [...new Set([...entry.keys.map(key => key.id), ...(cloudflare?.keysOf(entry.id) ?? [])])];
-  const holdsKeys = () => !!cloudflare?.holdsKeys();
-  const cloudflareReady = () => !!cloudflare && cloudflare.describe().state === 'ready';
-  const canReconcile = () => usesCloudKey() && cloudflareReady();
-  async function refreshCloudKeys(entries = data.providers) {
-    if (!canReconcile()) return;
-    const changed = await Promise.all(entries.flatMap(entry => entry.keys.map(async key => {
-      if (entryOf(entry.id) !== entry) return false;
-      await cloudflare.reconcileKey(entry.id, key.id);
-      if (!entry.keys.includes(key) || cloudflare.holdsConfig(entry.id, key.id)) return false;
-      dropKey(entry, key.id);
+  const refusalChecks = new Map();
+  async function reconcileCloudKey(entry, keyId, inventory) {
+    if (!cloudReady() || !providersOf(CLOUDFLARE).includes(entry)) return false;
+    const result = await cloudflare.reconcileKey(entry.id, keyId, inventory);
+    if ((result.deleted || result.configGone) && entry.keys.some(key => key.id === keyId)) {
+      dropKey(entry, keyId); normalizeDefault(CLOUDFLARE, entry); await save();
       return true;
-    })));
-    if (changed.some(Boolean)) await save();
+    }
+    return !!(result.deleted || result.configGone);
   }
-  async function checkFailedCloudCall(store, entry, error, locked = false) {
-    if (store !== cloudflare || !canReconcile() || !(error instanceof CallError)) return;
-    const possibleMissing = [401, 403, 404].includes(error.upstreamStatus) ||
-      /\b(secret|key|provider config(?:uration)?)\b/i.test(error.message) && /\b(not found|missing|deleted|does not exist|not configured)\b/i.test(error.message);
-    if (!possibleMissing) return;
-    const refresh = () => refreshCloudKeys([entry]);
-    // A check failure must not replace the error from a call that may already have incurred usage.
+  /** Opening, refocusing and using AI may share one throttled sweep. Nothing wakes up to scan keys on its own. */
+  function refreshCloudKeys(force = false) {
+    if (cloudCheck) return cloudCheck;
+    if (!cloudReady() || (!force && now() < nextCloudCheck)) return;
+    const owned = providersOf(CLOUDFLARE).flatMap(entry => {
+      const ids = new Set(entry.keys.filter(key => cloudflare.holdsConfig(entry.id, key.id)).map(key => key.id));
+      for (const id of cloudflare.keysOf(entry.id)) if (cloudflare.needsMissingCleanup(entry.id, id)) ids.add(id);
+      return [...ids].map(id => [entry, id]);
+    });
+    if (!owned.length && !force) return;
+    nextCloudCheck = now() + CLOUD_CHECK_MS;
+    const sweep = exclusive(async () => {
+      if (!cloudReady()) return false;
+      const inventory = await cloudflare.reconciliationView();
+      if (!inventory) return false;
+      let changed = false;
+      for (const [entry, id] of owned) if (await reconcileCloudKey(entry, id, inventory)) changed = true;
+      if (changed) await relay.syncKeys();
+      return !inventory.uncertainStatuses.size;
+    });
+    cloudCheck = sweep.finally(() => { cloudCheck = null; });
+    return cloudCheck;
+  }
+  function refreshLocalKeys() {
+    return exclusive(async () => {
+      if (thisPc.describe().state !== 'ready') return false;
+      const keys = providersOf(THIS_PC).flatMap(entry => entry.keys.map(key => ({ entry, key })));
+      const present = [];
+      try {
+        // Bound Credential Manager calls: the Windows backend launches a command for each read.
+        for (let at = 0; at < keys.length; at += 4) present.push(...await Promise.all(keys.slice(at, at + 4).map(({ entry, key }) => thisPc.hasKey(entry.id, credentialId(key)))));
+      } catch { return false; } // A failed credential read is not proof of absence. Do not prune a partial result.
+      thisPc.forget();
+      if (present.every(Boolean)) return true;
+      const changed = new Map();
+      for (const [index, { entry, key }] of keys.entries()) if (!present[index]) {
+        if (!changed.has(entry)) changed.set(entry, { ...entry });
+        dropKey(entry, key.id);
+      }
+      for (const entry of changed.keys()) normalizeDefault(THIS_PC, entry);
+      try { await save(); return true; }
+      catch { for (const [entry, before] of changed) Object.assign(entry, before); return false; }
+    });
+  }
+  async function checkFailedCloudCall(storage, entry, keyId, error, locked = false) {
+    if (storage !== CLOUDFLARE || !cloudReady() || !(error instanceof CallError)) return;
+    if (![400, 401, 403, 404].includes(error.upstreamStatus)) return;
+    // Real refusals merit a fresh check of the exact key, not another sweep or a replay of the failed call.
+    const refresh = async () => {
+      const at = now(), scope = `${entry.id}:${keyId}`, previous = refusalChecks.get(scope);
+      if (previous !== undefined && at - previous < CLOUD_CHECK_MS) return;
+      for (const [id, checked] of refusalChecks) if (at - checked >= CLOUD_CHECK_MS) refusalChecks.delete(id);
+      refusalChecks.set(scope, at);
+      if (await reconcileCloudKey(entry, keyId)) await relay.syncKeys();
+    };
     await (locked ? refresh() : exclusive(refresh)).catch(() => {});
   }
-  /** What leaving the selected store would do, worked out from the same facts the leave itself uses. */
-  function leavingView() {
-    if (selectedStore().id !== 'cloudflare') return undefined;
-    if (!holdsKeys()) return { removesKeys: false, message: data.storage.moveFromThisPc ? 'Your keys are still on this PC, waiting to move to Cloudflare. Nothing is removed.' : 'No keys are saved in Cloudflare, so nothing is removed.' };
-    if (cloudflareReady()) return { removesKeys: true, message: 'Leaving Cloudflare removes your saved keys from your Cloudflare account. You will add them again on This PC.' };
-    return { removesKeys: false, message: 'Your saved keys stay in your Cloudflare account. They work again when you switch back and sign in. Add keys on This PC to use them there.' };
-  }
-  /** Leaving Cloudflare: signed in, its keys cannot be read back, so they are deleted there; signed out, nothing can be deleted, so they stay in the account. A key still on This PC is not Cloudflare's and stays. */
-  async function leaveCloudflare() {
-    const remove = cloudflareReady();
-    try {
-      for (const entry of data.providers) {
-        for (const keyId of cloudflare.keysOf(entry.id)) {
-          if (remove) await cloudflare.removeKey(entry.id, keyId).catch(error => { if (error instanceof CallError) throw new Refusal(error.message, error.status === 409 ? 409 : 503); throw error; });
-          const onThisPc = await thisPc.route(adapterOf(entry.id), entry.id, keyId).catch(() => null);
-          if (!onThisPc) dropKey(entry, keyId);
-        }
-      }
-    } finally { await save(); }
-    data.storage.notice = remove ? 'Keys saved in Cloudflare were removed. Add them again on This PC.' : 'Keys stay in your Cloudflare account. Switch back and sign in to use them.';
-  }
-  /** Moves every key still on this PC into Cloudflare once it is ready, under its own id and name, then removes it from this PC. A key with no credential on this PC but a Cloudflare record already moved (or only ever lived there) and is left alone, so a stopped move can simply run again. */
-  async function moveKeys() {
-    if (!data.storage.moveFromThisPc || selectedStore() !== cloudflare || cloudflare.describe().state !== 'ready') return;
-    const stop = async reason => { data.storage.notice = `Some keys could not be moved to Cloudflare yet: ${reason}`.slice(0, 240); await save(); };
-    for (const entry of data.providers) {
-      const adapter = adapterOf(entry.id);
-      for (const key of [...entry.keys]) {
-        let route;
-        try { route = await thisPc.route(adapter, entry.id, key.id); }
-        catch { return stop('Credential Manager did not answer. Sign in again to retry.'); }
-        if (!route) {
-          if (!cloudflare.holdsConfig(entry.id, key.id)) dropKey(entry, key.id);
-          continue;
-        }
-        try { await cloudflare.saveKey(entry.id, key.id, route.key, entry, adapter, key.name); }
-        catch (error) { return stop(error instanceof CallError ? error.message : 'try signing in again'); }
-        await thisPc.removeKey(entry.id, key.id).catch(() => {});
-        await save();
-      }
-    }
-    data.storage.moveFromThisPc = false;
-    data.storage.notice = 'Keys moved to Cloudflare and removed from this PC.';
-    await save();
-  }
-
-  /** Counts a move from the moment it is queued until it ends, so the page sees "moving" only while one is queued or running. */
-  function scheduleMove() { moves++; return exclusive(moveKeys).catch(() => {}).finally(() => { moves--; }); }
-
-  async function relayCall(work) {
+  async function relayCall(work, refresh = true) {
     try { await work(); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status); throw error; }
-    await relay.refresh();
+    if (refresh) await relay.refresh();
+  }
+  async function signIn(relayScopes = false, onAuthorized) {
+    if (!cloudflare) throw new Refusal('Cloudflare sign-in is unavailable.', 409);
+    try { await cloudflare.signIn({ relayScopes, onAuthorized }); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 502 ? 502 : 409); throw error; }
+  }
+  async function testKey(entry, route, storage, keyId) {
+    try { return { ok: true, models: await adapterOf(entry.id).listModels(route, entry.values, callOptions(AbortSignal.timeout(20_000))) }; }
+    catch (error) { if (!(error instanceof CallError)) throw error; if (storage && keyId) await checkFailedCloudCall(storage, entry, keyId, error, true); return failureOf(error); }
+  }
+  function acceptModels(storage, entry, key, models) {
+    key.models = models;
+    normalizeDefault(storage, entry);
+    if (key.id === modelKey(storage, entry)?.id && entry.imageModel && models.length && !models.includes(entry.imageModel)) entry.imageModel = '';
+  }
+  function newKeyId() {
+    const taken = new Set([...STORAGE_IDS.flatMap(id => providersOf(id).flatMap(entry => entry.keys.flatMap(key => [key.id, key.credentialId]))),
+      ...Object.keys(persist.read().secrets ?? {}).map(address => address.split(':')[1]),
+      ...Object.values(data.legacy?.providers ?? {}).flatMap(entry => Object.keys(entry.keys))]);
+    for (;;) { const id = `k${crypto.randomBytes(6).toString('hex')}`; if (!taken.has(id)) return id; }
   }
 
-  const operations = {
-    state: async () => {
-      await booted;
-      await Promise.all([relay.refresh(), canReconcile() && exclusive(() => refreshCloudKeys())]);
-      // A key found deleted in the account must also leave the relay's list, or the gateway could answer its alias with another key.
-      await relay.syncKeys();
-      return state();
-    },
-    'storage/select': async ({ id }) => {
-      if (!stores.some(store => store.id === id)) throw new Refusal('Unknown key storage', 404);
-      if (id === data.storage.selected) return;
-      const leaving = data.storage.selected;
-      delete data.storage.notice;
-      if (leaving === 'cloudflare') {
-        if (holdsKeys()) await leaveCloudflare();
-        for (const entry of data.providers) entry.keys = savedKeys(entry);
-      }
-      thisPc.forget();
-      data.storage.selected = id;
-      data.storage.moveFromThisPc = id === 'cloudflare' && data.providers.some(entry => entry.keys.length > 0);
-      // Keys left in the account while signed out are usable again once the person signs in.
-      if (id === 'cloudflare' && cloudflare) for (const entry of data.providers) {
-        for (const keyId of cloudflare.keysOf(entry.id)) if (cloudflare.holdsConfig(entry.id, keyId) && !entry.keys.some(key => key.id === keyId)) entry.keys.push({ id: keyId });
-      }
-      if (data.storage.moveFromThisPc) data.storage.notice = 'Keys on this PC move to Cloudflare once you sign in.';
-      await save();
-      moves++; try { await moveKeys(); } finally { moves--; }
-    },
-    'storage/sign-in': async () => {
-      if (!cloudflare || data.storage.selected !== 'cloudflare') throw new Refusal('This key storage has no sign-in.', 409);
-      try { await cloudflare.signIn(); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 502 ? 502 : 409); throw error; }
-    },
-    // Signing out (or cancelling a sign-in) only stops using the keys: they stay in the account for the next sign-in.
-    'storage/sign-out': async () => { if (cloudflare && selectedStore() === cloudflare) await cloudflare.signOut(); },
-    'storage/update': async ({ values }) => {
-      if (!values || typeof values !== 'object') throw new Refusal('Values are required.');
-      const accepted = new Set((selectedStore().fields ?? []).map(field => field.key)), entries = Object.entries(values);
-      for (const [key, value] of entries) if (!accepted.has(key) || typeof value !== 'string' || value.length > 300) throw new Refusal(`Setting ${key} is not accepted.`);
-      for (const [key, value] of entries) data.storage.values[key] = value.trim();
-      await save();
-    },
-    // The relay needs more Cloudflare permissions than keys do, so it asks for them in its own sign-in.
-    'relay/authorize': async () => {
-      if (!cloudflare || selectedStore() !== cloudflare) throw new Refusal('Set Key storage to Cloudflare first.', 409);
-      try { await cloudflare.signIn({ relayScopes: true }); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 502 ? 502 : 409); throw error; }
-    },
-    'relay/setup': async ({ consent }) => relayCall(() => relay.setup({ consent })),
-    'relay/remove': async () => relayCall(() => relay.remove()),
-    'relay/settings': async ({ values }) => relayCall(() => {
-      const keys = RELAY_FIELDS.map(field => field.key);
-      if (!values || typeof values !== 'object' || Object.keys(values).some(key => !keys.includes(key))) throw new CallError('That relay setting is not accepted.', 400);
-      return relay.settings(values);
-    }),
-    'relay/device': async ({ id, action }) => relayCall(() => relay.device({ id, action })),
-    'provider/add': async ({ id }) => {
-      if (!data.storage.selected) throw new Refusal('Select a key storage provider first.', 409);
-      const adapter = adapterOf(id);
-      if (entryOf(id)) throw new Refusal(`${adapter.label} is already added.`, 409);
-      data.providers.push({ id, enabled: true, defaultModel: '', imageModel: '', models: [], values: {}, keys: [] });
-      await save();
-    },
-    'provider/remove': async ({ id }) => {
-      const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      for (const keyId of keyIdsOf(entry)) await forget(entry, keyId);
-      data.providers = data.providers.filter(item => item !== entry); await save();
-    },
-    'provider/update': async ({ id, enabled, defaultModel, imageModel }) => {
-      const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      if (enabled !== undefined) { if (typeof enabled !== 'boolean') throw new Refusal('enabled must be true or false.'); entry.enabled = enabled; }
-      for (const [name, value] of [['defaultModel', defaultModel], ['imageModel', imageModel]]) {
-        if (value === undefined) continue;
-        if (typeof value !== 'string' || value.length > 200) throw new Refusal(`${name} must be a model id.`);
-        entry[name] = value;
-      }
-      await save();
-    },
-    'key/test': async ({ id, keyId, key }) => {
-      const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      if (key !== undefined && (typeof key !== 'string' || !key.trim())) throw new Refusal('Enter a key.');
-      if (keyId !== undefined && typeof keyId !== 'string') throw new Refusal('keyId must be a key id.');
-      if (key !== undefined) return { result: await testDirect(entry, key.trim()) };
-      const target = findKey(entry, keyId), result = await testSaved(entry, target);
-      // A failed test through Cloudflare may have found the key deleted there, which leaves nothing to record it on.
-      const stored = target && entry.keys.find(item => item.id === target.id);
-      if (!stored || !viewOf(entry, stored)) return { result };
-      if (result.ok) { stored.testedAt = new Date(now()).toISOString(); delete stored.problem; acceptModels(entry, result.models); }
-      else stored.problem = result.problem;
-      await save();
-      return { result };
-    },
-    'key/save': async ({ id, key, name, keyId }) => {
-      const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      if (typeof key !== 'string' || !key.trim() || key.length > 4096) throw new Refusal('Enter a key.');
-      const adapter = adapterOf(id), secret = key.trim();
-      requireStoreReady();
-      if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 100)) throw new Refusal('Enter a key name of up to 100 characters.');
-      if (keyId !== undefined && typeof keyId !== 'string') throw new Refusal('keyId must be a key id.');
-      // Replace keeps the key's name. Add needs a name no saved key has, because the account's secret names are unique across providers.
-      const replacing = keyId === undefined ? null : findKey(entry, keyId);
-      if (keyId !== undefined && !replacing) throw new Refusal('That key is not saved.', 404);
-      const keyName = replacing ? replacing.name : name?.trim();
-      if (!replacing && keyName && keyNames().some(taken => taken.toLowerCase() === keyName.toLowerCase())) throw new Refusal(`Another saved key is named “${keyName}”.`, 409);
-      // The provider must accept the key before anything is written, so a failed Replace leaves the old key in place.
-      const result = await testDirect(entry, secret);
-      if (!result.ok) return { result };
-      const store = storeFor(), savedId = replacing?.id ?? reusableRecord(entry, keyName) ?? newKeyId(entry);
-      await store.saveKey(id, savedId, secret, entry, adapter, keyName);
-      const testedAt = new Date(now()).toISOString();
-      const saved = { id: savedId, testedAt, ...(keyName ? { name: keyName } : {}), ...(store === thisPc ? { createdAt: replacing?.createdAt ?? testedAt } : {}) };
-      entry.keys = replacing ? entry.keys.map(item => item.id === savedId ? saved : item) : [...entry.keys, saved];
-      acceptModels(entry, result.models);
-      await save();
-      return { result };
-    },
-    'key/remove': async ({ id, keyId }) => {
-      const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      if (typeof keyId !== 'string' || !entry.keys.some(key => key.id === keyId)) throw new Refusal('That key is not saved.', 404);
-      await forget(entry, keyId);
-      dropKey(entry, keyId); await save();
-    },
-  };
+  // Each operation takes a store explicitly. There is no process-wide selection for a view to change.
+  function operations(storage) {
+    const store = storeFor(storage), record = data.stores[storage];
+    const requireReady = () => {
+      const view = store.describe();
+      if (view.state !== 'ready') throw new Refusal(view.state === 'unavailable' ? view.problem : 'Sign in to Cloudflare first.', 409);
+    };
+    function entryOf(id) {
+      const entry = record.providers.find(entry => entry.id === id);
+      if (!entry) throw new Refusal('That provider is not added.', 404);
+      return entry;
+    }
+    async function forget(entry, id) {
+      requireReady();
+      if (store === thisPc) return store.removeKey(entry.id, credentialId(entry.keys.find(key => key.id === id)));
+      try { await store.removeKey(entry.id, id); }
+      catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 409 ? 409 : 503); throw error; }
+    }
+    return {
+      'storage/sign-in': () => { if (storage !== CLOUDFLARE) throw new Refusal('This key storage has no sign-in.', 409); return signIn(); },
+      'storage/cancel-sign-in': () => {}, // The pending listener is cancelled before taking the settings lock.
+      'storage/sign-out': async () => { if (storage === CLOUDFLARE) { await relay.cancelSetup(); await cloudflare?.signOut(); } },
+      'storage/update': async ({ values }) => {
+        if (!values || typeof values !== 'object') throw new Refusal('Values are required.');
+        const allowed = new Set(store.fields.map(field => field.key));
+        for (const [key, value] of Object.entries(values)) if (!allowed.has(key) || typeof value !== 'string' || value.length > 300) throw new Refusal(`Setting ${key} is not accepted.`);
+        for (const [key, value] of Object.entries(values)) record.values[key] = value.trim();
+        await save();
+      },
+      'relay/authorize': ({ consent }) => {
+        if (relay.describe().permissions && relay.describe().setupProblem) {
+          return consent === true ? relayCall(() => relay.setup({ consent }), false) : undefined;
+        }
+        return signIn(true, consent === true ? () => {
+          if (!closed) void relay.setup({ consent: true }).catch(() => {}); // Setup retains and logs its stage-specific failure.
+        } : undefined);
+      },
+      'relay/cancel-authorize': () => {},
+      'relay/setup': ({ consent }) => relayCall(() => relay.setup({ consent }), false),
+      'relay/remove': () => relayCall(() => relay.remove()),
+      'relay/settings': ({ values }) => relayCall(() => {
+        if (!values || typeof values !== 'object' || Object.keys(values).some(key => !RELAY_FIELDS.some(field => field.key === key))) throw new CallError('That relay setting is not accepted.', 400);
+        return relay.settings(values);
+      }),
+      'relay/device': ({ id, action }) => relayCall(() => relay.device({ id, action })),
+      'provider/add': async ({ id }) => {
+        const adapter = adapterOf(id);
+        if (record.providers.some(entry => entry.id === id)) throw new Refusal(`${adapter.label} is already added.`, 409);
+        record.providers.push({ id, defaultModel: '', imageModel: '', models: [], values: {}, keys: [] });
+        await save();
+      },
+      'provider/remove': async ({ id }) => {
+        const entry = entryOf(id);
+        const ids = new Set([...entry.keys.map(key => key.id), ...(storage === CLOUDFLARE ? cloudflare?.keysOf(id) ?? [] : [])]);
+        for (const id of ids) await forget(entry, id);
+        record.providers = record.providers.filter(item => item !== entry); await save();
+      },
+      'provider/update': async ({ id, defaultModel, imageModel }) => {
+        const entry = entryOf(id), models = { defaultModel, imageModel };
+        for (const [name, value] of Object.entries(models)) if (value !== undefined && (typeof value !== 'string' || value.length > 200)) throw new Refusal(`${name} must be a model id.`);
+        const choices = modelChoices(entry, modelKey(storage, entry)).models;
+        if (defaultModel !== undefined && (defaultModel ? !choices.includes(defaultModel) : choices.length > 0)) throw new Refusal('Use a chat model offered by the default key.');
+        for (const [name, value] of Object.entries(models)) if (value !== undefined) entry[name] = value;
+        if (defaultModel !== undefined) delete entry.defaultModelAutomatic;
+        await save();
+      },
+      'key/test': async ({ id, keyId, key }) => {
+        const entry = entryOf(id);
+        if (key !== undefined && (typeof key !== 'string' || !key.trim())) throw new Refusal('Enter a key.');
+        if (keyId !== undefined && typeof keyId !== 'string') throw new Refusal('keyId must be a key id.');
+        if (key !== undefined) return { result: await testKey(entry, { key: key.trim(), headers: {} }) };
+        const target = findKey(storage, entry, keyId);
+        if (storage === CLOUDFLARE && target && await reconcileCloudKey(entry, target.id)) return { result: { ok: false, status: 404, problem: KEY_DELETED } };
+        if (target?.enabled === false) return { result: { ok: false, status: 409, problem: KEY_OFF } };
+        let route;
+        try { route = target && await store.route(adapterOf(id), id, credentialId(target)); }
+        catch (error) { if (error instanceof CallError) return { result: failureOf(error) }; throw error; }
+        if (!route) return { result: { ok: false, problem: 'No key is saved.' } };
+        const result = await testKey(entry, route, storage, target.id);
+        const stored = entry.keys.find(item => item.id === target.id);
+        if (stored && viewOf(storage, entry, stored)) {
+          if (result.ok) { stored.testedAt = new Date(now()).toISOString(); delete stored.problem; acceptModels(storage, entry, stored, result.models); }
+          else stored.problem = result.problem;
+          await save();
+        }
+        return { result };
+      },
+      'key/save': async ({ id, key, name, keyId }) => {
+        const entry = entryOf(id), adapter = adapterOf(id);
+        if (typeof key !== 'string' || !key.trim() || key.length > 4096) return keyRefused('Enter a key.', 400, 'key');
+        if (keyId !== undefined && (typeof keyId !== 'string' || !keyId)) throw new Refusal('keyId must be a key id.');
+        const replacing = keyId === undefined ? null : findKey(storage, entry, keyId);
+        if (keyId !== undefined && !replacing) {
+          if (storage === CLOUDFLARE) return keyRefused(KEY_DELETED, 404);
+          throw new Refusal('That key is not saved.', 404);
+        }
+        const nameToSave = replacing ? replacing.name : name;
+        // Omitted names remain supported by older callers. Replace never renames or validates an old name.
+        const invalid = !replacing && name !== undefined ? keyNameProblem(name) : null;
+        if (invalid) return keyRefused(invalid, 400, 'name');
+        if (!replacing && nameToSave && record.providers.some(entry => savedKeys(storage, entry).some(key => key.name?.toLowerCase() === nameToSave.toLowerCase()))) return keyRefused('Another saved key has this name.', 409, 'name');
+        try { requireReady(); } catch (error) { return keyRefused(error.message, error.status); }
+        if (storage === CLOUDFLARE && replacing && await reconcileCloudKey(entry, keyId)) {
+          await relay.syncKeys();
+          return keyRefused(KEY_DELETED, 404);
+        }
+        const secret = key.trim(), result = await testKey(entry, { key: secret, headers: {} });
+        if (!result.ok) return { result };
+        let retry = !replacing && storage === CLOUDFLARE && cloudflare.keysOf(id).find(alias => !savedKeys(storage, entry).some(key => key.id === alias) && cloudflare.reusable(id, alias, nameToSave));
+        if (retry && (await reconcileCloudKey(entry, retry) || !cloudflare.reusable(id, retry, nameToSave))) retry = false;
+        const savedId = replacing?.id ?? (retry || newKeyId()), previous = entry.keys.find(key => key.id === savedId);
+        const metadata = { keys: entry.keys, defaultModel: entry.defaultModel, defaultModelAutomatic: entry.defaultModelAutomatic, imageModel: entry.imageModel };
+        try {
+          await store.saveKey(id, replacing ? credentialId(replacing) : savedId, secret, entry, adapter, nameToSave, { replacing: !!replacing });
+          const testedAt = new Date(now()).toISOString();
+          const saved = { id: savedId, enabled: previous?.enabled !== false, testedAt, ...(nameToSave ? { name: nameToSave } : {}),
+            ...(previous?.credentialId ? { credentialId: previous.credentialId } : {}), ...(store === thisPc ? { createdAt: previous?.createdAt ?? testedAt } : {}) };
+          entry.keys = previous ? entry.keys.map(item => item.id === savedId ? saved : item) : [...entry.keys, saved];
+          acceptModels(storage, entry, saved, result.models);
+          await save();
+          return { result };
+        } catch (error) {
+          Object.assign(entry, metadata);
+          if (storage === CLOUDFLARE && error?.keyDeleted) {
+            if (previous) { dropKey(entry, previous.id); normalizeDefault(storage, entry); await save(); }
+            await relay.syncKeys(); return keyRefused(KEY_DELETED, 404);
+          }
+          // Do not surface raw storage errors to the dialog or log an exception/body that may contain credentials.
+          const detail = secret.length < 6 ? 'Details omitted' : redact(error?.message ?? 'Storage error', [secret]).replace(/\s+/g, ' ').slice(0, 200);
+          console.warn(`[AI] ${store.label} key save failed: ${detail}`);
+          return keyRefused(`The key works, but ${store.label} could not save it. Try again.`, 503);
+        }
+      },
+      'key/update': async ({ id, keyId, enabled }) => {
+        if (typeof enabled !== 'boolean') throw new Refusal('enabled must be true or false.');
+        const entry = entryOf(id), key = entry.keys.find(key => key.id === keyId);
+        if (storage === CLOUDFLARE && (!key || await reconcileCloudKey(entry, keyId))) return;
+        if (!key) throw new Refusal('That key is not saved.', 404);
+        if (key.enabled === enabled) return;
+        const before = { enabled: key.enabled, defaultModel: entry.defaultModel, automatic: entry.defaultModelAutomatic };
+        key.enabled = enabled;
+        normalizeDefault(storage, entry);
+        if (!enabled) for (const [controller, scope] of inflight) {
+          if (scope.storage === storage && scope.provider === id && scope.keyId === keyId) controller.abort(new CallError(KEY_OFF, 409));
+        }
+        try { await save(); } catch (error) { key.enabled = before.enabled; entry.defaultModel = before.defaultModel; entry.defaultModelAutomatic = before.automatic; throw error; }
+      },
+      'key/remove': async ({ id, keyId }) => {
+        const entry = entryOf(id);
+        if (typeof keyId !== 'string' || !keyId) throw new Refusal('Choose a saved key.', 400);
+        if (!entry.keys.some(key => key.id === keyId)) {
+          if (storage !== CLOUDFLARE) throw new Refusal('That key is not saved.', 404);
+          if (!cloudflare.holds(id, keyId)) return;
+        }
+        await forget(entry, keyId);
+        dropKey(entry, keyId); normalizeDefault(storage, entry); await save();
+      },
+    };
+  }
 
   async function request(action, method, body) {
-    await booted;
-    if (closed) throw new Refusal('Agents is closed', 409);
-    const get = action === 'state';
-    if (!Object.hasOwn(operations, action)) throw new Refusal('Agents operation is unavailable', 404);
-    if (get !== (method === 'GET')) throw new Refusal('Method not allowed', 405);
+    await ready();
+    const get = action === 'state' || action.startsWith('state/');
+    const select = action === 'storage/select'; // Compatibility: a read-only view, never writes a selection.
+    if (method !== (get ? 'GET' : 'POST')) throw new Refusal('Method not allowed', 405);
     const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
-    if (get) return operations.state();
-    const out = await exclusive(() => operations[action](input));
-    if (KEY_CHANGES.has(action)) await relay.syncKeys();
-    return { ...state(), ...(out?.result ? { result: out.result } : {}) };
+    const storage = storeFor(get ? (action === 'state' ? THIS_PC : action.slice(6)) : select ? input.id : input.storage).id;
+    if (select) return state(storage);
+    if (get) {
+      if (storage === CLOUDFLARE && relay.settingUp()) return state(storage);
+      if (storage === CLOUDFLARE) { await refreshCloudKeys(); await refreshRelay(); }
+      return state(storage);
+    }
+    if (action.startsWith('relay/') && storage !== CLOUDFLARE) throw new Refusal('Open the Cloudflare storage view first.', 409);
+    if (action === 'key/refresh' || action === 'relay/refresh') {
+      // Outside the mutation lock so an explicit check can join an already queued or running automatic one.
+      const devices = action === 'relay/refresh';
+      const ok = await (devices ? refreshRelay(true) : storage === CLOUDFLARE ? refreshCloudKeys(true) : refreshLocalKeys());
+      const refreshProblem = storage === CLOUDFLARE ? 'Cloudflare could not be reached. Try again later.'
+        : 'Windows Credential Manager could not be read. Your keys are unchanged.';
+      return { ...state(storage), ...(ok ? {} : { refreshProblem }) };
+    }
+    const handlers = operations(storage);
+    if (!Object.hasOwn(handlers, action)) throw new Refusal('This AI plugin operation is unavailable', 404);
+    // Interrupt a callback even if its final save is still holding the settings lock.
+    if (storage === CLOUDFLARE) {
+      if (action === 'storage/sign-out') { cloudflare?.cancelSignIn(); void relay.cancelSetup(); }
+      if (action === 'storage/cancel-sign-in') cloudflare?.cancelSignIn(false);
+      if (action === 'relay/cancel-authorize') cloudflare?.cancelSignIn(true);
+    }
+    return exclusive(async () => {
+      const out = await handlers[action](input);
+      if (storage === CLOUDFLARE && (KEY_CHANGES.has(action) || action === 'key/test')) await relay.syncKeys();
+      return { ...state(storage), ...(out?.result ? { result: out.result } : {}) };
+    });
   }
 
-  // ---- in-process calls ----
-  /** A failed bookkeeping write must not discard an answer the provider already charged for. */
-  async function recordUsage(call, provider, keyId, usage) {
-    const bucket = data.usage[month()] ??= { providers: {}, apps: {}, keys: {} };
-    const total = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0);
-    bucket.providers[provider] = (bucket.providers[provider] ?? 0) + total;
-    bucket.keys[`${provider}:${keyId}`] = (bucket.keys[`${provider}:${keyId}`] ?? 0) + total;
-    bucket.apps[call.usageApp] = (bucket.apps[call.usageApp] ?? 0) + total;
+  async function recordUsage(call, storage, entry, key, usage) {
+    const bucket = data.stores[storage].usage[month()] ??= { providers: {}, apps: {}, keys: {} };
+    const total = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0), address = `${entry.id}:${key.id}`;
+    bucket.providers[entry.id] = (bucket.providers[entry.id] ?? 0) + total;
+    bucket.keys[address] = (bucket.keys[address] ?? 0) + total;
+    const before = Object.hasOwn(bucket.apps, call.usageApp) ? bucket.apps[call.usageApp] : 0;
+    Object.defineProperty(bucket.apps, call.usageApp, { value: before + total, enumerable: true, writable: true, configurable: true });
     await save().catch(() => {});
   }
-  async function begin(call, signal) {
-    await booted;
-    if (closed) throw new CallError('Agents is closed', 409);
-    const entry = entryOf(call.provider);
-    if (!entry || !providerAdapters.has(call.provider)) throw new CallError('That provider is not added.', 404);
+  async function runCall(call, signal, send) {
+    try { await ready(); } catch (error) { if (error instanceof Refusal) throw new CallError(error.message, error.status); throw error; }
     if (typeof call.usageApp !== 'string' || !call.usageApp) throw new CallError('A call needs a usage name.', 400);
-    const adapter = adapterOf(call.provider), store = storeFor();
-    if (!entry.enabled) throw new CallError(`${adapter.label} is switched off.`, 409);
+    const storage = call.storage ?? await appStorage?.(call.usageApp) ?? THIS_PC;
+    if (!STORAGE_IDS.includes(storage)) throw new CallError('Unknown key storage', 400);
+    const entry = providersOf(storage).find(entry => entry.id === call.provider);
+    if (!entry || !providerAdapters.has(call.provider)) throw new CallError('That provider is not added in this key storage.', 404);
+    const store = storeFor(storage), adapter = adapterOf(call.provider);
     if (call.key !== undefined && typeof call.key !== 'string') throw new CallError('key must be a saved key\'s id.', 400);
-    // A key the caller chose is used or the call is refused: spending another key would bill the wrong account or budget.
-    const key = findKey(entry, call.key);
+    if (storage === CLOUDFLARE) await refreshCloudKeys();
+    // Refuse a missing or disabled explicit key; never choose another account or budget on the app's behalf.
+    if (call.key && entry.keys.some(key => key.id === call.key && key.enabled === false)) throw new CallError(KEY_OFF, 409);
+    const key = findKey(storage, entry, call.key);
     if (call.key && !key) throw new CallError(`The chosen ${adapter.label} key is no longer saved.`, 409);
     if (!key || store.describe().state !== 'ready') throw new CallError(`${adapter.label} has no usable key.`, 409);
-    const route = await store.route(adapter, entry.id, key.id);
-    if (!route) throw new CallError(`${adapter.label} has no usable key.`, 409);
-    const controller = new AbortController(), stop = () => controller.abort(), done = () => { inflight.delete(controller); signal.removeEventListener('abort', stop); };
-    inflight.add(controller); signal.addEventListener('abort', stop, { once: true });
-    if (signal.aborted) controller.abort();
-    return { entry, key, adapter, store, route, controller, done };
+    const controller = new AbortController(), stop = () => controller.abort();
+    inflight.set(controller, { storage, provider: entry.id, keyId: key.id });
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    try {
+      controller.signal.throwIfAborted();
+      const route = await store.route(adapter, entry.id, credentialId(key));
+      controller.signal.throwIfAborted();
+      if (!route) throw new CallError(`${adapter.label} has no usable key.`, 409);
+      const result = await send(adapter, entry, route, controller.signal, key);
+      await recordUsage(call, storage, entry, key, result.usage);
+      controller.signal.throwIfAborted();
+      return result;
+    } catch (error) {
+      if (controller.signal.aborted) throw controller.signal.reason;
+      await checkFailedCloudCall(storage, entry, key.id, error);
+      throw error;
+    } finally { inflight.delete(controller); signal.removeEventListener('abort', stop); }
   }
-  const checkTokens = maxTokens => { if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_TOKENS) throw new CallError('maxTokens is out of range.', 400); };
 
   const agents = {
     version: 1,
-    async availability() {
-      const providers = data.providers.map(providerState).filter(entry => entry.ready)
-        .map(({ id, label, keys, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage, keys: keys.map(key => ({ id: key.id, name: key.name || `${label} key` })) }));
-      return providers.length ? { available: true, providers } : { available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.', providers };
+    async legacyChoice(provider, key) {
+      await ready();
+      const legacy = data.legacy, entry = legacy && Object.hasOwn(legacy.providers, provider) ? legacy.providers[provider] : undefined;
+      const chosen = key && entry && Object.hasOwn(entry.keys, key) ? entry.keys[key] : undefined;
+      return chosen ?? { storage: (!key && entry?.defaultStorage) || legacy?.selected || THIS_PC, key };
+    },
+    async availability(storage = THIS_PC) {
+      await ready();
+      const view = storeFor(storage).describe();
+      const names = providersOf(storage).map(entry => providerState(storage, entry));
+      const enabledOffers = (store, entries) => entries.filter(entry => entry.ready)
+        .map(({ id, label, models, defaultModel, imageModel, canImage }) => {
+          const entry = providersOf(store).find(entry => entry.id === id);
+          return { id, label, models, defaultModel, imageModel, canImage, keys: activeKeys(store, entry).map(key => ({ id: key.id, name: key.name || `${label} key`, ...modelChoices(entry, key) })) };
+        });
+      const providers = enabledOffers(storage, names);
+      const disabledKeys = view.state === 'ready' ? names.flatMap(({ id, label, keys }) => keys.filter(key => !key.enabled).map(key => ({ provider: id, id: key.id, name: key.name || `${label} key` }))) : [];
+      const available = providers.length > 0;
+      const reason = storage === CLOUDFLARE && view.state !== 'ready' ? 'Sign in to Cloudflare to use AI in this app.' : 'No AI provider is ready; add a key in Plugins > AI.';
+      // Only local records and local sign-in state. An availability read never asks a cloud API for this summary.
+      const storageOptions = storeOptions();
+      const storeOffers = Object.fromEntries(storageOptions.map(({ id, state }) => [id, ['unavailable', 'signing-in'].includes(state)
+        ? null : state !== 'ready' ? [] : id === storage ? providers : enabledOffers(id, providersOf(id).map(entry => providerState(id, entry)))]));
+      const storeProviders = Object.fromEntries(Object.entries(storeOffers).map(([id, offer]) => [id, offer === null ? null : offer.length > 0]));
+      return { available, providers, storageOptions, storeProviders, storeOffers, ...(disabledKeys.length ? { disabledKeys } : {}), ...(!available ? { reason } : {}) };
     },
     async chat(call, { signal, onText }) {
-      checkTokens(call.maxTokens);
+      if (!Number.isInteger(call.maxTokens) || call.maxTokens < 1 || call.maxTokens > 32768) throw new CallError('maxTokens is out of range.', 400);
       if (!Array.isArray(call.messages) || !call.messages.length) throw new CallError('A chat needs at least one message.', 400);
-      const run = await begin(call, signal);
-      try {
-        const model = call.model || run.entry.defaultModel;
-        if (!model) throw new CallError('Choose a model for this provider in Settings > Agents.', 409);
-        const result = await run.adapter.chat(run.route, run.entry.values, { ...call, model }, { fetch: fetchImpl, signal: run.controller.signal, onText });
-        await recordUsage(call, run.entry.id, run.key.id, result.usage);
-        return result;
-      } catch (error) {
-        await checkFailedCloudCall(run.store, run.entry, error);
-        throw error;
-      } finally { run.done(); }
+      return runCall(call, signal, (adapter, entry, route, signal, key) => {
+        const choices = modelChoices(entry, key);
+        const model = choices.models.includes(call.model) ? call.model : choices.defaultModel;
+        if (!model) throw new CallError('No chat model is available for this key.', 409);
+        return adapter.chat(route, entry.values, { ...call, model }, { ...callOptions(signal), onText: onText ? text => { if (!signal.aborted) onText(text); } : undefined });
+      });
     },
     async image(call, { signal }) {
-      const run = await begin(call, signal);
-      try {
-        if (!run.adapter.canImage) throw new CallError(`${run.adapter.label} cannot make pictures.`, 400);
+      return runCall(call, signal, (adapter, entry, route, signal) => {
+        if (!adapter.canImage) throw new CallError(`${adapter.label} cannot make pictures.`, 400);
         if (typeof call.prompt !== 'string' || !call.prompt.trim()) throw new CallError('A picture needs a prompt.', 400);
-        const model = call.model || run.entry.imageModel || run.adapter.defaultImageModel;
-        const result = await run.adapter.image(run.route, run.entry.values, { ...call, model }, { fetch: fetchImpl, signal: run.controller.signal });
-        await recordUsage(call, run.entry.id, run.key.id, result.usage);
-        return result;
-      } catch (error) {
-        await checkFailedCloudCall(run.store, run.entry, error);
-        throw error;
-      } finally { run.done(); }
+        return adapter.image(route, entry.values, { ...call, model: call.model || entry.imageModel || adapter.defaultImageModel }, callOptions(signal));
+      });
     },
+    async reconcileCloudflareOffers() { await ready(); await refreshCloudKeys(); },
+    relay: { address: relay.address, async syncApp(appId, config) {
+      await ready(); await refreshCloudKeys();
+      const entry = providersOf(CLOUDFLARE).find(item => item.id === config.provider);
+      if (entry && !activeKeys(CLOUDFLARE, entry).some(key => !config.key || key.id === config.key)) throw new CallError('The app no longer has a usable Cloudflare key.', 409);
+      await relay.syncApp(appId, config);
+    } },
   };
-
-  return {
-    request, agents: { ...agents, relay: { address: relay.address, syncApp: (appId, config) => relay.syncApp(appId, config) } },
-    busy: () => inflight.size > 0,
-    async close() { closed = true; thisPc.forget(); for (const controller of inflight) controller.abort(); await saving.catch(() => {}); },
-  };
+  return { request, agents, busy: () => inflight.size > 0,
+    async close() {
+      closed = true; thisPc.forget(); for (const controller of inflight.keys()) controller.abort();
+      await Promise.all([cloudflare?.cancelSignIn(), relay.cancelSetup()]);
+      await lock; await cloudflare?.close(); // Let a rotating refresh finish before releasing the credential store.
+      await migration?.catch(() => {}); await saving.catch(() => {});
+    } };
 }

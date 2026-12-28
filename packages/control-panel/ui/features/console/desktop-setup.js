@@ -1,4 +1,6 @@
 // Optional desktop setup, entered only by an explicit Rebuild action. No startup installers.
+import { createRefreshFeedback } from '../../design-system/enhancers/refresh-feedback.ts';
+
 const controllers = new WeakMap();
 const installAction = step => step.state === 'missing' && ['toolchain','native-deps'].includes(step.action) ? step.action : null;
 // Fixed workflow positions: status changes must never move the row the user just installed.
@@ -79,13 +81,17 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChec
       }
     };
     const drawChecklist = drawDependencies(steps);
+    let refreshLoading = false;
+    const renderRefresh = () => {
+      refresh.disabled = working || refreshLoading;
+      const label = refreshLoading ? 'Checking...' : 'Refresh';
+      refresh.setAttribute('aria-label', label); refresh.dataset.tooltip = label; refresh.setAttribute('aria-busy', String(refreshLoading)); refresh.toggleAttribute('data-spin', refreshLoading);
+    };
+    const onManualRefresh = createRefreshFeedback(loading => { refreshLoading = loading; renderRefresh(); });
     const render = () => {
       drawChecklist({ rows: desktopChecklistRows(latest), disabled: latest.busy || working || checking, onInstall: action => void install(action) });
       build.disabled = !latest.canBuild || working || checking;
-      refresh.disabled = working || checking;
-      // Icon button: the label and tooltip carry the state, the icon spins while checking.
-      const label = checking ? 'Checking...' : 'Refresh';
-      refresh.setAttribute('aria-label', label); refresh.dataset.tooltip = label; refresh.setAttribute('aria-busy', String(checking)); refresh.toggleAttribute('data-spin', checking);
+      renderRefresh();
     };
     const show = () => { render(); if (!dialog.open && !ended) dialog.showModal(); };
     const finish = value => { if (ended) return; ended = true; if (dialog.open) dialog.close(); dialog.remove(); resolve(value); };
@@ -94,18 +100,20 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChec
     dialog.addEventListener('cancel', () => finish(false));
     dialog.addEventListener('close', () => { if (!dialog.open && !working && !ended) finish(false); });
     build.addEventListener('click', () => { if (!build.disabled) finish(true); });
-    refresh.addEventListener('click', async () => {
-      if (checking || working) return;
-      checking = true;
-      render();
-      try {
-        latest = await request('/api/host/setup');
-        const jobs = await readJobs();
-        lastJob = [...jobs].reverse().find(job => job.kind === 'desktop-setup') ?? null;
-        outcome(lastJob);
-      }
-      catch (problem) { fail(problem.message); }
-      finally { checking = false; render(); }
+    refresh.addEventListener('click', () => {
+      if (working || ended) return;
+      void onManualRefresh(async () => {
+        checking = true;
+        render();
+        try {
+          latest = await request('/api/host/setup');
+          const jobs = await readJobs();
+          lastJob = [...jobs].reverse().find(job => job.kind === 'desktop-setup') ?? null;
+          outcome(lastJob);
+        }
+        catch (problem) { fail(problem.message); }
+        finally { checking = false; if (!ended) render(); }
+      });
     });
     const observe = async started => {
       lastJob = started;

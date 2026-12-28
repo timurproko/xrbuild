@@ -1,9 +1,12 @@
-// Header-only tooltip policy. Keep the audited shared primitives unchanged.
-import { setRunStatus } from '../../design-system/design-system.js';
+// Header-only tooltip policy.
+import { runStatusTone as lifecycleTone, setRunStatus } from '../../design-system/design-system.js';
+
+export const runStatusTone = label => label === 'Launching' ? 'busy' : lifecycleTone(label);
 
 export function syncRunStatusTooltip(element) {
   const text = element.textContent.trim(), detail = element.dataset.runStatusDetail?.trim();
-  const truncated = element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 1;
+  const caption = element.querySelector('.ds-run-status-text') ?? element;
+  const truncated = caption.clientWidth > 0 && caption.scrollWidth > caption.clientWidth + 1;
   const message = detail ? `${text} · ${detail}` : truncated ? text : '';
   // installTooltips caches native titles: clear both sources, not just the current title.
   element.removeAttribute('title'); element.removeAttribute('data-ds-tooltip-title');
@@ -16,7 +19,9 @@ export function syncRunStatusTooltip(element) {
 export function setHeaderRunStatus(element, label, detail = '') {
   const text = String(label ?? '').trim() || 'Ready', extra = String(detail ?? '').trim();
   if (element.dataset.runStatusDetail !== extra) element.dataset.runStatusDetail = extra;
-  setRunStatus(element, text, extra); syncRunStatusTooltip(element);
+  setRunStatus(element, text, extra);
+  element.dataset.tone = runStatusTone(text);
+  syncRunStatusTooltip(element);
 }
 
 // Measure again before the shared document tooltip handler, including after font/viewport changes.

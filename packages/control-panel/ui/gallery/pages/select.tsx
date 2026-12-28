@@ -1,25 +1,50 @@
-import { Field, Select, SelectField } from '/design-system/components/index.ts';
+import { Button, Field, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 
+const examples = ['Aurora 2','Aurora-Pro','Aurora_Vision','Nova 1','Nova.2-Pro','Nova Vision','Vega Mini','Vega 2 XL','Vega-Pro'];
+const modelGroups = Object.fromEntries(examples.map(model => [model, model.split(/[ ._-]/)[0]]));
+
 export default definePage({
-  description: 'A dropdown list with a label, status marks and compact sizes.',
-  usedIn: 'Every settings form, Debug',
+  description: 'A dropdown list with a label, status marks and compact sizes, or a pill beside actions. A usable choice accents the pill.',
+  usedIn: 'Every settings form, Debug, Headset Run connection',
   variants: [
     { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} /> },
+    { label: 'Scrolling plain list', node: <SelectField label="Language" {...pick('sample-scroll-plain', 'option-1', Array.from({length:18}, (_, i) => `option-${i+1}`))} /> },
+    { label: 'Scrolling pill', node: <Select pill name="sample-scroll-pill" value={examples[0]} options={examples} groups={modelGroups} raw /> },
+    { label: 'Scrolling multi-select', node: <SelectField label="Models" name="sample-scroll-multi" value={[examples[0], examples[2]]} multiple options={examples} groups={modelGroups} raw /> },
+    { label: 'Searchable models', node: <SelectField label="Model" name="sample-search-model" value="Nova.2-Pro" raw
+      options={['', ...examples]} groups={modelGroups} defaultLabel="Provider default" searchable={{ label:'Search models', empty:'No models found' }} /> },
+    { label: 'Short list (no search)', node: <SelectField label="Model" name="sample-search-short" value="Aurora 2" raw options={examples.slice(0,7)} searchable /> },
+    { label: 'Select with action', node: <SelectActionRow><Select {...pick('sample-select-action', 'local', ['local', 'cloud'])} /><Button size="sm">Refresh</Button></SelectActionRow> },
     { label: 'Compact', node: <SelectField label="Compact" {...pick('sample-compact', 'one', ['one', 'two'], { compact: true })} /> },
+    { label: 'Pill', node: <Select pill fitOptions name="sample-pill" value="cable" options={['cable', 'wifi']} labels={{ cable: 'Cable', wifi: 'WiFi' }} title="How to reach the Quest" /> },
+    { label: 'Pill without a choice', node: <Select pill name="sample-pill-unset" value="" options={['cable', 'wifi']} placeholder="Connection" /> },
+    { label: 'Disabled pill', node: <Select pill disabled name="sample-pill-disabled" value="cable" options={['cable']} /> },
+    { label: 'Loading pill', node: <Select pill name="sample-pill-loading" value="cable" options={['cable']} busyLabel="Checking…" /> },
     { label: 'Fit options', node: <SelectField label="Fit options" {...pick('sample-fit', 'one', ['one', 'a much longer option'], { fitOptions: true })} /> },
     { label: 'Align end', node: <SelectField label="Align end" {...pick('sample-end', 'one', ['one', 'two'], { compact: true, alignEnd: true })} /> },
     { label: 'Multiple', node: <SelectField label="Multiple" {...pick('sample-multi', ['one', 'three'] as unknown as string, ['one', 'two', 'three'], { multiple: true })} /> },
     { label: 'Marked', node: <SelectField label="Marked options" {...pick('sample-marked', 'ready', ['ready', 'warning', 'failed'], { marks: { ready: 'ok', warning: 'warn', failed: 'err' }, details: { ready: 'Verified', warning: 'Needs review', failed: 'Retry' } })} /> },
+    { label: 'Spoken status', node: <Select name="sample-signed-in" value="cloud" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare (sample)' }}
+      marks={{ cloud: 'ok' }} markLabels={{ cloud: 'Signed in' }} buttonAttributes={{ 'aria-label': 'Key storage', 'aria-description': 'Cloudflare (sample), Signed in' }} /> },
+    { label: 'Signed in, local chosen', node: <Select name="sample-signed-in-on-pc" value="local" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare (sample)' }}
+      marks={{ cloud: 'ok' }} markLabels={{ cloud: 'Signed in' }} /> },
+    { label: 'Signed-out status space', node: <Select name="sample-signed-out" value="cloud" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare' }} marks={{}} /> },
+    { label: 'Already added', node: <Select name="sample-already-added" value="" options={['anthropic', 'openai']} raw labels={{ anthropic: 'Anthropic', openai: 'OpenAI' }}
+      checked={['anthropic']} disabledOptions={['anthropic']} disabledCheckTone="muted" momentary placeholder="Add provider" buttonAttributes={{ 'aria-label': 'Add provider' }} /> },
     { label: 'Error', node: <SelectField label="With an error" error="Choose another one." {...pick('sample-error', 'one', ['one', 'two'])} /> },
     { label: 'Loading', node: <SelectField label="Loading" {...pick('sample-busy', 'one', ['one'], { busyLabel: 'Checking…' })} /> },
     { label: 'Disabled', node: <Field label="Disabled"><Select {...pick('sample-alone', 'one', ['one', 'two'], { disabled: true })} /></Field> },
   ],
   usage: {
-    import: "import { Select, SelectField } from '/design-system/components/index.ts';",
-    code: `<SelectField label="Quality" name="quality" value="high" options={['low', 'high']} labels={{ low: 'Low', high: 'High' }} />`,
+    import: "import { Button, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';",
+    code: `<SelectField label="Quality" name="quality" value="high" options={['low', 'high']} labels={{ low: 'Low', high: 'High' }} />
+<SelectActionRow>
+  <Select pill fitOptions name="connection" value="cable" options={['cable', 'wifi']} labels={{ cable: 'Cable', wifi: 'WiFi' }} />
+  <Button size="sm">Refresh</Button>
+</SelectActionRow>`,
     live: <SelectField label="Quality" {...pick('usage-quality', 'high', ['low', 'high'])} />,
   },
 });

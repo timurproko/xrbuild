@@ -23,7 +23,7 @@ export async function waitForRestart(origin, previous, { onPreparing = () => {},
     await pause(250);
     const ping = await read('/api/ping');
     if (ping?.app === 'ds-control-panel' && ping.instanceId === previous?.instanceId && typeof ping.restartFailure === 'string' && ping.restartFailure)
-      return { state: 'failed', message: ping.restartFailure };
+      return { state: 'failed', message: ping.restartFailure, code: ping.restartFailureCode };
     // A fresh panel that has not finished its first plugin discovery is not ready: swapping now would show a page waiting on it.
     // An answer without the field comes from a panel that predates it and is ready as soon as it answers.
     if (isReplacementPanel(previous, ping)) { onAway(); if (!settled(ping)) continue; return { state: 'ready', ping }; }

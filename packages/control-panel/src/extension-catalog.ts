@@ -184,8 +184,14 @@ export async function pluginPackageDirs(plugin: ResolvedPlugin): Promise<string[
   return [plugin.sourceRoot, ...children.filter(entry => entry.isDirectory() && !entry.isSymbolicLink() && entry.name !== 'node_modules').map(entry => path.join(plugin.sourceRoot, entry.name))];
 }
 
+/** A scoped lookup still reads every live/archived, accepted/rejected claim to this exact folder name. */
+export function scopedProjectFolder(id: string): string | undefined {
+  const folder = id.replace(/^(?:bundled:|workspace:)?(?:archive\/)?/, '');
+  return ID.test(folder) ? folder.toLowerCase() : undefined;
+}
+
 /** Qualified project identities do not replace legacy IDs in existing editable-workspace APIs. */
-export async function discoverProjectCatalog(core: string, workspace: string, projects = workspace): Promise<ProjectCatalog> {
+export async function discoverProjectCatalog(core: string, workspace: string, projects = workspace, folder?: string): Promise<ProjectCatalog> {
   const found: CatalogProject[] = [], problems: string[] = [], rejectedCandidates: RejectedProjectCandidate[] = [];
   if (withinRoot(await futurePath(path.join(core, 'embedded')), await futurePath(projects)))
     return { projects: [], problems: ['Editable projects must be outside embedded product sources'], rejectedCandidates };
@@ -199,7 +205,7 @@ export async function discoverProjectCatalog(core: string, workspace: string, pr
       if (origin === 'workspace' && embeddedRoot && withinRoot(embeddedRoot, workspaceRoot)) throw new Error('Editable projects must be outside embedded product sources');
       const projectRoot = await containedPath(workspaceRoot, 'projects').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
       if (!projectRoot) continue;
-      for (const project of await discoverAll(workspaceRoot)) {
+      for (const project of await discoverAll(workspaceRoot, folder)) {
         try {
           await containedPath(workspaceRoot, path.relative(workspaceRoot, path.join(project.dir, projectManifest(project))).split(path.sep).join('/'));
           const key = `${origin}:${project.id}`, readOnly = origin === 'bundled';

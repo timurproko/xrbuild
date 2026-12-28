@@ -20,7 +20,7 @@ function Sections() {
 function Counts() {
   const [selected, setSelected] = useState('active');
   return <Tabs label="Tabs with counts" stripId="design-tabs-counts" selected={selected} onSelect={setSelected}
-    tabs={[{ key: 'active', label: 'Active', count: 12 }, { key: 'archive', label: 'Archive', count: 3 }, { key: 'empty', label: 'Empty', count: 0 }]} />;
+    tabs={[{ key: 'active', label: 'Active', count: 12 }, { key: 'archive', label: 'Archive', count: 3, dot: 'warning', dotLabel: 'Needs attention' }, { key: 'empty', label: 'Empty', count: 0 }]} />;
 }
 function Icons() {
   const [selected, setSelected] = useState('setup');

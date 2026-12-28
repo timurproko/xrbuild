@@ -22,6 +22,7 @@ const actions = {
   mountControllers: (island: HTMLElement, hand?: string) => { island.innerHTML = `<p class="ds-help">The ${hand ?? 'controller'} map is an imperative island, drawn by controller-mapping.js.</p>`; },
   afterRender: () => {},
   openAgentsPlugin: () => {},
+  restartPanel: () => {},
 };
 const full = state !== 'minimal';
 const model = {

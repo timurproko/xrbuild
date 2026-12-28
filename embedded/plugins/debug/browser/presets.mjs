@@ -2,8 +2,8 @@
 // built-in defaults and the pure edits the presets menu and the board make. Shared by the panel-side store and
 // the browser; no dependencies.
 
-// Version 2: presets have ids only the store issues (preset-store.mjs); version 1 made them from names. Both read the same.
-export const PRESETS_VERSION = 2;
+// Versions 1 and 2 presented the saved default first. Version 3 keeps menu order and default selection separate.
+export const PRESETS_VERSION = 3;
 export const MAX_PRESETS = 64;
 export const MAX_CARDS = 64;
 export const NONE = 'none';
@@ -46,15 +46,15 @@ const validCard = card => typeof card === 'string' ? validTopic(card) : !!card &
 const copy = (preset) => ({ id: preset.id, name: preset.name, cards: copyCards(preset.cards), overlay: { ...(preset.overlay ?? DEFAULT_OVERLAY), position: preset.overlay?.position === 'fill' ? 'center' : preset.overlay?.position ?? DEFAULT_OVERLAY.position }, ...(preset.camera ? { camera: { ...preset.camera } } : {}), ...withHidden(preset.hidden) });
 
 export function defaultPresets() {
-  return { version: PRESETS_VERSION, defaultPreset: 'performance', presets: BUILTIN_PRESETS.map(copy), overlay: { ...PERFORMANCE_OVERLAY } };
+  return { version: PRESETS_VERSION, defaultPreset: 'performance', presets: BUILTIN_PRESETS.map(copy), layoutOrder: BUILTIN_PRESETS.map(p => p.id), overlay: { ...PERFORMANCE_OVERLAY } };
 }
 
 /** Throws with a reason when `value` is not a valid presets document; returns a normalised copy. */
 export function validatePresets(value) {
   const fail = (reason) => { throw Object.assign(new Error(`Invalid debug presets: ${reason}`), { code: 'invalid-presets' }); };
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('not an object');
-  if (value.version !== 1 && value.version !== PRESETS_VERSION) fail('unsupported version');
-  if (Object.keys(value).some(key => !['version', 'defaultPreset', 'presets', 'overlay', 'custom'].includes(key))) fail('unknown field');
+  if (![1, 2, PRESETS_VERSION].includes(value.version)) fail('unsupported version');
+  if (Object.keys(value).some(key => !['version', 'defaultPreset', 'presets', 'layoutOrder', 'overlay', 'custom'].includes(key))) fail('unknown field');
   let custom;
   if (value.custom !== undefined) {
     const c = value.custom;
@@ -90,9 +90,14 @@ export function validatePresets(value) {
   const overlay = value.overlay ?? selected?.overlay ?? DEFAULT_OVERLAY;
   if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'toolbar', 'opacity', 'size'].includes(key)) ||
     overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || overlay.toolbar !== undefined && !TOOLBAR_EDGES.includes(overlay.toolbar) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid shared overlay options');
-  // Preserve an older explicit default by moving it to the newly implicit first position.
-  if (presets.length && presets[0].id !== value.defaultPreset) presets.unshift(...presets.splice(presets.findIndex(p => p.id === value.defaultPreset), 1));
-  return { version: PRESETS_VERSION, defaultPreset: presets[0]?.id ?? null, presets, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position }, ...(custom ? { custom } : {}) };
+  // Preserve the effective selection and the order people already saw. Old readers put the saved default first;
+  // capture that one-time projection when reading an old file, never when reading a newly ordered list.
+  if (value.version < PRESETS_VERSION && selected && presets[0] !== selected) presets.unshift(...presets.splice(presets.indexOf(selected), 1));
+  const savedOrder = value.version === PRESETS_VERSION ? value.layoutOrder ?? [] : [];
+  if (!Array.isArray(savedOrder) || savedOrder.length > MAX_PRESETS || !savedOrder.every(validPresetId) || new Set(savedOrder).size !== savedOrder.length) fail('invalid layout composition order');
+  // An app combining several layouts keeps the same widget composition after a menu-only reorder.
+  const layoutOrder = [...savedOrder.filter(id => ids.has(id)), ...presets.map(preset => preset.id).filter(id => !savedOrder.includes(id))];
+  return { version: PRESETS_VERSION, defaultPreset: selected?.id ?? null, presets, layoutOrder, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position }, ...(custom ? { custom } : {}) };
 }
 
 /**
@@ -106,12 +111,12 @@ export function resetPresets(document, templates, issue) {
   const missing = BUILTIN_PRESETS.filter(p => !presets.some(existing => existing.id === next[p.id]));
   if (presets.length + missing.length > MAX_PRESETS) throw Object.assign(new Error(`The built-in presets do not fit: at most ${MAX_PRESETS} presets. Delete ${presets.length + missing.length - MAX_PRESETS} and reset again.`), { code: 'preset-limit' });
   for (const { id: key } of missing) presets.push(restored(key, next[key] = issue()));
-  return { templates: next, document: validatePresets({ version: PRESETS_VERSION, defaultPreset: presets[0].id, presets, overlay: { ...current.overlay }, ...(current.custom ? { custom: current.custom } : {}) }) };
+  return { templates: next, document: withPresets(current, presets, current.defaultPreset ?? next.performance) };
 }
 /** The same document with other preset ids (a preview of the built-in presets that becomes a stored library). */
 export function renumberPresets(document, ids) {
   const id = value => ids[value] ?? value;
-  return validatePresets({ ...document, defaultPreset: id(document.defaultPreset), presets: document.presets.map(p => ({ ...p, id: id(p.id) })) });
+  return validatePresets({ ...document, defaultPreset: id(document.defaultPreset), layoutOrder: document.layoutOrder?.map(id), presets: document.presets.map(p => ({ ...p, id: id(p.id) })) });
 }
 
 export function uniqueName(name, presets) {
@@ -122,7 +127,17 @@ export function uniqueName(name, presets) {
 
 // ---- edits: each returns a new valid document
 
-const withPresets = (doc, presets, defaultPreset = presets[0]?.id) => validatePresets({ version: PRESETS_VERSION, defaultPreset, presets, overlay: doc.overlay, ...(doc.custom ? { custom: doc.custom } : {}) });
+const withPresets = (doc, presets, defaultPreset = doc.defaultPreset ?? presets[0]?.id) => {
+  const existing = new Set(presets.map(preset => preset.id));
+  const layoutOrder = (doc.layoutOrder ?? doc.presets.map(preset => preset.id)).filter(id => existing.has(id));
+  return validatePresets({ ...doc, version: PRESETS_VERSION, defaultPreset, presets, layoutOrder });
+};
+/** The presets in the order apps compose layouts, which the preset menu may rearrange independently. */
+export function compositionPresets(doc) {
+  if (!doc.layoutOrder) return doc.presets;
+  const byId = new Map(doc.presets.map(preset => [preset.id, preset]));
+  return doc.layoutOrder.flatMap(id => byId.has(id) ? [byId.get(id)] : []);
+}
 const editCustom = (doc, fn) => validatePresets({ ...doc, custom: fn(doc.custom ?? { cards: [] }) });
 const mapCard = (cards, instanceId, patch) => cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), ...patch } : card);
 /** The first edit of a saved preset copies it into the custom values; the preset itself stays as saved. */
@@ -170,8 +185,7 @@ export function reorderPreset(doc, id, index) {
   const presets = [...doc.presets], [moved] = presets.splice(from, 1); presets.splice(index, 0, moved);
   return withPresets(doc, presets);
 }
-// Compatibility for older callers; default selection is now expressed by list order.
-export function setDefaultPreset(doc, id) { return reorderPreset(doc, id, 0); }
+export function setDefaultPreset(doc, id) { return withPresets(doc, doc.presets, id); }
 export function setCards(doc, id, cards) { if (id === CUSTOM) return editCustom(doc, c => ({ ...c, cards: [...cards] })); return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: [...cards] } : p)); }
 
 export function setCamera(doc, id, instanceId, camera) { if (id === CUSTOM) return editCustom(doc, c => ({ ...c, cards: mapCard(c.cards, instanceId, { camera: { ...camera } }) })); return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), camera: { ...camera } } : card) } : p)); }
@@ -238,7 +252,6 @@ export function resolveAppPreset(doc, choice) {
   if (choice === NONE) return { id: NONE, preset: null, fallback: false };
   const own = typeof choice === 'string' && choice ? doc.presets.find(p => p.id === choice) : null;
   if (own) return { id: own.id, preset: { ...own, overlay: { ...overlayDefaults(doc) } }, fallback: false };
-  const preset = doc.presets.find(p => p.id === doc.defaultPreset) ?? doc.presets[0]
-    ?? { id: CUSTOM, name: 'Custom', cards: copyCards(doc.custom?.cards ?? []), ...(doc.custom?.camera ? { camera: { ...doc.custom.camera } } : {}), ...withHidden(doc.custom?.hidden) };
+  const preset = doc.presets.find(p => p.id === doc.defaultPreset) ?? { id: CUSTOM, name: 'Custom', cards: copyCards(doc.custom?.cards ?? []), ...(doc.custom?.camera ? { camera: { ...doc.custom.camera } } : {}), ...withHidden(doc.custom?.hidden) };
   return { id: preset.id, preset: { ...preset, overlay: { ...overlayDefaults(doc) } }, fallback: typeof choice === 'string' && !!choice };
 }

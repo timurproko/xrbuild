@@ -8,7 +8,7 @@ import { log } from './env.ts';
 import { createPanelFront } from './panel-front.ts';
 import type { ServerOptions } from './server.ts';
 
-type Message = { type: string; port?: number; message?: string; instanceId?: string };
+type Message = { type: string; port?: number; message?: string; instanceId?: string; code?: 'rebuild-required' };
 
 /** How long a worker that must exit before a recovery may take to release its services before it is killed. */
 const RETIRE_ALLOWANCE_MS = 10_000;
@@ -25,7 +25,7 @@ function request(child: ChildProcess, command: object, accepted: string[], timeo
     };
     const onMessage = (value: unknown) => {
       const message = value as Message;
-      if (message.type === 'failed') finish(new Error(message.message || 'Panel preparation failed'));
+      if (message.type === 'failed') finish(Object.assign(new Error(message.message || 'Panel preparation failed'), { code: message.code }));
       else if (accepted.includes(message.type)) finish(undefined, message);
     };
     const onExit = (code: number | null) => finish(new Error(`Panel worker exited before responding (${code})`));
@@ -164,7 +164,8 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
         if (closing || recovering) return;
         if (!locked) {
           front.select(activePort);
-          if (old.connected) old.send({ type: 'preparation-failed', message });
+          const code = (error as { code?: string }).code;
+          if (old.connected) old.send({ type: 'preparation-failed', message, ...(code === 'rebuild-required' ? { code } : {}) });
           events.emit('preparation-failed', message);
         } else recover(message);
       } finally {

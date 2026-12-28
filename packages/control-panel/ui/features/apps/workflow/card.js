@@ -39,7 +39,7 @@ export function buildWorkflowModel(p, rp, surface) {
   ];
   const model = {
     projectId: p.id, manifest: !!m, surface, tabs: null, platform: null, toggles: [], scope: '', generalError: '', settingsForm: false,
-    build: null, action: null, showBuilds: false, live: null, lock: null, heightFrom: null, actions: workflowActions,
+    build: null, action: null, buildPublicationText: null, showBuilds: false, live: null, lock: null, heightFrom: null, actions: workflowActions,
     notices: { tags, errors: p.errors.map((e) => ({ field: e.field, message: e.message })) },
   };
   if (!m) return model;
@@ -49,7 +49,11 @@ export function buildWorkflowModel(p, rp, surface) {
   // Its package fields too: the title and version of Build's own platform, never the Run platform's.
   const pinnedPackaging = buildPin ? p.packagingChoices?.[buildPin.choice] : null;
   const bp = pinnedPackaging ? { ...p, packaging: pinnedPackaging } : p;
-  const packageControl = buildSurface ? packageModel(bp) : null;
+  const scope = `${p.id}:${buildPin?.choice ?? platformChoiceOf(m)}`;
+  const previous = workflowStore.getSnapshot().model;
+  const lastPublicationText = previous?.surface === 'build' && previous.scope === scope ? previous.buildPublicationText : null;
+  const packageControl = buildSurface ? packageModel(bp, lastPublicationText) : null;
+  model.buildPublicationText = packageControl?.publicationText ?? null;
   const publicationControl = publishSurface ? publicationModel(p) : null;
   const packageFields = buildSurface && !!bp.packaging?.available;
   model.tabs = {
@@ -59,8 +63,12 @@ export function buildWorkflowModel(p, rp, surface) {
   };
   model.settingsForm = !publishSurface;
   if (m.kind === 'app' && !publishSurface) model.platform = platformModel(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface);
-  model.scope = `${p.id}:${platformChoiceOf(m)}`;
+  model.scope = scope;
   model.generalError = workflowGeneralError ?? state.fieldErrors[''] ?? '';
+  const run = state.run;
+  if (displaySurface && run?.projectId === p.id && run.headset && run.phase !== 'idle') {
+    if (run.warning?.startsWith('XR Build Dev could not start')) model.headsetRuntimeMessage = run.warning;
+  }
   // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.
   if (displaySurface) model.toggles = runRowToggles(rp);
   else if (buildSurface && p.packaging?.available && !p.packaging.publishedOnly) {
@@ -68,7 +76,7 @@ export function buildWorkflowModel(p, rp, surface) {
       tooltip: 'Include the built app for offline use. Uncheck to open its published address.' }];
   }
   let packageForm = null;
-  if (packageFields) {
+  if (packageFields && !model.buildPublicationText) {
     const saved = m.plugins?.[bp.packaging.platform] ?? {};
     const versionName = `plugins.${bp.packaging.platform}.version`;
     const appPublicationHint = !!bp.manifest?.appSettings?.length;
@@ -87,10 +95,8 @@ export function buildWorkflowModel(p, rp, surface) {
   if (!displaySurface && (packageForm || publicationControl?.publication)) model.build = { package: packageForm, publication: publicationControl?.publication ?? null };
   model.action = publishSurface ? publicationControl?.action ?? null : buildSurface ? packageControl.action : null;
   // Builds list under the Build button, so a new or deleted build never moves the button; on Publish, the Live list.
-  if (model.build) {
-    if (publishSurface) model.live = liveRows(p);
-    else model.showBuilds = !!packageForm;
-  }
+  if (model.build && publishSurface) model.live = liveRows(p);
+  model.showBuilds = packageFields;
   model.lock = workflowLock(p, surface);
   return model;
 }
@@ -174,7 +180,7 @@ export function wireComponentSettings(form) {
     if (input.matches('[data-app-setting-text]')) clearAppSettingError(input);
     if (!input.matches('[data-app-setting-range]') || input.disabled) return;
     const project = rangeProject();
-    if (!project || project.readOnly) return;
+    if (!project) return;
     const number = input.parentElement.querySelector('input[type="number"]');
     clearAppSettingError(number);
     const run = appSettingRun(project);

@@ -19,7 +19,7 @@ function RunDock({ onRun, onPause }: { onRun: () => void; onPause: () => void })
       <Icon name="pause" /><span className="ds-visually-hidden">Pause</span>
     </button>
     {/* The run-status controller and panel extensions update this retained DOM slot. */}
-    <span id="run-state" className="ds-run-status" role="status">Ready</span>
+    <span id="run-state" className="ds-run-status" role="status"><span className="ds-run-status-text">Ready</span></span>
   </div>;
 }
 

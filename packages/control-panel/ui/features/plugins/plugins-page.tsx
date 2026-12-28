@@ -1,29 +1,40 @@
 // The Plugins page: the installed plugins in the sidebar and the selected plugin's detail. features/plugins/plugin-manager.js
 // publishes what each shows, built from the plugin inventory; these components draw it. The page's controller keeps
 // everything that changes state: saving, the enable switch's request and the source change.
-import { Fragment, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { pendingSwitch } from './pending-switch.js';
 import type { Plugin } from '../../shared/models/plugin-model.js';
 import { pluginDetailView, pluginHeroView, pluginRowView, pluginSectionsView } from './plugin-view.ts';
 import { Badge, Glyph, Help, IconButton, SelectField, Switch, tip } from '../../design-system/components/index.ts';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { panelStore } from '../../state/panel-store.ts';
 import { OwnerHeading, PluginSettingsCard, UnsavedLabel } from './plugin-settings.tsx';
-import { SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection } from '../../design-system/composites/sidebar-list.tsx';
+import { SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection, SidebarStatusDot } from '../../design-system/composites/sidebar-list.tsx';
 import { useStore } from '../../state/store.ts';
 import { MenuItem } from '../../design-system/composites/index.ts';
 import type { PluginListModel, PluginSortMenuModel, PluginDetailModel } from '../../state/models/plugin-view-models.ts';
 import type { PluginContext } from '../../state/models/plugin-view-models.ts';
+import { usePluginAvailability } from './plugin-availability.ts';
+import { pluginIconKind } from './plugin-icon-kind.ts';
+import { pluginArtwork, PluginArtwork } from './plugin-artwork.tsx';
 
-/** A plugin's icon: its own image, else its glyph, else the puzzle piece. */
-export const PluginIcon = ({ plugin }: { plugin: Plugin }) => plugin.icon ? <img src={plugin.icon} alt="" /> : <Glyph symbol={plugin.glyph || '🧩'} detailed={plugin.glyphDetail === true} />;
+/** The same author's art or capability fallback on the sidebar, detail and Settings pages. */
+export function PluginIcon({ plugin }: { plugin: Plugin }) {
+  if (plugin.icon) return <img src={plugin.icon} alt="" />;
+  const kind = pluginIconKind(plugin);
+  if (kind && pluginArtwork[kind]) return <PluginArtwork kind={kind} />;
+  return <Glyph symbol={plugin.glyph || (kind === 'hands' ? '👋' : '🧩')} detailed={plugin.glyphDetail === true} />;
+}
 
 function PluginRow({ plugin, selected, onSelect }: { plugin: Plugin; selected: boolean; onSelect(id: string): void }) {
   const { issue, name, type } = pluginRowView(plugin);
-  const pill = issue ? <span className="pill"><span className={`run-dot plugin-issue ${issue.tone}`} data-tooltip={issue.label} aria-label={issue.label} /></span> : null;
+  const { show, reason } = usePluginAvailability(plugin);
+  const pill = issue ? <SidebarStatusDot plugin phase={issue.tone} label={issue.label} />
+    : show ? <SidebarStatusDot plugin phase="warn" label={`Unavailable. ${reason}`} /> : null;
   return (
-    <SidebarItem details className={`proj ${selected ? 'selected' : ''} ${plugin.enabled ? '' : 'plugin-disabled'}`} data-plugin={plugin.id} aria-current={selected} aria-label={plugin.enabled ? undefined : `${name}, disabled`} onClick={() => onSelect(plugin.id)}>
+    <SidebarItem details className={`proj ${selected ? 'selected' : ''} ${plugin.enabled ? '' : 'plugin-disabled'}`} data-plugin={plugin.id} aria-current={selected}
+      aria-label={show ? `${name}, ${type}, Unavailable. ${reason}` : plugin.enabled ? undefined : `${name}, disabled`} onClick={() => onSelect(plugin.id)}>
       <SidebarRowContent icon={<PluginIcon plugin={plugin} />} name={name} meta={type} pill={pill} />
     </SidebarItem>
   );
@@ -68,19 +79,21 @@ function EnableSwitch({ plugin, actions }: { plugin: Plugin; actions: PluginDeta
 
 const sentenceCase = (text: string) => String(text).replace(/^./, c => c.toUpperCase()).replace(/[.]*$/, '.');
 
-function Hero({ plugin, actions }: { plugin: Plugin; actions: PluginDetailModel['actions'] }) {
+function Hero({ plugin, actions, availability }: { plugin: Plugin; actions: PluginDetailModel['actions']; availability: ReturnType<typeof usePluginAvailability> }) {
   const { name, buildProblem, version } = pluginHeroView(plugin);
   return (
     <div className="card hero plugin-hero-card">
       <div className="hero-top plugin-hero-top"><div className="plugin-hero-icon"><PluginIcon plugin={plugin} /></div>
         <div className="plugin-identity"><h3>{name}</h3></div>
-        <div className="plugin-hero-links">
+        <div className="plugin-hero-links ds-card-edge-actions">
           <IconButton icon="folder" id="open-plugin-folder" className="plugin-hero-folder" tooltip="Open plugin folder" label="Open plugin folder" onClick={(event: MouseEvent<HTMLButtonElement>) => actions.openFolder(event.currentTarget)} /></div>
         <div className="plugin-hero-actions">
           <EnableSwitch plugin={plugin} actions={actions} />
           <div className="plugin-roles">
             {plugin.built ? null : <Badge tone="rebuild" data-tooltip={buildProblem ? sentenceCase(buildProblem) : undefined}>Not compiled</Badge>}
             {plugin.problem && !buildProblem ? <Badge tone="err" data-tooltip={sentenceCase(plugin.problem)}>{plugin.selected === false ? 'Source not selected' : 'Invalid'}</Badge> : null}
+            {availability.canBeUnavailable ? <Badge tone="warn" variant="soft" data-plugin-unavailable="" aria-hidden={!availability.show || undefined}
+              {...tip(availability.show ? availability.reason : undefined)}>Unavailable</Badge> : null}
             {version ? <Badge tone="ok">{version}</Badge> : null}</div>
         </div>
       </div>
@@ -88,28 +101,41 @@ function Hero({ plugin, actions }: { plugin: Plugin; actions: PluginDetailModel[
   );
 }
 
+export function PluginContent({ paused, unavailable, children }: { paused: boolean; unavailable: boolean; children?: ReactNode }) {
+  return <div className="ds-plugin-content" inert={paused || undefined} data-plugin-content={unavailable ? 'unavailable' : paused ? 'paused' : 'ready'}>{children}</div>;
+}
+
 function PluginDetail() {
   const { model, epoch } = useStore(panelStore.pluginDetail);
-  if (!model) return null;
+  return model ? <SelectedPlugin key={epoch} model={model} /> : null;
+}
+
+function SelectedPlugin({ model }: { model: PluginDetailModel }) {
   const { plugin, ctx, actions } = model;
+  const availability = usePluginAvailability(plugin);
+  const { paused, show, titlesOnly } = availability;
   const samples: Array<{ id: string; name: string; description?: string }> = plugin.samples ?? [];
   const { description, originLabels } = pluginDetailView(plugin);
   const settings: ReactNode = model.hasSettings && !plugin.problem
-    ? <PluginSettingsCard plugin={plugin} ctx={ctx} onConfigSubmit={actions.submitConfig} heading={<OwnerHeading id={plugin.id} title="Settings"><UnsavedLabel plugin={plugin} /></OwnerHeading>} /> : null;
-  return <Fragment key={epoch}>
-    <Hero plugin={plugin} actions={actions} />
-    {plugin.availableOrigins?.length > 1 || plugin.selected === false ? <form className="card" id="plugin-source-form" onSubmit={actions.changeSource}>
-      <SelectField label="Plugin source" name="origin" value={plugin.selectedOrigin ?? (plugin.selected ? plugin.origin : '')} options={plugin.availableOrigins ?? []} labels={originLabels} defaultLabel="Choose a source" raw />
-      <Help as="p">Selects the whole plugin: services, settings, tools and native providers. Stop running apps and jobs first. Changed tool sources still require a panel restart.</Help>
-      <button type="submit" className="action-button">Use selected source</button>
-    </form> : null}
+    ? <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={actions.submitConfig} heading={(action, tabs, saving) => <OwnerHeading id={plugin.id} title="Settings" action={action} tabs={tabs} unavailable={show} saving={saving}>{titlesOnly ? null : <UnsavedLabel plugin={plugin} />}</OwnerHeading>} /> : null;
+  return <>
+    <Hero plugin={plugin} actions={actions} availability={availability} />
+    {plugin.availableOrigins?.length > 1 || plugin.selected === false ? <PluginContent paused={paused} unavailable={show}>
+      {titlesOnly ? <div className="card"><h2>Plugin source</h2></div> : <form className="card" id="plugin-source-form" onSubmit={actions.changeSource}>
+        <SelectField label="Plugin source" name="origin" value={plugin.selectedOrigin ?? (plugin.selected ? plugin.origin : '')} options={plugin.availableOrigins ?? []} labels={originLabels} defaultLabel="Choose a source" raw />
+        <Help as="p">Selects the whole plugin: services, settings, tools and native providers. Stop running apps and jobs first. Changed tool sources still require a panel restart.</Help>
+        <button type="submit" className="action-button">Use selected source</button>
+      </form>}
+    </PluginContent> : null}
     <div className="card"><p className="plugin-description">{description}</p>
       {(plugin.warnings ?? []).map((warning: string) => <p key={warning} className="ds-help" role="status"><Badge tone="warn">Warning</Badge> {warning}</p>)}</div>
-    {settings}
-    {samples.length ? <div className="card"><h2>Sample projects</h2><div className="plugin-sample-list">{samples.map(sample =>
-      <div key={sample.id} className="plugin-sample"><div><h3>{sample.name}</h3>{sample.description ? <Help as="p">{sample.description}</Help> : null}</div>
-        <button type="button" className="action-button" data-import-sample={sample.id} onClick={() => actions.importSample(sample)}>Import</button></div>)}</div></div> : null}
-  </Fragment>;
+    <PluginContent paused={paused} unavailable={show}>
+      {settings}
+      {samples.length ? <div className="card"><h2>Sample projects</h2>{titlesOnly ? null : <div className="plugin-sample-list">{samples.map(sample =>
+        <div key={sample.id} className="plugin-sample"><div><h3>{sample.name}</h3>{sample.description ? <Help as="p">{sample.description}</Help> : null}</div>
+          <button type="button" className="action-button" data-import-sample={sample.id} onClick={() => actions.importSample(sample)}>Import</button></div>)}</div>}</div> : null}
+    </PluginContent>
+  </>;
 }
 
 type Hosts = { nav: HTMLElement; detail: HTMLElement; sortMenu: HTMLElement };

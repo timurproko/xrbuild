@@ -47,7 +47,7 @@ export function keptWorkspaceNotice(job) {
 /** Shows the toast and adds the notice to Logs. Resolves the Logs entry, or null when it could not be added. */
 function showNotice(notice, doc, origin) {
   toast({ id: UPDATE_NOTICE_ID, tone: 'warn', title: notice.title, message: notice.message,
-    actions: [{ label: 'Details', onClick: () => showErrorDialog({ title: notice.title, message: notice.message, details: notice.details }, { doc }) }] }, doc);
+    action: { label: 'Details', onClick: () => showErrorDialog({ title: notice.title, message: notice.message, details: notice.details }, { doc }) } }, doc);
   if (!origin) return Promise.resolve(null);
   return doc.defaultView.fetch(new URL('/api/activity', origin), { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ source: 'panel', level: 'warn', text: `${notice.title}: ${notice.message}\n${notice.details}` }) })

@@ -120,7 +120,8 @@ export function createPresetStore(dir, fileSystem = fs) {
     write: (document, revision) => serial(async () => {
       const wanted = validatePresets(document);
       return commit(revision, ({ document: current, ids }) => {
-        const next = renumberPresets(wanted, ids), known = new Set(current.presets.map(p => p.id));
+        // A document sent by the menu can only reorder its rows, not change how apps compose the layouts.
+        const next = renumberPresets({ ...wanted, layoutOrder: current.layoutOrder }, ids), known = new Set(current.presets.map(p => p.id));
         if (next.presets.some(p => !known.has(p.id))) throw new PresetStoreError(409, 'A preset that is not in the library cannot be saved back; create a new one.');
         return { document: next };
       });

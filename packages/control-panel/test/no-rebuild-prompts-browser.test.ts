@@ -77,24 +77,44 @@ test('Run over out-of-date components names its step in the header and opens no 
   });
 });
 
-test('a failed background build shows one toast with Show log and one Build failed item that retries on a click', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('background input churn has no notice; real failures only offer Open logs and close', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await pendingPanel(t);
-  let retries = 0;
-  (server.panel as unknown as { retryBackgroundRebuild: () => boolean }).retryBackgroundRebuild = () => { retries++; return true; };
-  await withBrowser(async ({ navigate, evaluate }) => {
-    const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
-    await navigate(server.url, `!!document.querySelector('.ds-status-bar')`);
-    assert.equal(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].some(b => !b.hidden)`), false, 'a quiet bar before any failure');
-    const failed = server.panel.jobs.start('web-build', 'Apps/pending', 'Background: build Pending', async () => { throw new Error('Vite build failed'); }, null, null, null, { background: true });
-    await server.panel.jobs.wait(failed).catch(() => undefined);
-    await until(`!!document.querySelector('[data-toast-id="background-failed"]')`, 'one toast announces the failure ' + await evaluate(`JSON.stringify([...(document.xrbConsole?.jobs?.values?.() ?? [])].map(j => [j.id, j.state, j.background, j.title])) + document.querySelector('.ds-toast-region, [data-toast-region]')?.innerHTML`));
-    assert.equal(await evaluate(`document.querySelectorAll('[data-toast-id="background-failed"]').length`), 1);
-    assert.match(await evaluate(`document.querySelector('[data-toast-id="background-failed"]').textContent`), /Pending could not be built: Vite build failed.*Show log/s);
-    await until(`(() => { const b = document.querySelector('[data-status-item="build-failed"]'); return !!b && !b.hidden && b.textContent.trim() === 'Build failed'; })()`, 'the status bar shows Build failed');
-    await evaluate(`document.querySelector('[data-status-item="build-failed"]').click()`);
-    await until(`document.querySelector('[data-status-item="build-failed"]').hidden`, 'a click hides the item');
-    for (let i = 0; i < 50 && !retries; i++) await sleep(100);
-    assert.equal(retries, 1, 'a click asked the panel to build again');
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(70); } assert.fail(message); };
+    const notice = `document.querySelector('[data-toast-id^="background-failed-"]')`;
+    const retired = `document.querySelector('[data-status-item="build-failed"]')`;
+    const state = (id: number) => `document.xrbConsole?.jobs.get(${id})?.state`;
+    await navigate(server.url, `!!document.xrbConsole`);
+    assert.equal(await evaluate(`!!${retired}`), false, 'even the idle markup has no failure item');
+    const { JobIssue } = await import('../src/jobs.ts');
+    const start = (body: Parameters<typeof server.panel.jobs.start>[3]) => server.panel.jobs.start('host-rebuild', null, 'Background: application components', body, null, null, null, { background: true });
+    const changed = start(async () => { throw new JobIssue('Embedded inputs changed during operation; retry', 'inputs-changed'); });
+    await until(`${state(changed.id)}==='cancelled'`, 'the superseded job ends without a failure');
+    assert.deepEqual(await evaluate(`[!!${notice}, !!${retired}]`), [false, false]);
+    const detail = 'src/scene.ts: error TS1005: Missing semicolon';
+    const fail = (line: string) => start(async ctx => { ctx.line(line); throw new Error('Compiler exited with status 1'); });
+    const failed = fail(detail);
+    await until(`!!${notice}`, 'one toast announces the real failure');
+    assert.equal(await evaluate(`document.querySelectorAll('[data-toast-id^="background-failed-"]').length`), 1);
+    assert.equal(await evaluate(`!!${retired}`), false);
+    assert.deepEqual(await evaluate(`[...${notice}.querySelectorAll('button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())`), ['Open logs', 'Dismiss']);
+    assert.equal(await evaluate(`!!${notice}.querySelector('.ds-toast-action.small:not(.primary)')`), true);
+    if (process.env.XRB_BACKGROUND_PROOF && process.env.XRB_TEST_ROOT) {
+      await sleep(250); // Capture the settled toast, not its entrance animation.
+      const png = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_BACKGROUND_PROOF}.png`), Buffer.from(png.data, 'base64'));
+    }
+    await evaluate(`${notice}.querySelector('.ds-toast-action').click()`);
+    await until(`!!document.querySelector('.ds-console:not([hidden])') && document.querySelector('.ds-console').textContent.includes(${JSON.stringify(detail)})`, 'Open logs opens the failed job and its complete diagnostic');
+    await until(`!${notice}`, 'the action closes the toast');
+    const repeated = fail(detail);
+    await until(`${state(repeated.id)}==='failed'`, 'the retry is still a failed job');
+    assert.deepEqual(await evaluate(`[!!${notice}, !!${retired}, ${state(failed.id)}]`), [false, false, 'failed']);
+    const distinct = fail('src/scene.ts: error TS2304: Symbol not found');
+    await until(`!!document.querySelector('[data-toast-id="background-failed-${distinct.id}"]')`, 'a different compile diagnostic is reported');
+    await evaluate(`${notice}.querySelector('[aria-label="Dismiss"]').click()`);
+    await until(`!${notice}`, 'X closes the notice');
+    assert.equal(await evaluate(`${state(distinct.id)}`), 'failed');
   });
 });
 
@@ -123,7 +143,7 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
         return response;
       };
     }` });
-    const chip = `[...document.querySelectorAll('[data-status-item]:not([hidden])')].map(b=>b.dataset.statusItem).join()`;
+    const chip = `[...document.querySelectorAll('.ds-status-bar [data-status-item]:not([hidden])')].map(b=>b.dataset.statusItem).join()`;
     const until = async (condition: string, label: string) => {
       for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(50); }
       assert.fail(label);
@@ -133,6 +153,9 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
     await navigate(page, '!!document.xrbConsole', { loading: true });
     await until('!!window.captureJobsSnapshot', 'the jobs read is waiting to take a snapshot');
     await until(ready, 'the job event stream is open');
+    // Put the known Update offer in place before testing the held jobs GET, independently of page-start poll timing.
+    await evaluate(`document.xrbStatusBar.set('update', {needed:true,reason:'New commits on core'})`);
+    assert.equal(await evaluate(chip), 'update');
     let failRebuild!: (error: Error) => void;
     server.panel.jobs.beforeStart = () => {};
     const rebuild = server.panel.jobs.start('host-rebuild', null, 'Rebuild', () => new Promise((_, reject) => { failRebuild = reject; }));
@@ -160,7 +183,7 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
 });
 
 /*
- * While a rebuild or an Update runs, the owner asked for its text and spinner in the bar, as a restart shows Reloading,
+ * While a rebuild or an Update runs, the owner asked for its text and spinner in the bar, as a restart shows Restarting,
  * never a greyed Rebuild or a lit Update: Rebuilding or Updating stands where that item was. With the maintenance items at
  * the bar's right end (asked for later), the label keeps that end: it ends where the item did.
  */
@@ -194,8 +217,8 @@ test('item 25: Rebuilding or Updating stands in the needed item\'s place while i
     assert.equal(await evaluate(`!!document.querySelector('[data-status-item="rebuild"]')`), false, 'the bar has no Rebuild item');
     assert.deepEqual(await evaluate(working), [], 'no label while nothing runs');
 
-    // A Rebuild all the person started keeps its label; nothing else about it changed.
-    let finish = held('host-rebuild', 'Rebuild all');
+    // A full Rebuild the person started keeps its label.
+    let finish = held('host-rebuild', 'Rebuild');
     await until(`${working}.length === 3`.replace('${working}', working), 'Rebuilding shows while the rebuild runs');
     assert.deepEqual((await evaluate(working)).slice(0, 2), ['Rebuilding', true]);
     await finish();

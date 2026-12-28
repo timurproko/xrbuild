@@ -31,7 +31,7 @@ test('progress and Jobs copy full retained logs, while failed Update copies its 
       for(const kind of ['host-rebuild','update','desktop-setup','run','preview-run'])for(const state of ['running','done','failed']){
         const failedUpdate=kind==='update'&&state==='failed';
         const result=failedUpdate?{repositories:[{role:'core',state:'failed',step:'fetch',error:'Remote repository is unavailable.'}]}:undefined;
-        await evaluate(`copiedLog=null;copyProgress.show({id:${job.id},kind:'${kind}',state:'${state}',error:'Compile failed.',lines:${JSON.stringify(lines.slice(-200))},result:${JSON.stringify(result)}})`);
+        await evaluate(`copiedLog=null;copyProgress.show({id:${job.id},instance:${JSON.stringify(job.instance)},kind:'${kind}',state:'${state}',error:'Compile failed.',lines:${JSON.stringify(lines.slice(-200))},result:${JSON.stringify(result)}})`);
         const copy=failedUpdate?'[data-error-copy]':'[data-ds-rebuild-copy]';
         const output=failedUpdate?'[data-error-details]':'[data-ds-rebuild-output]';
         if(failedUpdate){
@@ -45,6 +45,9 @@ test('progress and Jobs copy full retained logs, while failed Update copies its 
         assert.equal(await evaluate('copiedLog'),failedUpdate?'Core: unknown → unknown; Remote repository is unavailable.':lines.join('\n'),`${kind}/${state}: copy the full text for the visible dialog`);
         if(failedUpdate)await evaluate(`document.querySelector('[data-error-close]').click()`);
       }
+      await evaluate(`copiedLog=null;copyProgress.show({id:${job.id},instance:'old-panel-job',kind:'host-rebuild',state:'failed',error:'The old job failed.',lines:['This is the old job output.']});document.querySelector('[data-ds-rebuild-copy]').click()`);
+      for(let n=0;n<50&&await evaluate('copiedLog')===null;n++)await sleep(20);
+      assert.equal(await evaluate('copiedLog'),'This is the old job output.', 'a reused numeric ID never copies a different job from the current panel');
       await evaluate(`copyProgress.show(null,'The job could not start: network unavailable.');document.querySelector('[data-ds-rebuild-copy]').click()`);
       for(let n=0;n<50&&!String(await evaluate('copiedLog')).includes('could not start');n++)await sleep(20);
       assert.match(await evaluate('copiedLog'),/could not start/);

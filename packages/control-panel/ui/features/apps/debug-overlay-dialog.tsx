@@ -1,4 +1,4 @@
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { Glyph, Spinner } from '../../design-system/components/index.ts';
 import { DialogHeader } from '../../design-system/composites/index.ts';
 import type { HandsAdjustIcon } from './hands-adjust-dialog.tsx';

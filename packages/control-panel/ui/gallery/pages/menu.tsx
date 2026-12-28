@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ContextMenu, Menu, MenuItem, MenuLink } from '/design-system/composites/index.ts';
+import { ContextMenu, Menu, MenuItem, MenuLink, Popover } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
 const still = { position: 'static' } as const;
@@ -25,6 +25,8 @@ export default definePage({
     { label: 'Danger', node: sample('Danger', <><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></>) },
     { label: 'Disabled', node: sample('Disabled', <><MenuItem>Rename</MenuItem><MenuItem disabled>Unavailable</MenuItem></>) },
     { label: 'At the pointer', node: <Pointer /> },
+    { label: 'Scrolling actions', node: <Popover icon="more" label="Many actions" menuLabel="Scrolling actions">{close =>
+      Array.from({length:18}, (_, i) => <MenuItem key={i} onClick={() => close(true)}>Action {i+1}</MenuItem>)}</Popover> },
     { label: 'Separator', node: sample('Separator', <><MenuItem>First action</MenuItem><hr role="separator" /><MenuItem>Second action</MenuItem></>) },
   ],
   usage: {

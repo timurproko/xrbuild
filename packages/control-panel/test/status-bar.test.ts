@@ -3,24 +3,21 @@ import { test } from 'node:test';
 import { activeJobKinds, chipsHiddenWhileWorking, maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance, workingLabel } from '../ui/features/console/status-bar.js';
 
 // XR2-693 part 3: the bar never offers Rebuild; background work rebuilds what changed.
-test('maintenance shows only the first needed action: Restart, then Update, never Rebuild', () => {
-  assert.deepEqual(visibleMaintenance({ restart: true, update: true }), ['restart']);
-  assert.deepEqual(visibleMaintenance({ restart: true }), ['restart']);
-  assert.deepEqual(visibleMaintenance({ update: true }), ['update']);
-  assert.deepEqual(visibleMaintenance({ rebuild: true } as never), [], 'an out-of-date component is no item');
+test('Update is the only idle action on the right, even when Restart or Rebuild is needed', () => {
+  const pending = { restart: true, rebuild: true, update: true };
+  assert.deepEqual(visibleMaintenance(pending), ['update']);
+  pending.update = false;
+  assert.deepEqual(visibleMaintenance(pending), []);
   assert.deepEqual(visibleMaintenance(), []);
 });
 
 test('Restart stays available before Update starts, but waits for an active Update', () => {
   assert.equal(maintenanceBlockers().restart, '');
   assert.deepEqual(maintenanceBlockers(['update']), { restart: 'Update in progress', rebuild: 'Update in progress', update: '' });
-});
-
-test('pending browser assets count as Restart even if server code is current', () => {
-  const pending = { panelAssetsChanged: true };
-  assert.deepEqual(visibleMaintenance({}, pending), ['restart']);
-  assert.deepEqual(visibleMaintenance({ update: true }, pending), ['restart']);
-  assert.deepEqual(visibleMaintenance({ update: true }, { panelAssetsChanged: false }), ['update'], 'a new document exposes the next needed action');
+  assert.equal(maintenanceBlockers(['host-rebuild']).restart, 'Rebuild in progress');
+  assert.equal(maintenanceBlockers(['desktop-setup']).restart, 'Desktop setup in progress');
+  for (const kind of ['packager-setup', 'tool-setup', 'mesh-setup']) assert.equal(maintenanceBlockers([kind]).restart, 'Install in progress');
+  assert.equal(maintenanceBlockers(['publication']).restart, 'Publication in progress');
 });
 
 test('browser asset state survives until a new document and can be recorded before the bar mounts', () => {
@@ -45,11 +42,12 @@ test('the bar names the running progress-dialog job, in priority order, without 
 });
 
 // Asked for (captain): while a progress job runs, the bar shows only its spinner and label; Rebuild returns when it ends.
-test('a running progress job hides the Rebuild and Update chips, and setup keeps them', () => {
-  assert.equal(chipsHiddenWhileWorking(['package']), true, 'a build hides Rebuild');
+test('a running progress job or accepted Update hides the Update action, including setup', () => {
+  assert.equal(chipsHiddenWhileWorking(['package']), true, 'a build hides Update');
   assert.equal(chipsHiddenWhileWorking(['source-export']), true, 'an export hides them');
   assert.equal(chipsHiddenWhileWorking(['update']), true, 'an update hides them');
-  assert.equal(chipsHiddenWhileWorking(['desktop-setup']), false, 'Rebuild stays clickable during desktop setup');
+  assert.equal(chipsHiddenWhileWorking(['desktop-setup']), true, 'Setting up alone occupies the right slot');
+  assert.equal(chipsHiddenWhileWorking([], 'Update waiting'), true);
   assert.equal(chipsHiddenWhileWorking([], ''), false, 'an idle bar shows its chips');
   assert.equal(chipsHiddenWhileWorking(['web-build'], 'Rebuilding'), true, 'Rebuilding hides them');
 });

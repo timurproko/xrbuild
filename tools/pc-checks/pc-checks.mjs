@@ -368,33 +368,47 @@ export class AppRun {
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
     const device = await api(this.port, 'GET', `/api/headset/device?connection=${connection}`);
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? `No Quest is ready over ${connection}`);
-    this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). Starting Dev server.`);
+    this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). Put on the headset before Dev server starts.`);
     this.started = true;
     try {
       const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
       const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
-      const waitForDraw = async (minimum, duration) => {
+      const waitForDraw = async (previousDocument, duration) => {
         const deadline = Date.now() + duration;
+        let prompted = false;
         do {
-          const { state, log } = await api(this.port, 'GET', '/api/run');
-          const draws = log.filter(line => line.endsWith('Headset app drew its first immersive frame')).length;
-          if (state.projectId === this.project.id && state.phase === 'running' && draws >= minimum) return;
+          const { state } = await api(this.port, 'GET', '/api/run');
+          if (state.projectId === this.project.id) {
+            const { frameReady, frameDocument, automatic } = state.headset ?? {};
+            if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument) {
+              return { document: frameDocument, runtime: automatic === true };
+            }
+            if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
+              prompted = true;
+              this.note('Press Enter in Meta Browser on the headset to continue the check.');
+            }
+          }
           if (state.phase === 'idle' && jobId) {
             const job = await api(this.port, 'GET', `/api/jobs/${jobId}`);
             if (['failed', 'cancelled'].includes(job.state)) throw new Error(job.error ?? job.state);
           } else if (state.phase === 'idle') break;
           await sleep(250);
         } while (Date.now() < deadline);
-        throw new Error(`Dev server did not confirm immersive draw ${minimum} over ${connection}.`);
+        throw new Error(`Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
       };
-      await waitForDraw(1, 600000);
-      this.note(`Panel confirmed the first immersive draw over ${connection}. Look for the app, not a browser window or an Allow prompt.`);
+      const first = await waitForDraw(null, 600000);
+      const lane = draw => draw.runtime ? 'XR Build Dev' : 'Meta Browser';
+      this.note(`Panel confirmed the first immersive draw over ${connection} (${lane(first)}). Check that the app is visible.`);
       await afterStart();
+      // The reload must follow the test's own edit: take the baseline now, after any wait, so a document that
+      // replaced the first one earlier (for example during the unplug wait) cannot count as the fresh draw.
+      const { state: beforeEdit } = await api(this.port, 'GET', '/api/run');
+      const baseline = (beforeEdit.projectId === this.project.id && beforeEdit.headset?.frameDocument) || first.document;
       fs.appendFileSync(source, `
 <!-- PC check ${connection} full reload -->
 `);
-      await waitForDraw(2, 45000);
-      this.note(`Panel confirmed a fresh immersive draw after the source edit over ${connection}. Check that the app is visible again.`);
+      const reload = await waitForDraw(baseline, 45000);
+      this.note(`Panel confirmed a fresh immersive draw after the source edit over ${connection} (${lane(reload)}). Check that the app is visible again.`);
       await sleep(seconds * 1000);
       const after = await this.state();
       if (after.phase !== 'running' || after.projectId !== this.project.id) throw new Error(`The Quest run ended over ${connection} (${after.phase}).`);

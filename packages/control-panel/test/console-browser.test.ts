@@ -24,6 +24,93 @@ async function fixture(t: TestContext, realRepo = false) {
 const ready = `['jobs','log','debug'].every(id=>document.querySelector('.ds-status-bar [data-console-item="'+id+'"]')) && !!document.xrbConsole`;
 const items = `[...document.querySelectorAll('.ds-status-bar > button, .ds-status-bar [role=tablist] > [role=tab]')].map(b=>b.dataset.statusMenu??b.dataset.statusItem??b.dataset.consoleItem)`;
 
+test('Jobs put Cancel after the status tag and keep all five states on two lines', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
+  const panel = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/calibration/', panel.url).href, ready);
+    await evaluate(`(() => {
+      const c=document.xrbConsole, start=Date.now()-4000;
+      window.sampleJob = (state, id, fields={}) => {
+        c.jobs.set(id,{id,state,kind:'host-rebuild',title:'Rebuild: Sample',cancellable:true,queuedMs:start-1000,startedMs:start,
+          endedMs:['queued','running'].includes(state)?null:start+2000,lines:['Some output'], ...fields}); c.jobsChanged();
+      };
+      sampleJob('queued',105,{waitingFor:'Build: Other'}); sampleJob('running',104); sampleJob('done',103);
+      sampleJob('cancelled',102,{error:'Rebuild cancelled',lines:['CANCELLED: Rebuild cancelled']});
+      sampleJob('failed',101,{error:'A required component is missing',lines:['FAILED: A required component is missing']});
+      document.querySelector('[data-console-item=jobs]').click();
+      document.documentElement.style.setProperty('--ds-console-h','510px');
+    })()`);
+    for (let i=0; i<60 && await evaluate(`document.querySelectorAll('#jobs [data-job]').length`) < 5; i++) await sleep(20);
+    const row = (id: number) => `document.querySelector('[data-job="${id}"]').closest('.item')`;
+    const metrics = [];
+    for (const [id, state] of [[105, 'queued'], [104, 'running'], [103, 'done'], [102, 'cancelled'], [101, 'failed']] as const) {
+      const info = await evaluate(`(()=>{
+        const row=${row(id)}, box=row.getBoundingClientRect(), badge=row.querySelector('.state'), stripe=row.querySelector('.stripe').getBoundingClientRect();
+        const b=badge.getBoundingClientRect(), style=getComputedStyle(badge), cancel=row.querySelector('[data-job-cancel]');
+        const rect=s=>row.querySelector(s).getBoundingClientRect(), time=rect('.job-time');
+        const detail=row.querySelector('.job-error'), text=detail && getComputedStyle(detail);
+        const reason=detail?.getBoundingClientRect(), title=row.querySelector('.job-title')?.getBoundingClientRect();
+        return {height:box.height, tagInset:box.right-b.right, hasCancel:!!cancel, top:b.top-box.top,
+          titleY:rect('.title').top-box.top, outputY:rect('summary').top-box.top, timeY:time.top-box.top, timeEdge:box.right-time.right,
+          stripe:[stripe.top-box.top, box.bottom-stripe.bottom], tag:[b.height,style.fontSize,style.fontWeight,style.padding],
+          label:badge.textContent, detail:detail?.textContent??null, detailColor:text?.color,
+          detailStyle:text && {font:text.fontFamily, size:text.fontSize, weight:text.fontWeight, lineHeight:text.lineHeight,
+            align:getComputedStyle(row.querySelector('.title')).alignItems, gap:reason.left-title.right, offset:reason.top-title.top,
+            whiteSpace:text.whiteSpace, overflow:text.textOverflow},
+          contrasting:style.backgroundColor!==getComputedStyle(row).backgroundColor, clip:{x:box.x-2,y:box.y-1,width:box.width+4,height:box.height+2,scale:1}};
+      })()`);
+      metrics.push(info);
+      if (process.env.XRB_JOB_ROW_PROOF && process.env.XRB_TEST_ROOT) {
+        const { data } = await send('Page.captureScreenshot', { format: 'png', clip: info.clip });
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_JOB_ROW_PROOF}-${state}.png`), Buffer.from(data, 'base64'));
+      }
+    }
+    const [queued, , done, cancelled, failed] = metrics;
+    t.diagnostic(JSON.stringify(metrics.map(({ clip: _clip, ...info }) => info)));
+    assert.deepEqual(metrics.map(info=>info.label), ['queued', 'running', 'done', 'cancelled', 'failed']);
+    assert.deepEqual(metrics.map(info=>info.tag), Array(5).fill(done.tag));
+    assert.deepEqual(metrics.map(info=>[info.top, info.stripe, info.contrasting]), Array(5).fill([done.top, [0, 0], true]));
+    assert.deepEqual(metrics.map(info=>info.hasCancel), [true, true, false, false, false]);
+    assert.deepEqual(metrics.map(info=>info.tagInset), [40, 40, 12, 12, 12], 'moving Cancel does not shift any status tag');
+    assert.equal(cancelled.titleY, done.titleY);
+    for (const info of metrics) {
+      assert.deepEqual([info.height, info.outputY, info.timeY, info.timeEdge],
+        [done.height, done.outputY, done.outputY, done.tagInset], info.label);
+    }
+    assert.equal(cancelled.detail, null);
+    assert.match(queued.detail, /waiting for “Build: Other”/);
+    assert.equal(failed.detail, 'A required component is missing');
+    // Rows sit at fractional heights, so the reasons' vertical offset from their titles may round 1 px apart.
+    const { offset: queuedOffset, ...queuedStyle } = queued.detailStyle, { offset: failedOffset, ...failedStyle } = failed.detailStyle;
+    assert.deepEqual(queuedStyle, failedStyle, 'waiting and failure reasons share typography and placement');
+    assert.ok(Math.abs(queuedOffset - failedOffset) <= 1, `waiting and failure reasons sit at the same offset from their titles (${queuedOffset} vs ${failedOffset})`);
+    assert.notEqual(queued.detailColor, failed.detailColor);
+    assert.equal(queued.detailStyle.align, 'baseline');
+    assert.equal(queued.detailStyle.whiteSpace, 'nowrap');
+    assert.equal(queued.detailStyle.overflow, 'ellipsis');
+    for (const width of [900, 400]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      const gaps = await evaluate(`[...document.querySelectorAll('#jobs [data-job-cancel]')].map(button=>{
+        const row=button.closest('.item'), box=row.getBoundingClientRect(), tag=row.querySelector('.state').getBoundingClientRect();
+        const square=button.getBoundingClientRect();
+        return [square.left-tag.right, box.right-square.right, box.right-tag.right, box.right-row.querySelector('.job-time').getBoundingClientRect().right, box.height];
+      })`);
+      assert.equal(gaps.length, 2);
+      for (const [left, right, tagInset, timeInset, height] of gaps) {
+        assert.ok(left > 0 && Math.abs(left-right) <= 1, `${width}px: Cancel has ${left}px before and ${right}px after`);
+        assert.deepEqual([tagInset, timeInset, height], [40, 12, done.height]);
+      }
+    }
+    await evaluate(`document.querySelector('[data-job="102"] summary').click()`);
+    for (let i=0; i<30 && !await evaluate(`${row(102)}.querySelector('pre').textContent.includes('CANCELLED: Rebuild cancelled')`); i++) await sleep(20);
+    assert.match(await evaluate(`${row(102)}.querySelector('pre').textContent`), /CANCELLED: Rebuild cancelled/);
+    await evaluate(`sampleJob('failed',101,{error:'Rebuild failed.',lines:['FAILED: Rebuild failed.']});sampleJob('queued',105);`);
+    for (let i=0; i<30 && await evaluate(`!!${row(101)}.querySelector('.job-error') || !!${row(105)}.querySelector('.job-error')`); i++) await sleep(20);
+    assert.equal(await evaluate(`!!${row(101)}.querySelector('.job-error') || !!${row(105)}.querySelector('.job-error')`), false);
+  });
+});
+
 test('the console opens from the status bar on every page, resizes, closes with Esc and remembers its tab, height and order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -31,7 +118,7 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'update', 'build-failed'], `${page}: console left after More, maintenance right`);
+      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'update'], `${page}: console left after More, maintenance right`);
       assert.ok(await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),b=box('.ds-status-bar'),more=box('[data-status-menu="more"]'),jobs=box('[data-console-item="jobs"]'),debug=box('[data-console-item="debug"]');return jobs.left-more.right<12&&debug.right<b.left+b.width/2})()`), `${page}: console items sit on the left, right after More`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug']);
       assert.equal(await evaluate(`document.querySelector('#ds-console').hidden`), true, `${page}: closed until asked`);
@@ -101,10 +188,10 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.equal(await evaluate(`document.xrbConsole.open && document.querySelector('.ds-console-title').textContent`), 'Debug');
-    await until(`${items}.join()==='more,log,debug,jobs,update,build-failed'`);
+    await until(`${items}.join()==='more,log,debug,jobs,update'`);
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      await until(`${items}.join()==='more,log,debug,jobs,update,build-failed'`);
+      await until(`${items}.join()==='more,log,debug,jobs,update'`);
       assert.equal(await evaluate(`document.querySelector('.ds-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 
@@ -150,7 +237,7 @@ test('every chip group filters the inverted way: none shows all, chips show only
     for (const text of ['plain message', 'warning: careful', 'error: broke', 'panel message', 'Hand warning', 'Started: Done job', 'Failed: Failed job — broke']) assert.ok(all.includes(text), `none selected shows ${text}: ${JSON.stringify(all)}`);
     assert.deepEqual(await pressed('.log-filter'), [], 'no chip is pressed by default');
     const click = (selector: string) => evaluate(`document.querySelector('#ds-console ${selector}').click()`);
-    assert.deepEqual(await evaluate(`(()=>{const gap=(a,b)=>Math.round(b.getBoundingClientRect().left-a.getBoundingClientRect().right);const src=[...document.querySelectorAll('#log-sources [data-source]')],lv=[...document.querySelectorAll('#ds-console [data-level]')];return {sources:src.map(b=>b.dataset.source),levels:lv.map(b=>b.dataset.level),sourcesFirst:src[0].getBoundingClientRect().left<lv[0].getBoundingClientRect().left,within:[gap(src[0],src[1]),gap(lv[0],lv[1]),gap(lv[1],lv[2])],between:gap(src[src.length-1],lv[0])}})()`), { sources: ['app', 'hands', 'jobs', 'panel'], levels: ['info', 'warn', 'err'], sourcesFirst: true, within: [4, 4, 4], between: 16 }, 'Sources first, then Messages, Warnings and Errors after a wider gap');
+    assert.deepEqual(await evaluate(`(()=>{const gap=(a,b)=>Math.round(b.getBoundingClientRect().left-a.getBoundingClientRect().right);const src=[...document.querySelectorAll('#log-sources [data-source]')],lv=[...document.querySelectorAll('#ds-console [data-level]')];return {sources:src.map(b=>b.dataset.source),levels:lv.map(b=>b.dataset.level),sourcesFirst:src[0].getBoundingClientRect().left<lv[0].getBoundingClientRect().left,within:[gap(src[0],src[1]),gap(lv[0],lv[1]),gap(lv[1],lv[2])],between:gap(src[src.length-1],lv[0])}})()`), { sources: ['app', 'hands', 'jobs', 'panel'], levels: ['info', 'warn', 'err'], sourcesFirst: true, within: [6, 6, 6], between: 16 }, 'Sources first, then Messages, Warnings and Errors after a wider gap');
     const groupRect = `JSON.stringify(['#activity-log-filters'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [Math.round(r.left),Math.round(r.width)]}))`;
     const before = await evaluate(groupRect);
     await click('[data-level="err"]');
@@ -170,7 +257,8 @@ test('every chip group filters the inverted way: none shows all, chips show only
     assert.deepEqual(JSON.parse(await evaluate(`localStorage.getItem('panel.logLevels')`)), [], 'level selection is saved');
     // Job states.
     await evaluate(`document.querySelector('#activity-jobs-tab').click()`);
-    const jobs = `[...document.querySelectorAll('#jobs .item .title')].map(e=>e.textContent)`;
+    const jobs = `[...document.querySelectorAll('#jobs .item .title')].map(e=>(e.querySelector('.job-title') ?? e).textContent)`;
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#activity-jobs-filters')).columnGap`), '6px');
     assert.deepEqual(await evaluate(jobs), ['Failed job', 'Done job'], 'no state chip: every job, newest first');
     const jobsRow = `JSON.stringify((r=>[Math.round(r.left),Math.round(r.width)])(document.querySelector('#activity-jobs-filters').getBoundingClientRect()))`;
     const jobsBefore = await evaluate(jobsRow);
@@ -411,15 +499,16 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
   });
 });
 
-// Asked for: the console tabs sit beside More, and More lists a checkbox for each under a separator that shows or hides it
-// in the status bar; every tab starts shown and the choice is kept across reloads. Asked later: a separator also sits
-// between the last checkbox and Rebuild all.
+// More groups the visibility checkboxes under Panels, separated from the maintenance actions.
+// Every tab starts shown and the choice is kept across reloads.
 test('More\'s checkboxes show or hide each console tab in the status bar, kept across reloads and pages', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     const shownReady = `!!document.xrbConsole && !!document.querySelector('.ds-status-bar [data-console-item="log"]')`;
     const bar = `[...document.querySelectorAll('.ds-status-bar [role=tablist] > [role=tab]')].map(t=>t.dataset.consoleItem).join()`;
-    const menu = `[...document.querySelectorAll('.ds-status-more-menu > :not([hidden])')].map(e=>e.matches('hr')?'---':e.getAttribute('role')==='menuitemcheckbox'?e.textContent+':'+e.getAttribute('aria-checked'):e.textContent)`;
+    const menu = `[...document.querySelectorAll('.ds-status-more-menu > :not([hidden])')].flatMap(e=>e.matches('[role=group]')
+      ? [document.getElementById(e.getAttribute('aria-labelledby')).textContent, ...[...e.querySelectorAll('[role=menuitemcheckbox]')].map(b=>b.textContent+':'+b.getAttribute('aria-checked'))]
+      : [e.matches('hr')?'---':e.textContent])`;
     const openMore = () => evaluate(`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();return true})()`);
     const tick = (id: string) => evaluate(`document.querySelector('[data-status-show="${id}"]').click()`);
     const contribute = () => evaluate(`window.recordings=document.xrbConsole.registerTab({id:'recordings',label:'Recordings'});true`);
@@ -427,7 +516,14 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     await contribute();
     assert.equal(await evaluate(bar), 'jobs,log,debug,recordings', 'every tab starts shown, a contributed one too');
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['---', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild all']);
+    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild', 'Restart']);
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true})`);
+    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild', 'Restart']);
+    const focusByKey = (key: string) => evaluate(`(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true })); return document.activeElement.textContent.trim(); })()`);
+    assert.equal(await focusByKey('End'), 'Restart');
+    assert.equal(await focusByKey('ArrowUp'), 'Rebuild');
+    assert.equal(await focusByKey('Home'), 'Jobs');
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:false})`);
     await tick('debug');
     assert.equal(await evaluate(bar), 'jobs,log,recordings', 'an unticked tab leaves the bar');
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,document.querySelector('[data-status-show="debug"]').getAttribute('aria-checked')]`), [false, 'false'], 'More stays open with Debug unticked');
@@ -446,7 +542,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
       await contribute();
       assert.equal(await evaluate(bar), 'log,recordings', `${page}: the choice is kept`);
       await openMore();
-      assert.deepEqual(await evaluate(menu), ['---', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', '---', 'Rebuild all'], `${page}: More shows the kept choice`);
+      assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', '---', 'Rebuild', 'Restart'], `${page}: More shows the kept choice`);
       await evaluate(`document.body.click()`);
     }
     // A tab ticked again returns to its place in the dragged order, and More lists the tabs in that order.
@@ -458,11 +554,26 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     assert.equal(await evaluate(bar), 'log,debug,jobs');
     await evaluate(`document.body.click()`);
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['---', 'Logs:true', 'Debug:true', 'Jobs:true', '---', 'Rebuild all']);
+    assert.deepEqual(await evaluate(menu), ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', '---', 'Rebuild', 'Restart']);
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,jobs');
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,debug,jobs', 'Debug returns between Logs and Jobs');
+    const groups = await evaluate(`(async () => {
+      const { drawStatusBar } = await import('/features/console/status-bar.tsx');
+      const menu = document.createElement('div'), view = drawStatusBar(document.createElement('footer'), menu, {});
+      const shape = () => [...menu.children].filter(e => !e.hidden).map(e => e.matches('hr') ? '---' : e.textContent.trim());
+      const model = { moreExpanded: true, items: [], moreItems: [], reloading: { hidden: true }, working: { hidden: true } };
+      try {
+        view.publishTabs([{ id: 'jobs', label: 'Jobs', shown: true }]);
+        view.publish(model); const panelsOnly = shape();
+        const restart = { id: 'restart', label: 'Restart', inMenu: true };
+        view.publish({ ...model, items: [restart] }); const noMoreItems = shape();
+        view.publishTabs([]); const noTabs = shape();
+        view.publish(model); return [panelsOnly, noMoreItems, noTabs, shape()];
+      } finally { view.dispose(); }
+    })()`);
+    assert.deepEqual(groups, [['PanelsJobs'], ['PanelsJobs', '---', 'Restart'], ['Restart'], []], 'no leading, doubled or trailing separator when groups are empty');
   });
 });
 

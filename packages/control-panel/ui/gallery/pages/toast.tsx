@@ -13,7 +13,8 @@ export default definePage({
     { label: 'Success', node: card({ title: 'Built', message: 'The package is ready.', tone: 'ok' }) },
     { label: 'Warning', node: card({ title: 'Almost full', message: 'Less than 1 GB is left.', tone: 'warn' }) },
     { label: 'Error', node: card({ title: 'Build failed', message: 'Exit code 1.', tone: 'err' }) },
-    { label: 'With action', node: card({ title: 'Update ready', message: 'Restart to finish.', tone: 'rebuild', actions: [{ label: 'Restart' }] }) },
+    { label: 'With a secondary action', node: card({ title: 'Update ready', message: 'Restart to finish.', tone: 'rebuild', action: { label: 'Restart' } }) },
+    { label: 'Wrapping title', node: card({ title: 'The panel could not complete its previous restart', message: 'Restart to try again.', tone: 'err', action: { label: 'Restart' } }) },
   ],
   usage: {
     import: "import { toast } from '/design-system/enhancers/toast.js';\nimport { Toast } from '/design-system/composites/index.ts';",

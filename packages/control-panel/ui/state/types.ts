@@ -55,10 +55,10 @@ export interface RenderModel {
 
 export type AppControl =
   | { kind: 'select'; select: SelectModel & { label: string } }
-  | { kind: 'boolean'; label: string; name: string; checked: boolean; disabled: boolean; title: string }
-  | { kind: 'text'; label: string; name: string; value: string; disabled: boolean; title: string; error: string | null; maxLength?: number; url: boolean }
-  | { kind: 'range'; label: string; name: string; value: number | string; min: number; max: number; step: number; unit: string; disabled: boolean; title: string; error: string | null }
-  | { kind: 'number'; label: string; name: string; value: number | string; min: number; max: number; step: number; disabled: boolean; title: string; error: string | null };
+  | { kind: 'boolean'; label: string; name: string; checked: boolean; disabled?: boolean; title?: string }
+  | { kind: 'text'; label: string; name: string; value: string; disabled?: boolean; title?: string; error: string | null; maxLength?: number; url: boolean }
+  | { kind: 'range'; label: string; name: string; value: number | string; min: number; max: number; step: number; unit: string; disabled?: boolean; title?: string; error: string | null }
+  | { kind: 'number'; label: string; name: string; value: number | string; min: number; max: number; step: number; disabled?: boolean; title?: string; error: string | null };
 
 export type LibraryField =
   | { kind: 'color'; label: string; name: string; value: string; error: string | null }
@@ -90,7 +90,7 @@ export interface SettingsActions {
   /** Work that reads the finished card: status chips fitted to their line, and the like. */
   afterRender(card: HTMLElement): void;
   /** Shows the Plugins page with the Agents plugin selected. */
-  openAgentsPlugin(): void;
+  restartPanel(): void;
 }
 
 export interface SettingsModel {
@@ -106,7 +106,7 @@ export interface SettingsModel {
   hands: HandsModel | null;
   debug: DebugModel | null;
   /** The app whose AI settings the AI section loads and saves itself. */
-  ai: { projectId: string } | null;
+  ai: { projectId: string; agentsEnabled?: boolean; locked?: boolean; packageable?: boolean } | null;
   render: RenderModel | null;
   app: AppModel;
   actions: SettingsActions;

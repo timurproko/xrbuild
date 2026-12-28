@@ -50,14 +50,42 @@ test('choosing a built-in preset sets both controllers\' bindings with the block
   assert.deepEqual([reset.values, reset.choice], [{}, { kind: 'custom' }], 'Reset to defaults leaves the app\'s own mapping, which no preset names');
 });
 
-test('a built-in preset cannot be renamed, overwritten, deleted, reordered or named again, and can be duplicated', async t => {
+test('a built-in preset cannot be renamed, overwritten, deleted or named again, and can be duplicated', async t => {
   const f = await headset(t), view = await f.ok('GET', 'portable-run'), revision = view.libraryRevision;
   const edit = (change: object, at = revision) => ({ platform: 'headset', revision: at, edit: change });
-  for (const change of [{ action: 'rename', id: 'builtin:default', name: 'Mine' }, { action: 'overwrite', id: 'builtin:default', values: {} }, { action: 'delete', id: 'builtin:trigger-only' }, { action: 'reorder', order: ['builtin:default'] }])
+  for (const change of [{ action: 'rename', id: 'builtin:default', name: 'Mine' }, { action: 'overwrite', id: 'builtin:default', values: {} }, { action: 'delete', id: 'builtin:trigger-only' }])
     assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit(change))).error, /built-in|invalid/i, JSON.stringify(change));
   assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit({ action: 'add', name: 'Trigger only', values: {} }))).error, /already used/);
   const copy = await f.ok('PUT', '/api/portable-presets', edit({ action: 'add', name: 'Default copy', values: { controllers: DEFAULT.bindings } }));
   assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit({ action: 'rename', id: copy.createdId, name: 'Default' }, copy.revision))).error, /already used/);
   assert.deepEqual((await f.ok('GET', 'portable-run')).presets.map((preset: any) => [preset.name, preset.builtIn ?? false]),
     [['Default', true], ['Left-handed mirror', true], ['Trigger only', true], ['Default copy', false]]);
+});
+
+test('mixed Headset order persists, does not change equal-value selection, and appends entries absent from the saved order', async t => {
+  const f = await headset(t), start = await f.ok('GET', 'portable-run');
+  const saved = await f.ok('PUT', 'portable-run', { action: 'write', platform: 'headset', revision: start.workingRevision, values: { controllers: DEFAULT.bindings } });
+  const change = (revision: string, edit: unknown) => ({ platform: 'headset', revision, edit });
+  const custom = await f.ok('PUT', '/api/portable-presets', change(saved.libraryRevision, { action: 'add', name: 'Same values', values: saved.values }));
+  const order = [custom.createdId, 'builtin:trigger-only', 'builtin:left-handed', 'builtin:default'];
+  for (const bad of [order.slice(1), [...order.slice(1), 'builtin:made-up'], [...order.slice(1), 'builtin:default']]) {
+    assert.match((await f.refused(400, 'PUT', '/api/portable-presets', change(custom.revision, { action: 'reorder', order: bad }))).error, /every preset/);
+  }
+  await f.ok('PUT', '/api/portable-presets', change(custom.revision, { action: 'reorder', order }));
+  const after = await f.ok('GET', 'portable-run'), file = path.join(f.workspace, LIBRARY);
+  assert.deepEqual(after.presets.map((preset: any) => preset.id), order);
+  assert.deepEqual(after.choice, saved.choice, 'a duplicate moving to the top does not take selection');
+  assert.deepEqual(after.values, saved.values);
+  assert.equal(after.workingRevision, saved.workingRevision, 'a reorder writes no working copy');
+  const doc = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.deepEqual(doc.lists.headset.map((preset: any) => preset.id), [custom.createdId]);
+  assert.deepEqual(doc.order.headset, order);
+  // Simulate an older saved order from before Trigger only shipped, with a since-retired built-in id.
+  doc.order.headset = [custom.createdId, 'builtin:old', 'builtin:left-handed', 'builtin:default'];
+  await fs.writeFile(file, JSON.stringify(doc));
+  const updated = await f.ok('GET', 'portable-run');
+  assert.deepEqual(updated.presets.map((preset: any) => preset.id), [custom.createdId, 'builtin:left-handed', 'builtin:default', 'builtin:trigger-only']);
+  const added = await f.ok('PUT', '/api/portable-presets', change(updated.libraryRevision, { action: 'add', name: 'New', values: {} }));
+  const removed = await f.ok('PUT', '/api/portable-presets', change(added.revision, { action: 'delete', id: custom.createdId }));
+  assert.deepEqual(removed.order.headset, ['builtin:left-handed', 'builtin:default', 'builtin:trigger-only', added.createdId]);
 });

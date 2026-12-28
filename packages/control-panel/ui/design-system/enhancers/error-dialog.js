@@ -7,24 +7,13 @@ const { ErrorDialog } = typeof document === 'undefined' ? {} : await import('../
 
 let nextId = 0;
 const mounted = new WeakMap();
-const styled = new WeakSet();
-
-function loadStyles(doc) {
-  if (styled.has(doc)) return;
-  const sheet = doc.createElement('link');
-  sheet.rel = 'stylesheet';
-  sheet.href = new URL('./error-dialog.css', import.meta.url).href;
-  doc.head.append(sheet);
-  styled.add(doc);
-}
 
 /** A queued, copyable notice. Closing is safe; each recovery action requires an explicit press. */
 export function showErrorDialog(notice, { doc = document, container = doc.body } = {}) {
   let view = mounted.get(container);
   if (!view) {
-    loadStyles(doc);
     const id = `ds-error-${++nextId}`, dialog = doc.createElement('dialog');
-    dialog.className = 'ds-dialog ds-error-dialog';
+    dialog.className = 'ds-dialog ds-dialog-small ds-error-dialog';
     dialog.dataset.dsErrorDialog = '';
     dialog.setAttribute('aria-labelledby', `${id}-title`);
     dialog.setAttribute('aria-describedby', `${id}-message`);

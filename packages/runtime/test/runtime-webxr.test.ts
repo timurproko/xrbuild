@@ -237,28 +237,43 @@ test('without autoEnter the session waits, and a granted session (sessiongranted
 test('managed entry reports only after a tracked immersive frame draws', async () => {
   const renderer = fakeRenderer(), requests = setXr(['immersive-vr']);
   const documentBefore = globalThis.document, fetchBefore = globalThis.fetch;
-  const button = Object.assign(new EventTarget(), { dataset: {}, remove() {} });
+  const priorWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const win = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 720 });
+  Object.assign(win, { top: win });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+  const button = Object.assign(new EventTarget(), { style: { display: '' }, dataset: {}, textContent: '', remove() {} });
   const doc = Object.assign(new EventTarget(), documentBefore, { createElement: (tag: string) => tag === 'button' ? button : documentBefore.createElement(tag),
-    body: { ...documentBefore.body, append() {} } });
-  const stages: string[] = [];
+    body: { ...documentBefore.body, append() {}, appendChild() {} } });
+  const stages: string[] = [], grant = Promise.withResolvers<void>();
   const token = '30ef5ae7-6aa6-4d7d-8830-c87d26b59458';
-  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL(`http://127.0.0.1:5182/?app-immersive-run=${token}&app-preview-panel=http://127.0.0.1:5181`) });
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL(`http://127.0.0.1:5182/?app-immersive-run=${token}&app-headset-entry=manual&app-preview-panel=http://127.0.0.1:5181&app-xr=enter`) });
   globalThis.document = doc as unknown as Document;
   globalThis.fetch = async (target, options) => {
     assert.equal(String(target), 'http://127.0.0.1:5181/api/headset/frame');
+    assert.equal(options?.credentials, 'omit');
     const body = JSON.parse(String(options?.body));
-    assert.equal(body.token, token); stages.push(body.stage);
+    assert.equal(body.token, token);
+    assert.match(body.document, /^[a-f0-9-]{36}$/);
+    if (body.stage === 'loaded') await grant.promise;
+    if (body.stage !== 'lease') stages.push(body.stage);
     return new Response(null, { status: 204 });
   };
   const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false, autoEnter: true } });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
   try {
     await tick();
-    assert.equal(Object.hasOwn(button.dataset, 'appImmersiveEntry'), true);
-    assert.equal(requests.length, 0, 'page load alone is not activation');
+    assert.equal(button.textContent, 'Enter');
+    assert.equal(button.style.display, 'none');
+    button.dispatchEvent(new Event('click'));
+    currentXr!.dispatchEvent(new Event('sessiongranted'));
+    assert.equal(requests.length, 0, 'neither load nor a click before the lease can enter');
+    grant.resolve();
+    await tick();
+    assert.equal(button.style.display, '');
     runtime.render(scene, camera);
     assert.deepEqual(stages, ['loaded']);
     button.dispatchEvent(new Event('click'));
+    assert.equal(requests.length, 1, 'Enter spends the browser gesture synchronously, without a network round trip');
     await tick();
     assert.deepEqual(stages, ['loaded', 'session']);
     const frame = renderer.xr.getFrame;
@@ -272,9 +287,54 @@ test('managed entry reports only after a tracked immersive frame draws', async (
     await tick();
     assert.deepEqual(stages, ['loaded', 'session', 'frame']);
   } finally {
+    grant.resolve();
     await runtime.exitXR(); runtime.dispose();
+    await tick();
     Reflect.deleteProperty(globalThis, 'location');
+    if (priorWindow) Object.defineProperty(globalThis, 'window', priorWindow); else Reflect.deleteProperty(globalThis, 'window');
     globalThis.fetch = fetchBefore; globalThis.document = documentBefore;
+  }
+});
+
+test('XR Build Dev owns a localhost lease before requesting one automatic immersive session', async () => {
+  const renderer = fakeRenderer(), requests = setXr(['immersive-ar']);
+  const priorWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const priorLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const fetchBefore = globalThis.fetch;
+  const win = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 720 });
+  Object.assign(win, { top: win });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://localhost:8444/dev/?app-immersive-run=30ef5ae7-6aa6-4d7d-8830-c87d26b59458&app-headset-entry=runtime&app-preview-panel=http://127.0.0.1:5181&app-xr=enter') });
+  const stages: string[] = [], grant = Promise.withResolvers<void>();
+  globalThis.fetch = async (target, options) => {
+    assert.equal(String(target), 'http://localhost:8444/api/headset/frame');
+    assert.equal(options?.credentials, 'same-origin');
+    const { stage } = JSON.parse(String(options?.body));
+    if (stage === 'loaded') await grant.promise;
+    if (stage !== 'lease') stages.push(stage);
+    return new Response(null, { status: 204 });
+  };
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+  try {
+    await tick();
+    assert.equal(requests.length, 0, 'a page seen but not admitted cannot spend the immersive launch');
+    grant.resolve();
+    for (let i = 0; i < 5 && !runtime.presenting; i++) await tick();
+    assert.equal(requests.length, 1);
+    assert.equal(runtime.presenting, true);
+    runtime.render(new THREE.Scene(), new THREE.PerspectiveCamera());
+    await tick();
+    assert.deepEqual(stages, ['loaded', 'xr-requested', 'session', 'frame']);
+    currentXr!.dispatchEvent(new Event('sessiongranted'));
+    await tick();
+    assert.equal(requests.length, 1);
+  } finally {
+    grant.resolve();
+    await runtime.exitXR(); runtime.dispose();
+    await tick();
+    if (priorLocation) Object.defineProperty(globalThis, 'location', priorLocation); else Reflect.deleteProperty(globalThis, 'location');
+    if (priorWindow) Object.defineProperty(globalThis, 'window', priorWindow); else Reflect.deleteProperty(globalThis, 'window');
+    globalThis.fetch = fetchBefore;
   }
 });
 

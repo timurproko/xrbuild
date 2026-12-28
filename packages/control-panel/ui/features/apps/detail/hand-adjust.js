@@ -9,6 +9,7 @@ import { logicalInputNames } from '../../../shared/models/provider-choice.js';
 import { handPresetBadge, handPresetReadiness } from '../../../shared/models/hand-preset-status.js';
 import { refreshSettings } from '../run-params.js';
 import { inReactRoot } from '../../../shared/react-root.js';
+import { handMeshDisplayName } from '../../../shared/hand-mesh-name.js';
 import { renderDetail } from '../workflow.js';
 import { pluginsView } from '../loading.js';
 import { selected, field } from './project-basics.js';
@@ -181,7 +182,7 @@ export async function openHandsAdjust(presetId, presetName) {
       mutate: async (operation, args, state) => {
         const revision = state.revision, name = (id) => state.presets.find((item) => item.id === id)?.name;
         if (operation === 'select') { await usePreset(args.id, name(args.id)); return listed(); }
-        if (operation === 'reorder') { const order = state.presets.map((item) => item.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); await presetApi('PUT', '/order', { order: ['default', ...order], revision }); return listed(); }
+        if (operation === 'reorder') { await presetApi('PUT', '/order', { order: ['default', ...args.order], revision }); return listed(); }
         if (operation === 'rename') { await presetApi('PATCH', `/${args.id}`, { name: args.name, revision }); if (args.id === presetId) dialog.querySelector('[data-hands-adjust-preset]').textContent = args.name; return listed(); }
         if (operation === 'delete') {
           // Deleting the app's preset keeps its values here as Custom; the app's choice stays and shows as not available.
@@ -233,7 +234,7 @@ export async function openHandsAdjust(presetId, presetName) {
     const render = () => {
       const value = current(), providerKey = hands?.selected ? `${hands.selected.owner}/${hands.selected.id}` : '';
       const skeleton = hands?.providers?.find(p => `${p.owner}/${p.id}` === providerKey)?.label ?? 'Skeleton';
-      const choices = [['skeleton', skeleton, true, skeleton], ...(layer ? [['mesh', layer.short, layer.ready, layer.label]] : [])];
+      const choices = [['skeleton', skeleton, true, skeleton], ...(layer ? [['mesh', layer.label, layer.ready, layer.label]] : [])];
       editor.setDisplay(choices.map(([choice, label, ready, full]) => ({ key: choice, label, ready, checked: ready && value.includes(choice), hint: ready ? undefined : `Install ${full}'s prerequisites in the Layers tab first` })), action(async (choice, checked) => {
         const next = current().filter(item => item !== choice); if (checked) next.push(choice);
         const drawing = { skeleton: next.includes('skeleton'), mesh: next.includes('mesh') };
@@ -248,12 +249,12 @@ export async function openHandsAdjust(presetId, presetName) {
       [hands, layer] = await Promise.all([first, firstMesh.then(snapshot => {
         const selected = snapshot?.choice?.enabled === false ? null : snapshot?.choice?.selected;
         const plugin = selected && snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
-        return plugin ? { label: plugin.label, short: plugin.label.replace(/\s*hand\s+mesh$/i, '').trim() || plugin.label, ready: !(plugin.setup && (plugin.needsSetup || plugin.setupNeeded)) } : null;
+        return plugin ? { label: handMeshDisplayName(plugin.label), ready: !(plugin.setup && (plugin.needsSetup || plugin.setupNeeded)) } : null;
       })]);
     } catch { /* the row still offers the skeleton */ }
     render();
     displayLayer = next => {
-      const shown = next ? { label: next.label, short: next.label.replace(/\s*hand\s+mesh$/i, '').trim() || next.label, ready: next.ready } : null;
+      const shown = next ? { label: handMeshDisplayName(next.label), ready: next.ready } : null;
       if (JSON.stringify(shown) === JSON.stringify(layer)) return;
       layer = shown; render();
     };

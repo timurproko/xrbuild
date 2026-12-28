@@ -1,40 +1,64 @@
 // Runs an app on a Meta Quest through adb: finds the one authorized Quest on a USB cable or ADB over Wi-Fi, carries the
-// panel's ports to it with `adb reverse`, and opens the immersive development runtime. The adb is one Headset setup
+// panel's ports to it with `adb reverse`, and opens Meta Browser. The adb is one Headset setup
 // installed (its platform-tools step, else its Android SDK's platform-tools); no adb found on PATH or installed with another
 // tool is ever used.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { isIPv4 } from 'node:net';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { HEADSET_ANDROID_TOOLS_SETUP as NO_TOOLS, HEADSET_CABLE_FIRST as PLUG_IN, HEADSET_WIFI_FIRST as WIFI_FIRST,
+  HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, headsetDebugging } from '../ui/shared/headset-notices.ts';
+import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from './headset-runtime-gateway.ts';
+import { headsetStep, type HeadsetRunTiming } from './headset-run-timing.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
 export const isHeadsetConnection = (value: unknown): value is HeadsetConnection => value === 'cable' || value === 'wifi';
 /** adb's TCP port on the Quest once `adb tcpip` switched it on. */
 export const WIFI_PORT = 5555;
 
-export interface AdbResult { code: number; stdout: string; stderr: string }
+export interface AdbResult { code: number; stdout: string; stderr: string; transportFailure?: 'timeout' | 'process' }
 /** One adb call. Tests replace it with a stand-in that answers like a Quest. */
 export type AdbRun = (args: string[], options?: { timeoutMs?: number }) => Promise<AdbResult>;
 
-export interface AdbDevice { serial: string; state: string; model: string; product: string; transport: 'usb' | 'wifi' }
+export interface AdbDevice { serial: string; state: string; model: string; product: string; transport: 'usb' | 'wifi'; transportId?: string }
 export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi' }
 /**
  * What the Run tab shows: the Quest (or none) and, when Run cannot start, why. `problem` marks a reason to fix before any
  * Quest can be found or used (no adb, adb failing, USB debugging not allowed, several Quests), which the Run tab shows in
  * the open; a Quest that is simply not plugged in is not one.
  */
-export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
-export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string; deviceRuntime?: string }
-
-export interface HeadsetRuntime {
-  label: string;
-  detail: string;
-  version: string;
-  packageId: string;
-  activity: string;
-  launchOptions: Readonly<Record<string, string | boolean>>;
-  withInstaller(options: { log(line: string): void; signal?: AbortSignal; install(apk: string): Promise<void> }): Promise<void>;
+export interface HeadsetStatus {
+  tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
+  runtime?: { installed: boolean; termsUrl: string; reason?: string };
 }
+export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
+
+export type HeadsetTabClose = 'closed' | 'absent' | 'ambiguous' | 'unavailable';
+
+interface BrowserPage { id: string; url: string }
+interface BrowserTabs {
+  list(): Promise<BrowserPage[]>;
+  close(id: string): Promise<HeadsetTabClose>;
+  remaining(): number;
+}
+// Chromium's built-in new-tab URLs. about:blank is not proof of emptiness: an opener can write a live document into it.
+const BROWSER_NEW_TABS = new Set(['chrome://newtab', 'chrome://newtab/', 'chrome-native://newtab', 'chrome-native://newtab/']);
+const TARGET_ID = /^[a-zA-Z0-9_-]{1,128}$/;
+class AmbiguousBrowserInventory extends Error {}
+
+export interface HeadsetLaunch {
+  readonly id: string;
+  readonly label: string;
+  readonly packageId: string;
+  readonly entry: 'manual' | 'runtime';
+  readonly debugSocket: string;
+}
+
+const META_BROWSER: HeadsetLaunch = Object.freeze({ id: 'meta-browser', label: 'Meta Browser', packageId: 'com.oculus.browser', entry: 'manual', debugSocket: 'localabstract:chrome_devtools_remote' });
+const HEADSET_LAUNCHES = [META_BROWSER] as const;
+export const XR_BUILD_DEV: HeadsetLaunch = Object.freeze({ id: 'xr-build-dev', label: 'XR Build Dev', packageId: HEADSET_RUNTIME_ID, entry: 'runtime', debugSocket: META_BROWSER.debugSocket });
+export const FOREIGN_RUNTIME = 'This Quest already has XR Build Dev signed by another PC. Use the original signing identity or remove that copy yourself before installing. Meta Browser Run is still available.';
 
 const WIFI_SERIAL = /^\d{1,3}(?:\.\d{1,3}){3}:\d+$/;
 // Codenames of the Quest line, for a headset whose model field is not in the usual `Quest_3` form.
@@ -47,18 +71,13 @@ export function parseDevices(output: string): AdbDevice[] {
     const match = /^(\S+)\s+(device|unauthorized|offline|no permissions\S*|connecting|authorizing)\b(.*)$/.exec(line.trim());
     if (!match) continue;
     const fields = Object.fromEntries([...match[3].matchAll(/(\w+):(\S+)/g)].map(field => [field[1], field[2]]));
-    devices.push({ serial: match[1], state: match[2], model: fields.model ?? '', product: fields.product ?? fields.device ?? '', transport: WIFI_SERIAL.test(match[1]) ? 'wifi' : 'usb' });
+    devices.push({ serial: match[1], state: match[2], model: fields.model ?? '', product: fields.product ?? fields.device ?? '', transport: WIFI_SERIAL.test(match[1]) ? 'wifi' : 'usb', transportId: fields.transport_id });
   }
   return devices;
 }
 const isQuest = (device: AdbDevice) => /^Quest/i.test(device.model) || QUEST_PRODUCTS.has(device.product);
-const deviceReceipt = (serial: string) => createHash('sha256').update(serial).digest('hex');
 /** `Quest_3` is shown as `Meta Quest 3`. */
 export const questName = (device: AdbDevice) => `Meta ${(/^Quest/i.test(device.model) ? device.model : 'Quest').replaceAll('_', ' ')}`;
-
-const NO_TOOLS = 'XR Build finds a Quest with its own adb, which is not installed yet: on the Build tab, press Setup and install Android platform-tools (adb)';
-const PLUG_IN = 'Plug in the Quest with a USB cable and turn on Developer Mode';
-const WIFI_FIRST = 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi';
 
 /**
  * The adb Headset setup installed, as it recorded it in the plugin's config: its platform-tools step's, else the one in
@@ -76,20 +95,46 @@ export async function pinnedAdb(workspace: string): Promise<string | null> {
   return null;
 }
 
-export function execAdb(exe: string): AdbRun {
+export function execAdb(exe: string, prefix: readonly string[] = []): AdbRun {
   return (args, { timeoutMs = 15_000 } = {}) => new Promise(resolve => {
-    execFile(exe, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
-      const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as unknown as { code: number }).code : 1) : 0;
-      resolve({ code, stdout: String(stdout), stderr: error && !stderr ? error.message : String(stderr) });
+    execFile(exe, [...prefix, ...args], { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
+      // A child exit is not a spawn error: e.g. pm path returns exit 1 with genuinely empty streams for an absent app.
+      // Never use Node's error.message as stderr: it can contain the complete command, including the serial and Run URL.
+      const exit = error && typeof error.code === 'number' && !error.killed && !error.signal ? Number(error.code) : undefined;
+      const transportFailure = error && exit === undefined ? error.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'timeout' : 'process' : undefined;
+      resolve({ code: error ? exit ?? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(transportFailure ? { transportFailure } : {}) });
     });
   });
 }
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-/** What failed, in the words adb used. */
-const said = (result: AdbResult) => (result.stderr || result.stdout).trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ') || `adb exited with ${result.code}`;
+const wifiUnreachable = () => 'Could not reach the Quest; check that the PC and the Quest are on the same network';
+/** adb labels may contain the selected address or serial; retain only a bounded status. */
+const said = (result: AdbResult) => result.transportFailure === 'timeout' ? 'ADB timed out' : result.transportFailure ? 'ADB could not run'
+  : /cannot rebind/i.test(result.stderr + result.stdout) ? 'cannot rebind an existing socket' : `adb exited with ${result.code}`;
+const withoutDaemonNotices = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(line => !/^\* daemon (?:not running; starting now(?: at tcp:\d+)?|started successfully)\s*\*?$/i.test(line)).join('\n').trim();
+const absentPackage = (result: AdbResult, output: string, diagnostics: string) => !result.transportFailure && (result.code === 1 || result.code === 0) && !output && !diagnostics;
 export class HeadsetError extends Error {}
+
+const META_BROWSER_PROCESS = 'com.oculus.browser';
+const XR_CUSTOM_TAB = `${META_BROWSER_PROCESS}/${META_BROWSER_PROCESS}.WebXRCustomTabActivity`;
+
+/** A fresh fatal Android crash of the immersive activity, not a missing pid, quiet socket, or slow/sleeping launch. */
+export function isHeadsetLaunchCrash(log: string, since: number): boolean {
+  const attempts = new Map<string, boolean>();
+  for (const line of log.split(/\r?\n/)) {
+    const record = /^\s*(\d{10}\.\d{3,9})\s+(\d+)\s+\d+\s+E\s+AndroidRuntime:\s*(.*)$/.exec(line);
+    if (!record || Number(record[1]) <= since) continue;
+    const pid = record[2], message = record[3];
+    if (/^FATAL EXCEPTION:/.test(message)) attempts.set(pid, false);
+    else if (message === `Process: ${META_BROWSER_PROCESS}, PID: ${pid}` && attempts.has(pid)) attempts.set(pid, true);
+    else if (attempts.get(pid) && ['start', 'resume', 'destroy'].some(event => message.includes(`Unable to ${event} activity {${XR_CUSTOM_TAB}}:`))) return true;
+  }
+  return false;
+}
+/** Only fixed diagnostics. Safe to echo into the install job even if adb returned a serial or socket path. */
+export class RuntimePackageLookupError extends HeadsetError {}
 
 export interface HeadsetLinkOptions {
   /** The adb Headset setup installed, or null while it has installed none. */
@@ -105,56 +150,81 @@ export class HeadsetLink {
   constructor(options: HeadsetLinkOptions) { this.o = options; }
   private get run(): AdbRun { if (!this.o.run) throw new HeadsetError(NO_TOOLS); return this.o.run; }
 
-  private async devices(): Promise<AdbDevice[]> {
-    const result = await this.run(['devices', '-l']);
+  private async devices(timeoutMs?: number): Promise<AdbDevice[]> {
+    const result = await this.run(['devices', '-l'], { timeoutMs });
     if (result.code !== 0) throw new HeadsetError(`adb could not list devices: ${said(result)}`);
     // adb learns a device's model only once the device allows USB debugging, so a Quest still asking lists none.
     return parseDevices(result.stdout).filter(device => isQuest(device) || device.state !== 'device');
   }
-  /** Reconnects the saved Wi-Fi address; a Quest that is off or on another network is simply not listed afterwards. */
-  private async reconnect(): Promise<void> {
-    const address = await this.o.wifi.read();
-    if (address) await this.run(['connect', address], { timeoutMs: 6_000 });
+  private async tryWifi(address: string, timeoutMs: number): Promise<boolean> {
+    const result = await this.run(['connect', address], { timeoutMs });
+    if (/failed to authenticate|authentication failed|\bunauthorized\b/i.test(result.stdout + '\n' + result.stderr))
+      throw new HeadsetError('Allow debugging on the Quest to connect over Wi-Fi');
+    return result.code === 0 && /^(?:already )?connected to /im.test(result.stdout);
+  }
+
+  private wifiDevice(quests: AdbDevice[]): AdbDevice | undefined {
+    const wifi = quests.filter(device => device.transport === 'wifi' && device.state === 'device');
+    if (wifi.length > 1) throw new HeadsetError('More than one Quest is connected over Wi-Fi; disconnect the ones you do not want to run on');
+    return wifi[0];
+  }
+
+  /** A successful adb connect can precede the device coming online. Never substitute the USB serial. */
+  private async confirmedWifi(target: string): Promise<AdbDevice> {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt) await sleep(250);
+      const quests = await this.devices(), wanted = this.wifiDevice(quests);
+      if (wanted?.serial === target) return wanted;
+      if (quests.some(device => device.serial === target && device.state === 'unauthorized'))
+        throw new HeadsetError('Allow debugging on the Quest to connect over Wi-Fi');
+    }
+    throw new HeadsetError('ADB reached the Quest over Wi-Fi, but the connection did not become ready. Check debugging and try again.');
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
-  async status(connection: HeadsetConnection, runtime?: HeadsetRuntime): Promise<HeadsetStatus> {
+  async status(connection: HeadsetConnection, runtime?: (serial: string) => Promise<HeadsetStatus['runtime']>): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
-    let quests: AdbDevice[];
+    let quests: AdbDevice[], remembered: string | null = null;
     try {
       quests = await this.devices();
-      if (connection === 'wifi' && !quests.some(device => device.transport === 'wifi' && device.state === 'device') && await this.o.wifi.read()) {
-        await this.reconnect();
-        quests = await this.devices();
+      if (connection === 'wifi' && !quests.some(device => device.transport === 'wifi' && device.state === 'device')) {
+        remembered = await this.o.wifi.read();
+        if (remembered && await this.tryWifi(remembered, 3_000)) quests = await this.devices();
       }
     } catch (error) { return { tools: true, quest: null, reason: (error as Error).message, problem: true }; }
     const usable = quests.filter(device => device.state === 'device');
     const wanted = connection === 'wifi' ? usable.filter(device => device.transport === 'wifi') : usable.filter(device => device.transport === 'usb');
     // Wi-Fi is switched on through the cable once, so a Quest on the cable is already good enough to run.
     const candidates = wanted.length || connection === 'cable' ? wanted : usable.filter(device => device.transport === 'usb');
-    if (candidates.length > 1) return { tools: true, quest: null, reason: 'More than one Quest is connected; unplug the ones you do not want to run on', problem: true };
+    if (candidates.length > 1) return { tools: true, quest: null, reason: HEADSET_MULTIPLE, problem: true };
     if (candidates.length === 1) {
       const device = candidates[0], quest = { name: questName(device), transport: device.transport };
-      if (!runtime) return { tools: true, quest, reason: null, problem: false };
-      try {
-        const installed = await this.runtimeVersion(device.serial, runtime);
-        if (installed === null) return { tools: true, quest, reason: 'Install the immersive development runtime on this headset once', problem: true,
-          setup: { label: runtime.label, detail: runtime.detail, deviceRuntime: deviceReceipt(device.serial) } };
-        if (installed !== runtime.version) return { tools: true, quest, reason: `This headset has runtime ${installed}; local Run needs ${runtime.version} and will not replace another installation`, problem: true };
-        return { tools: true, quest, reason: null, problem: false };
-      } catch (error) { return { tools: true, quest, reason: (error as Error).message, problem: true }; }
+      try { await this.selectLaunch(device.serial); }
+      catch (error) { return { tools: true, quest, reason: (error as Error).message, problem: true }; }
+      const optional = await runtime?.(device.serial).catch(() => undefined);
+      return { tools: true, quest, reason: null, problem: false, ...(optional ? { runtime: optional } : {}) };
     }
     const blocked = quests.find(device => device.state !== 'device');
-    if (blocked) return { tools: true, quest: null, reason: `Put the headset on and allow USB debugging (it shows ${blocked.state})`, problem: true };
-    return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
+    if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
+    return { tools: true, quest: null, reason: connection === 'wifi' ? (remembered ? wifiUnreachable() : WIFI_FIRST) : PLUG_IN, problem: false };
+  }
+
+  /** A warm hint may use only an already connected, unambiguous transport. Never enables ADB over Wi-Fi. */
+  async existingTransport(connection: HeadsetConnection): Promise<{ serial: string; id: string } | null> {
+    const ready = (await this.devices(850)).filter(device => device.state === 'device' && device.transport === (connection === 'wifi' ? 'wifi' : 'usb'));
+    const id = ready[0]?.transportId;
+    return ready.length === 1 && id ? { serial: ready[0].serial, id } : null;
+  }
+
+  async rememberWifi(serial: string): Promise<void> {
+    if (await this.o.wifi.read() !== serial) await this.o.wifi.write(serial);
   }
 
   /**
-   * The serial to run on. On Wi-Fi without a link yet, the Quest on the cable is switched to adb over Wi-Fi: `adb tcpip`,
-   * its address read from the headset, `adb connect`, and the address kept for the next Run.
+   * The serial to run on. Prefer the already active or listening Wi-Fi transport before restarting adbd through USB.
    */
-  async connect(connection: HeadsetConnection, log: (line: string) => void): Promise<string> {
-    const quests = await this.devices(), ready = quests.filter(device => device.state === 'device');
+  async connect(connection: HeadsetConnection, log: (line: string) => void, timing?: HeadsetRunTiming): Promise<string> {
+    const quests = await headsetStep(timing, 'Android device inventory', () => this.devices()), ready = quests.filter(device => device.state === 'device');
     if (connection === 'cable') {
       const usb = ready.filter(device => device.transport === 'usb');
       if (usb.length > 1) throw new HeadsetError('More than one Quest is connected by cable; unplug the ones you do not want to run on');
@@ -162,69 +232,56 @@ export class HeadsetLink {
       log(`Running on ${questName(usb[0])} over the cable`);
       return usb[0].serial;
     }
-    let wifi = ready.filter(device => device.transport === 'wifi');
-    if (!wifi.length) { await this.reconnect(); wifi = (await this.devices()).filter(device => device.transport === 'wifi' && device.state === 'device'); }
-    if (wifi.length > 1) throw new HeadsetError('More than one Quest is connected over Wi-Fi; disconnect the ones you do not want to run on');
-    if (wifi.length) { log(`Running on ${questName(wifi[0])} over Wi-Fi (${wifi[0].serial})`); return wifi[0].serial; }
+    const wifi = this.wifiDevice(ready), remembered = await this.o.wifi.read();
+    const finish = async (device: AdbDevice) => {
+      if (device.serial !== remembered) await this.o.wifi.write(device.serial);
+      log(`Running on ${questName(device)} over Wi-Fi`);
+      return device.serial;
+    };
+    if (wifi) return finish(wifi);
+    if (remembered && await headsetStep(timing, 'reconnect remembered Wi-Fi', () => this.tryWifi(remembered, 3_000)))
+      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(remembered)));
     const usb = ready.filter(device => device.transport === 'usb');
-    if (usb.length !== 1) throw new HeadsetError(WIFI_FIRST);
+    if (usb.length > 1) throw new HeadsetError(HEADSET_MULTIPLE);
+    if (!usb.length) throw new HeadsetError(remembered ? wifiUnreachable() : WIFI_FIRST);
     const serial = usb[0].serial;
-    log('Turning on ADB over Wi-Fi through the cable');
-    const tcpip = await this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]);
-    if (tcpip.code !== 0) throw new HeadsetError(`The Quest did not switch to ADB over Wi-Fi: ${said(tcpip)}`);
-    const address = await this.wifiAddress(serial);
+    // Read wlan0 while USB is still available. tcpip restarts adbd and briefly removes the USB transport.
+    const address = await headsetStep(timing, 'read wireless interface over USB', () => this.wifiAddress(serial));
     if (!address) throw new HeadsetError('The Quest has no Wi-Fi address; join it to the same network as this PC');
     const target = `${address}:${WIFI_PORT}`;
-    let joined = false;
-    // adbd restarts after `tcpip`, so the first connect can arrive before it listens.
-    for (let attempt = 0; attempt < 5 && !joined; attempt++) {
-      if (attempt) await sleep(1_000);
-      const connected = await this.run(['connect', target], { timeoutMs: 8_000 });
-      joined = connected.code === 0 && /connected to/i.test(connected.stdout) && !/cannot|failed|unable/i.test(connected.stdout);
-    }
-    if (!joined) throw new HeadsetError(`Could not reach the Quest at ${target}; the PC and the Quest must be on the same Wi-Fi network`);
-    await this.o.wifi.write(target);
-    log(`ADB over Wi-Fi is on at ${target}; the cable is no longer needed`);
-    return target;
+    // A saved address just failed above. Only try again before switching adbd if USB found a different target.
+    if (target !== remembered && await headsetStep(timing, 'connect to USB-discovered Wi-Fi', () => this.tryWifi(target, 3_000)))
+      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(target)));
+    log('Turning on ADB over Wi-Fi through the cable');
+    const tcpip = await headsetStep(timing, 'enable Wi-Fi ADB over USB', () => this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]));
+    if (tcpip.code !== 0) throw new HeadsetError(`The Quest did not switch to ADB over Wi-Fi: ${said(tcpip)}`);
+    // Let adbd return before retrying. If USB stays gone, the known address still allows the Wi-Fi attempt.
+    await headsetStep(timing, 'wait for Android after switching ADB', () => this.run(['-s', serial, 'wait-for-device'], { timeoutMs: 3_000 }).catch(() => undefined));
+    return headsetStep(timing, 'connect after switching ADB', async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt) await sleep(1_000);
+        if (await this.tryWifi(target, 8_000)) return finish(await this.confirmedWifi(target));
+      }
+      throw new HeadsetError(wifiUnreachable());
+    });
   }
 
   private async wifiAddress(serial: string): Promise<string | null> {
-    const result = await this.run(['-s', serial, 'shell', 'ip', '-f', 'inet', 'addr', 'show', 'wlan0']);
-    return /inet (\d{1,3}(?:\.\d{1,3}){3})\//.exec(result.stdout)?.[1] ?? null;
-  }
-
-  private runtimeComponent(runtime: HeadsetRuntime): string {
-    const name = /^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+$/;
-    if (!name.test(runtime.packageId) || !name.test(runtime.activity)) throw new HeadsetError('Invalid headset runtime activity');
-    return `${runtime.packageId}/${runtime.activity}`;
-  }
-
-  async runtimeVersion(serial: string, runtime: HeadsetRuntime): Promise<string | null> {
-    this.runtimeComponent(runtime);
-    const result = await this.run(['-s', serial, 'shell', 'dumpsys', 'package', runtime.packageId]);
-    if (result.code !== 0 || result.stderr.trim()) throw new HeadsetError(`Could not check the immersive headset runtime: ${said(result)}`);
-    if (/^Unable to find package(?=[: \t])/m.test(result.stdout)) return null;
-    const version = /^\s*versionName=([^\s]+)\s*$/m.exec(result.stdout)?.[1];
-    if (!version) throw new HeadsetError('The headset did not report an immersive runtime version');
-    return version;
-  }
-
-  async installRuntime(receipt: string, runtime: HeadsetRuntime, log: (line: string) => void, signal?: AbortSignal): Promise<void> {
-    const device = (await this.devices()).find(item => item.state === 'device' && deviceReceipt(item.serial) === receipt);
-    if (!device) throw new HeadsetError('The headset chosen for setup is no longer connected');
-    const serial = device.serial;
-    if (await this.runtimeVersion(serial, runtime) !== null) throw new HeadsetError('The headset already has an immersive runtime; it was not replaced');
-    await runtime.withInstaller({ log, signal, install: async apk => {
-      signal?.throwIfAborted();
-      // Android replaces by default, even without -r. -R preserves an install that appeared during the download.
-      const result = await this.run(['-s', serial, 'install', '-R', apk], { timeoutMs: 180_000 });
-      if (result.code !== 0 || !/^Success\s*$/m.test(result.stdout)) throw new HeadsetError(`The immersive runtime was not installed: ${said(result)}`);
-    } });
-    if (await this.runtimeVersion(serial, runtime) !== runtime.version) throw new HeadsetError('The headset did not report the installed runtime version');
-    signal?.throwIfAborted();
-    const open = await this.run(['-s', serial, 'shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-n', this.runtimeComponent(runtime)]);
-    if (open.code !== 0 || /error|exception/i.test(open.stdout + open.stderr)) throw new HeadsetError('The runtime installed, but Android could not open its one-time setup');
-    log('Finish the runtime’s terms and privacy setup once on the headset before using Run.');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await sleep(150);
+      // Listing interfaces succeeds even when Wi-Fi is off and wlan0 itself does not exist.
+      const result = await this.run(['-s', serial, 'shell', 'ip', '-f', 'inet', 'addr', 'show'], { timeoutMs: 1_000 }).catch(() => null);
+      if (result?.code !== 0) continue;
+      let wlan = false;
+      for (const line of result.stdout.split(/\r?\n/)) {
+        const name = /^\s*\d+:\s+([^:\s@]+)(?:@[^:\s]+)?:/.exec(line)?.[1];
+        if (name) wlan = name === 'wlan0';
+        const address = wlan ? /^\s*inet\s+(\S+?)\//.exec(line)?.[1] : null;
+        if (address && isIPv4(address)) return address;
+      }
+      return null;
+    }
+    throw new HeadsetError('Could not read the Quest’s Wi-Fi address over USB. Check the cable and debugging, then try again.');
   }
 
   /** The process that stands for the running app: adb's log stream for the Quest, which ends when the Quest is unplugged. */
@@ -244,28 +301,239 @@ export class HeadsetLink {
       }
     } catch (error) { await this.unreverse(serial, owned); throw error; }
   }
-  async unreverse(serial: string, ports: readonly number[]): Promise<void> {
-    for (const port of ports) await this.run(['-s', serial, 'reverse', '--remove', `tcp:${port}`]).catch(() => undefined);
+  async unreverse(serial: string, ports: readonly number[], deadline = Date.now() + 15_000): Promise<void> {
+    if (!ports.length) return;
+    const time = () => ({ timeoutMs: Math.max(100, deadline - Date.now()) });
+    const listed = await this.run(['-s', serial, 'reverse', '--list'], time()).catch(() => null);
+    if (listed?.code !== 0) return; // Disconnected or unconfirmed: never remove another owner's mapping.
+    const tuples = listed.stdout.trim().split(/\r?\n/).map(line => line.trim().split(/\s+/).slice(-2).join(' '));
+    for (const port of new Set(ports)) {
+      const address = `tcp:${port}`;
+      if (tuples.includes(`${address} ${address}`)) await this.run(['-s', serial, 'reverse', '--remove', address], time()).catch(() => undefined);
+    }
   }
 
-  async launch(serial: string, address: URL, runtime: HeadsetRuntime): Promise<void> {
-    if (address.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(address.hostname) || !address.port || address.username || address.password)
-      throw new HeadsetError('The immersive runtime accepts only the panel’s local development address');
-    const extras = Object.entries(runtime.launchOptions).flatMap(([key, value]) => {
-      if (!/^[a-z][a-z0-9_]{0,80}$/.test(key) || typeof value !== 'boolean' && (typeof value !== 'string' || value.length > 200))
-        throw new HeadsetError('Invalid immersive runtime launch option');
-      return typeof value === 'boolean' ? ['--ez', key, String(value)] : ['--es', key, shellQuote(value)];
-    });
+  async runtimePackage(serial: string): Promise<string | null> {
+    for (let attempt = 0; ; attempt++) {
+      const reply = await this.run(['-s', serial, 'shell', 'pm', 'path', HEADSET_RUNTIME_ID], { timeoutMs: 850 });
+      const output = withoutDaemonNotices(reply.stdout), diagnostics = withoutDaemonNotices(reply.stderr);
+      if (absentPackage(reply, output, diagnostics)) return null;
+      const evidence = output + '\n' + diagnostics;
+      if (/\bunauthorized\b|(?:not allowed|no permissions|permission denied|failed to authenticate)/i.test(evidence))
+        throw new RuntimePackageLookupError('Quest debugging is not allowed. Put on the headset and allow USB debugging.');
+      if (/more than one (?:device|emulator|transport)|ambiguous transport/i.test(evidence))
+        throw new RuntimePackageLookupError('ADB found more than one device or transport. Disconnect the extra link and try again.');
+      const disconnected = /no devices?\/emulators? found|no devices? found|device[^\n]*\b(?:not found|offline|disconnected)\b|\btransport[^\n]*\b(?:offline|closed|not found|reset)\b/i.test(evidence);
+      const timeout = reply.transportFailure === 'timeout' || /\b(?:timed out|timeout)\b/i.test(evidence);
+      const reconnecting = /connection reset|broken pipe|protocol fault|device being connected|error:\s*closed|cannot connect to daemon|server (?:is )?(?:out of date|starting)/i.test(evidence);
+      if (disconnected || timeout || reconnecting) {
+        if (attempt < 2) { await sleep(120 * (attempt + 1)); continue; }
+        throw new RuntimePackageLookupError(disconnected || reconnecting ? 'The Quest disconnected or is offline. Reconnect it and try again.' : 'ADB timed out checking XR Build Dev. Check the Quest connection and try again.');
+      }
+      if (reply.transportFailure) throw new RuntimePackageLookupError('The configured Android platform-tools could not start. Check Headset setup.');
+      if (reply.code === 0 && !diagnostics && /^package:\/data\/app\/[\w./=~+-]+\/base\.apk$/.test(output) && !output.includes('/../')) return output.slice('package:'.length);
+      throw new RuntimePackageLookupError(`Android did not return a valid XR Build Dev package path (exit ${reply.code}). Check the Quest and try again.`);
+    }
+  }
+
+  /** The existing Android tooling can compare exact APK bytes without transferring them to the PC. */
+  async runtimeDigest(serial: string, remote: string): Promise<string | null> {
+    if (!/^\/data\/app\/[\w./=~+-]+\/base\.apk$/.test(remote) || remote.includes('/../')) return null;
+    const reply = await this.run(['-s', serial, 'shell', 'toybox', 'sha256sum', shellQuote(remote)], { timeoutMs: 850 });
+    const found = /^([a-f0-9]{64})\s+(\S+)$/.exec(withoutDaemonNotices(reply.stdout));
+    return reply.code === 0 && !withoutDaemonNotices(reply.stderr) && found?.[2] === remote ? found[1] : null;
+  }
+
+  async runtimeSigner(serial: string, remote: string, destination: string): Promise<void> {
+    if (await this.runtimePackage(serial) !== remote) throw new HeadsetError('The installed XR Build Dev changed; try again');
+    const reply = await this.run(['-s', serial, 'pull', remote, destination], { timeoutMs: 9_000 });
+    if (reply.code !== 0 || await this.runtimePackage(serial) !== remote) throw new HeadsetError('Could not verify the installed XR Build Dev APK');
+  }
+
+  async installRuntime(serial: string, apk: string): Promise<void> {
+    if (await this.runtimePackage(serial)) throw new HeadsetError(FOREIGN_RUNTIME);
+    // Never use -r or uninstall as an implicit response to a signer mismatch.
+    const reply = await this.run(['-s', serial, 'install', apk], { timeoutMs: 45_000 });
+    if (!/^Success\s*$/m.test(reply.stdout) || reply.code !== 0) {
+      if (/UPDATE_INCOMPATIBLE|ALREADY_EXISTS/i.test(reply.stdout + reply.stderr)) throw new HeadsetError(FOREIGN_RUNTIME);
+      throw new HeadsetError('Could not install XR Build Dev on the selected Quest. Meta Browser Run is still available.');
+    }
+  }
+
+  async resetRuntime(serial: string, verifiedPath: string): Promise<void> {
+    if (await this.runtimePackage(serial) !== verifiedPath) throw new HeadsetError('The installed XR Build Dev changed; try again');
+    const result = await this.run(['-s', serial, 'shell', 'am', 'force-stop', HEADSET_RUNTIME_ID], { timeoutMs: 2_500 });
+    if (result.code !== 0 || /error|exception/i.test(result.stdout + result.stderr)) throw new HeadsetError('Could not close the XR Build Dev launcher');
+  }
+
+  async openRuntime(serial: string, address: URL, verifiedPath: string, current = () => true, sent?: (deviceTime: number | null) => void): Promise<void> {
+    if (address.origin !== HEADSET_RUNTIME_ORIGIN || address.username || address.password || address.searchParams.get('app-headset-entry') !== 'runtime'
+      || !/^[a-f0-9-]{36}$/.test(address.searchParams.get('app-immersive-run') ?? '')) throw new HeadsetError('Invalid XR Build Dev launch address');
+    if (await this.runtimePackage(serial) !== verifiedPath) throw new HeadsetError('The installed XR Build Dev changed; try again');
+    if (!current()) throw new HeadsetError('Headset Run stopped');
+    // Use the device's clock so a previous crash (including one before a panel restart) cannot trigger a retry.
+    const clock = sent && await this.run(['-s', serial, 'shell', 'date', '+%s.%N'], { timeoutMs: 350 }).catch(() => null);
+    const stamp = clock?.code === 0 ? withoutDaemonNotices(clock.stdout) : '';
+    if (!current()) throw new HeadsetError('Headset Run stopped');
+    sent?.(/^\d{10}\.\d{3,9}$/.test(stamp) ? Number(stamp) : null);
     const result = await this.run(['-s', serial, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
-      '-n', this.runtimeComponent(runtime), '-d', shellQuote(address.href), ...extras]);
-    // Android echoes the intent (including its per-run receipt) in stdout and in some errors.
-    if (result.code !== 0 || !/^Status:\s*ok\s*$/m.test(result.stdout) || /^(?:Error|Exception|Status:\s*timeout)/mi.test(result.stdout + '\n' + result.stderr))
-      throw new HeadsetError('Android did not start the immersive runtime. Check that the selected headset is ready and the runtime is installed.');
+      '-n', `${HEADSET_RUNTIME_ID}/${HEADSET_RUNTIME_ID}.LauncherActivity`, '-d', shellQuote(address.href)], { timeoutMs: 6_000 });
+    if (result.code !== 0 || !/^Status:\s*ok\s*$/im.test(result.stdout) || /^(?:Error|Exception|Status:\s*timeout)/mi.test(result.stdout + '\n' + result.stderr))
+      throw new HeadsetError('Android did not open XR Build Dev');
   }
 
-  async closePage(serial: string, runtime: HeadsetRuntime): Promise<void> {
-    this.runtimeComponent(runtime);
-    await this.run(['-s', serial, 'shell', 'am', 'force-stop', runtime.packageId]).catch(() => undefined);
+  async runtimeLaunchCrashed(serial: string, since: number, signal: AbortSignal, stillWaitingForPage: () => boolean): Promise<boolean> {
+    const started = performance.now();
+    try {
+      for (const probeAt of [1_450, 2_100]) {
+        await wait(Math.max(0, probeAt - (performance.now() - started)), undefined, { signal });
+        if (signal.aborted || !stillWaitingForPage()) return false;
+        // Bounded, read-only crash-buffer excerpts. Never retain or log the Android output.
+        const reply = await this.run(['-s', serial, 'logcat', '-b', 'crash', '-v', 'epoch', '-t', '96', '-s', 'AndroidRuntime:E'], { timeoutMs: 400 });
+        if (signal.aborted || !stillWaitingForPage()) return false;
+        if (reply.code === 0 && isHeadsetLaunchCrash(reply.stdout, since)) return true;
+      }
+    } catch { /* Missing or unrecognised diagnostics are not evidence of death. */ }
+    return false;
+  }
+
+  async holdsRuntimeReverse(serial: string, pcPort: number, timeoutMs = 850): Promise<boolean> {
+    const result = await this.run(['-s', serial, 'reverse', '--list'], { timeoutMs });
+    const tuple = `tcp:${HEADSET_RUNTIME_PORT} tcp:${pcPort}`;
+    return result.code === 0 && result.stdout.trim().split(/\r?\n/).some(line => line.trim().split(/\s+/).slice(-2).join(' ') === tuple);
+  }
+
+  async reverseRuntime(serial: string, pcPort: number, timeoutMs = 2_500): Promise<(deadline?: number) => Promise<void>> {
+    const device = `tcp:${HEADSET_RUNTIME_PORT}`, pc = `tcp:${pcPort}`;
+    if (!Number.isInteger(pcPort) || pcPort < 1024 || pcPort > 65535) throw new HeadsetError('Invalid XR Build Dev listener');
+    const reply = await this.run(['-s', serial, 'reverse', '--no-rebind', device, pc], { timeoutMs });
+    if (reply.code !== 0) throw new HeadsetError('XR Build Dev port is already in use or the Quest disconnected');
+    return async (deadline = Date.now() + 2_500) => {
+      const remaining = () => Math.max(50, deadline - Date.now());
+      if (await this.holdsRuntimeReverse(serial, pcPort, remaining()))
+        await this.run(['-s', serial, 'reverse', '--remove', device], { timeoutMs: remaining() });
+    };
+  }
+
+  /** Preference order is product policy, not a saved app setting. Check only the chosen Quest. */
+  async selectLaunch(serial: string): Promise<HeadsetLaunch> {
+    for (const lane of HEADSET_LAUNCHES) {
+      const result = await this.run(['-s', serial, 'shell', 'pm', 'path', lane.packageId]);
+      const output = withoutDaemonNotices(result.stdout), diagnostics = withoutDaemonNotices(result.stderr);
+      if (result.code === 0 && /^package:\/[^\r\n]+/m.test(output)) return lane;
+      if (!absentPackage(result, output, diagnostics)) throw new HeadsetError(`Could not check for ${lane.label} on the selected headset`);
+    }
+    throw new HeadsetError(HEADSET_BROWSER_UNAVAILABLE);
+  }
+
+  async open(serial: string, address: URL, lane: HeadsetLaunch): Promise<void> {
+    if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1' || !address.port || address.username || address.password)
+      throw new HeadsetError('Headset Run accepts only a local development address');
+    const result = await this.run(['-s', serial, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+      '-p', lane.packageId, '-d', shellQuote(address.href)]);
+    // Android can echo the private run URL; never put the raw reply in a notice or a log.
+    if (result.code !== 0 || !/^Status:\s*ok\s*$/m.test(result.stdout) || /^(?:Error|Exception|Status:\s*timeout)/mi.test(result.stdout + '\n' + result.stderr))
+      throw new HeadsetError(`Android did not open ${lane.label}. Check that the selected headset is ready.`);
+  }
+
+  /** After Play, tidy built-in new tabs only while DevTools can still see this exact Run page. */
+  async closeEmptyCompanions(serial: string, address: URL, lane: HeadsetLaunch, deadline: number, signal?: AbortSignal): Promise<void> {
+    await this.withBrowserTabs(serial, address, lane, deadline, async tabs => {
+      await this.sweepNewTabs(tabs, address.href);
+      return 'closed';
+    }, signal);
+  }
+
+  /** A VIEW does not grant Android task ownership. Close our exact page and only known browser new tabs. */
+  async closeOwnedPage(serial: string, address: URL, lane: HeadsetLaunch, deadline: number): Promise<HeadsetTabClose> {
+    return this.withBrowserTabs(serial, address, lane, deadline, async tabs => {
+      const matching = async () => (await tabs.list()).filter(page => page.url === address.href);
+      const found = await matching();
+      if (!found.length) return 'absent';
+      if (found.length !== 1) return 'ambiguous';
+      const { id } = found[0];
+      // A person may have closed or navigated this tab since the inventory arrived. Confirm the same target immediately before close.
+      const checked = await matching();
+      if (checked.length !== 1 || checked[0].id !== id) return checked.length ? 'ambiguous' : 'absent';
+      const closed = await tabs.close(id);
+      if (closed === 'unavailable') return closed;
+      // Chrome may acknowledge before the target disappears. Keep Stopping while it is still our page.
+      while (tabs.remaining()) {
+        if (!(await matching()).some(target => target.id === id)) {
+          // Closing a last tab can reveal a built-in new tab. Never stop the process in place of exact tab cleanup.
+          if (lane.entry === 'manual') await this.sweepNewTabs(tabs).catch(() => {});
+          return closed;
+        }
+        await sleep(Math.min(75, tabs.remaining()));
+      }
+      return 'unavailable';
+    });
+  }
+
+  private async sweepNewTabs(tabs: BrowserTabs, ownerUrl?: string): Promise<void> {
+    const considered = new Set<string>();
+    let settleChecks = 3;
+    const ownsPage = (pages: BrowserPage[]) => !ownerUrl || pages.filter(page => page.url === ownerUrl).length === 1;
+    while (tabs.remaining() && considered.size < 4) {
+      const first = await tabs.list();
+      if (!ownsPage(first)) return;
+      const empty = first.find(page => BROWSER_NEW_TABS.has(page.url) && !considered.has(page.id));
+      if (!empty) {
+        // Allow a short window for Android to reveal a new tab, without chasing replacements indefinitely.
+        if (settleChecks-- <= 0 || tabs.remaining() <= 125) return;
+        await sleep(125);
+        continue;
+      }
+      considered.add(empty.id);
+      const fresh = await tabs.list();
+      if (!ownsPage(fresh)) return;
+      if (!fresh.some(page => page.id === empty.id && page.url === empty.url)) continue;
+      if (await tabs.close(empty.id) === 'unavailable') return;
+    }
+  }
+
+  private async withBrowserTabs(serial: string, address: URL, lane: HeadsetLaunch, deadline: number,
+    use: (tabs: BrowserTabs) => Promise<HeadsetTabClose>, signal?: AbortSignal): Promise<HeadsetTabClose> {
+    const remaining = () => signal?.aborted ? 0 : Math.max(0, deadline - Date.now() - 250); // reserve time to remove our forward
+    if (!remaining() || (!HEADSET_LAUNCHES.includes(lane) && lane !== XR_BUILD_DEV) || !address.searchParams.get('app-immersive-run')) return 'unavailable';
+    let port: number | null = null;
+    try {
+      const forward = await this.run(['-s', serial, 'forward', '--no-rebind', 'tcp:0', lane.debugSocket], { timeoutMs: remaining() });
+      const assigned = forward.stdout.trim();
+      if (forward.code !== 0 || !/^\d{1,5}$/.test(assigned) || Number(assigned) < 1 || Number(assigned) > 65535) return 'unavailable';
+      port = Number(assigned);
+      const get = (route: string) => {
+        const ms = remaining();
+        if (!ms) throw new Error('Headset tab lookup expired');
+        const timeout = AbortSignal.timeout(ms);
+        return fetch(`http://127.0.0.1:${port}${route}`, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      };
+      return await use({ remaining,
+        async list() {
+          const reply = await get('/json/list');
+          if (!reply.ok) throw new Error('Headset tab lookup unavailable');
+          const targets: unknown = await reply.json();
+          if (!Array.isArray(targets)) throw new AmbiguousBrowserInventory();
+          const ids = new Set<string>(), pages: BrowserPage[] = [];
+          // Never attach to a page, inspect a title, or expose the inventory in a message or log.
+          for (const target of targets) {
+            if (target?.type !== 'page') continue;
+            const { id, url } = target;
+            if (typeof id !== 'string' || !TARGET_ID.test(id) || ids.has(id) || typeof url !== 'string') throw new AmbiguousBrowserInventory();
+            ids.add(id); pages.push({ id, url });
+          }
+          return pages;
+        },
+        async close(id) {
+          const closed = await get(`/json/close/${id}`);
+          void closed.body?.cancel().catch(() => {});
+          return closed.status === 404 ? 'absent' : closed.ok ? 'closed' : 'unavailable';
+        },
+      });
+    } catch (error) { return error instanceof AmbiguousBrowserInventory ? 'ambiguous' : 'unavailable'; }
+    finally {
+      if (port !== null) await this.run(['-s', serial, 'forward', '--remove', `tcp:${port}`], { timeoutMs: Math.max(100, deadline - Date.now()) }).catch(() => undefined);
+    }
   }
 }
 

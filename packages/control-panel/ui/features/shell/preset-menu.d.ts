@@ -6,7 +6,7 @@ export interface PresetView {
 
 export interface PresetMenuOptions {
   load(): Promise<PresetView>;
-  /** The change asked for, such as save, rename, delete, reorder or select; `args` names the preset (id, name, index). */
+  /** Reorder sends id, destination index and the complete ordered ids, bound to the list shown. */
   mutate(operation: string, args?: Record<string, unknown>, state?: PresetView): Promise<PresetView>;
   reset(): Promise<unknown>;
   onSelected?(view: PresetView): unknown;
@@ -26,10 +26,12 @@ export interface PresetMenuOptions {
   disabledReason?(): string | null;
   waitForInitialLoad?: boolean;
   readOnRefresh?(): boolean;
+  /** Changing list identity closes it and rejects previous-scope reads and actions. */
+  scope?(): string | null;
 }
 
 export function mountPresetMenu(slot: HTMLElement, options: PresetMenuOptions): {
   close(): void;
-  refresh(next?: PresetView): void;
+  refresh(next?: PresetView | null): void;
   dispose(): void;
 };

@@ -12,16 +12,14 @@ import { requireConsoleViews } from './console-views.js';
 import { jobLogCopyHandler, readJobLog } from '../../design-system/enhancers/job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
 import { navigateTab } from '../../design-system/enhancers/tab-reorder.js';
-import { MAX_JOB_LINES, appendJobLine, isMaintenanceAttempt, pipelineStage, queuedJobText } from '../../shared/job-lines.js';
+import { MAX_JOB_LINES, appendJobLine, isMaintenanceAttempt, mergeJobSnapshot, pipelineStage, queuedJobText, sameJobInstance } from '../../shared/job-lines.js';
 
 // A list/clear reply can arrive after a newer stream event, including a later state of the same job.
 const maintenanceRank = state => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
 const newerMaintenance = (current, candidate) => candidate && (!current || candidate.id > current.id ||
   candidate.id === current.id && maintenanceRank(candidate.state) > maintenanceRank(current.state)) ? candidate : current;
-const snapshotJob = (snapshot, live) => ({
-  ...(live?.kind && maintenanceRank(live.state) > maintenanceRank(snapshot.state) ? live : snapshot),
-  lines: live?.lines?.length ? live.lines : snapshot.lines ?? [],
-});
+const snapshotJob = (snapshot, live) => !sameJobInstance(snapshot, live) && (live?.queuedMs ?? live?.startedMs ?? 0) > (snapshot.queuedMs ?? snapshot.startedMs ?? 0)
+  ? live : mergeJobSnapshot(snapshot, live);
 
 /**
  * Resolves once the page has loaded and shown its own content (the page loader's pending mark is gone), or after
@@ -73,6 +71,21 @@ const read = (key, fallback = null) => { try { return localStorage.getItem(key) 
 const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable: this page only */ } };
 const readSet = (key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []); } catch { return new Set(); } };
 export const jobState = (job) => (job.cancelled ? 'cancelled' : job.state);
+
+/** A Jobs row adds detail only when it says more than the state tag. The output keeps the original text. */
+function jobDetail(job, state) {
+  // The runner records the cancellation (including whether it was before starting) in output.
+  if (state === 'cancelled') return null;
+  const text = String(job.error ?? '').trim();
+  if (text) {
+    const normalize = value => String(value ?? '').trim().replace(/[.!]+$/, '').toLowerCase();
+    const terms = new Set([state, JOB_LABELS[state], ...(state === 'queued' ? ['waiting'] : [])]);
+    const subjects = ['job', normalize(job.title), normalize(String(job.title ?? '').split(':', 1)[0])].filter(Boolean);
+    const repeated = [...terms].some(term => normalize(text) === term || subjects.some(subject => normalize(text) === `${subject} ${term}`));
+    if (!repeated) return { text, className: 'field-error', queued: false };
+  }
+  return state === 'queued' && job.waitingFor ? { text: queuedJobText(job), className: 'muted', queued: true } : null;
+}
 /** Inverted filters: an empty selection lets everything through; otherwise only selected values pass. */
 export const passes = (selected, value) => selected.size === 0 || selected.has(value);
 
@@ -361,10 +374,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
       const state = jobState(j), active = ['running', 'queued'].includes(j.state);
       return {
         id: j.id, tone: tone[state], title: String(j.title ?? ''), open: j.id === openJob, stateClass: pill[state], stateText: state,
-        // One short line on the card; the whole message is the tooltip and the end of the output below.
-        detail: j.error ? { text: String(j.error), className: state === 'cancelled' ? 'muted' : 'field-error', queued: false }
-          // A queued job names the job it waits for.
-          : j.state === 'queued' ? { text: queuedJobText(j), className: 'muted', queued: true } : null,
+        detail: jobDetail(j, state),
         // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
         cancel: active ? { disabled: !(j.cancellable && !j.cancelling) || cancelPending.has(j.id),
           tooltip: j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled' } : null,
@@ -548,17 +558,18 @@ export function mountConsole(doc = document, { barView = null, origin = location
     const on = (type, fn) => es.addEventListener(type, (e) => { try { fn(JSON.parse(e.data)); } catch (error) { console.warn(error); } }, { signal: ctl.signal });
     on('job', (j) => {
       if (isMaintenanceAttempt(j)) rememberMaintenance({ id: j.id, kind: j.kind, state: j.state });
-      const prev = jobs.get(j.id);
-      // A job the panel sends as the stream connects (one this page has not seen) brings its lines; a live one has none.
-      jobs.set(j.id, { ...j, lines: Array.isArray(j.lines) ? j.lines : prev?.lines ?? [] });
-      if (j.state === 'failed' && prev?.state !== 'failed') alertError();
-      for (const fn of jobListeners) fn(j, prev);
+      const previous = jobs.get(j.id), prev = sameJobInstance(j, previous) ? previous : undefined;
+      // A reconnect snapshot can bring its own lines. Never inherit lines from the preceding panel's reused ID.
+      const job = { ...j, lines: Array.isArray(j.lines) ? j.lines : prev?.lines ?? [] };
+      jobs.set(j.id, job);
+      if (!job.background && job.state === 'failed' && prev?.state !== 'failed') alertError();
+      for (const fn of jobListeners) fn(job, prev);
       jobsChanged();
     });
-    on('job-line', ({ id, text }) => {
-      // A job's first lines can arrive before the request that started it returns: keep them for when it does.
+    on('job-line', ({ id, instance, text }) => {
+      // A first line can arrive before the request returns. Keep it only for the job instance that produced it.
       let j = jobs.get(id);
-      if (!j) { j = { id, state: 'running', lines: [] }; jobs.set(id, j); }
+      if (!j || instance && instance !== j.instance) { j = { id, instance, state: 'running', lines: [] }; jobs.set(id, j); }
       if (!Array.isArray(j.lines)) j.lines = [];
       // The server's rules: per-file output never pushes out the plan, warnings, measurements or the final error, and a
       // packager's per-entry lines keep one per whole percent. The stage comes from the lines themselves, as they arrive.

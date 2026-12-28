@@ -18,7 +18,7 @@ test('a modal dialog stays in front of toasts, whichever opens first, and the to
     // document's capture listener and before anything a later frame does (the overlay scrollbars also raise them then).
     const closeDialog = () => evaluate(`new Promise(resolve => { const dialog = document.querySelector('dialog[data-ds-error-dialog]');
       dialog.addEventListener('close', () => resolve(document.querySelector('.ds-toasts').matches(':popover-open')), { once: true }); dialog.close(); })`) as Promise<boolean>;
-    const rebuild = '[data-toast-id="modal-order"] .ds-toast-actions button';
+    const rebuild = '[data-toast-id="modal-order"] button.ds-toast-action';
     const center = async (selector: string) => await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
       return r && r.width > 0 && r.height > 0 ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; })()`) as { x: number; y: number } | null;
     // What is drawn in front at a point. A modal dialog makes the rest of the page inert, which ordinary hit-testing
@@ -37,7 +37,7 @@ test('a modal dialog stays in front of toasts, whichever opens first, and the to
 
     // The reported order: the dialog is open when the toast arrives.
     await openDialog();
-    await evaluate(`import('/design-system/enhancers/toast.js').then(m => { window.__rebuilt = false; m.toast({ id: 'modal-order', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => { window.__rebuilt = true; } }] }); return true; })`);
+    await evaluate(`import('/design-system/enhancers/toast.js').then(m => { window.__rebuilt = false; m.toast({ id: 'modal-order', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', action: { label: 'Rebuild', onClick: () => { window.__rebuilt = true; } } }); return true; })`);
     assert.notEqual(await inFront(rebuild), 'toast', 'a toast raised while a dialog is open waits under the dialog and its scrim');
 
     assert.equal(await closeDialog(), true, 'as the dialog closes, the toasts return to the top layer, in front of the overlay scrollbars');

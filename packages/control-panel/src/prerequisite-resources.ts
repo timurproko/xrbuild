@@ -230,7 +230,17 @@ import { digest, plainPath } from './package-content.ts';
 // data-page-shell-pending attribute and draws no page bar under it. The 53 added bytes are that attribute's name, twice;
 // the setup view never sets it. No visible text, import or URL is added; still no markers.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['91b2064b67da95a86b7155461eda7ca17855a056e27b56574fcc442e29f25e05', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Refresh glyph): only the shared icon path changes; no identifiers, imports or URLs change.
+  // Re-pinned (dropdown status names): optional spoken names for marked choices; setup draws no marked options.
+  // Re-pinned (already chosen): single-choice menus can distinguish a checked, non-actionable choice from an unavailable one.
+  // Re-pinned (dropdown check alignment): positions the tick from the menu edge and accounts for native scrollbar space.
+  // The setup view's bottom action row uses the same class as other dialogs; wording, operations and imports are unchanged.
+  // Searchable dropdowns change only the minifier's local q/N names in the setup bundle; same bytes in length, no markers.
+  // Shared popup scrollports toggle a gutter; top-layer popups ignore clipping by ordinary ancestors. No branded markers added.
+  // Action menu positioning changes minified locals only in setup; unminified executable bytes are unchanged.
+  // Floating scrollports ignore page chrome without changing window clipping; no new branded markers.
+  // Job identity checks changed minifier names only; the two bundles without identifier minification are byte-identical.
+  'setup.mjs': ['91db2693d9f60859e00450a3260b680fba5a40c15c8502c5f2df134f88f0023e', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -272,9 +282,53 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // patterns (on top of the secondary tabs above: 2758 -> 2733 markers, --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
   // Re-pinned (compact rows at their heading's edge): design-system.css changes only the width and start margin of a compact
   // sidebar row, which setup does not draw; no markers, visible text, imports or URLs.
-  // Re-pinned (no Rebuild status item): design-system.css swaps the status bar's Rebuild colour rule for a Build failed one, which setup
-  // does not draw; no markers, visible text, imports or URLs.
-  'design-system.css': ['ef82717e1aea9be0a0b66573b26edb9e46d0d548aea9dca7d49fa64862c5bdc6', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (toast-only background failures): remove the retired status item’s single colour rule. Setup does not draw
+  // a status bar; no markers, visible text, imports or URLs changed.
+  // Re-pinned (Panels group label and Headset connection pill): spacing for a labelled menu group and a Select variant
+  // sharing compact Toggle geometry. Setup uses neither; no visible text, imports, URLs or identifier markers changed.
+  // Re-pinned (active pill Select): shares the compact Toggle's chosen styling; setup draws no pill Select.
+  // Re-pinned (regular-weight Item messages): adds only typography/wrapping; setup does not render this variant.
+  // Re-pinned (warning messages): shares the existing Help color declaration with the Item warning message.
+  // Re-pinned (header run status): adds an invisible caption sizer and uses the run icon size token. Setup has no run control.
+  // Re-pinned (Input trailing action): the shared field can contain a small action; setup draws no such input.
+  // Re-pinned (card edge actions): shares the existing toolbar end offset; setup has no card header actions.
+  // Re-pinned (already chosen): the disabled check uses the usual selection color only for a choice already added elsewhere.
+  // Re-pinned (dropdown check alignment): shares the chevron's inset and leaves the text column and multi-select layout alone.
+  // Re-pinned (warning message height): the shared small button height and item padding set the warning row's minimum.
+  // Re-pinned (hidden run caption): overrides the global hidden display rule to reserve header geometry before the first status.
+  // Re-pinned (plugin availability): only the inert plugin content wrapper and dimmed card rules change. Setup has neither.
+  // Re-pinned (trailing action focus): removes two outline overrides. Setup has no inputs with trailing actions.
+  // Re-pinned (danger icon buttons): shares the former package hover and focus colors and excludes them from the neutral Item state.
+  // Shared soft warning only: an amber tint with legible ink, leaving existing setup badges unchanged.
+  // The shared Notice class compensates the existing stack gap without changing list rows or setup fields.
+  // Soft warning uses only the standard warning hue; ordinary setup badges are unchanged.
+  // Loadable buttons reserve their spinner space without changing the existing setup buttons.
+  // Shared small-dialog frame and wrapping actions. Existing setup retains its width, header and body layout.
+  // Unavailable content dims only the card's children; no prerequisite view uses the plugin status wrapper.
+  // Compact counted tabs may use a settings heading as well as a workspace sidebar; setup has no such tab strip.
+  // Shared select/action row adopts the existing settings-picker layout; setup does not draw this row.
+  // Shared plain empty state and one inactive settings-card rule; setup draws neither variant.
+  // Shared dialog corner follows the first title line. The packaged progress corner is unchanged.
+  // Shared section divider supports the Settings optical inset; setup uses the unchanged default.
+  // Status Jobs count reserves two tabular digits and uses tab typography; setup has no footer bar.
+  // Jobs uses Plex Bold without a stroke or baseline offset; the reserved slot is unchanged.
+  // Jobs only renders an active count, without a reserved slot; setup still has no footer bar.
+  // Optional fixed search row and scrollable options; no existing setup control opts in.
+  // Message rows of every tone reserve the small action height and use the shared muted text color.
+  // Shared popup lists inset scrolling rows and keep the search inset outside the scrollport.
+  // Keep the search divider the standard border color when its input is focused.
+  // Action menus use the available viewport; only Select lists retain the 260px cap.
+  // Shared toast uses one primary action and a permanent dismiss button; same marker inventory.
+  // The smaller Jobs count and aligned Logs dot introduce no new markers.
+  // Disabled number inputs and their steppers share the same opacity, with no marker changes.
+  // Item stripes span the body and follow its bottom padding; Jobs-specific alignment moves out of the setup stylesheet.
+  // Every preset row can reorder; remove the cursor override and hidden grip rule for read-only presets.
+  // Counted tabs anchor their existing notification dot after the pill instead of beside the label. No setup tabs or markers change.
+  // Console counts size to their digits instead of a two-digit slot. Setup has no console; markers unchanged.
+  // Run headers reserve the widest caption with even padding. Setup has no run header; markers unchanged.
+  // The dialog close glyph uses equal corner insets for ordinary and progress headers. No marker changes.
+  // Neighbouring chips share one spacing token across filters, tooltips and header rates. No marker changes.
+  'design-system.css': ['5695bb4b6b2ab40e2f8d134f9d8c5b63b7a419c9cf73f5ebdcb96cb09245ab45', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -317,7 +371,28 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // .headset-status rules go, and the WiFi checkbox sits right as Dev server does (#act-wifi joins that selector); the notice
   // under Build is a Builds row (.package-publication-needed). No markers, visible text, imports or URLs; setup draws no Run
   // or Build tab.
-  'style.css': ['973666b74df53bcfe1b22d8ffd30dbab018188a0081cbc2a97cddc7ffdcda028', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Headset Run install notice): removes the obsolete prerequisite grid; setup does not draw the Run card.
+  // Re-pinned (Build publish notice): removes local row styling now handled by the shared Item message and action.
+  // Re-pinned (Apps action notice spacing): shares the card's vertical padding token between warning rows.
+  // Re-pinned (Headset status spacing): matches the inline status gap of other fields; setup shows no Platform controls.
+  // Re-pinned (AI key input): removes the dedicated row now handled by the shared Input.
+  // Re-pinned (card edge actions): Apps now uses the shared edge utility instead of the local end margin.
+  // Re-pinned (Headset warnings): the standalone alert margin is replaced by the shared Item message layout.
+  // Re-pinned (danger icon buttons): removes the moved package hover and focus rule; row visibility is unchanged.
+  // Sidebar run and plugin issue dots share the corner; the plugin header reserves its availability badge.
+  // Removed the two feature-specific notice gap selectors in favor of the shared Notice rule.
+  // Compact settings section title trims to the capital line; a lone icon does not enlarge the layout.
+  // Removed the separate Ask layout rules; the shared dialog stylesheet owns the layout.
+  // Removed the old whole-card opacity for switched-off settings.
+  // Reserved spinner space in a plugin settings heading; prerequisites do not use that heading.
+  // Shared settings card divider inset, including cap-trimmed headings and bare controls. No setup view matches it.
+  // Shared section title/help spacing only; the setup view does not draw destination headings.
+  // Settings divider tokens and the actual shared Notice row selector; setup has no settings card.
+  // Unavailable plugins never draw a blank settings card; setup uses no plugin settings card.
+  // App AI off reuses the existing empty state and no longer needs special card padding.
+  // Hands and Debug use the shared dialog corner instead of a separate top margin. No marker changes.
+  // Workflow, Hands and plugin groups use the chip gap; Run options wrap at the right edge. No marker changes.
+  'style.css': ['42283c20e7971079f03638fc8664ef0516ee38c549906d8c48018690b33942aa', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
@@ -326,7 +401,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // no visible text, imports or URLs.
   // Re-pinned (Smoothing card readouts): hands.css adds the readout row (.hands-layer-readouts), five rules with no visible text.
   // The five added markers (164 -> 169) are the --xrb- custom properties they read; the setup view draws no layer card.
-  'hands.css': ['e8be635d118cbc9e0e87dbdc494e6a078d844884c228130aef8c6e5b080036eb', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Use saved stays in the Hands section rather than becoming a second toast action.
+  'hands.css': ['b1af3d04b6e3bc5ab8e4a87ed9e8fcbbefd8a07c3ad2576864066f43f3591237', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

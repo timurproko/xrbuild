@@ -115,7 +115,7 @@ for (const ordering of ['before', 'after'] as const) for (const delivery of ['fa
         if (delivery === 'applied') assert.equal(message, '');
         else {
           assert.match(message, /Couldn't apply to the running app/);
-          assert.equal(await evaluate(`document.querySelector('${toast} .ds-toast-actions button')?.textContent`), 'Retry');
+          assert.equal(await evaluate(`document.querySelector('${toast} button.ds-toast-action')?.textContent`), 'Retry');
         }
         await evaluate(commitX(26));
         await until(evaluate, settled);
@@ -169,8 +169,8 @@ test('foreign edits during delayed responses refresh clean controls but an older
       assert.equal((await reverted.json()).revision, ownRevision, 'the other client restored an incorporated own hash');
       await sleep(1100); assert.equal(await evaluate(`document.querySelector('[data-field="offsetMm.x"]').value`), '71');
       await evaluate(commitX(71));
-      await until(evaluate, `!document.querySelector('[data-action="discard"]').hidden`);
-      assert.match(await evaluate(`document.querySelector('[data-status]').textContent`), /Saved X \(mm\): 25/);
+      await until(evaluate, `!document.querySelector('[data-recovery]').hidden && !document.querySelector('[data-action="discard"]').hidden`);
+      assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-adjustments-save"] .ds-toast-text').textContent`), /Saved X \(mm\): 25/);
       assert.equal((await f.get()).profile.offsetMm.x, 25);
       await evaluate(`document.querySelector('[data-action="discard"]').click()`); await until(evaluate, settled);
       assert.equal(await evaluate(`document.querySelector('[data-field="offsetMm.x"]').value`), '25');
@@ -187,15 +187,18 @@ test('old browser bundle exposes unchanged retry and late acknowledgement recove
       await navigate(f.base + '/hands/', `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
       await evaluate(commitX(25)); await until(evaluate, settled);
       assert.equal((await f.get()).deliveryState, 'pending');
-      await until(evaluate, `!document.querySelector('[data-recovery]').hidden`);
-      assert.match(await evaluate(`document.querySelector('[data-status]').textContent`), /Retry or rebuild\/relaunch/);
+      const notice = '[data-toast-id="hands-adjustments-save"]:not([data-leaving])';
+      await until(evaluate, `!!document.querySelector('${notice} button.ds-toast-action')`);
+      assert.match(await evaluate(`document.querySelector('${notice} .ds-toast-text').textContent`), /Retry or rebuild\/relaunch/);
+      assert.equal(await evaluate(`document.querySelector('[data-recovery]').hidden`), true, 'only a conflict exposes Use saved');
       const saved = (await f.get()).profile;
-      await evaluate(`document.querySelector('[data-action="retry"]').click()`);
-      await until(evaluate, `document.querySelector('[data-recovery]').hidden && (${settled})`);
+      await evaluate(`document.querySelector('${notice} button.ds-toast-action').click()`);
+      await until(evaluate, `!document.querySelector('${notice}') && (${settled})`);
       const e = f.panel.liveHands.envelope, ack = new URL('/api/preview/hands', f.base);
       for (const [k, v] of Object.entries({ token, session, route: '/preview/fake/', project: 'fake', ack: String(e.sequence), revision: e.revision })) ack.searchParams.set(k, v);
       assert.equal((await fetch(ack)).status, 200); await sleep(1100);
       assert.equal(await evaluate(`document.querySelector('[data-recovery]').hidden`), true);
+      assert.equal(await evaluate(`!!document.querySelector('${notice}')`), false);
       assert.deepEqual((await f.get()).profile, saved);
     });
   } finally { await f.close(); }
@@ -212,15 +215,17 @@ test('an old delivery poll cannot overwrite a newer retry at the same saved revi
         const root=document.createElement('div');root.id='poll-audit';document.body.append(root);
         const controls=mountHandAdjustments(root,{load:async()=>data,apply:async()=>({...data,deliveryState:'pending'})});
         controls.refresh(data);window.pollAudit={controls,revision:data.revision,oldEpoch:controls.deliveryEpoch};
-        root.querySelector('[data-action="retry"]').click();
       })()`);
-      await until(evaluate, `document.querySelector('#poll-audit [data-recovery]').hidden && document.querySelector('#poll-audit').dataset.saving==='false'`);
+      const notice = '[data-toast-id="hands-adjustments-save"]:not([data-leaving])';
+      await until(evaluate, `!!document.querySelector('${notice} button.ds-toast-action')`);
+      await evaluate(`document.querySelector('${notice} button.ds-toast-action').click()`);
+      await until(evaluate, `!document.querySelector('${notice}') && document.querySelector('#poll-audit').dataset.saving==='false'`);
       await evaluate(`pollAudit.controls.updateDelivery('failed','failed',pollAudit.revision,pollAudit.oldEpoch)`);
-      assert.equal(await evaluate(`document.querySelector('#poll-audit [data-recovery]').hidden`), true);
+      assert.equal(await evaluate(`!!document.querySelector('${notice}')`), false);
       await evaluate(`pollAudit.controls.updateDelivery('failed','failed',pollAudit.revision,pollAudit.controls.deliveryEpoch)`);
-      assert.equal(await evaluate(`document.querySelector('#poll-audit [data-recovery]').hidden`), false);
+      assert.equal(await evaluate(`!!document.querySelector('${notice}')`), true);
       await evaluate(`pollAudit.controls.updateDelivery('Applied','applied',pollAudit.revision,pollAudit.controls.deliveryEpoch)`);
-      assert.equal(await evaluate(`document.querySelector('#poll-audit [data-recovery]').hidden`), true);
+      await until(evaluate, `!document.querySelector('${notice}')`);
       await evaluate(`pollAudit.controls.dispose();document.querySelector('#poll-audit').remove()`);
     });
   } finally { await f.close(); }

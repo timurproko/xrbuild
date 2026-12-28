@@ -6,9 +6,10 @@ import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath, withinRoot, type ResolvedPlugin } from './extension-catalog.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
 import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
-import { throwIfJobCancelled, type JobContext } from './jobs.ts';
+import { JobIssue, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { isRetentionLock, readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
+import { walkFileBatches } from './file-batches.ts';
 import { holdOutputLease, notifyOutputCommitted } from './workspace-output-leases.ts';
 
 export const SERVICE_RECEIPT = 'services.json';
@@ -19,22 +20,26 @@ export function serviceStateRoot(core: string, workspace: string) {
 }
 /** Installed symlinks are allowed only when their real targets remain in this exact generation. */
 export async function installedFingerprint(root: string): Promise<string> {
-  const hash = createHash('sha256');
-  const visit = async (file: string, relative = '') => {
-    const stat = await fs.lstat(file);
-    hash.update(`${relative}\0${stat.size}:${stat.mtimeMs}:${stat.ino}\0`);
+  type Entry = { relative: string; stamp?: string; children?: Entry[] };
+  const tree: Entry = { relative: '' };
+  await walkFileBatches(tree, async entry => {
+    const { relative } = entry, file = path.join(root, relative), stat = await fs.lstat(file);
+    if (!relative && (!stat.isDirectory() || stat.isSymbolicLink())) throw new Error('Installed service workspace must be a plain directory');
+    entry.stamp = `${relative}\0${stat.size}:${stat.mtimeMs}:${stat.ino}\0`;
     if (stat.isSymbolicLink()) {
       const target = await fs.realpath(file);
       if (!withinRoot(root, target)) throw new Error('Installed service dependency escapes its generation');
-      hash.update(`l:${path.relative(root, target)}\0`); return;
+      entry.stamp += `l:${path.relative(root, target)}\0`; return [];
     }
-    if (stat.isFile()) { if (stat.nlink !== 1) throw new Error('Installed service file uses a hard link'); return; }
+    if (stat.isFile()) { if (stat.nlink !== 1) throw new Error('Installed service file uses a hard link'); return []; }
     if (!stat.isDirectory()) throw new Error('Unsupported installed service entry');
-    for (const name of (await fs.readdir(file)).sort()) await visit(path.join(file, name), relative ? `${relative}/${name}` : name);
-  };
-  const stat = await fs.lstat(root);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Installed service workspace must be a plain directory');
-  await visit(root); return hash.digest('hex');
+    entry.children = (await fs.readdir(file)).sort().map(name => ({ relative: relative ? `${relative}/${name}` : name }));
+    return entry.children;
+  });
+  // Read independent identities in batches; the on-disk receipt still hashes the exact previous byte order.
+  const hash = createHash('sha256');
+  const write = (value: Entry) => { hash.update(value.stamp!); value.children?.forEach(write); };
+  write(tree); return hash.digest('hex');
 }
 const COMPONENT_WORK = 'application component rebuild';
 
@@ -45,7 +50,7 @@ const COMPONENT_WORK = 'application component rebuild';
  */
 async function componentInputs(core: string) {
   const plan = await embeddedWorkspacePlan(core), inputs = await embeddedInputs(core, plan.excluded, plan.packages);
-  if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new Error('Embedded service inputs changed during validation');
+  if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new JobIssue('Embedded service inputs changed during validation', 'inputs-changed');
   return { fingerprint: componentFingerprint(inputs, plan.packages), whole: inputs.fingerprint, scope: inputs.scope, plan, inputs };
 }
 const sourceFingerprint = async (core: string) => (await componentInputs(core)).fingerprint;
@@ -73,7 +78,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
         // The path readiness checks use, so the fingerprints compare alike.
         const relative = path.relative(canonicalFuturePath(workspace), snapshot).split(path.sep).join('/');
         const runtime = await containedPath(canonicalFuturePath(workspace), relative), output = await installedFingerprint(runtime);
-        if (output !== await installedFingerprint(runtime)) throw new Error('Service inputs/output changed during setup; retry');
+        if (output !== await installedFingerprint(runtime)) throw new JobIssue('Service inputs/output changed during setup; retry', 'inputs-changed');
         return { relative, runtime, output };
       } });
     const { relative, runtime, output } = built.output;
@@ -89,10 +94,13 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
   }
 }
 export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean }
-export class ServiceRebuildRequired extends Error {}
+export class ServiceRebuildRequired extends Error {
+  readonly code = 'rebuild-required';
+}
 
 /** Only owned, structurally valid stale/failed state is eligible for automatic rebuilding. */
-export async function embeddedServiceReadiness(core: string, workspace: string): Promise<ServiceReadiness> {
+type Measure = <T>(label: string, work: () => Promise<T>) => Promise<T>;
+export async function embeddedServiceReadiness(core: string, workspace: string, measure: Measure = (_label, work) => work()): Promise<ServiceReadiness> {
   if (!await fs.lstat(path.join(core, 'embedded')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; }))
     return { root: null, installed: false, needsBuild: false };
   const state = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace));
@@ -112,11 +120,19 @@ export async function embeddedServiceReadiness(core: string, workspace: string):
   // A recorded runtime that was deleted afterwards is a stale record, not unsafe state: Rebuild replaces it.
   const runtime = await containedPath(canonicalFuturePath(workspace), saved.runtime).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!runtime) return { root: null, installed: true, needsBuild: true };
-  if (!withinRoot(expected, runtime) || await installedFingerprint(runtime) !== saved.output) throw new Error('Installed application component output changed or is unsafe; inspect preserved files before retrying Rebuild');
-  return { root: runtime, installed: true, needsBuild: saved.inputs !== await sourceFingerprint(core) };
+  const unsafe = () => new Error('Installed application component output changed or is unsafe; inspect preserved files before retrying Rebuild');
+  if (!withinRoot(expected, runtime)) throw unsafe();
+  const [output, inputs] = await Promise.allSettled([
+    measure('installed component inventory', () => installedFingerprint(runtime)),
+    measure('component inputs and plan', () => sourceFingerprint(core)),
+  ]);
+  if (output.status === 'rejected') throw output.reason;
+  if (output.value !== saved.output) throw unsafe();
+  if (inputs.status === 'rejected') throw inputs.reason;
+  return { root: runtime, installed: true, needsBuild: saved.inputs !== inputs.value };
 }
-export async function embeddedServiceRuntime(core: string, workspace: string): Promise<{ root: string | null; installed: boolean }> {
-  const state = await embeddedServiceReadiness(core, workspace);
+export async function embeddedServiceRuntime(core: string, workspace: string, reading = embeddedServiceReadiness(core, workspace)): Promise<{ root: string | null; installed: boolean }> {
+  const state = await reading;
   if (state.needsBuild) throw new ServiceRebuildRequired('Application components changed or their rebuild failed or is unfinished; choose Rebuild to prepare them');
   return { root: state.root, installed: state.installed };
 }

@@ -95,7 +95,7 @@ export function AdjustmentsForm({ prefix, setup, store }: { prefix: string; setu
             {SKELETON.map(spec => <NumberRow key={spec.key} spec={spec} model={model} />)}
           </div>
         </Section>
-        <Recovery className="ds-stack hands-adjustments-recovery" data-recovery="" hidden={!recovery.visible} withMessage message={recovery.text} messageAttributes={{ 'data-status': '' }}
+        <Recovery className="ds-stack hands-adjustments-recovery" data-recovery="" discardOnly hidden={!recovery.discard} withMessage message={recovery.text} messageAttributes={{ 'data-status': '' }}
           retryAttributes={{ 'data-action': 'retry' }} discardAttributes={{ 'data-action': 'discard' }} discard={recovery.discard} busy={recovery.busy} onRetry={on.retry} onDiscard={on.discard} />
       </Stack>
       <ColorMenu model={model} />

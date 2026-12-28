@@ -10,6 +10,100 @@ import {withBrowser,sleep} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
+test('Jobs counts are smaller and bold; console tabs fit their content without changing bar height', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+  const root = await temporaryDirectory(t, {prefix:'console-count'});
+  const panel = createServer({ repo:root, workspace:path.join(root,'workspace'), port:await freePort() });
+  await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await navigate(`${panel.url}calibration/`, `!!document.querySelector('[data-console-item=jobs]') && !!document.xrbConsole`);
+    await evaluate(`document.querySelector('footer').querySelectorAll('[data-console-item]').forEach(e=>e.style.transition='none')`);
+    for (const zoom of [1,1.5,2]) {
+      await evaluate(`document.body.style.zoom=${zoom}`);
+      let idleLabels: number[] | undefined;
+      for (const n of [0,1,4,6,8,9,12,123,0]) {
+        await evaluate(`(() => {
+          const consoleView=document.xrbConsole;
+          consoleView.jobs.clear();
+          for (let i=0;i<${n};i++) consoleView.jobs.set(i+100,{id:i+100,state:'running',kind:'fixture',title:'Fixture job'});
+          consoleView.jobsChanged();
+        })()`);
+        const expected = n ? String(n) : '';
+        for (let i=0;i<60 && await evaluate(`document.querySelector('.ds-console-count')?.textContent ?? ''`) !== expected;i++) await sleep(20);
+        const sample = await evaluate(`(() => {
+          const [jobs,logs,debug]=['jobs','log','debug'].map(id=>document.querySelector('[data-console-item='+id+']'));
+          const count=jobs.querySelector('.ds-console-count'), dot=logs.querySelector('.ds-console-alert');dot.hidden=${n === 0};
+          const box=e=>e.getBoundingClientRect(), center=r=>r.top+r.height/2;
+          const digits=document.createRange();
+          if (count) digits.selectNodeContents(count);
+          const logEnd=dot.hidden ? logs.firstElementChild : dot;
+          return { text:count?.textContent ?? null,label:jobs.getAttribute('aria-label'),
+            countWidths:count && [box(count).width,box(digits).width],
+            logPadding:[box(logs.firstElementChild).left-box(logs).left,box(logs).right-box(logEnd).right],
+            stroke:count && getComputedStyle(count).webkitTextStrokeWidth,
+            type:count && [count,count.previousElementSibling].map(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight,Number(getComputedStyle(e).fontWeight)]),
+            labels:[jobs,logs,debug].map(item=>box(item.firstElementChild).left), itemGaps:[box(logs).left-box(jobs).right, box(debug).left-box(logs).right],
+            labelGaps:[[jobs,logs],[logs,debug]].map(([a,b])=>box(b.firstElementChild).left-box(a.firstElementChild).right),
+            centers:count && [count,count.previousElementSibling,dot].map(e=>center(box(e))),
+            gaps:count && [box(count).left-box(count.previousElementSibling).right,box(dot).left-box(dot.previousElementSibling).right],
+            height:box(jobs.closest('footer')).height };
+        })()`);
+        assert.equal(sample.label,n ? `Jobs (${n} active)` : 'Jobs');
+        assert.equal(sample.itemGaps[0], sample.itemGaps[1]);
+        assert.deepEqual(sample.logPadding,[8*zoom,8*zoom],'Logs keeps equal padding with or without a dot');
+        if (n) {
+          assert.equal(sample.text,String(n));
+          assert.equal(sample.countWidths[0],sample.countWidths[1],'the count takes exactly the width of its digits');
+          assert.equal(sample.stroke,'0px');
+          assert.ok(Math.abs(parseFloat(sample.type[1][0])-parseFloat(sample.type[0][0])-.96)<.05);
+          assert.equal(sample.type[0][2],700);
+          assert.ok(Math.abs(sample.centers[0]-sample.centers[1])<.05);
+          assert.ok(Math.abs(sample.centers[0]-sample.centers[2])<.55*zoom,'digit and dot share an optical center');
+          assert.deepEqual(sample.gaps,[6*zoom,6*zoom]);
+        } else {
+          idleLabels ??= sample.labels;
+          assert.deepEqual(sample.labels,idleLabels,'clearing Jobs restores the idle layout');
+        }
+        if ([1,12].includes(n)) t.diagnostic(JSON.stringify({zoom,n,type:sample.type,centers:sample.centers,gaps:sample.gaps}));
+        assert.equal(sample.height,30*zoom);
+        if ([0,1,12,123].includes(n)) {
+          const paint = `(() => {
+            const el=document.querySelector('[data-console-item=jobs]'), label=el.firstElementChild, last=el.lastElementChild;
+            const box=el.getBoundingClientRect();
+            return {padding:[label.getBoundingClientRect().left-box.left, box.right-last.getBoundingClientRect().right],
+              x:box.left+box.width/2,y:box.top+box.height/2, fill:getComputedStyle(el).backgroundColor};
+          })()`;
+          await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:1,y:1 });
+          const normal = await evaluate(paint);
+          if (!n) {
+            assert.equal(sample.text,null,'no count element or slot while idle');
+            assert.equal(sample.labelGaps[0],sample.labelGaps[1],'idle labels have equal spacing');
+          }
+          assert.deepEqual(normal.padding,[8*zoom,8*zoom]);
+          await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:normal.x,y:normal.y });
+          const hover = await evaluate(paint);
+          assert.deepEqual(hover.padding,normal.padding);
+          assert.notEqual(hover.fill,normal.fill);
+          if (process.env.XRB_STATUS_COUNT_PROOF && process.env.XRB_TEST_ROOT) {
+            const clip = await evaluate(`(()=>{const box=document.querySelector('footer').getBoundingClientRect();return {x:Math.max(0,box.x),y:box.y,width:Math.min(box.width,310*${zoom}),height:box.height,scale:1};})()`);
+            const image = await send('Page.captureScreenshot',{format:'png',clip});
+            await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_STATUS_COUNT_PROOF}-${zoom}-${n}.png`),Buffer.from(image.data,'base64'));
+          }
+          await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:1,y:1 });
+          const selected = await evaluate(`(() => {
+            const el=document.querySelector('[data-console-item=jobs]'), before=el.getAttribute('aria-selected');
+            el.setAttribute('aria-selected','true'); const sample=${paint};
+            if (before===null) el.removeAttribute('aria-selected'); else el.setAttribute('aria-selected',before);
+            return sample;
+          })()`);
+          assert.deepEqual(selected.padding,normal.padding);
+          assert.notEqual(selected.fill,normal.fill);
+        }
+      }
+    }
+  });
+});
+
 test('shared maintenance keeps Restart in More and shows only Update inline and no Rebuild item', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-bar'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
@@ -21,8 +115,8 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
     const items=`[...document.querySelectorAll('[data-status-item]')].map(b=>b.dataset.statusItem+':'+b.dataset.needed)`;
     for(const page of ['/','/hands/']){
-      await navigate(new URL(page,panel.url).href,`document.querySelectorAll('[data-status-item]').length===3`,{loading:true});
-      assert.deepEqual((await evaluate(items)).map((item:string)=>item.split(':')[0]),['restart','update','build-failed'],`${page}: in order`);
+      await navigate(new URL(page,panel.url).href,`document.querySelectorAll('[data-status-item]').length===2`,{loading:true});
+      assert.deepEqual((await evaluate(items)).map((item:string)=>item.split(':')[0]),['restart','update'],`${page}: in order`);
       assert.equal(await evaluate(`!!document.querySelector('[data-status-item="rebuild"], [data-maintenance], #host-rebuild, #panel-restart, #panel-update')`),false,`${page}: not in the header or the menu`);
     }
     // Needed states come from the status routes. Stand in for them before the page loads: a read of the real routes still in
@@ -33,26 +127,32 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
       if(route==='/api/update/available')return Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}}));
       return original(url,init);};}`});
     // A page without its own maintenance logic (Apps pushes its own states too), so only the bar's reads decide.
-    await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===3 && !!document.xrbConsole`,{loading:true});
-    await until(`${items}.join()==='restart:false,update:true,build-failed:false'`);
+    await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===2 && !!document.xrbConsole`,{loading:true});
+    await until(`${items}.join()==='restart:false,update:true'`);
     assert.equal(await evaluate(`document.querySelector('[data-status-item="update"]').dataset.tooltip`),'New commits on core','a short reason shows on hover');
     const state = `[...document.querySelectorAll('[data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
     const shown = async () => (await evaluate(state)).map((item: string[]) => item[1]);
     // With no stale panel code, Update shows; a stale host source asks for nothing, the keeper rebuilds it.
-    assert.deepEqual(await evaluate(state), [['restart', 'hidden', 'Panel is up to date'], ['update', 'enabled', 'New commits on core'], ['build-failed', 'hidden', null]]);
+    assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Panel is up to date'], ['update', 'enabled', 'New commits on core']]);
     const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
     // Only the shown, runnable item can be clicked.
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('[data-status-item]'))b.click();`);
     assert.deepEqual(await evaluate('ran'),['update']);
-    // Not needed: not shown at all; with nothing needed the left side is empty and the console items keep their place.
+    // No inline maintenance is needed. Restart stays disabled in More, and console items keep their place.
     await evaluate(`ran.length=0;for(const id of ['restart','update'])document.xrbStatusBar.set(id,{needed:false})`);
-    assert.deepEqual(await shown(), ['hidden', 'hidden', 'hidden']);
-    // More stays first on the left even with nothing needed: its menu offers Rebuild all, greyed while Rebuild is blocked.
+    assert.deepEqual(await shown(), ['disabled', 'hidden']);
+    // More stays first on the left; Panels comes before the two maintenance actions.
     assert.equal(await evaluate(`(()=>{const more=document.querySelector('.ds-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild all']]);
+    assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild', 'Restart']]);
+    assert.deepEqual(await evaluate(`[...document.querySelector('.ds-status-more-menu').children].map(el=>el.matches('[role="group"]')?el.querySelector('.label').textContent:el.tagName==='HR'?'separator':el.textContent)`), ['Panels', 'separator', 'Rebuild', 'Restart']);
+    assert.equal(await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip`), 'Rebuild everything from zero');
+    await evaluate(`(() => { const restart = document.querySelector('[data-status-item="restart"]'); restart.click(); restart.focus(); })()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [[], false], 'disabled Restart does not run or close More by pointer or key');
     await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').click()`);
-    assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild all runs and the menu closes');
+    assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild runs and the menu closes');
     await evaluate(`ran.length=0;document.xrbConsole.jobs.set(9990,{id:9990,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.syncBlocked();document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-more="rebuildAll"]').click()`);
     assert.deepEqual(await evaluate(`[ran,document.querySelector('[data-status-more="rebuildAll"]').getAttribute('aria-disabled'),document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip]`), [[], 'true', 'Update in progress'], 'blocked while another maintenance job runs, with its reason');
     await evaluate(`document.xrbConsole.jobs.delete(9990);document.xrbConsole.jobsChanged();document.xrbStatusBar.syncBlocked();document.body.click()`);
@@ -60,27 +160,32 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.ds-status-bar').getBoundingClientRect(),more=document.querySelector('[data-status-menu="more"]').getBoundingClientRect(),jobs=document.querySelector('[data-console-item="jobs"]').getBoundingClientRect();return bar.height===30&&jobs.left-more.right<12})()`), 'the bar keeps its height and the console items on the left, right after More');
     // The bar keeps its top line. Where the page fade covers it, the fade draws the same line (its own test below).
     assert.deepEqual(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.ds-status-bar'));return [style.borderTopWidth,style.borderTopStyle]})()`), ['1px', 'solid']);
-    // Local Restart takes priority over Update.
+    // A needed Restart stays in More and does not displace Update.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
-    assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Panel code changed'], ['update', 'hidden', 'Core and workspace are up to date'], ['build-failed', 'hidden', null]], 'the needed manual action is available');
+    assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Panel code changed'], ['update', 'hidden', 'Core and workspace are up to date']], 'the needed manual action is available');
     await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
-    assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'Restart takes priority over the inline chip');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`), [], 'Restart is never an inline chip');
+    assert.deepEqual(await shown(), ['enabled', 'enabled'], 'both actions can be available in their own places');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`), ['Update'], 'Restart is never an inline chip');
     await evaluate(`if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     assert.deepEqual(await evaluate('ran.splice(0)'), ['restart'], 'Restart does not invoke Update');
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Restart', 'Rebuild all'], 'manual Restart is only in More');
-    await evaluate(`document.body.click()`);
-    // A failed Update does not change the order or add another chip. Clearing each need exposes the next one.
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Rebuild', 'Restart'], 'manual Restart is last in More');
+    for (const [kind, reason] of [['publication', 'Publication in progress'], ['packager-setup', 'Install in progress']]) {
+      await evaluate(`document.xrbConsole.jobs.set(9992,{id:9992,kind:${JSON.stringify(kind)},state:'running',title:'Fixture job'});document.xrbConsole.jobsChanged()`);
+      await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip === ${JSON.stringify(reason)}`);
+      assert.deepEqual((await evaluate(state))[0], ['restart', 'disabled', reason]);
+    }
+    await evaluate(`document.xrbConsole.jobs.delete(9992);document.xrbConsole.jobsChanged();document.xrbStatusBar.syncBlocked();document.body.click()`);
+    // A failed Update does not add another chip or hide the available retry.
     await evaluate(`document.xrbConsole.jobs.set(9998,{id:9998,kind:'update',state:'failed',title:'Update'});document.xrbConsole.jobsChanged()`);
-    assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'a failed Update leaves Restart first');
+    assert.deepEqual(await shown(), ['enabled', 'enabled'], 'a failed Update still leaves Update inline');
     await evaluate(`document.xrbStatusBar.set('restart',{needed:false})`);
-    assert.deepEqual(await shown(), ['hidden', 'enabled', 'hidden'], 'with Restart satisfied, Update can be retried');
+    assert.deepEqual(await shown(), ['disabled', 'enabled'], 'with Restart satisfied, Update can still be retried');
     // A new Restart need is visible but disabled while a retry is active.
     await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'queued',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Update in progress'`);
     await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
-    assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Update in progress'], ['update', 'hidden', 'New commits on core'], ['build-failed', 'hidden', null]]);
+    assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Update in progress'], ['update', 'hidden', 'New commits on core']]);
     await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     assert.deepEqual(await evaluate('ran'), [], 'a running Update cannot be interrupted by Restart');
     await evaluate(`document.xrbConsole.jobs.delete(9998);document.xrbConsole.jobs.delete(9999);document.xrbConsole.jobsChanged()`);
@@ -88,7 +193,8 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     // Work that blocks an action disables it with the short reason, and it comes back when the work ends.
     await evaluate(`document.xrbStatusBar.set('update',{needed:false});document.xrbConsole.jobs.set(9997,{id:9997,kind:'desktop-setup',state:'running',title:'Desktop setup'});document.xrbConsole.jobsChanged()`);
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Desktop setup in progress'`);
-    await evaluate(`document.xrbStatusBar.set('update',{needed:false})`);
+    await evaluate(`document.xrbStatusBar.set('update',{needed:true})`);
+    assert.deepEqual(await evaluate(`(()=>{const l=document.querySelector('[data-status-working]');return [l.textContent.trim(), l.tagName, !!l.querySelector('.ds-status-reloading-spinner'), document.querySelector('[data-status-item="update"]').hidden]})()`), ['Setting up', 'SPAN', true, true]);
     assert.deepEqual((await evaluate(state))[0], ['restart', 'disabled', 'Desktop setup in progress'], 'blocking work shows the needed Restart disabled with why');
     assert.deepEqual(await evaluate(`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click();return ran.length})()`), 0, 'a blocked item does nothing');
     await evaluate(`document.xrbConsole.jobs.delete(9997);document.xrbConsole.jobsChanged()`);
@@ -120,6 +226,38 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
   });
 });
 
+test('More uses all the opening-side space and only scrolls in a low window', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+  const root = await temporaryDirectory(t,{prefix:'status-more-fit'}), workspace = path.join(root,'workspace');
+  const repo = path.resolve(import.meta.dirname,'../../..'), port = await freePort(), panel = createServer({ repo, workspace, port });
+  await new Promise<void>(r=>panel.server.listen(port,'127.0.0.1',r));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    const states = [];
+    for (const zoom of [1,1.5]) for (const low of [false,true]) {
+      await send('Emulation.setDeviceMetricsOverride',{width:Math.floor(1280/zoom),height:low?170:720,deviceScaleFactor:zoom,mobile:false});
+      await navigate(panel.url,`!!document.xrbConsole && !!document.querySelector('[data-status-menu=more]')`);
+      await evaluate(`document.xrbStatusBar.set('restart',{needed:true});document.querySelector('[data-status-menu=more]').click()`);
+      const shape = await evaluate(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const m=document.querySelector('.ds-status-more-menu');
+        const box=m.getBoundingClientRect(), button=document.querySelector('[data-status-menu=more]').getBoundingClientRect();
+        const labels=[...m.querySelectorAll('[data-status-show],[data-status-more],[data-status-item]')].map(e=>e.textContent.trim());
+        return {labels,scroll:m.scrollHeight>m.clientHeight,gutter:m.hasAttribute('data-ds-menu-scroll'),top:box.top,bottom:box.bottom,anchor:button.top};})()`);
+      const last = await evaluate(`(()=>{const m=document.querySelector('.ds-status-more-menu');m.scrollTop=m.scrollHeight;const end=m.lastElementChild.getBoundingClientRect(),r=m.getBoundingClientRect();return end.top>=r.top && end.bottom<=r.bottom;})()`);
+      if (process.env.XRB_MENU_FIT_PROOF && process.env.XRB_TEST_ROOT) {
+        const image=await send('Page.captureScreenshot',{format:'png'});
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_MENU_FIT_PROOF}-${low?'low':'normal'}-${zoom*100}.png`),Buffer.from(image.data,'base64'));
+      }
+      states.push({zoom,low,shape,last});
+    }
+    for (const {low,shape,last} of states) {
+      t.diagnostic(JSON.stringify({low,shape,last}));
+      assert.deepEqual(shape.labels.slice(-2),['Rebuild','Restart']);
+      assert.ok(shape.labels.length>=6);
+      assert.deepEqual([shape.scroll,shape.gutter,last],[low,low,true]);
+      assert.ok(shape.top>=8 && shape.bottom<=shape.anchor-5);
+    }
+  });
+});
+
 // XR2-693 part 2 (the captain's "not bothered with labels and modals"): a background rebuild shows no label and blocks nothing.
 test('a background rebuild shows no Rebuilding label and blocks no action, while a person\'s rebuild still does', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-bar-background'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
@@ -130,9 +268,10 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
   onTeardown(t,()=>panel.close());
   await withBrowser(async({navigate,evaluate})=>{
     const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
-    await navigate(new URL('/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===3`,{loading:true});
+    await navigate(new URL('/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===2 && !!document.xrbConsole`,{loading:true});
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.xrbConsole.jobs.set(9996,{id:9996,kind:'host-rebuild',state:'running',title:'Background: native',background:true});document.xrbConsole.jobsChanged()`);
     await sleep(300);
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.xrbStatusBar.syncBlocked()`);
     const shown=`[...document.xrbStatusBar.bar.querySelectorAll('*')].some(el=>el.children.length===0&&el.textContent.includes('Rebuilding')&&!el.closest('[hidden]')&&el.getClientRects().length>0)`;
     assert.equal(await evaluate(shown),false,'no Rebuilding label for a background job');
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')`),'false','a background job blocks no action');
@@ -177,9 +316,8 @@ test('the fade above the status bar reaches over its top line and draws that lin
   });
 });
 
-// Asked for: while the panel reloads, Reloading takes the Update label's place. With the maintenance items at the bar's right
-// end (asked for later), the swap keeps that end: Reloading ends where Update did, its spinner on the dot's line.
-test('the Reloading label takes the Update item\'s place at the right end: spinner on the dot\'s line, text ending where the label ends', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+// Restarting ends where Update did, with the spinner on the dot's line.
+test('the Restarting label takes the Update item\'s place at the right end: spinner on the dot\'s line, text ending where the label ends', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-reloading'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
   await fs.mkdir(repo);await fs.mkdir(path.join(workspace,'projects'),{recursive:true});
   const port=await freePort(),panel=createServer({repo,workspace,port});
@@ -198,10 +336,10 @@ test('the Reloading label takes the Update item\'s place at the right end: spinn
       return {markY:(m.top+m.bottom)/2,textRight:l.right,inset:document.documentElement.clientWidth-l.right};})()`);
     const update=await place('[data-status-item="update"] .ds-status-item-dot','[data-status-item="update"] .ds-status-item-dot + span');
     await evaluate(`import('/features/shell/panel-away.js').then(m=>m.beginAway(document))`);
-    await until(`(()=>{const r=document.querySelector('[data-status-reloading]');return !r.hidden&&r.textContent==='Reloading'&&document.querySelector('[data-status-item="update"]').hidden;})()`);
+    await until(`(()=>{const r=document.querySelector('[data-status-reloading]');return !r.hidden&&r.textContent==='Restarting'&&document.querySelector('[data-status-item="update"]').hidden;})()`);
     const reloading=await place('[data-status-reloading] .ds-status-reloading-spinner','[data-status-reloading] .ds-status-reloading-spinner + span');
     // Within a quarter pixel: layout rounds to its own sub-pixel units.
-    for(const key of ['markY','textRight'] as const)assert.ok(Math.abs(reloading[key]-update[key])<=.25,`${key}: the spinner is on the dot's line and Reloading ends where Update did ${JSON.stringify({update,reloading})}`);
-    assert.ok(update.inset<60,`Update and Reloading sit at the bar's right end ${JSON.stringify(update)}`);
+    for(const key of ['markY','textRight'] as const)assert.ok(Math.abs(reloading[key]-update[key])<=.25,`${key}: the spinner is on the dot's line and Restarting ends where Update did ${JSON.stringify({update,reloading})}`);
+    assert.ok(update.inset<60,`Update and Restarting sit at the bar's right end ${JSON.stringify(update)}`);
   });
 });

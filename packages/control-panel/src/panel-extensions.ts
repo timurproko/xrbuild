@@ -13,9 +13,9 @@ import type { RawHandPublicationsV1 } from './raw-hand-publications.ts';
 import type { DeliveredAppInputV1 } from './delivered-app-input.ts';
 import type { RecordedInputV1 } from '@app/runtime/recorded-input';
 import type { InputActivityV1 } from './recorded-input.ts';
-import { AGENTS_PLUGIN_ID, type AgentsServiceV1 } from './agents-contract.ts';
+import { AGENTS_PLUGIN_ID, type AgentsServiceV1, type AppAiStorage } from './agents-contract.ts';
 export interface PanelExtensionCapabilityScope { readonly owner: string; readonly workspace: string; readonly signal: AbortSignal }
-export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { deliveredAppInputV1?: DeliveredAppInputV1; inputCaptureTargetsV1?: InputCaptureTargetsV1; rawHandPublicationsV1?: RawHandPublicationsV1; recordedInputV1?: RecordedInputV1; inputActivityV1?: InputActivityV1 }>;
+export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { deliveredAppInputV1?: DeliveredAppInputV1; inputCaptureTargetsV1?: InputCaptureTargetsV1; rawHandPublicationsV1?: RawHandPublicationsV1; recordedInputV1?: RecordedInputV1; inputActivityV1?: InputActivityV1; appAiStorageV1?(appId: string): Promise<AppAiStorage | undefined> }>;
 
 export const PANEL_EXTENSION_VERSION = 1;
 export class PanelExtensionError extends Error {
@@ -71,6 +71,8 @@ export class PanelExtensions {
   private executed = new Map<string, string>();
   private failed = new Map<string, string>();
   private blocked = false;
+  private restartOwners = new Set<string>();
+  private wanted = new Set<string>();
   private core: string;
   private workspace: string;
   private capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities;
@@ -81,6 +83,14 @@ export class PanelExtensions {
   agents(): AgentsServiceV1 | null {
     for (const entry of this.loaded.values()) if (entry.key.slice(entry.key.indexOf(':') + 1) === AGENTS_PLUGIN_ID && validAgents(entry.instance.agents)) return entry.instance.agents;
     return null;
+  }
+  has(key: string) { return this.loaded.has(key); }
+  needsRestart(key?: string): boolean {
+    return key ? this.failed.has(key) || this.restartOwners.has(key) || this.blocked && this.executed.has(key)
+      : [...this.wanted].some(owner => this.needsRestart(owner));
+  }
+  private unavailable(key: string, status = 404) {
+    return new HttpError(status, 'Plugin panel extension is unavailable', { code: 'panel-extension-unavailable', recovery: this.needsRestart(key) ? 'restart' : null });
   }
   get busy() { return this.pending.size > 0 || [...this.loaded.values()].some(e => e.instance.busy?.()); }
   activities(): object[] { return [...this.pending, ...[...this.loaded.values()].filter(e => e.instance.busy?.()).map(e => e.activity)]; }
@@ -104,7 +114,8 @@ export class PanelExtensions {
     const catalog = prepared ?? await resolvePluginCatalog(this.workspace, this.core);
     const owners = catalog.selected.filter(p => p.meta.exports?.[EXPORT]);
     this.problems = [...catalog.problems];
-    const wanted = new Set(owners.map(p => p.key));
+    const wanted = this.wanted = new Set(owners.map(p => p.key));
+    for (const key of this.restartOwners) if (!wanted.has(key)) this.restartOwners.delete(key);
     for (const entry of [...this.loaded.values()]) if (!wanted.has(entry.key)) await this.retire(entry);
     for (const owner of owners) {
       if (this.closed || this.blocked) break;
@@ -117,7 +128,11 @@ export class PanelExtensions {
         if (current?.identity === identity) continue;
         if (current) await this.retire(current);
         // Never re-evaluate changed executed modules as if their dependency graph could be unloaded.
-        if (this.executed.has(owner.key) && this.executed.get(owner.key) !== identity) throw new PanelExtensionError('Panel extension code changed; restart the panel', 409);
+        if (this.executed.has(owner.key) && this.executed.get(owner.key) !== identity) {
+          this.restartOwners.add(owner.key);
+          throw new PanelExtensionError('Panel extension code changed; restart the panel', 409);
+        }
+        this.restartOwners.delete(owner.key);
         if (this.failed.has(owner.key)) throw new Error(this.failed.get(owner.key));
         if (this.closed || this.blocked) break;
         const abort = new AbortController(); this.pending.add(abort);
@@ -171,7 +186,8 @@ export class PanelExtensions {
     let key: string;
     try { key = decodeURIComponent(pathname.slice(prefix.length, at)); } catch { throw new HttpError(400, 'Invalid extension owner'); }
     const entry = this.loaded.get(key), relative = pathname.slice(at + 1);
-    if (!entry || !relative || relative.includes('%')) throw new HttpError(404, 'Extension unavailable');
+    if (!relative || relative.includes('%')) throw new HttpError(404, 'Extension route not found');
+    if (!entry) throw this.unavailable(key);
     if (asset) {
       if (!['GET', 'HEAD'].includes(req.method ?? '')) throw new HttpError(405, 'Method not allowed');
       if (!entry.instance.browser.files.includes(relative)) throw new HttpError(404, 'Undeclared extension asset');
@@ -183,13 +199,13 @@ export class PanelExtensions {
     if (!/^[a-z][a-z0-9/-]{0,80}$/.test(relative) || !['GET', 'POST', 'PUT', 'DELETE'].includes(req.method ?? '')) throw new HttpError(400, 'Invalid extension operation');
     try {
       const body = req.method === 'GET' ? null : await readJson(req);
-      if (entry.abort.signal.aborted) throw new PanelExtensionError('Extension retired', 409);
+      if (entry.abort.signal.aborted) throw this.unavailable(key, 409);
       const wasBusy = entry.instance.busy?.() ?? false;
       const value = await entry.instance.request(relative, req.method!, body);
       if (req.method !== 'GET' || !wasBusy && entry.instance.busy?.()) entry.activity = {};
-      if (entry.abort.signal.aborted) throw new PanelExtensionError('Extension retired', 409);
+      if (entry.abort.signal.aborted) throw this.unavailable(key, 409);
       sendJson(res, 200, value); return true;
-    } catch (error) { if (error instanceof PanelExtensionError) throw new HttpError(error.status, error.message); throw error; }
+    } catch (error) { if (error instanceof PanelExtensionError) throw new HttpError(error.status, error.message, { code: 'panel-extension-operation' }); throw error; }
   }
   async invalidate() {
     this.blocked = true;

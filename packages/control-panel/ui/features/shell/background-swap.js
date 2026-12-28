@@ -45,7 +45,7 @@ const swaps = new WeakMap();
  * behind, when the browser did not load the page. `refresh()` loads it again, for files or data that changed since.
  * A newer swap on the same document replaces an earlier one, whose `done` resolves false.
  */
-export function swapInBackground(doc = document, { busy = () => pressing(doc) } = {}) {
+export function swapInBackground(doc = document, { busy = () => pressing(doc), kind = 'reload' } = {}) {
   swaps.get(doc)?.cancel();
   const view = doc.defaultView;
   let finish, settled = false, rules = null, nonce = '', href = '', stage = 'loading', timer = 0, poll = 0, reloads = 0, writes = 0;
@@ -102,7 +102,7 @@ export function swapInBackground(doc = document, { busy = () => pressing(doc) } 
     // Only a navigation to the address it loaded shows the hidden page; the person may have changed the address since.
     if (view.location.href !== href) { load(); return; }
     end(true);
-    replacePanelDocument(doc, { held: false });
+    replacePanelDocument(doc, { held: false, kind });
   };
   function onMessage(event) {
     if (event.key !== BACKGROUND_SWAP_KEY || !event.newValue || settled) return;

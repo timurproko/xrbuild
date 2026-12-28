@@ -71,8 +71,12 @@ test('generated App controls save idle values and overlay only the active run', 
     // App remains visible even without a declaration or exposed component settings: every app has its AI tab there.
     await until(`!!${card} && JSON.stringify([...document.querySelectorAll('#app-sections > section')].map(s => s.dataset.appSection)) === '["ai"]' && !document.querySelector('[data-settings-key="app"] .settings-empty, [data-settings-key="app"] [name^="appSettings."]')`, 'an App with no settings of its own shows only its AI section');
     await open('bundled:launcher');
-    await until(`!!${card} && ${field('volume')}?.disabled`, 'read-only App controls are locked');
-    assert.equal(await evaluate(`${field('palette')}.parentElement.querySelector('button').disabled && ${field('music')}.disabled`), true);
+    await until(`!!${card} && ${field('volume')}?.disabled === false`, 'embedded App controls are editable');
+    assert.equal(await evaluate(`${field('palette')}.parentElement.querySelector('button').disabled || ${field('music')}.disabled`), false);
+    assert.equal((await f.get('bundled:launcher')).readOnly, true);
+    await change('volume', '0.8');
+    await until(`fetch('/api/projects/bundled%3Alauncher').then(r=>r.json()).then(p=>!p.readOnly && p.manifest.appSettingValues?.volume===0.8)`, 'idle save creates an editable working copy');
+    assert.equal(JSON.parse(await fs.readFile(path.join(f.source, 'xrb-project.json'), 'utf8')).appSettingValues, undefined);
     const p = await f.get();
     const headset = await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset' }, mtimeMs: p.manifestMtimeMs });
     assert.equal(headset.status, 200);
@@ -217,8 +221,19 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     await until(() => see(62), 'Stop restores the saved slider and stepper');
     assert.deepEqual((await f.get()).manifest.appSettingValues, { masterVolume: 62 });
     await open('bundled:launcher');
-    assert.equal(await evaluate(`${slider}.disabled && ${number}.disabled`), true);
+    assert.equal(await evaluate(`${slider}.disabled || ${number}.disabled`), false);
     assert.equal(await see(60), true);
+    const bundledId = 'bundled:launcher';
+    setRun({ ...idle, projectId: bundledId, phase: 'running', startedMs: Date.now() });
+    try {
+      await until(() => evaluate(`!!document.querySelector('[data-run-locked]')`), 'the embedded app is running');
+      await evaluate(`(() => { const range = ${slider}; range.value = '75'; range.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await until(async () => panel.runtimeSettings(bundledId)?.appSettings?.masterVolume === 75, 'slider input reaches the embedded run before change');
+      const bundled = await f.get(bundledId);
+      assert.equal(bundled.readOnly, true);
+      assert.equal(bundled.manifest.appSettingValues, undefined);
+    } finally { setRun(idle); }
+    await until(() => see(60), 'Stop restores the embedded app default');
   });
 });
 
@@ -568,6 +583,6 @@ test('text App inputs commit once on blur or Enter, preserve spaces and reject a
     assert.deepEqual(await evaluate(`[${url}.value, ${caption}.value, document.activeElement === ${caption}]`), [link, 'unfinished caption', true]);
     assert.deepEqual((await f.get()).manifest.appSettingValues, { caption: text, learnMore: link });
     await open('bundled:launcher');
-    assert.equal(await evaluate(`${caption}.disabled && ${url}.disabled`), true);
+    assert.equal(await evaluate(`${caption}.disabled || ${url}.disabled`), false);
   });
 });

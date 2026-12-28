@@ -10,14 +10,14 @@ let disposed = false;
 /** Why calibration cannot run, as a toast that stays until it is resolved or dismissed, with its recovery action. */
 function notice(value) {
   if (value?.available !== false) { closeToast('calibration-availability'); return; }
-  const actions = ['rebuild', 'plugins'].includes(value.recovery) ? [{
+  const action = ['rebuild', 'plugins'].includes(value.recovery) ? {
     label: value.recovery === 'rebuild' ? 'Rebuild' : 'Plugins',
     onClick: () => {
       if (value.recovery === 'plugins') { location.assign('/plugins/'); return; }
       void rebuildHostInPlace(location.origin, { onComplete(job) { if (job?.state === 'done' && !disposed) location.reload(); } });
     },
-  }] : [];
-  toast({ id: 'calibration-availability', title: 'Cameras unavailable', message: value.reason, tone: 'warn', actions, timeoutMs: 0 });
+  } : undefined;
+  toast({ id: 'calibration-availability', title: 'Cameras unavailable', message: value.reason, tone: 'warn', action, timeoutMs: 0 });
 }
 addEventListener('pagehide', () => { disposed = true; disposers.reverse().forEach(dispose => dispose?.()); }, { once: true });
 try {

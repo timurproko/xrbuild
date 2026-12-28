@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { drawDropdown } from '../design-system.js';
+import { drawInto } from './draw.tsx';
+import { SearchField } from './search-field.tsx';
 import { Field } from './field.tsx';
 import { tip } from './tooltip.tsx';
 import { join, type Attrs } from './types.ts';
@@ -16,6 +18,8 @@ export interface SelectModel {
   placeholder?: string;
   disabledOptions?: string[];
   marks?: Record<string, string>;
+  /** Optional spoken names for the status marks, keyed by option value. */
+  markLabels?: Record<string, string>;
   details?: Record<string, string>;
   disabled?: boolean;
   title?: string;
@@ -30,18 +34,26 @@ export interface SelectModel {
   labelledBy?: string;
   /** The design system's select variants: 28px control, stable width for the longest option, popup aligned to the right edge. */
   compact?: boolean;
+  /** Pill matching the compact Toggle, accented while a valid choice is active. */
+  pill?: boolean;
   fitOptions?: boolean;
   alignEnd?: boolean;
   /** A multiple choice shows this word whatever is chosen (the View menu); without it the button names the choice. */
   summary?: string;
   /** Group titles by option value: the list shows a heading where the group changes. */
   groups?: Record<string, string>;
+  /** A search field above long lists (more than seven choices); short lists are unchanged. */
+  searchable?: boolean | { label?: string; empty?: string };
   /** Option values drawn as already chosen (a layer added elsewhere) without being the field's value. */
   checked?: string[];
+  /** Keep standard disabled styling on already chosen options without dropping their check. */
+  disabledCheckTone?: 'muted';
   /** The dropdown's own element: its id, `hidden`, and the handlers that run before it opens. */
   owner?: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'> & Record<`data-${string}`, string | undefined>;
   /** Hears the value (a JSON list for a multiple choice) each time the person picks; a value a script sets is not reported. */
   onChange?(value: string): void;
+  /** Report a deliberate pick even when it matches the current value. */
+  reselect?: boolean;
   /** A list of commands (Add layer): a pick is reported, then the field goes back to its own value and the button to its own label. */
   momentary?: boolean;
 }
@@ -55,8 +67,15 @@ export function Select(model: SelectModel) {
   const owner = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), heard = useRef(model.onChange), momentary = useRef(model.momentary);
   heard.current = model.onChange; momentary.current = model.momentary;
   const { name, options, labels = {}, multiple, busyLabel } = model;
-  const invalid = model.error ? true : undefined, variant = model.compact || model.fitOptions || model.alignEnd;
-  useLayoutEffect(() => { if (owner.current && !busyLabel) drawDropdown(owner.current); });
+  const invalid = model.error ? true : undefined, variant = model.compact || model.pill || model.fitOptions || model.alignEnd;
+  useLayoutEffect(() => {
+    if (!owner.current || busyLabel) return;
+    const search = typeof model.searchable === 'object' ? model.searchable : {};
+    drawDropdown(owner.current, model.searchable ? { empty: search.empty ?? 'No options found',
+      mount(row: HTMLElement, listId: string, filter: (query: string) => void, clear: () => void) {
+        return drawInto(row, <SearchField label={search.label ?? 'Search options'} value="" listId={listId} onSearch={filter} onClose={clear} />);
+      } } : null);
+  });
   // The dropdown script writes the hidden input and fires a native change; React's onChange does not hear a hidden input.
   useEffect(() => {
     const field = input.current;
@@ -71,21 +90,32 @@ export function Select(model: SelectModel) {
   }, []);
   const value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
   return (
-    <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.compact && 'ds-select-compact', model.alignEnd && 'ds-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
+    <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.pill ? 'ds-select-pill' : model.compact && 'ds-select-compact', model.alignEnd && 'ds-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
-      data-default={model.defaultLabel ?? ''} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
-      data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
-      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
+      data-default={model.defaultLabel ?? ''} data-reselect={model.reselect || undefined} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
+      data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-mark-labels={model.markLabels ? JSON.stringify(model.markLabels) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
+      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-disabled-check-tone={model.disabledCheckTone} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
       <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel
-        ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} disabled><span className="ds-option-label">{busyLabel}</span></button>
+        ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} {...model.buttonAttributes} disabled><span className="ds-option-label">{busyLabel}</span></button>
         : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-labelledby={model.labelledBy} disabled={model.disabled} {...model.buttonAttributes} />}
     </div>
   );
 }
 
-/** A dropdown with its label; `after` places a status beside it. */
-export function SelectField({ label, hint, labelId, after, ...select }: { label: ReactNode; hint?: string; labelId?: string; after?: ReactNode } & SelectModel) {
+/** A select and its sibling actions on one line until the available width requires a wrap. */
+export function SelectActionRow({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...props} className={join('ds-button-row ds-select-action-row', className)} />;
+}
+
+/** A dropdown with its label; `after` places a status beside it and `actions` uses the wrapping button row. */
+export function SelectField({ label, hint, labelId, after, actions, ...select }: { label: ReactNode; hint?: string; labelId?: string; after?: ReactNode; actions?: ReactNode } & SelectModel) {
+  if (actions) {
+    const id = labelId ?? `field-label-${select.name.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    return <Field as="div" label={<span id={id}>{label}</span>} hint={hint} error={select.error}>
+      <SelectActionRow><Select {...select} labelledBy={id} />{actions}</SelectActionRow>
+    </Field>;
+  }
   if (after) {
     // A status beside the control makes the field a group: a <label> would pass hover and clicks on a chip to the dropdown.
     const id = labelId ?? `field-label-${select.name.replace(/[^a-zA-Z0-9_-]/g, '-')}`;

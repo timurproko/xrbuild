@@ -39,7 +39,7 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
         window.fetch = async (...args) => String(args[0]).endsWith('/package') && args[1]?.method === 'POST'
-          ? new Response(JSON.stringify(${JSON.stringify({ id: job.id, kind: 'package', state: 'running', title: job.title })}), { status: 202, headers: { 'content-type': 'application/json' } })
+          ? new Response(JSON.stringify(${JSON.stringify({ id: job.id, instance: job.instance, kind: 'package', state: 'running', title: job.title })}), { status: 202, headers: { 'content-type': 'application/json' } })
           : originalFetch(...args);
       ` });
       const until = async (expression: string, message: string) => {

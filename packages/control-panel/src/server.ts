@@ -45,14 +45,15 @@ import {
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
 import { prependDocumentHead } from '@app/runtime/core';
-import { headsetPreviewHead } from './headset-startup.ts';
+import { headsetEndedDocument } from '@app/runtime/headset-ended';
+import { headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { Panel, packageIdentityOf } from './panel.ts';
 import { adoptCorePublications } from './core-publication-adoption.ts';
 import { publisherUnconfigured } from './publishers.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
-import { discoverProjectCatalog, resolvePluginCatalog } from './extension-catalog.ts';
+import { discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder } from './extension-catalog.ts';
 import { readAppAiBody } from './app-ai.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
@@ -82,7 +83,7 @@ import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, Pr
 export const APP_NAME = 'ds-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 /** Writes that are page or app reports, not a person's action: they do not stop background rebuilds. */
-const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame']);
+const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame', '/api/headset/prepare']);
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
  * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
@@ -241,8 +242,8 @@ function sendAutoRouteError(res: ServerResponse, message: string): void {
 }
 
 /** Project for an id ("x", or "archive/x" when archived), or a 404. */
-async function resolveProject(core: string, workspace: string, projects: string, id: string): Promise<Project> {
-  const catalog = await discoverProjectCatalog(core, workspace, projects);
+async function resolveProject(core: string, workspace: string, projects: string, id: string, scoped = false): Promise<Project> {
+  const catalog = await discoverProjectCatalog(core, workspace, projects, scoped ? scopedProjectFolder(id) : undefined);
   const p = catalog.projects.find(record => record.key === id || record.project.id === id)?.project;
   if (!p) throw new HttpError(404, `no project ${id}`);
   return p;
@@ -393,7 +394,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const projects = opts.projects ?? opts.panel?.projects ?? workspace;
   assertUserRoot(core, workspace);
   assertUserRoot(core, projects);
-  const findProject = (id: string) => resolveProject(core, workspace, projects, id);
+  const findProject = (id: string, scoped = false) => resolveProject(core, workspace, projects, id, scoped);
   const port = opts.port ?? DEFAULT_PORT;
   const url = `http://127.0.0.1:${port}/`;
   const workspaceKind = opts.workspaceKind ?? 'explicit';
@@ -539,6 +540,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const received = performance.now(), receivedWall = Date.now();
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
     // Files under /rev/<revision>/ are the ordinary routes below with immutable caching. A path of another revision is gone:
@@ -576,14 +578,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!/^\/api\/jobs\/[1-9]\d*\/cancel$/.test(url.pathname)) await panel.yieldBackground();
     }
 
+    const backgroundThrough = performance.now();
     if (headsetReport) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
       const raw = await readBody(req, 256);
-      let body: { token?: unknown; stage?: unknown };
+      let body: HeadsetReport | null;
       try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid headset startup report'); }
-      if (!panel.headsetFrame(origin, body)) throw new HttpError(404, 'Headset startup report is not current');
-      res.writeHead(204, { 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' }).end();
+      res.writeHead(panel.headsetFrame(origin, body), { 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' }).end();
       return;
     }
 
@@ -682,10 +684,20 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
       return sendJson(res, 200, await panel.headsetStatus(connection));
     }
+    if (url.pathname === '/api/headset/prepare' && method === 'POST') {
+      const body = await readJson<{ projectId?: unknown; connection?: unknown; mode?: unknown }>(req);
+      if (body?.projectId === null) panel.clearHeadsetWarm();
+      else {
+        if (typeof body?.projectId !== 'string' || body.projectId.length > 256 || !isHeadsetConnection(body.connection) || (body.mode !== 'dev' && body.mode !== 'built'))
+          throw new HttpError(400, 'Choose an app, mode and Headset connection');
+        panel.prepareHeadsetWarm(body.projectId, body.mode, body.connection);
+      }
+      return sendJson(res, 202, { accepted: true });
+    }
     if (url.pathname === '/api/headset/runtime' && method === 'POST') {
-      const body = await readJson<{ connection?: unknown; receipt?: unknown; confirmed?: unknown }>(req);
-      if (!isHeadsetConnection(body?.connection) || typeof body.receipt !== 'string' || !/^[a-f0-9]{64}$/.test(body.receipt)) throw new HttpError(400, 'A connected headset setup receipt is required');
-      return sendJson(res, 202, await panel.headsetRuntimeSetup(body.connection, body.receipt, body.confirmed === true));
+      const body = await readJson<{ connection?: unknown; acceptTerms?: unknown }>(req);
+      if (!isHeadsetConnection(body?.connection)) throw new HttpError(400, 'Choose cable or Wi-Fi');
+      return sendJson(res, 202, await panel.headsetRuntimeSetup(body.connection, body.acceptTerms === true));
     }
     if (url.pathname === '/api/headset/tools' && method === 'POST') {
       const body = await readJson<{ acceptTerms?: unknown }>(req);
@@ -722,6 +734,36 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (parts[0] === 'preview') {
       // /preview/[archive/]<project>/<file...>: a project's entry folder, for browser Run and the icon studio.
       if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
+      const managedHeadset = url.searchParams.has('app-immersive-run');
+      const ended = () => {
+        res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(headsetEndedDocument());
+      };
+      if (managedHeadset && !panel.headsetPageCurrent(url)) return ended();
+      const document = async (p: Project, entry: string) => {
+        const timing = panel.headsetBuiltPreview(url)?.timing, started = performance.now();
+        const file = await projectFile({ ...p, dir: entry }, 'index.html');
+        const source = await fs.readFile(file, 'utf8');
+        timing?.mark('read Built HTML', started);
+        const stamp = performance.now(), policy = await panel.previewHandPolicy(p, url);
+        const headset = panel.previewHeadset(p, url);
+        let html = handPolicyDocument(source, policy, await panel.previewHandProfile(url, p), false, true, headset?.inputs);
+        const controllers = headset ? headset.controllers : await panel.previewControllerMapping(p);
+        if (controllers) html = controllerMappingDocument(html, controllers);
+        html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
+        const { appSettings, appSettingValues } = usable(p);
+        html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
+        if (managedHeadset && (!headset || !panel.headsetPageCurrent(url))) return ended();
+        if (headset) html = prependDocumentHead(html, headsetPreviewHead());
+        const body = previewNoticesDocument(html);
+        timing?.mark('stamp Built HTML', stamp);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(body);
+      };
+      // Built Play already checked the output and pinned its exact generation under the project run lock.
+      // The exact current launch binding is required; Browser preview and icon routes keep normal discovery/build checks.
+      const admitted = managedHeadset && panel.headsetBuiltPreview(url);
+      if (admitted) return document(admitted.project, admitted.entry);
       const decoded = parts.slice(1).map(decodeURIComponent);
       const n = /^(?:(?:bundled|workspace):)?archive$/.test(decoded[0]) ? 2 : 1;
       let p = await findProject(decoded.slice(0, n).join('/'));
@@ -764,20 +806,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const asset = await projectPath(owner, relative);
         if ((await fs.stat(asset)).isDirectory()) await projectFile(owner, `${relative}/index.html`);
       }
-      if ((!file || file === 'index.html') && !url.searchParams.has('app-icon')) {
-        const document = await projectFile({ ...p, dir: entry }, 'index.html');
-        const policy = await panel.previewHandPolicy(p, url);
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        const headset = panel.previewHeadset(p, url);
-        let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false, true, headset?.inputs);
-        const controllers = headset ? headset.controllers : await panel.previewControllerMapping(p);
-        if (controllers) html = controllerMappingDocument(html, controllers);
-        html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
-        const { appSettings, appSettingValues } = usable(p);
-        html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
-        if (headset) html = prependDocumentHead(html, headsetPreviewHead(false));
-        res.end(previewNoticesDocument(html)); return;
-      }
+      if ((!file || file === 'index.html') && !url.searchParams.has('app-icon')) return document(p, entry);
       return serveStatic(res, entry, file);
     }
     if (method === 'GET' && ['/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
@@ -855,7 +884,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (devSnapshot && is('GET', 'update', 'available')) return sendJson(res, 200, { available: false, devSnapshot: true });
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
-    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartPreparing: panel.restartPreparing, restarting: panel.restartPending, restartFailure: panel.warmRestartFailure, updateActivation: panel.updateActivation(),
+    if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartPreparing: panel.restartPreparing, restarting: panel.restartPending, restartFailure: panel.warmRestartFailure, restartFailureCode: panel.warmRestartFailureCode, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
       ready: panel.pluginDiscoveryReady(), uiRevision: currentUiRevision() });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
@@ -875,8 +904,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // must not wait for a scan or be refused by one: the page that pressed it shows Stopping while the others show the run.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
     const stopsRun = is('POST', 'run', 'stop');
+    // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
+    const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
+      (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
     let discoveryPending = false;
-    if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun) {
+    if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun && !headsetPlay) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
@@ -1075,7 +1107,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const n = /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) ? 2 : 1;
       const id = api.slice(1, 1 + n).join('/');
       const rest = api.slice(1 + n);
-      let p = await findProject(id);
+      const projectLookup = performance.now();
+      let p = await findProject(id, headsetPlay);
+      const trace = headsetPlay ? { received, wall: receivedWall, backgroundThrough, projectLookup, projectResolved: performance.now() } : undefined;
       let writeRevision = p.manifestMtimeMs;
       let writeManifestRevision = embeddedManifestRevision(p);
       const runSettings = await panel.runSettings.projectRoute(method, p, rest, () => readJson(req));
@@ -1144,9 +1178,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const saved = await panel.saveAppCursor(p, await readJson<{ cursor?: unknown; cursorScale?: unknown }>(req));
         return sendJson(res, 200, saved);
       }
-      // The app's Render settings: saved when idle; while the app runs, temporary for that run (read live).
+      // A direct manifest edit; ordinary Render UI edits save in Run settings or change only the active run.
       if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-rendering') {
-        if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
         const saved = await panel.saveAppRendering(p, await readJson<unknown>(req));
         return sendJson(res, 200, saved);
       }
@@ -1182,10 +1215,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         body.manifest = panel.withoutObsoleteContentChoices(body.manifest);
         const appSettingsChanged = JSON.stringify(p.manifest?.appSettings) !== JSON.stringify(body.manifest.appSettings)
           || JSON.stringify(p.manifest?.appSettingValues) !== JSON.stringify(body.manifest.appSettingValues);
-        if (appSettingsChanged) {
-          if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
-          panel.assertProjectIdle(p);
-        }
+        if (appSettingsChanged) panel.assertProjectIdle(p);
         const componentErrors = await projectComponentErrors(core, workspace, projects, body.manifest, p.manifest);
         if (componentErrors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: componentErrors });
         const publicationErrors = panel.publicationErrors(body.manifest);
@@ -1277,7 +1307,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           return sendJson(res, 200, d);
         }
       }
-      const handled = await panel.projectRoute(method, p, rest, req, res);
+      const handled = await panel.projectRoute(method, p, rest, req, res, trace);
       if (handled) return;
     }
     if (await panel.route(method, api, req, res)) return;

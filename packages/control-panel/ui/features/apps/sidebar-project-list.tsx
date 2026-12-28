@@ -1,8 +1,8 @@
 import type { DragEvent, MouseEvent } from 'react';
-import { Badge, type Tone } from '../../design-system/components/index.ts';
+import { Badge } from '../../design-system/components/index.ts';
 import { useRowMark, useSectionDropInto } from './drag-marks.ts';
 import { EmptyState, NameEditor } from '../../design-system/composites/index.ts';
-import { SidebarEmpty, SidebarItem } from '../../design-system/composites/sidebar-list.tsx';
+import { SidebarEmpty, SidebarItem, SidebarStatusBadge, SidebarStatusDot } from '../../design-system/composites/sidebar-list.tsx';
 import type { SidebarNameEdit, ProjectRow, Section, Body, ProjectActions } from '../../state/models/sidebar-model.ts';
 
 
@@ -23,8 +23,8 @@ function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions })
     <span className="stripe" />
     <img data-icon-src={row.icon} alt="" draggable={false} />
     <div className="text"><div className="name">{row.nameEdit ? <SidebarNameEditor edit={row.nameEdit} /> : row.name}</div>{row.meta ? <div className="meta">{row.meta}</div> : null}</div>
-    {pill ? <div className="pill">{pill.kind === 'error' ? <Badge tone="err">Error</Badge> : pill.kind === 'archived' ? <Badge tone="warn">Archived</Badge> : <span className={`run-dot ${pill.phase}`} title={pill.phase} aria-label={pill.phase} data-react-island="" />}</div> : null}
-    {publication ? <div className="published"><Badge tone={publication.tone} className="pub-mark" data-activity={publication.activity} data-tooltip={publication.tooltip}>{publication.label}</Badge></div> : null}
+    {pill?.kind === 'running' ? <SidebarStatusDot phase={pill.phase} label={pill.phase} /> : pill ? <div className="pill">{pill.kind === 'error' ? <Badge tone="err">Error</Badge> : <Badge tone="warn">Archived</Badge>}</div> : null}
+    {publication ? <SidebarStatusBadge tone={publication.tone} tooltip={publication.tooltip} activity={publication.activity}>{publication.label}</SidebarStatusBadge> : null}
   </SidebarItem>;
 }
 

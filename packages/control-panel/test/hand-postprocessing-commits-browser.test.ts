@@ -45,13 +45,13 @@ test('writes rebase only intended fields and require explicit review of same-fie
     await evaluate(`snapshot.revision='d'.repeat(64);snapshot.choice.settings['workspace:example/surface'].values.detail=.4`);
     await evaluate(change('detail', '.9')); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 1);
-    assert.match(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), /Changed elsewhere.*0.4/);
+    assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent`), /Changed elsewhere.*0.4/);
     assert.equal(await evaluate(`root.querySelector('[data-mesh-field="detail"]').value`), '.9');
     // A second unseen edit must conflict again, even after reviewing the first.
-    await evaluate(`snapshot.revision='e'.repeat(64);snapshot.choice.settings['workspace:example/surface'].values.detail=.3;root.querySelector('[data-mesh-retry]').click()`); await evaluate(settle);
+    await evaluate(`snapshot.revision='e'.repeat(64);snapshot.choice.settings['workspace:example/surface'].values.detail=.3;document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-action').click()`); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 1);
-    assert.match(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), /0.3/);
-    await evaluate(`root.querySelector('[data-mesh-retry]').click()`); await evaluate(settle);
+    assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent`), /0.3/);
+    await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-action').click()`); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 2);
     assert.equal(await evaluate('requests[1].values.detail'), .9);
     await evaluate(change('detail', '.7', 'input'));
@@ -92,14 +92,14 @@ test('schema/selection conflicts and failed saves preserve intentions, retry is 
     await evaluate(`snapshot.revision='c'.repeat(64);plugin.declaration.settings[0].max=.8;snapshot.plugins=[plugin]`);
     await evaluate(change('detail', '.7')); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 0);
-    assert.match(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), /Changed elsewhere/);
-    await evaluate(`root.querySelector('[data-mesh-retry]').click()`); await evaluate(settle);
+    assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent`), /Changed elsewhere/);
+    await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-action').click()`); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 1);
     await evaluate(`window.saveError=Object.assign(new Error('Wait for Hands preparation before saving'),{status:409})`);
     await evaluate(change('detail', '.75')); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 2, 'busy errors do not loop');
     assert.equal(await evaluate(`root.querySelector('[data-mesh-field="detail"]').value`), '.75');
-    await evaluate(`window.saveError=null;root.querySelector('[data-mesh-retry]').click()`); await evaluate(settle);
+    await evaluate(`window.saveError=null;document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-action').click()`); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 3);
     await evaluate(change('detail', '.6', 'input'));
     await evaluate(`snapshot.revision='d'.repeat(64);snapshot.choice.selected=null`);
@@ -122,7 +122,7 @@ test('continuous number stepper, stale reads, invalid saved state and disposal r
     // A section with a problem takes no layer choice.
     await evaluate(`component.choose('')`); await evaluate(settle);
     assert.equal(await evaluate('component.listing().selected'), 'workspace:example/surface');
-    assert.match(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), /Invalid saved profile/);
+    assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent`), /Invalid saved profile/);
     await evaluate(`component.refresh(snapshot);window.release=null;window.saveGate=()=>new Promise(r=>release=r)`);
     await evaluate(change('detail', '.8')); await evaluate(settle);
     await evaluate(`component.dispose();window.saveGate=null;release()`); await evaluate(settle);
@@ -139,17 +139,17 @@ test('bounded revision races retry, transport failures do not loop, and incomple
     await evaluate(`window.saveError=Object.assign(new Error('Hands profile changed; reload before saving'),{status:409})`);
     await evaluate(change('detail', '.8')); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 4, 'revision retry is bounded to three attempts');
-    await evaluate(`window.saveError=new Error('Network disconnected');root.querySelector('[data-mesh-retry]').click()`); await evaluate(settle);
+    await evaluate(`window.saveError=new Error('Network disconnected');document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-action').click()`); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 5, 'transport failures wait for explicit retry');
     assert.equal(await evaluate(`root.querySelector('[data-mesh-field="detail"]').valueAsNumber`), .8);
-    await evaluate(`window.saveError=null;root.querySelector('[data-mesh-retry]').click()`); await evaluate(settle);
+    await evaluate(`window.saveError=null;document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-action').click()`); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 6);
     assert.equal(await evaluate('root.dataset.dirty'), 'false');
     await evaluate(`snapshot.revision='h'.repeat(64);snapshot.choice.settings['workspace:example/surface'].version=2;component.refresh(snapshot)`);
     await evaluate(change('smooth', false)); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 6, 'a saved schema mismatch cannot be silently migrated by a sibling edit');
-    assert.match(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), /schema changed/);
-    await evaluate(`root.querySelector('[data-mesh-retry]').click()`); await evaluate(settle);
+    assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent`), /schema changed/);
+    await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-action').click()`); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 7, 'explicit review permits the current validated schema');
   });
 });

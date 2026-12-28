@@ -36,7 +36,7 @@ export const runGroupValues = (values, group, patch) => withGroup(values, group,
 /** A view with edits still being saved: the preset its values equal now is found again, as the panel does once they are saved. */
 function matched(view) {
   const layouts = view.values.debug?.layoutIds, known = view.missingLayouts && layouts ? layouts.filter(id => !view.missingLayouts.includes(id)) : null;
-  const preset = matchingPortablePreset(view.presets, view.values, view.previousPresetId, known);
+  const preset = matchingPortablePreset(view.presets, view.values, view.previousPresetId, known, view.presetMatchOrder);
   return { ...view, choice: preset ? { kind: 'preset', id: preset.id, name: preset.name } : { kind: 'custom' } };
 }
 
@@ -44,16 +44,40 @@ function matched(view) {
  * io: request(method, route, body) resolves to the answer or rejects with an error carrying `status`; route(projectId) is the
  * app's API address; changed(projectId) redraws it.
  */
-export function createRunSettings({ request, route, changed, surface = 'run' }) {
+export function createRunSettings({ request, route, changed, surface = 'run', preloadPlatforms = false }) {
   const forBuild = surface === 'build', on = body => forBuild ? { ...body, surface } : body;
   const apps = new Map();
   const of = id => {
     if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, changing: 0, queue: Promise.resolve(), reading: null,
-      recovering: null, reloadVersion: 0, refreshForReceipt: 0, stale: false, problem: null, resetKept: [] });
+      recovering: null, reloadVersion: 0, refreshForReceipt: 0, stale: false, problem: null, resetKept: [],
+      previews: new Map(), previewVersion: 0, warmVersion: -1 });
     return apps.get(id);
   };
+  const adopt = (app, view) => {
+    if (app.view && app.view.platform !== view.platform) {
+      const { receipt: _receipt, ...preview } = app.view;
+      app.previews.set(preview.platform, preview);
+    }
+    app.previews.delete(view.platform);
+    app.view = view;
+  };
+  /** Paint only. A preview never changes the active slot, the active view, or the receipt used by an operation. */
+  function prefetch(id) {
+    if (!preloadPlatforms || forBuild) return;
+    const app = of(id), version = app.previewVersion;
+    if (app.warmVersion === version) return;
+    app.warmVersion = version;
+    for (const platform of ['browser', 'desktop', 'headset']) {
+      if (app.view?.platform === platform) continue;
+      void request('GET', `${route(id)}/portable-run/platform/${platform}`).then(view => {
+        if (app.previewVersion !== version || view?.platform !== platform || app.view?.platform === platform) return;
+        app.previews.set(platform, view);
+        changed(id);
+      }).catch(() => {}); // The active read still reports its own failure. Never borrow another platform's view.
+    }
+  }
   const read = (id, app, current = () => true, keepFailure = current) => request('GET', `${route(id)}/portable-run${forBuild ? '/build' : ''}`).then(view => {
-    if (current()) { app.view = view; app.problem = null; }
+    if (current()) { adopt(app, view); app.problem = null; }
     return view;
   }, error => { if (keepFailure()) app.problem = error; throw error; });
   /** Read again after the writes under way, so an older answer never replaces a newer one. */
@@ -61,6 +85,7 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
     const app = of(id);
     app.stale = true;
     app.reloadVersion++;
+    if (app.view) app.previewVersion++;
     if (forReceipt) app.refreshForReceipt = app.reloadVersion;
     return app.reading ??= (async () => {
       try {
@@ -110,8 +135,9 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
    * One write after those before it. `show` is how the page shows it meanwhile. `values` marks a write that changes which values the
    * app has (an edit, Apply, reset, screen or platform), as opposed to its overlay switch or the preset library.
    */
-  function write(id, perform, show, values = false) {
+  function write(id, perform, show, values = false, slotOnly = false) {
     const app = of(id), edit = show ? { show } : null;
+    if (!slotOnly) app.previewVersion++;
     if (edit) app.edits.push(edit);
     app.writing += 1;
     if (values) app.changing += 1;
@@ -119,7 +145,7 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
       try {
         const view = await perform(app.view ?? await read(id, app));
         // An answer that is not the app's view (the platform slot) is followed by one, before the next edit needs its revision.
-        if (view?.receipt) app.view = view; else await read(id, app);
+        if (view?.receipt) adopt(app, view); else await read(id, app);
         return app.view;
       } catch (error) {
         // Discovery refused this write before touching settings. Restore the last saved view immediately and
@@ -139,9 +165,17 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
     if (edit) changed(id);
     return done;
   }
-  const act = (id, action, body, show, working) => write(id, view => request('PUT', `${route(id)}/portable-run`, on({ action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) })), show, true);
+  const samePlatform = (view, expected) => {
+    if (expected && view.platform !== expected) throw Object.assign(new Error('The Run platform changed; make the change again'), { status: 409 });
+    return view;
+  };
+  const act = (id, action, body, show, working, expected) => write(id, view => {
+    samePlatform(view, expected);
+    return request('PUT', `${route(id)}/portable-run`, on({ action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) }));
+  }, view => !expected || view.platform === expected ? show(view) : view, true);
   return {
-    ensure, reload, settled,
+    ensure, reload, settled, prefetch,
+    previewViews: id => [...(apps.get(id)?.previews.values() ?? [])],
     /** Every app shown or being read is read again (a shared library changed). */
     reloadAll: options => Promise.allSettled([...apps].filter(([, app]) => known(app)).map(([id]) => reload(id, options))),
     /** One app's change notice: it is read again if it was shown or is being read. */
@@ -151,9 +185,10 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
     saving: id => !!apps.get(id)?.writing,
     /** A write of the app's values is queued or under way (not its overlay switch or the preset library). */
     changing: id => !!apps.get(id)?.changing,
-    /** The served view with the edits still being saved; null until the first answer. */
-    view(id) {
+    /** Active unless a platform is asked for explicitly. Pending edits belong to the active view only. */
+    view(id, platform) {
       const app = apps.get(id);
+      if (platform && app?.view?.platform !== platform) return app?.previews.get(platform) ?? null;
       if (!app?.view) return null;
       return app.edits.length ? matched(app.edits.reduce((view, edit) => edit.show(view), app.view)) : app.view;
     },
@@ -162,19 +197,18 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
       const platform = this.view(id)?.platform, apply = view => ({ ...view, values: change(view) });
       return act(id, 'write', view => {
         // The edit was made on another platform's values; they are not this one's.
-        if (platform && view.platform !== platform) throw Object.assign(new Error('The Run platform changed; make the change again'), { status: 409 });
-        return { values: change(view) };
+        return { values: change(samePlatform(view, platform)) };
       }, view => view.platform === platform ? apply(view) : view);
     },
-    clear: id => act(id, 'clear', () => ({}), view => ({ ...view, values: {}, previousPresetId: undefined })),
+    clear: (id, expected) => act(id, 'clear', () => ({}), view => ({ ...view, values: {}, previousPresetId: undefined }), undefined, expected),
     /**
      * `revision` is the library the preset was chosen from; a changed one is refused and shown again. `working`, when given,
      * is the working revision the Apply was decided on: an edit saved after it makes the Apply stale, so it never undoes it.
      */
-    apply: (id, presetId, revision, working) => act(id, 'apply', view => ({ presetId, libraryRevision: revision ?? view.libraryRevision }), view => {
+    apply: (id, presetId, revision, working, expected) => act(id, 'apply', view => ({ presetId, libraryRevision: revision ?? view.libraryRevision }), view => {
       const preset = view.presets?.find(item => item.id === presetId);
       return preset ? { ...view, values: preset.values, previousPresetId: presetId } : view;
-    }, working),
+    }, working, expected),
     /**
      * The app's Run documents were left by a former folder of its name (409 `app-replaced`): removes only those, then reads
      * again. The confirmation is the person's press of Reset Run settings.
@@ -195,12 +229,19 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
     monitor: (id, handle) => act(id, 'monitor', () => ({ handle }), view => ({ ...view, pendingMonitor: handle,
       values: view.platform === 'desktop' ? withGroup(view.values, 'general', { display: 'desktop' }) : view.values })),
     overlay: (id, enabled) => write(id, view => request('PUT', `${route(id)}/portable-run/overlay`, on({ enabled, revision: view.localRevision })), view => ({ ...view, debugOverlayEnabled: enabled })),
-    platform: (id, platform) => write(id, view => request('PUT', `${route(id)}/active-run-slot`, { platform, revision: view.slotRevision }), undefined, true),
+    platform: (id, platform) => write(id, view => request('PUT', `${route(id)}/active-run-slot`, { platform, revision: view.slotRevision }), undefined, true, true),
     /** A change of the presets of the app's platform; `revision` is what the menu showed. Returns the library's answer. */
-    async library(id, edit, revision) {
+    async library(id, edit, revision, expected) {
       let saved;
-      await write(id, async view => { saved = await request('PUT', '/api/portable-presets', { platform: view.platform, revision: revision ?? view.libraryRevision, edit }); return null; });
+      await write(id, async view => {
+        samePlatform(view, expected);
+        saved = await request('PUT', '/api/portable-presets', { platform: view.platform, revision: revision ?? view.libraryRevision, edit }); return null;
+      });
       return saved;
+    },
+    async waitForWrites(id) {
+      const app = apps.get(id);
+      while (app?.writing) await app.queue;
     },
     /** Wait for local saves, not a passive refresh: the server checks the last acknowledged receipt on admission. */
     async receipt(id) {

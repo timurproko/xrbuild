@@ -1,12 +1,16 @@
 // What the Plugins and Settings pages show of a plugin, worked out from its inventory entry. Pure: no DOM and no page
 // state, so the React components and the tests read the same rules.
 import { publisherAccessShown } from './publisher-account.js';
+import { handMeshDisplayName } from '../hand-mesh-name.js';
 
 export const pluginOriginLabels = { bundled: 'embedded', workspace: 'custom' };
 
 const titleCasePluginName = (value) => String(value).replace(/^publisher-/, '').split(/[-_\s]+/).filter(Boolean).map((word) => word.toLowerCase() === 'webxr' ? 'WebXR' : word[0].toUpperCase() + word.slice(1)).join(' ');
 
-export const managerName = (p) => p.title || titleCasePluginName(p.packager && p.name === p.id ? p.id.replace(/^platform-/, '') : p.name);
+export const managerName = p => {
+  const name = p.title || titleCasePluginName(p.packager && p.name === p.id ? p.id.replace(/^platform-/, '') : p.name);
+  return p.type === 'hand mesh' ? handMeshDisplayName(name) : name;
+};
 
 export const managerType = (p) => p.type || [...new Set([...p.providers.map((v) => v.role), ...(p.packager ? ['platform'] : [])])].join(', ') || 'plugin';
 
@@ -41,7 +45,9 @@ export const shownConfigFields = (plugin) => (plugin.config ?? []).filter(settin
 /** The Agents plugin declares no settings of its own: core draws its page from the plugin's state (agents-contract.ts). */
 export const isAgentsPlugin = (plugin) => plugin.key === 'bundled:agents';
 
-export const hasPluginSettings = (plugin) => isAgentsPlugin(plugin) || (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0 || publisherAccessShown(plugin.destinationStatus?.['']);
+export const hasPluginSettings = (plugin) => plugin.availability?.state === 'unavailable'
+  ? plugin.settingsWereShown === true
+  : isAgentsPlugin(plugin) || (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0 || publisherAccessShown(plugin.destinationStatus?.['']);
 
 export const configFormId = (plugin, group) => `plugin-config-${plugin.id}-${group || 'general'}`;
 

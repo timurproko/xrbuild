@@ -1,5 +1,5 @@
-import type { FormHTMLAttributes, ReactNode } from 'react';
-import { Icon, join, type Attrs } from '../components/index.ts';
+import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type FormHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
+import { Icon, join } from '../components/index.ts';
 
 export interface DialogCloseProps {
   /** `button` for a dialog that closes by script; `submit` where a `<form method="dialog">` closes it. */
@@ -9,7 +9,7 @@ export interface DialogCloseProps {
   label?: string;
   /** The corner placement of the stylesheet's close button; off for one that sits in a row of corner actions. */
   corner?: boolean;
-  attributes?: Attrs;
+  attributes?: ButtonHTMLAttributes<HTMLButtonElement> & { [key: `data-${string}`]: string | number | boolean | undefined };
 }
 
 /** The corner close button every dialog repeats. */
@@ -25,18 +25,67 @@ export function DialogHeader({ className, children, close }: { className?: strin
 export interface DialogProps {
   title?: ReactNode;
   titleId?: string;
+  titleAttributes?: HTMLAttributes<HTMLHeadingElement>;
   titleTag?: 'h1' | 'h3';
   headerClassName?: string;
   close?: DialogCloseProps | null;
+  description?: ReactNode;
+  descriptionAttributes?: HTMLAttributes<HTMLParagraphElement>;
+  error?: ReactNode;
+  /** Optional live status while controls are disabled. The action button itself keeps its ordinary disabled face. */
+  busyAnnouncement?: string;
+  actions?: ReactNode;
+  /** Large tools keep their own layout, but use the same header and close control. */
+  customLayout?: boolean;
   /** Wraps the dialog's content in a form (a `method="dialog"` form closes the dialog on submit). */
   form?: FormHTMLAttributes<HTMLFormElement>;
+  /** Turn off first-field focus when the caller sets initial focus itself. */
+  autoFocusField?: boolean;
   children?: ReactNode;
 }
 
-/** A dialog's content: the titled header with its corner close button, then the body. The `<dialog>` element belongs to the page. */
-export function Dialog({ title, titleId, titleTag: Title = 'h3', headerClassName, close, form, children }: DialogProps) {
-  const content = <><DialogHeader className={headerClassName} close={close}><Title id={titleId}>{title}</Title></DialogHeader>{children}</>;
-  return form ? <form {...form}>{content}</form> : content;
+/** The shared small dialog frame. The caller owns the native `<dialog class="ds-dialog ds-dialog-small">`. */
+export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3', headerClassName, close, description, descriptionAttributes, error, busyAnnouncement, actions, customLayout, form, autoFocusField = true, children }: DialogProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const element = formRef.current, dialog = element?.closest('dialog');
+    if (!element || !dialog || customLayout || !autoFocusField) return;
+    const focusField = () => {
+      if (!dialog.open) return;
+      const editable = [...element.querySelectorAll<HTMLElement>('input:not([type=hidden]), select, textarea, [contenteditable=true], .dropdown-btn')]
+        .find(node => !node.matches(':disabled, [readonly], [aria-disabled=true]') && !node.closest('[hidden], [inert]') && node.getClientRects().length > 0);
+      if (editable && dialog.ownerDocument.activeElement !== editable) editable.focus({ preventScroll: true });
+    };
+    // React's autoFocus may run while the native dialog is still closed. Match the first editable field when it opens.
+    const observer = new MutationObserver(focusField);
+    observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+    focusField();
+    return () => observer.disconnect();
+  }, [!!form, customLayout, autoFocusField]);
+  const content = <>
+    <DialogHeader className={headerClassName} close={close}><Title {...titleAttributes} id={titleId ?? titleAttributes?.id}>{title}</Title></DialogHeader>
+    {description == null ? null : <DialogDescription {...descriptionAttributes}>{description}</DialogDescription>}
+    {children}
+    {error ? <DialogError>{error}</DialogError> : null}
+    {actions}
+    {busyAnnouncement === undefined ? null : <span className="ds-visually-hidden" role="status">{busyAnnouncement}</span>}
+  </>;
+  const frame = customLayout ? undefined : 'ds-dialog-frame';
+  return form ? <form {...form} ref={formRef} className={join(frame, form.className)}>{content}</form> : frame ? <div className={frame}>{content}</div> : content;
+}
+
+export function DialogDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
+  return <p {...props} className={join('ds-dialog-description muted', className)} />;
+}
+
+/** The same error text works under a field or as a line in the frame. */
+export function DialogError({ as: Tag = 'p', className, ...props }: HTMLAttributes<HTMLElement> & { as?: 'p' | 'span' }) {
+  return <Tag role="alert" {...props} className={join('ds-help field-error ds-dialog-error-line', className)} />;
+}
+
+/** Buttons keep their order and the primary action goes last. */
+export function DialogActions({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...props} className={join('ds-dialog-actions', className)} />;
 }
 
 /** The corner's row of actions when a dialog has more than its close button (a setup checklist's Refresh). */

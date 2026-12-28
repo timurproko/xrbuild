@@ -1,8 +1,10 @@
-// The app route for AI: what a run started from the panel may ask of the Agents plugin. The app's own settings (switch,
+// The app route for AI: what a run started from the panel may ask of the AI plugin. The app's own settings (switch,
 // provider, key, model, limits) decide every call; the plugin never learns which app asked beyond the id it counts tokens for.
 // Prompts and answers pass through memory only: nothing here writes, logs or keeps them.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AgentsCallError, type AgentsServiceV1, type AiAvailability, type AiContentPart, type AiMessage, type AppAiAvailable, type AppAiSettings } from './agents-contract.ts';
+import { AI_KEY_OFF } from '../ui/shared/ai-notices.ts';
+import { effectiveChatModel } from '../ui/shared/app-ai-choices.ts';
+import { AgentsCallError, type AgentsServiceV1, type AiAvailability, type AiContentPart, type AiMessage, type AiPackagingWarning, type AppAiAvailable, type AppAiSettings } from './agents-contract.ts';
 import type { AppAiConfig } from '@app/runtime';
 import { HttpError, readBody } from './http.ts';
 
@@ -12,6 +14,13 @@ const MINUTE = 60_000;
 const SIZES = ['1024x1024', '1536x1024', '1024x1536'];
 const OFF = 'AI is off for this app';
 const KEY_GONE = 'The key chosen for this app is no longer saved. Choose another key in its AI settings';
+
+/** An installed destination is configuration, not a health probe: startup or a short outage does not make it local-only. */
+export function aiPackagingWarning(settings: AppAiSettings, relayConfigured = () => true): AiPackagingWarning | null {
+  if (!settings.enabled) return null;
+  if ((settings.storage ?? 'this-pc') !== 'cloudflare') return 'local-storage';
+  return relayConfigured() ? null : 'relay-not-configured';
+}
 
 export interface AppAiOptions {
   agents(): AgentsServiceV1 | null;
@@ -51,18 +60,19 @@ export class AppAi {
   }
   close(): void { this.closed = true; this.abort(); }
 
-  private async resolve(projectId: string): Promise<{ settings: AppAiSettings; service: AgentsServiceV1; provider: AiAvailability['providers'][number]; model: string } | { reason: string }> {
-    const settings = await this.options.settings(projectId);
+  private async resolve(projectId: string, saved?: AppAiSettings): Promise<{ settings: AppAiSettings; service: AgentsServiceV1; provider: AiAvailability['providers'][number]; model: string } | { reason: string }> {
+    const settings = saved ?? await this.options.settings(projectId);
     if (!settings.enabled) return { reason: OFF };
     const service = this.options.agents();
-    if (!service) return { reason: 'The Agents plugin is off or unavailable' };
-    const availability = await service.availability();
+    if (!service) return { reason: 'The AI plugin is off or unavailable.' };
+    const availability = await service.availability(settings.storage ?? 'this-pc');
     if (!settings.provider) return { reason: 'Choose a provider in this app\'s AI settings' };
+    if (settings.key && availability.disabledKeys?.some(key => key.provider === settings.provider && key.id === settings.key)) return { reason: AI_KEY_OFF };
     const provider = availability.providers.find(item => item.id === settings.provider);
     if (!provider) return { reason: availability.reason ?? 'The chosen provider has no working key' };
     // A chosen key that is gone is refused here, before any call: the provider's other keys may belong to other apps.
     if (settings.key && !provider.keys.some(key => key.id === settings.key)) return { reason: KEY_GONE };
-    return { settings, service, provider, model: settings.model || provider.defaultModel };
+    return { settings, service, provider, model: effectiveChatModel(provider, settings.key, settings.model) };
   }
 
   async available(projectId: string): Promise<AppAiAvailable> {
@@ -76,13 +86,17 @@ export class AppAi {
    * is told what the app may do. `note` says why a package has no AI, for the build log.
    */
   async relayStamp(projectId: string, platform: AppAiConfig['platform']): Promise<{ config: AppAiConfig | null; note: string }> {
-    const found = await this.resolve(projectId);
-    if ('reason' in found) return { config: null, note: found.reason === OFF ? '' : `No AI in this package: ${found.reason}.` };
-    const address = found.service.relay?.address();
-    if (!found.service.relay || !address) return { config: null, note: 'AI is on for this app, but the relay is not set up (Settings > Agents), so this package has no AI.' };
+    const saved = await this.options.settings(projectId);
+    if (!saved.enabled) return { config: null, note: '' };
+    // Existing packages/pages already have their own remote policy. Do not contact the relay for a local-only choice.
+    if (aiPackagingWarning(saved) === 'local-storage') return { config: null, note: 'This app uses keys on this PC. Choose Cloudflare in its AI tab to use AI in built apps.' };
+    const found = await this.resolve(projectId, saved);
+    if ('reason' in found) return { config: null, note: `No AI in this package: ${found.reason.replace(/\.$/, '')}.` };
+    const relay = found.service.relay, address = relay?.address();
+    if (aiPackagingWarning(saved, () => !!address) || !relay || !address) return { config: null, note: 'AI is on for this app, but the relay is not set up (Plugins > AI), so this package has no AI.' };
     const app = projectId.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 63) || 'app';
     try {
-      await found.service.relay.syncApp(app, { enabled: true, provider: found.provider.id, key: found.settings.key, model: found.model, imageModel: found.provider.imageModel, maxTokens: found.settings.maxTokens, callsPerMinute: found.settings.callsPerMinute });
+      await relay.syncApp(app, { enabled: true, provider: found.provider.id, key: found.settings.key, model: found.model, imageModel: found.provider.imageModel, maxTokens: found.settings.maxTokens, callsPerMinute: found.settings.callsPerMinute });
     } catch (error) { return { config: null, note: `No AI in this package: the relay could not be updated (${(error as Error).message}).` }; }
     return { config: { relay: address, app, platform }, note: `AI: this package calls the relay as app ${app} (${found.provider.id}, ${found.model || 'default model'}).` };
   }
@@ -125,11 +139,11 @@ export class AppAi {
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
     try {
       if (!chat) {
-        const image = await service.image({ provider: provider.id, ...keyOf(settings), prompt: request.prompt, size: request.size, usageApp: projectId }, { signal: controller.signal });
+        const image = await service.image({ provider: provider.id, ...routeOf(settings), prompt: request.prompt, size: request.size, usageApp: projectId }, { signal: controller.signal });
         if (image.dataBase64.length > RESULT_IMAGE_MAX) throw new AgentsCallError('The image is too large', 502);
         return json(res, 200, image);
       }
-      const call = { provider: provider.id, ...keyOf(settings), model, system: request.system, messages, jsonSchema: schema, maxTokens: Math.min(asked ?? settings.maxTokens, settings.maxTokens), usageApp: projectId };
+      const call = { provider: provider.id, ...routeOf(settings), model, system: request.system, messages, jsonSchema: schema, maxTokens: Math.min(asked ?? settings.maxTokens, settings.maxTokens), usageApp: projectId };
       if (request.stream === true) {
         res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         try {
@@ -148,7 +162,7 @@ export class AppAi {
 }
 
 /** Provider default sends no key, so the plugin uses whichever key is the provider's first at the time of the call. */
-const keyOf = (settings: AppAiSettings): { key?: string } => settings.key ? { key: settings.key } : {};
+const routeOf = ({ key, storage }: AppAiSettings): { storage: NonNullable<AppAiSettings['storage']>; key?: string } => ({ storage: storage ?? 'this-pc', ...(key ? { key } : {}) });
 
 function failure(error: unknown, controller: AbortController): { message: string; status: number } {
   if (controller.signal.aborted) return { message: 'The AI call was cancelled', status: 409 };

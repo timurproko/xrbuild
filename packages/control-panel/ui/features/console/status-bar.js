@@ -1,7 +1,5 @@
-// Maintenance priority is Restart, then Update. Restart is a fallback under More, not a status chip. XR Build rebuilds
-// what is out of date by itself (the panel's background keeper), so the bar never offers Rebuild: only Rebuild all in More
-// and the app menu's Rebuild do that, on request. A queued or running Update still blocks Restart and Rebuild all.
-// A background job that failed shows one Build failed item, which retries it.
+// Update is the only action at the right. When work starts that space shows one non-interactive progress label.
+// Rebuild and Restart stay in More. The background keeper shows no label and a true failure only raises a toast.
 // The maintenance chips and labels sit at the right end. On the left, after More, Jobs, Logs and Debug open the console
 // drawer on that tab; More's checkboxes choose which of those tabs the bar shows.
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
@@ -9,27 +7,26 @@
 import { mountConsole, whenPageReady } from './console.js';
 import { mountPanelExtensions } from './panel-extensions.js';
 import { openFloating } from '../../design-system/design-system.js';
+import { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
 import { showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from '../../design-system/enhancers/toast.js';
-import { failedBackgroundJobs, failureMessage, failureTooltip } from './background-failure.js';
-import { RELOADING_LABEL, watchingRestart } from '../shell/panel-away.js';
+import { watchBackgroundFailures } from './background-failure.js';
+import { panelAwayLabel, watchingRestart } from '../shell/panel-away.js';
 import { rememberUiRevision, swapPage } from '../shell/panel-swap.js';
 
-/** In bar order, with the colour each takes when needed. */
+/** Maintenance actions and idle text. Restart belongs to More; Update belongs to the right end. */
 export const STATUS_ITEMS = Object.freeze([
   Object.freeze({ id: 'restart', label: 'Restart', idle: 'Panel is up to date', idleRuns: false }),
   Object.freeze({ id: 'update', label: 'Update', idle: 'Core and workspace are up to date', idleRuns: false }),
 ]);
-/** The item a failed background job leaves; a click retries it. It is no maintenance chip: it never hides behind one. */
-export const BUILD_FAILED_ITEM = Object.freeze({ id: 'build-failed', label: 'Build failed' });
 /** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
 export const MORE_ITEMS = Object.freeze([
-  Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, then rebuild the apps that are out of date', blockedBy: 'rebuild' }),
+  Object.freeze({ id: 'rebuildAll', label: 'Rebuild', hint: 'Rebuild everything from zero', blockedBy: 'rebuild' }),
 ]);
-/** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Reloading for a restart. */
+/** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Restarting for a restart. */
 export const REBUILDING_LABEL = 'Rebuilding';
 export const UPDATING_LABEL = 'Updating';
 /** An Update pressed while an app runs: accepted, fetched, and finishing by itself once the app stops. */
@@ -43,15 +40,15 @@ export const EXPORTING_LABEL = 'Exporting';
 export const PROGRESS_LABELS = Object.freeze({ update: UPDATING_LABEL, 'host-rebuild': REBUILDING_LABEL, package: 'Building',
   'source-export': EXPORTING_LABEL, publication: 'Publishing', 'packager-setup': 'Setting up', 'tool-setup': 'Setting up',
   'desktop-setup': 'Setting up', 'mesh-setup': 'Setting up' });
-/** The job kinds that set up tools rather than build or export; the bar keeps its chips beside them. */
+/** The job kinds that set up tools rather than build or export. */
 export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'desktop-setup', 'mesh-setup']);
 /**
  * The kinds of the jobs that block and label the bar. A background rebuild is the panel's own work: it gives way to every
  * action, so it blocks nothing and shows no Rebuilding.
  */
 export const activeJobKinds = jobs => [...jobs].filter(j => ['queued', 'running'].includes(j?.state) && !j.background).map(j => j.kind);
-/** Whether the chips (Rebuild, Update) are hidden while work runs: any progress job but setup, or Rebuilding or Updating. */
-export const chipsHiddenWhileWorking = (activeKinds = [], label = '') => activeKinds.some(kind => kind in PROGRESS_LABELS && !SETUP_KINDS.includes(kind)) || [REBUILDING_LABEL, UPDATING_LABEL, UPDATE_WAITING_LABEL].includes(label);
+/** A progress label occupies the same slot as Update, including while a setup runs or Update waits. */
+export const chipsHiddenWhileWorking = (activeKinds = [], label = '') => !!(label || workingLabel(activeKinds));
 /** The spinner label for the queued or running job kinds, or '' when none has one. */
 export function workingLabel(activeKinds = []) {
   const kind = Object.keys(PROGRESS_LABELS).find(key => activeKinds.includes(key));
@@ -73,25 +70,22 @@ export function maintenanceBlockers(activeKinds = [], { appRunning = false, rest
   if (restarting) return { restart: 'Panel is restarting', rebuild: 'Panel is restarting', update: 'Panel is restarting' };
   const has = kind => activeKinds.includes(kind);
   return {
-    restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : has('mesh-setup') ? 'Install in progress' : has('publication') ? 'Publication in progress' : '',
+    restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : SETUP_KINDS.some(has) ? 'Install in progress' : has('publication') ? 'Publication in progress' : '',
     rebuild: has('update') ? 'Update in progress' : appRunning ? 'Stop the running app first' : '',
     update: has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : '',
   };
 }
 
 /** Whether each action is needed, from the panel's own status routes. Reasons are short phrases, like the tooltips. */
-export const restartReason = panel => panel?.outdated ? 'Panel code changed' : '';
+export const restartReason = panel => panel?.pluginRestartNeeded ? 'Restart the panel to load plugin services' : panel?.outdated ? 'Panel code changed' : '';
 export function updateReason(status) {
   if (!status?.available) return '';
   const roles = ['core', 'workspace'].filter(role => status[role]?.available);
   return `New commits on ${roles.join(' and ') || 'the remote'}`;
 }
 
-/** The one maintenance chip the bar shows: Restart first, then Update. */
-export function visibleMaintenance({ restart = false, update = false } = {}, { panelAssetsChanged = false } = {}) {
-  if (restart || panelAssetsChanged) return ['restart'];
-  return update ? ['update'] : [];
-}
+/** Restart availability in More does not hide Update while the panel is idle. */
+export function visibleMaintenance({ update = false } = {}) { return update ? ['update'] : []; }
 
 /** Browser assets stay stale for this document, independent of server freshness polls or Apps state pushes.
  * A full document load (including the existing Restart action) clears the flag; no persistent storage is needed.
@@ -126,12 +120,12 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const outside = event => { const more = moreButton(); if (!more?.contains(event.target) && !moreMenu.contains(event.target)) closeMore(); };
   doc.addEventListener('click', outside);
   doc.defaultView?.addEventListener('resize', closeMore);
-  moreMenu.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeMore(); moreButton()?.focus(); } });
-  for (const item of [...STATUS_ITEMS, BUILD_FAILED_ITEM]) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
+  moreMenu.addEventListener('keydown', event => menuKeyboard(event, moreMenu, () => { closeMore(); moreButton()?.focus(); }));
+  for (const item of STATUS_ITEMS) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
   const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: entry.hint }]));
   const reloading = { hidden: true, tooltip: undefined };
   const working = { hidden: true, label: REBUILDING_LABEL, tooltip: undefined };
-  const runAction = id => { const run = id === BUILD_FAILED_ITEM.id ? retryBackground : current[id]; if (run) void Promise.resolve(run()).catch(() => {}); };
+  const runAction = id => { const run = current[id]; if (run) void Promise.resolve(run()).catch(() => {}); };
   const barView = requireConsoleViews().drawStatusBar(bar, moreMenu, {
     more() {
       if (!moreMenu.hidden) { closeMore(); return; }
@@ -154,19 +148,23 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.body.append(moreMenu);
   doc.body.append(bar);
   doc.body.classList.add('ds-has-status-bar');
-  /** What each item shows; a page may force a blocker (disabled / disabledReason), otherwise it follows the console's jobs and run. */
+  // A new document can carry the restart handoff before the normal restarting flag is set.
+  const restarting = () => !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
+  /** Inline actions follow maintenance priority. Restart also describes why it cannot run while it stays listed in More. */
   const paint = (entry) => {
     const { item, needed, reason } = entry;
-    const blocked = entry.forced ? (entry.forced.disabled ? entry.forced.reason || 'Not available now' : '') : entry.blocked;
+    const forced = entry.forced ? (entry.forced.disabled ? entry.forced.reason || 'Not available now' : '') : entry.blocked;
+    const blocked = entry.inMenu && closed ? 'The panel stopped' : entry.inMenu && restarting() ? 'Panel is restarting' : forced;
     const assetsChanged = item.id === 'restart' && doc.xrbPanelAssetsChanged;
+    const due = !!(needed || assetsChanged), disabled = !!blocked || (entry.inMenu && !due);
     entry.view = { ...(entry.view ?? { hidden: true }), id: item.id, label: item.label, inMenu: entry.inMenu,
-      needed: !!(needed || assetsChanged) && !blocked, disabled: !!blocked,
-      tooltip: blocked || (assetsChanged ? 'Panel files changed' : reason) || item.idle,
-      ariaLabel: `${item.label}${blocked ? ' (unavailable)' : ''}` };
+      needed: due && !blocked, disabled,
+      tooltip: blocked || (assetsChanged ? 'Panel files changed' : entry.inMenu && !due ? item.idle : reason) || item.idle,
+      ariaLabel: `${item.label}${disabled ? ' (unavailable)' : ''}` };
   };
   /** Draws the entries' current views. */
   function flush() {
-    barView.publish({ moreExpanded, items: [...items.values()].map(entry => entry.view), reloading: { ...reloading, label: RELOADING_LABEL }, working: { ...working },
+    barView.publish({ moreExpanded, items: [...items.values()].map(entry => entry.view), reloading: { ...reloading, label: panelAwayLabel(doc) }, working: { ...working },
       moreItems: [...moreEntries.values()].map(({ entry, disabled, tooltip }) => ({ id: entry.id, label: entry.label, disabled, tooltip })) });
   }
   /** The panel stopped (Session closed): set by closeSession, cleared only when a preparation takes over. */
@@ -180,25 +178,18 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   let updateQueued = false;
   /** What the maintenance actions wait for, as syncBlocked last read it (Rebuild all waits as Rebuild does). */
   let blockers = {};
-  /** The newest failed background job the person already answered with a click: it shows no item, and a newer failure does. */
-  let answeredFailure = 0;
-  /** Failed background jobs nothing has superseded since, as syncBlocked last read them. */
-  let failures = [];
-  /** Shows only the highest needed action. */
+  /** The only inline action is Update; this never hides Restart from More. */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
-    // A closed session offers no maintenance: the stopped server could not run it.
-    // The bar stays the default one (More only) while closed.
-    const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged });
+    // The bar stays More only while closed; the stopped server cannot run either menu action.
+    const visible = closed ? [] : visibleMaintenance(needed);
     // The reloaded page keeps the label until it is ready (page-loading.js sets the mark before this bar exists).
-    const away = !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
+    const away = restarting();
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
     const label = closed || away ? '' : workingLabel(activeKinds) || (updateQueued ? UPDATE_WAITING_LABEL : '');
-    // While a progress job runs, the bar shows only its spinner and label: the chips (Rebuild, Update) wait until it ends.
-    // Setup jobs keep the chips, so Rebuild stays available while desktop setup runs.
     const hidesChips = chipsHiddenWhileWorking(activeKinds, label);
-    for (const [id, entry] of items) entry.view.hidden = id === BUILD_FAILED_ITEM.id ? away || closed || !failures.length : away || (hidesChips && !entry.inMenu) || !visible.includes(id);
+    for (const [id, entry] of items) entry.view.hidden = !entry.inMenu && (away || hidesChips || !visible.includes(id));
     working.hidden = !label;
     if (label) Object.assign(working, { label, tooltip: label === UPDATE_WAITING_LABEL ? 'Update starts by itself when the running app stops' : `${label} is running: Jobs shows its progress` });
     reloading.hidden = !away || closed;
@@ -214,18 +205,6 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   /** Every part follows the same inputs, so any change repaints them all. */
   const repaint = () => { for (const entry of items.values()) paint(entry); syncVisible(); paintMore(); flush(); };
-  /** One toast for the newest failed background job, however many fail: Show log opens that job's output in Jobs. */
-  const announceFailure = job => toast({ id: 'background-failed', title: BUILD_FAILED_ITEM.label, message: failureMessage(job), tone: 'err',
-    actions: [{ label: 'Show log', onClick: () => doc.xrbConsole?.showJob(job.id) }] }, doc);
-  /** The item's click: the panel tries the failed pieces again in the background, and the item waits for a newer failure. */
-  const retryBackground = () => {
-    const newest = Math.max(0, ...failures.map(job => job.id));
-    answeredFailure = Math.max(answeredFailure, newest); syncBlocked();
-    void fetch(new URL('/api/background-rebuild/retry', source), { method: 'POST' }).then(response => { if (!response.ok) throw new Error(String(response.status)); }).catch(() => {
-      answeredFailure = 0; syncBlocked();
-      toast({ id: 'background-retry-failed', title: 'Could not retry the build', message: 'The panel did not accept the retry. Rebuild from the app menu.', tone: 'warn' }, doc);
-    });
-  };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
     const entry = items.get(id);
@@ -242,11 +221,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (doc.xrbPanelRestarting) clearConnectionNotice();
     const shared = doc.xrbConsole;
     const kinds = activeJobKinds(shared?.jobs.values() ?? []);
-    blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
+    blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: restarting() });
     activeKinds = kinds;
     for (const [id, entry] of items) entry.blocked = blockers[id] ?? '';
-    failures = failedBackgroundJobs(shared?.jobs.values() ?? []).filter(job => job.id > answeredFailure);
-    Object.assign(items.get(BUILD_FAILED_ITEM.id), { needed: failures.length > 0, reason: failureTooltip(failures) });
     repaint();
   };
   repaint();
@@ -317,7 +294,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const connectionLost = () => {
     if (closed || busy() || !source) return;
     connectionLosses++;
-    reconnecting ??= toast({ id: 'panel-reconnecting', title: 'Panel is not reachable', message: 'Reconnecting…', timeoutMs: 0, dismissible: false }, doc);
+    reconnecting ??= toast({ id: 'panel-reconnecting', title: 'Panel is not reachable', message: 'Reconnecting…', timeoutMs: 0 }, doc);
     void checkLost();
   };
   // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.
@@ -370,9 +347,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       drawer = mountConsole(doc, { ...options, barView, origin: nextOrigin });
       stopExtensions = mountPanelExtensions(doc, drawer, nextOrigin);
       // A finished Update changes what is needed: read the status routes again at once.
+      watchBackgroundFailures(doc, drawer);
       drawer.onJob((job, previous) => {
         if (job.kind === 'update' && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh();
-        if (job.background && job.state === 'failed' && !job.cancelled && previous?.state !== 'failed') announceFailure(job);
       });
     }
     if (nextOrigin && nextOrigin !== source) {

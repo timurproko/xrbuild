@@ -34,7 +34,11 @@ test('idle App values persist, reject invalid and stale mutations, and preserve 
   const installed = await fs.readFile(path.join(f.source, 'xrb-project.json'), 'utf8');
   const bundled = await f.get('bundled:launcher');
   assert.equal(bundled.readOnly, true);
-  assert.equal((await put(bundled, { music: false })).status, 409);
+  const bundledSave = await put(bundled, { music: false });
+  assert.equal(bundledSave.status, 200);
+  assert.equal(bundledSave.json.readOnly, false);
+  assert.deepEqual((await f.get('bundled:launcher')).manifest.appSettingValues, { music: false });
+  assert.equal((await put(bundled, { music: true })).status, 409, 'the original embedded revision cannot save again');
   assert.equal(await fs.readFile(path.join(f.source, 'xrb-project.json'), 'utf8'), installed);
 });
 
@@ -92,7 +96,15 @@ test('scoped App reads and temporary patches work for native and browser runs', 
   assert.equal((await f.request('GET', native)).status, 404);
   assert.equal((await put({ run, appSettings: { music: false } })).status, 409);
   panel.runner.s = { ...panel.runner.s, projectId: 'bundled:launcher' };
-  assert.equal((await put({ run: run + 1, appSettings: { music: false } }, 'bundled:launcher')).status, 409);
+  const bundled = await f.get('bundled:launcher');
+  assert.equal(bundled.readOnly, true);
+  const embeddedLive = await put({ run: run + 1, appSettings: { music: false } }, 'bundled:launcher');
+  assert.equal(embeddedLive.status, 200);
+  assert.deepEqual(embeddedLive.json.appSettings, { music: false });
+  assert.equal((await put({ run, appSettings: { music: true } }, 'bundled:launcher')).status, 409);
+  assert.equal((await f.request('PUT', '/api/projects/bundled%3Alauncher/manifest', { manifest: { ...bundled.manifest, appSettingValues: { music: false } }, revision: bundled.manifestRevision })).status, 409, 'a direct manifest save remains blocked while running');
+  assert.equal((await f.get('bundled:launcher')).readOnly, true);
+  assert.equal((await f.get('bundled:launcher')).manifest.appSettingValues, undefined);
   panel.runner.s = idle;
   assert.equal((await f.request('GET', preview)).status, 404);
   assert.equal((await put({ run: run + 1, appSettings: { music: false } })).status, 409);

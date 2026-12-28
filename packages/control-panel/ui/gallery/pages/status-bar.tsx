@@ -6,8 +6,8 @@ import { definePage } from '../library.ts';
 const item = (id: string, label: string, over: object = {}) => ({ id, label, inMenu: id === 'restart', hidden: true, needed: false, disabled: false, tooltip: '', ariaLabel: label, ...over });
 const base: StatusBarModel = {
   moreExpanded: false, moreItems: [],
-  items: [item('restart', 'Restart'), item('update', 'Update'), item('build-failed', 'Build failed')],
-  reloading: { hidden: true, label: 'Reloading' }, working: { hidden: true, label: 'Rebuilding' },
+  items: [item('restart', 'Restart'), item('update', 'Update')],
+  reloading: { hidden: true, label: 'Restarting' }, working: { hidden: true, label: 'Rebuilding' },
 };
 const tab = (id: string, label: string, over: Partial<ConsoleTabView> = {}): ConsoleTabView => ({ id, label, shown: true, selected: false, current: false, tooltip: `Open ${label}`, ...over });
 const tabs = (selected: string | null, over: Record<string, Partial<ConsoleTabView>> = {}) =>
@@ -37,19 +37,22 @@ function Sample({ model, consoleTabs, name }: { model: StatusBarModel; consoleTa
 
 const items = (over: Record<string, object>) => base.items.map(entry => ({ ...entry, ...over[entry.id] }));
 const itemsModel: StatusBarModel = { ...base, items: items({
-  'build-failed': { hidden: false, needed: true, tooltip: 'Ascendis could not be built. Click to try again; the panel builds it in the background.' }, update: { hidden: false, needed: true, tooltip: 'Update available' },
+  update: { hidden: false, needed: true, tooltip: 'Update available' },
 }) };
 const jobsModel: StatusBarModel = { ...base, working: { hidden: false, label: 'Rebuilding', tooltip: 'Rebuilding is running: Jobs shows its progress' } };
-const reloadingModel: StatusBarModel = { ...base, reloading: { hidden: false, label: 'Reloading', tooltip: 'The page stays as it is and the panel returns in a moment' } };
+const restartingModel: StatusBarModel = { ...base, reloading: { hidden: false, label: 'Restarting', tooltip: 'The page stays as it is and the panel returns in a moment' } };
 
 export default definePage({
-  description: 'The bar along the bottom of every page: console tabs on the left, maintenance actions and activity on the right.',
+  description: 'The bar along the bottom of every page: console tabs on the left, Update or a non-interactive progress label on the right. Rebuild and Restart live in More.',
   usedIn: 'Every page',
   variants: [
-    { label: 'Items', wide: true, node: <Sample name="design-status-items" model={itemsModel} consoleTabs={tabs(null)} /> },
-    { label: 'Jobs', wide: true, node: <Sample name="design-status-jobs" model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 2 } })} /> },
+    { label: 'Update available', wide: true, node: <Sample name="design-status-items" model={itemsModel} consoleTabs={tabs(null)} /> },
+    { label: '1 job and Logs alert', wide: true, node: <Sample name="design-status-jobs" model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 1 }, log: { alert: true } })} /> },
+    { label: 'Idle and Logs alert', wide: true, node: <Sample name="design-status-jobs-idle" model={base} consoleTabs={tabs(null, { log: { alert: true } })} /> },
+    { label: '12 jobs and Logs alert', wide: true, node: <Sample name="design-status-jobs-twelve" model={base} consoleTabs={tabs(null, { jobs: { busy: 12 }, log: { alert: true } })} /> },
     { label: 'Logs', wide: true, node: <Sample name="design-status-logs" model={base} consoleTabs={tabs('log', { log: { alert: true } })} /> },
-    { label: 'Reloading', wide: true, node: <Sample name="design-status-reloading" model={reloadingModel} consoleTabs={tabs(null)} /> },
+    { label: 'Restarting', wide: true, node: <Sample name="design-status-restarting" model={restartingModel} consoleTabs={tabs(null)} /> },
+    { label: 'Updating', wide: true, node: <Sample name="design-status-updating" model={{ ...base, working: { hidden: false, label: 'Updating', tooltip: 'Updating is running: Jobs shows its progress' } }} consoleTabs={tabs(null)} /> },
   ],
   usage: {
     import: "import { mountStatusBar } from '/features/console/status-bar.js';",

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
 import {handsMarkup} from './helpers/hands-markup.ts';
-import {DEBUG_RUN_ID,appRunPresentation,appRunStatusLabel} from '../ui/features/apps/app-run-header.js';
+import {DEBUG_RUN_ID,appRunPresentation,appRunStatusLabel,runHasFrames} from '../ui/features/apps/app-run-header.js';
 import { appSource } from './app-source.ts';
 
 test('a running app is shown with its status and Stop; idle and Debug runs are not',()=>{
@@ -13,6 +13,23 @@ test('a running app is shown with its status and Stop; idle and Debug runs are n
   assert.deepEqual(appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1}),{status:'Running',name:'Launcher',tooltip:'Stop Launcher',disabled:false,paused:false,pausable:false});
   assert.equal(appRunPresentation({phase:'starting',projectId:'launcher',startedMs:1})?.disabled,true);
   assert.equal(appRunPresentation({phase:'stopping',projectId:'launcher',startedMs:1})?.name,'launcher');
+});
+
+test('Headset and Desktop use the same short statuses, but Headset controls need a real frame',async()=>{
+  const {runStatusTone}=await import('../ui/features/shell/run-status.js');
+  const run={phase:'starting',projectId:'launcher',startedMs:1};
+  const headset={stage:'opening',pageLoaded:false,frameReady:false};
+  const view=appRunPresentation({...run,headset});
+  assert.equal(view?.status,appRunPresentation(run)?.status);
+  assert.equal(view?.status,'Launching');
+  assert.equal(runStatusTone(view.status),'busy');
+  assert.equal(view?.disabled,false);
+  const loaded={...run,phase:'running',headset:{...headset,stage:'enter',pageLoaded:true}};
+  assert.equal(appRunPresentation(loaded)?.status,'Running');
+  assert.equal(runHasFrames(loaded),false);
+  assert.equal(runHasFrames({...loaded,headset:{...loaded.headset,stage:'immersive',frameReady:true}}),true);
+  assert.equal(appRunPresentation({...loaded,phase:'stopping'})?.status,'Stopping');
+  assert.equal(appRunPresentation({...loaded,phase:'stopping'})?.disabled,true);
 });
 
 test('every page other than Apps mounts the running app header',async()=>{
@@ -33,11 +50,12 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.deepEqual(captions.map(runStatusTone),tones);
   assert.deepEqual(captions.map(caption=>runStatusTone(caption.toLowerCase())),tones,'tones match captions case-insensitively');
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system/design-system.css'),'utf8');
-  assert.match(css,/\.ds-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 var\(--ds-space-12\); text-align: center;/);
-  assert.doesNotMatch(css,/\.ds-run-status::before/,'the status carries colour, not a dot');
+  assert.match(css,/\.ds-run-status \{[^}]*padding-inline: var\(--ds-space-10\)/);
+  assert.match(css,/\.ds-run-status::before \{[^}]*visibility: hidden/,'the font-sized reserve is invisible');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/pages/style.css'),'utf8');
-  assert.match(style,/\.run-dot\.launching \{ background: var\(--ds-warning\);[\s\S]*?\.run-dot\.running \{ background: var\(--ds-success\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--ds-warning\);/);
-  assert.match(css,/\.ds-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
+  assert.match(style,/\.run-dot:is\(\.launching, \.stopping, \.paused, \.plugin-issue\.warn\) \{ background: var\(--ds-warning\);/);
+  assert.match(style,/\.run-dot\.running \{ background: var\(--ds-success\);/);
+  assert.match(css,/\.ds-run-status\[hidden\] \{ display: grid !important; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 
 test('network failures do not erase the loaded plugins',async()=>{
@@ -52,7 +70,7 @@ test('the header reads a starting run that already draws as Running, like Apps',
   const run={phase:'starting',projectId:'launcher',projectName:'Launcher',startedMs:1,status:{pageFps:60}};
   assert.equal(appRunPresentation(run)?.status,'Running');
   assert.equal(appRunStatusLabel({...run,status:null},{pageFps:60}),'Running','Apps passes its latest status line');
-  assert.equal(appRunPresentation({...run,status:null})?.status,'Starting');
+  assert.equal(appRunPresentation({...run,status:null})?.status,'Launching');
 });
 
 test('the list bulb follows the header status in place and blinks only while starting or stopping',async()=>{
@@ -60,7 +78,7 @@ test('the list bulb follows the header status in place and blinks only while sta
   const [app,style]=await Promise.all(['pages/app.js','pages/style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   assert.match(app,/runStatusTone\(appRunStatusLabel\(r, state\.status\)\)/);
   assert.match(app,/setRunStatus\(runState, appRunStatusLabel\(r, s\)\)/);
-  assert.match(app,/renderStatsDock\(running \? s : null\);\r?\n\s*syncRunDot\(\);/);
+  assert.match(app,/renderStatsDock\(running \? \(r\.headset && !r\.headset\.frameReady \? null : s\) : null\);\r?\n\s*syncRunDot\(\);/);
   assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: var\(--ds-radius-round\); \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
 });
 

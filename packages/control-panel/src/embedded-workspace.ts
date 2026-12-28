@@ -6,7 +6,7 @@ import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath } from './extension-catalog.ts';
 import { buildJson, metadataText, buildInventory, componentPackages, embeddedDeclaration, embeddedInputs, embeddedStateRoot, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
 export { embeddedStateRoot } from './embedded-inputs.ts';
-import type { JobContext } from './jobs.ts';
+import { JobIssue, type JobContext } from './jobs.ts';
 import { assertAppRuntime, RUNTIME_PACKAGE, runtimeDeclaration } from './app-runtime.ts';
 import { timed } from './step-timing.ts';
 import { notifyOutputCommitted } from './workspace-output-leases.ts';
@@ -151,7 +151,7 @@ export async function embeddedWorkspacePlan(core: string, workspaceRoot?: string
   };
   for (const pkg of packages.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) visit(pkg);
   await validateLock(root, packages, maps, rootDeps);
-  if ((await buildInventory(root, true)).fingerprint !== initial.fingerprint) throw new Error('Embedded inputs changed during planning');
+  if ((await buildInventory(root, true)).fingerprint !== initial.fingerprint) throw new JobIssue('Embedded inputs changed during planning', 'inputs-changed');
   return { ...declaration, packages: sorted, excluded, sourceFingerprint: source.fingerprint };
 }
 export function embeddedPrerequisites(plan: Awaited<ReturnType<typeof embeddedWorkspacePlan>>, relative: string) {
@@ -180,7 +180,7 @@ export async function runEmbeddedWorkspace<T = undefined>(core: string, workspac
     const plan = await embeddedWorkspacePlan(core);
     return { plan, before: await embeddedInputs(core, plan.excluded) };
   });
-  if (before.sourceFingerprint !== plan.sourceFingerprint) throw new Error('Embedded inputs changed during planning');
+  if (before.sourceFingerprint !== plan.sourceFingerprint) throw new JobIssue('Embedded inputs changed during planning', 'inputs-changed');
   const root = await buildStateDirectory(core, workspace, embeddedStateRoot(core, workspace), true), lockFile = path.join(root, EMBEDDED_LOCK);
   const lock = await takeOwnedLock(lockFile, 'embedded workspace operation', text => ctx.line(text));
   const identity = { version: 1, core: canonicalFuturePath(core), source: plan.root, inputs: before.fingerprint, operation };
@@ -205,7 +205,7 @@ export async function runEmbeddedWorkspace<T = undefined>(core: string, workspac
     }
     const output = options.output ? await timed(line, 'component output check', () => options.output!(snapshot.snapshot)) : undefined as T;
     const after = await timed(line, 'component input recheck', () => embeddedInputs(core, plan.excluded));
-    if (before.fingerprint !== after.fingerprint) throw new Error('Embedded inputs changed during operation; retry');
+    if (before.fingerprint !== after.fingerprint) throw new JobIssue('Embedded inputs changed during operation; retry', 'inputs-changed');
     const result = { ...identity, status: 'complete', working: path.basename(stage.work), packages: plan.packages.length, built, tested };
     if (options.reserveRuntime) await writeBuildReceipt(stage.work, '.xrb-service-runtime.json', { ...identity, status: 'reserved' }, core, workspace);
     await stage.markWorking('complete');

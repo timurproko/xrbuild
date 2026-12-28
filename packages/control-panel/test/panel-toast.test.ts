@@ -9,7 +9,7 @@ test('core and plugins raise toasts through one validated path', () => {
     notifyPanel({ title: 'SOMA hand mesh', message: 'GPU runtime installed', tone: 'ok', id: 'soma', actions: [{ label: 'Open Hands', href: '/hands/' }, { label: 'Elsewhere', href: 'https://example.invalid' }] });
     notifyPanel({ title: '' });
     notifyPanel({ title: 'x'.repeat(500), tone: 'loud' as never });
-    assert.deepEqual(sent[0], { title: 'SOMA hand mesh', message: 'GPU runtime installed', tone: 'ok', id: 'soma', actions: [{ label: 'Open Hands', href: '/hands/' }] }, 'only panel links are allowed as actions');
+    assert.deepEqual(sent[0], { title: 'SOMA hand mesh', message: 'GPU runtime installed', tone: 'ok', id: 'soma', action: { label: 'Open Hands', href: '/hands/' } }, 'only a panel link may be the primary action');
     assert.equal(sent.length, 2, 'a toast without a title is dropped');
     assert.equal(sent[1].title.length, 120); assert.equal(sent[1].tone, 'info', 'unknown tones fall back to info');
   } finally { setPanelNotifier(null); }
@@ -38,13 +38,13 @@ test('a long toast message scrolls inside a toast of normal height; title, Retry
     const dir = ['C:', 'Users', 'someone', '.xrbuild-dev', 'workspace', 'projects', 'core', 'sample-app'].join('\\');
     const path = `${dir}\\.xrb-manifest-0f9c2b51-6a1e-4f7e-9d3c-2b8a7e5d4c10.tmp`;
     const message = `EPERM: operation not permitted, rename '${path}' -> '${dir}\\app.json'`;
-    const measure = (id: string) => `(() => { const card = document.querySelector('[data-toast-id="${id}"]'); if (!card) return null; const text = card.querySelector('.ds-toast-text'), title = card.querySelector('strong'), retry = card.querySelector('.ds-toast-actions button'), close = card.querySelector('.ds-toast-close');
+    const measure = (id: string) => `(() => { const card = document.querySelector('[data-toast-id="${id}"]'); if (!card) return null; const text = card.querySelector('.ds-toast-text'), title = card.querySelector('strong'), retry = card.querySelector('button.ds-toast-action'), close = card.querySelector('.ds-toast-close');
       const inView = el => { const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && !!hit && (hit === el || el.contains(hit)); };
       return { height: card.getBoundingClientRect().height, scroll: text?.scrollHeight ?? 0, client: text?.clientHeight ?? 0, overflow: text ? getComputedStyle(text).overflowY : '', wide: text ? text.scrollWidth > text.clientWidth + 1 : false,
         title: inView(title), retry: retry ? inView(retry) : null, close: inView(close) }; })()`;
     await evaluate(`(async () => { const { toast } = await import('/design-system/enhancers/toast.js'); window.__retried = [];
-      toast({ id: 'short', title: 'Not saved', message: 'EPERM: operation not permitted', tone: 'err', actions: [{ label: 'Retry', onClick: () => window.__retried.push('short') }] });
-      toast({ id: 'long', title: 'Not saved', message: ${JSON.stringify(message)}, tone: 'err', actions: [{ label: 'Retry', onClick: () => window.__retried.push('long') }] });
+      toast({ id: 'short', title: 'Not saved', message: 'EPERM: operation not permitted', tone: 'err', action: { label: 'Retry', onClick: () => window.__retried.push('short') } });
+      toast({ id: 'long', title: 'Not saved', message: ${JSON.stringify(message)}, tone: 'err', action: { label: 'Retry', onClick: () => window.__retried.push('long') } });
       for (const tone of ['info', 'ok', 'warn', 'rebuild']) toast({ id: tone, title: tone, message: ${JSON.stringify(path)}.repeat(3), tone, timeoutMs: 0 });
       return true; })()`);
     await sleep(300);
@@ -66,7 +66,7 @@ test('a long toast message scrolls inside a toast of normal height; title, Retry
     assert.ok(scrolled > 0, 'scrolled to the end of the message');
     const click = async (selector: string) => { const r = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as any;
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 }); };
-    await click('[data-toast-id="long"] .ds-toast-actions button');
+    await click('[data-toast-id="long"] button.ds-toast-action');
     assert.deepEqual(await evaluate('window.__retried'), ['long'], 'Retry is clickable');
     await click('[data-toast-id="short"] .ds-toast-close');
     for (let i = 0; i < 20 && await evaluate(`!!document.querySelector('[data-toast-id="short"]')`); i++) await sleep(50);

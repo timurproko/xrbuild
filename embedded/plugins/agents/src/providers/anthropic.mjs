@@ -12,6 +12,9 @@ export const anthropic = {
   id: 'anthropic', label: 'Anthropic', group: 'API key', keyUrl: 'https://console.anthropic.com/settings/keys', keyPrefix: 'sk-ant-',
   canImage: false, defaultImageModel: '', imageModels: () => [], gatewaySlug: 'anthropic', gatewayPath: 'anthropic/v1', baseUrl: () => 'https://api.anthropic.com/v1',
 
+  // https://platform.claude.com/docs/en/models/overview — Haiku is the fast/budget tier; Sonnet before Opus.
+  chatPolicy: { chat: /^claude-/, prefer: [/(?:^|-)haiku(?:-|$)/, /(?:^|-)sonnet(?:-|$)/] },
+
   async listModels(route, _values, { fetch: fetchImpl, signal }) {
     const response = await send(fetchImpl, joinUrl(base(route), 'models'), { headers: headers(route), signal }, [route.key]);
     if (!response.ok) throw await failure(response, [route.key]);

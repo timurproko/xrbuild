@@ -100,14 +100,14 @@ export function placeEyeCamera(cam: THREE.PerspectiveCamera, eye: Vec3, panel: P
   cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
 }
 
-/** Global clipping planes that keep immersive rendering inside the same finite panel window as other displays. */
+/** Inward-facing planes for the finite immersive window. Three retains non-negative signed distances. */
 export function panelCropPlanes(panel: PanelFrame, display: DisplayInfo): THREE.Plane[] {
   const hw = display.widthM / 2, hh = display.heightM / 2;
   return [
-    new THREE.Plane(new THREE.Vector3(-1, 0, 0), -hw),
-    new THREE.Plane(new THREE.Vector3(1, 0, 0), -hw),
-    new THREE.Plane(new THREE.Vector3(0, -1, 0), -hh),
-    new THREE.Plane(new THREE.Vector3(0, 1, 0), -hh),
+    new THREE.Plane(new THREE.Vector3(-1, 0, 0), hw),
+    new THREE.Plane(new THREE.Vector3(1, 0, 0), hw),
+    new THREE.Plane(new THREE.Vector3(0, -1, 0), hh),
+    new THREE.Plane(new THREE.Vector3(0, 1, 0), hh),
   ].map((plane) => plane.applyMatrix4(panel.toWorld));
 }
 

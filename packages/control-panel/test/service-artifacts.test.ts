@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
@@ -35,6 +36,49 @@ async function fixture(t: TestContext) {
   } };
   return { root, core, user, embedded, write, ctx, lines };
 }
+
+test('batched installed inventory keeps the existing receipt bytes and rejects changed or escaping entries', async t => {
+  const root = await temporaryDirectory(t,{prefix:'installed-fingerprint'}), tree=path.join(root,'tree');
+  await fs.mkdir(path.join(tree,'first'),{recursive:true});
+  await fs.writeFile(path.join(tree,'first','leaf.js'),'one');
+  await fs.writeFile(path.join(tree,'first.js'),'two');
+  await fs.symlink(path.join(tree,'first'),path.join(tree,'linked'),process.platform === 'win32' ? 'junction' : 'dir');
+  const baseline = createHash('sha256');
+  for(const name of ['', 'first', 'first/leaf.js', 'first.js', 'linked']) {
+    const stat=await fs.lstat(path.join(tree,name));
+    baseline.update(`${name}\0${stat.size}:${stat.mtimeMs}:${stat.ino}\0`);
+    if(stat.isSymbolicLink()) baseline.update('l:first\0');
+  }
+  const saved=baseline.digest('hex');
+  assert.equal(await installedFingerprint(tree),saved);
+  await fs.writeFile(path.join(tree,'first','leaf.js'),'changed length');
+  assert.notEqual(await installedFingerprint(tree),saved);
+  await fs.symlink(root,path.join(tree,'outside'),process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(installedFingerprint(tree),/escapes its generation/);
+});
+
+test('source inventory batching preserves exact raw-byte digest and the source containment guard', async t => {
+  const root = await temporaryDirectory(t,{prefix:'source-fingerprint'});
+  const tree = path.join(root,'tree'); await fs.mkdir(path.join(tree,'nested'),{recursive:true});
+  const leaves = new Map([
+    ['a',Buffer.from([0,1,2])], ['b',Buffer.from('other')], ['nested/large',Buffer.alloc(270*1024,113)], ['z',Buffer.from('end')],
+  ]);
+  for(const [name,bytes] of leaves) await fs.writeFile(path.join(tree,name),bytes);
+  const exact = createHash('sha256');
+  for(const name of ['a','b','nested','nested/large','z']) {
+    const bytes=leaves.get(name);
+    exact.update(`${name}\0${bytes?'f':'d'}\0${bytes?.length??0}\0`);
+    if(bytes) exact.update(bytes);
+  }
+  const saved=exact.digest('hex');
+  const scanned=await buildInventory(tree);
+  assert.equal(scanned.fingerprint,saved);
+  assert.deepEqual(scanned.files,[...leaves.keys()]);
+  await fs.writeFile(path.join(tree,'a'),Buffer.from([0,1,3]));
+  assert.notEqual((await buildInventory(tree)).fingerprint,saved);
+  await fs.symlink(root,path.join(tree,'outside'),process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(buildInventory(tree),/symbolic link|junction/);
+});
 
 test('explicit service setup activates installed dependencies/builds without product writes or discovery installs', { timeout: 60000 }, async t => {
   const f = await fixture(t), before = (await buildInventory(f.core)).fingerprint;

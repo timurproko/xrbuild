@@ -19,7 +19,7 @@ const entry = `
   import { renderToStaticMarkup } from 'react-dom/server';
   import { PluginSettingsCard } from './features/plugins/plugin-settings.tsx';
   export { pluginConfigDrafts as drafts } from './features/plugins/plugin-ui.ts';
-  export const render = (plugin, ctx) => renderToStaticMarkup(<PluginSettingsCard plugin={plugin} heading={null} ctx={ctx} onConfigSubmit={() => {}} />);
+  export const render = (plugin, ctx) => renderToStaticMarkup(<PluginSettingsCard plugin={plugin} heading={() => null} ctx={ctx} onConfigSubmit={() => {}} />);
 `;
 const busy = new Map<string, string>();
 const noChoices = (): Context => ({ choice: () => undefined, busy: name => (name ? busy.get(name) : undefined) ?? null });
@@ -143,10 +143,10 @@ function harness(api: (method: string, url: string, body?: any) => Promise<any>,
   const calls = { render: 0, projects: 0, plugins: 0, notified: 0 }, errors = new Map<string, { textContent: string; hidden: boolean }>();
   const document = { getElementById: (id: string) => { if (!errors.has(id)) errors.set(id, { textContent: '', hidden: true }); return errors.get(id); } };
   const local = new Map<string, unknown>([['p', { productionOrigin: 'typed' }]]);
-  const save = new Function('state', 'api', 'ApiError', 'document', 'renderSettingsViews', 'loadProjects', 'loadManagedPlugins', 'pluginConfigDrafts', 'shownConfigFields', 'configControlValue', 'configDisabled', 'notifyPluginUi',
+  const save = new Function('state', 'api', 'ApiError', 'document', 'renderSettingsViews', 'loadProjects', 'loadManagedPlugins', 'pluginConfigDrafts', 'shownConfigFields', 'configControlValue', 'configDisabled', 'notifyPluginUi', 'pluginPaused',
     `${fn('async function savePluginConfig')}\nreturn savePluginConfig;`)(
     { managedPlugins: [p] }, api, ApiError, document, () => { calls.render++; }, async () => { calls.projects++; }, async () => { calls.plugins++; }, local,
-    shownConfigFields, configControlValue, configDisabled, () => { calls.notified++; }) as (form: unknown) => Promise<void>;
+    shownConfigFields, configControlValue, configDisabled, () => { calls.notified++; }, (plugin: { availability?: { state: string } }) => plugin.availability?.state === 'unavailable') as (form: unknown) => Promise<void>;
   return { plugin: p, calls, save, drafts: local, dirty: () => configIsDirty(p, local.get('p') as Record<string, unknown>), error: (id: string) => errors.get(`${id}-error`) };
 }
 

@@ -1,7 +1,7 @@
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { isHeadset, runOverrides, projectRunning } from '../detail.js';
 import { renderIntent, renderValues, matchingQuality } from '../../../shared/models/render-settings.js';
-import { shownSettings, report } from '../api.js';
+import { report } from '../api.js';
 import { state } from '../core.js';
 import { selectModel } from './run-fields.js';
 import { ANTIALIAS_MENU_CHOICES } from '../run-params.js';
@@ -47,12 +47,11 @@ export const scaleLabel = (value) => `${Number((value * 100).toFixed(4))}%`;
 export function renderModel(p) {
   const m = p.manifest;
   if (m?.kind !== 'app' || isHeadset(m)) return null;
-  const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
   noticePresetRetuned(p);
   const live = runOverrides(p);
   const intent = live?.rendering ?? renderIntent(m);
   // What was chosen here, over the app's own: only that can be cleared again.
-  const chosen = live?.rendering ?? (p.runShown ? shownSettings(p.id).view(p.id)?.values.render : null) ?? {};
+  const chosen = live?.rendering ?? p.runSettingsView?.values.render ?? {};
   const values = renderValues(m, intent, live?.renderingBaseline);
   // An unreported field has a display default, not an app setting or an inferred quality preset.
   const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'linear', eyeWidth = 'full' } = values;
@@ -71,7 +70,7 @@ export function renderModel(p) {
       options: options.map(([id]) => id), optionLabels: {
         ...Object.fromEntries(options), ...(key === 'quality' && matchLabel ? { [selectedQuality]: matchLabel } : {}),
       }, ...(key === 'quality' ? { defaultLabel: 'Custom', placeholder: matchLabel ?? 'Custom' } : {}),
-      disabledOptions, raw: true, disabled: locked || unavailable, title: title ?? tooltip,
+      disabledOptions, raw: true, disabled: unavailable, title: tooltip,
     }) };
   };
   const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,

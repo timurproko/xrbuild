@@ -38,7 +38,7 @@ const closedState = `(()=>{const d=document.querySelector('[data-ds-session-clos
   open:!!d?.open, title:d?.querySelector('h3')?.textContent, message:d?.querySelector('[data-ds-session-closed-message]')?.textContent,
   buttons:d?[...d.querySelectorAll('button')].map(b=>b.textContent):[], spinner:!!d?.querySelector('.ds-progress-spinner'), icon:!!d?.querySelector('.ds-progress-status-icon svg'),
   maintenance:[...bar.querySelectorAll('[data-status-item],[data-status-menu]')].filter(b=>!b.hidden).map(b=>b.dataset.statusItem??b.dataset.statusMenu),
-  closedItem:!!bar.querySelector('[data-status-closed]'), moreUnavailable:bar.querySelector('[data-status-menu]').hidden?null:[...document.querySelectorAll('.ds-status-more-menu [role="menuitem"]')].find(i=>i.textContent.trim()==='Rebuild all')?.getAttribute('aria-disabled')}})()`;
+  closedItem:!!bar.querySelector('[data-status-closed]'), moreUnavailable:bar.querySelector('[data-status-menu]').hidden?null:[...document.querySelectorAll('.ds-status-more-menu [role="menuitem"]')].find(i=>i.textContent.trim()==='Rebuild')?.getAttribute('aria-disabled')}})()`;
 
 test('button-less address-only Session closed preserves native Escape and automatic recovery', options, async t => {
   const panel = await stoppablePanel(t, 'session-closed');
@@ -52,6 +52,8 @@ test('button-less address-only Session closed preserves native Escape and automa
       // Item 25: the bar stays the default one, More alone (its actions unavailable), with no Session closed item.
       buttons: [], spinner: false, icon: true, maintenance: ['more'], closedItem: false, moreUnavailable: 'true',
     });
+    assert.deepEqual(await evaluate(`(() => { const item = document.querySelector('[data-status-item="restart"]'); return [item.hidden, item.getAttribute('aria-disabled'), item.dataset.tooltip]; })()`),
+      [false, 'true', 'The panel stopped']);
     await fs.writeFile(path.join(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'), 'session-closed-after.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'no restart progress');
     assert.equal(await evaluate(`document.querySelector('[data-ds-session-closed]').matches(':modal')`), true, 'the page remains dimmed by the native modal');

@@ -1,7 +1,7 @@
 // Apps page script: header.
 import { mountSectionPrerender } from '../shell/section-prerender.js';
 import { menuKeyboard, renderNavigationMenu, requestedNavigation, restartPanelInPlace, shouldReportNavigationError } from '../shell/navigation.js';
-import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from '../../shared/job-lines.js';
+import { activityText, displayJobLines, failureSummary, mergeJobSnapshot, progressText, queuedJobText, sameJobInstance } from '../../shared/job-lines.js';
 import { setProgressTitle } from '../../design-system/design-system.js';
 import { rebuildHostInPlace, updateInPlace, jobLineProgress } from '../console/rebuild-dialog.js';
 import { followLog, installJobLogCopy, readJobLog } from '../../design-system/enhancers/job-log.js';
@@ -46,7 +46,7 @@ export async function finishPackageSetup(job) {
     if (finishedSetups.size > 30) finishedSetups.delete(finishedSetups.keys().next().value);
   }
   const status = await check;
-  if (progressKind !== 'setup' || state.progressJobId !== job.id || !$('#job-progress').open) return;
+  if (progressKind !== 'setup' || !sameJobInstance(job, progressJob()) || !$('#job-progress').open) return;
   // A single checklist step (result.step) succeeds on its own; the checklist it returns to shows what is still missing.
   if (job.state === 'done' && (!status || status.state === 'ready' || job.result?.step)) $('#job-progress').close();
   else if (job.state === 'done') {
@@ -56,6 +56,20 @@ export async function finishPackageSetup(job) {
 }
 
 export let progressKind = 'package';
+let shownJob = null;
+
+function progressJob() {
+  const live = state.jobs.get(state.progressJobId);
+  if (!shownJob || shownJob.id !== state.progressJobId) return live;
+  if (sameJobInstance(shownJob, live)) shownJob = live;
+  return shownJob;
+}
+
+export function finishRuntimeInstall(job) {
+  if (progressKind !== 'headset-runtime' || !sameJobInstance(job, progressJob()) || !$('#job-progress').open) return;
+  if (job.state === 'done') $('#job-progress').close();
+  else renderProgressDialog();
+}
 
 /**
  * A publish always ends visibly, in the same job dialog as Build: while it runs its progress; then either the version
@@ -113,10 +127,11 @@ function renderPublisherProgress(job, running, failed) {
 export function renderProgressDialog() {
   const dialog = $('#job-progress');
   if (!dialog.open) return;
-  const job = state.jobs.get(state.progressJobId);
+  const job = progressJob();
   const running = !state.progressError && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!state.progressError || job?.state === 'failed';
-  const setup = progressKind === 'setup';
+  const runtime = progressKind === 'headset-runtime';
+  const setup = progressKind === 'setup' || runtime;
   const source = progressKind === 'source';
   if (progressKind === 'publish') return renderPublishProgress(job, running, failed);
   if (progressKind === 'publisher') return renderPublisherProgress(job, running, failed);
@@ -124,15 +139,15 @@ export function renderProgressDialog() {
   // A running job's progress, from its own output, follows the title as in every progress dialog.
   const queued = queuedJobText(job);
   setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running
-    ? (setup ? 'Setting up package tools' : source ? 'Exporting' : 'Building')
-    : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
-      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
+    ? (runtime ? 'Installing' : setup ? 'Setting up package tools' : source ? 'Exporting' : 'Building')
+    : failed ? (runtime ? 'Runtime install failed' : setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
+      : (runtime ? 'XR Build Dev installed' : setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
   $('#job-progress-message').textContent = state.progressError || queued || (running
     // The description says what runs now (with its count), as the job's own lines report it; the log shows its progress.
-    ? (setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
+    ? (runtime ? 'Installing the development runtime on the selected Quest…' : setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
     // A failure shows its short summary; the full error is the log's FAILED line.
     : job?.state === 'failed' ? failureSummary(job.error, 'See job output below.')
-      : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
+      : runtime ? 'Headset Run will use XR Build Dev automatically.' : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   // The subtitle shows two lines at most; its tooltip keeps the whole message.
   $('#job-progress-message').title = $('#job-progress-message').textContent;
   // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
@@ -161,8 +176,9 @@ export function showProgressDialog(kind, job) {
   progressKind = kind;
   state.progressJobId = job?.id ?? null;
   state.progressError = null;
-  if (job && !state.jobs.has(job.id)) state.jobs.set(job.id, job);
-  $('#job-progress-actions').classList.toggle('is-building', kind !== 'setup' && (!job || job.state === 'running' || job.state === 'queued'));
+  shownJob = job ? mergeJobSnapshot(job, state.jobs.get(job.id)) : null;
+  if (shownJob) state.jobs.set(shownJob.id, shownJob);
+  $('#job-progress-actions').classList.toggle('is-building', kind !== 'setup' && kind !== 'headset-runtime' && (!job || job.state === 'running' || job.state === 'queued'));
   $('#job-progress').showModal();
   renderProgressDialog();
 }
@@ -175,8 +191,7 @@ export async function rebuildHost(all = false) {
   await rebuildHostInPlace(location.origin, {
     all,
     onJob(job) {
-      const previous = state.jobs.get(job.id);
-      state.jobs.set(job.id, { ...job, lines: job.lines ?? previous?.lines ?? [] });
+      state.jobs.set(job.id, mergeJobSnapshot(job, state.jobs.get(job.id)));
       renderJobsSoon();
     },
     onComplete: () => loadHost().then(() => renderDetail()).catch(report),
@@ -187,8 +202,7 @@ export async function updateBoth() {
   closeMenu();
   await updateInPlace(location.origin, {
     onJob(job) {
-      const previous = state.jobs.get(job.id);
-      state.jobs.set(job.id, { ...job, lines: job.lines ?? previous?.lines ?? [] });
+      state.jobs.set(job.id, mergeJobSnapshot(job, state.jobs.get(job.id)));
       renderJobsSoon();
     },
     onComplete: () => loadHost().then(() => renderDetail()).catch(report),
@@ -245,13 +259,13 @@ $('#panel-menu-button').addEventListener('keydown',e=>{if(['ArrowDown','ArrowUp'
 finishedSetups = new Map();
 
 // Copy takes the full stored lines, phase prefixes included.
-installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(state.progressJobId), state.jobs.get(state.progressJobId)?.lines?.join('\n') ?? $('#job-progress-output').textContent));
+installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, progressJob(), progressJob()?.lines?.join('\n') ?? $('#job-progress-output').textContent));
 
 $('#job-progress-close').addEventListener('click', () => $('#job-progress').close());
 
 $('#job-progress-cancel').addEventListener('click', action(async () => {
-  const job = state.jobs.get(state.progressJobId);
-  if (!job?.cancellable) return;
+  const job = progressJob();
+  if (!job?.cancellable || !sameJobInstance(job, state.jobs.get(job.id))) return;
   $('#job-progress-cancel').disabled = true;
   await api('POST', `/api/jobs/${job.id}/cancel`, {});
 }));
@@ -259,8 +273,9 @@ $('#job-progress-cancel').addEventListener('click', action(async () => {
 $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').close(); void restartPanel().catch(report); });
 
 $('#job-progress-retry').addEventListener('click', () => {
-  const job = state.jobs.get(state.progressJobId), kind = progressKind;
+  const job = progressJob(), kind = progressKind;
   $('#job-progress').close();
+  if (kind === 'headset-runtime') { $('[data-headset-runtime-install]')?.click(); return; }
   if (job?.projectId === selected()?.id) {
     const p = selected();
     if (kind === 'source') void startSourceExport(p).catch(report);

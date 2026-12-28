@@ -98,10 +98,13 @@ const readRestartPing = safe => fetch(new URL('/api/ping', safe), { cache: 'no-s
 /** What the snapshot preparer reports on this origin, or null when no preparation is running there. */
 async function readPreparation(safe){try{const response=await fetch(new URL('/api/preparing',safe),{cache:'no-store',signal:AbortSignal.timeout(2000)});if(!response.ok)return null;const state=await response.json();return state?.preparing===true?state:null;}catch{return null;}}
 /** The restart failed or took too long: the label gives way to the readable notice, with the one action that can help. */
-function restartFailed(message,origin){
+function restartFailed(message,origin,code){
   endAway(document);
-  toast({id:'panel-restart-failed',tone:'err',title:'Restart failed',message,timeoutMs:0,dismissible:false,
-    actions:[{label:'Restart',onClick:()=>{void restartPanelInPlace(origin).catch(()=>{});}},{label:'Close',onClick:()=>{}}]});
+  const notice = code === 'rebuild-required'
+    ? {title:'Rebuild needed',message:'Components changed. Rebuild, then restart.',action:{label:'Rebuild',sendsToPanel:true,onClick:()=>{void rebuildHostInPlace(origin).catch(()=>{});}}}
+    : code === 'rebuild-running' ? {title:'Rebuild in progress',message}
+    : {title:'Restart failed',message,action:{label:'Restart',sendsToPanel:true,onClick:()=>{void restartPanelInPlace(origin).catch(()=>{});}}};
+  toast({id:'panel-restart-failed',tone:'err',timeoutMs:0,...notice});
 }
 /** The old panel stays usable until its transfer event; ping also detects transfer if the stream was lost. */
 async function finishRestart(safe,previous,{preparing=null, release=watchRestart(document)}={}){
@@ -113,7 +116,7 @@ async function finishRestart(safe,previous,{preparing=null, release=watchRestart
     if (preparing) beginAway(document, preparationMessage(preparing));
     else if (previous?.restarting && !previous.restartPreparing) away();
     const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onAway:away,onPreparing:state=>beginAway(document,preparationMessage(state))});
-    if(outcome.state!=='ready'){restartFailed(outcome.message,safe);return;}
+    if(outcome.state!=='ready'){restartFailed(outcome.message,safe,outcome.code);return;}
     return await swapPage(safe,outcome.ping);
   } catch(error){restartFailed(error instanceof Error?error.message:String(error),safe);}
   finally { document.removeEventListener('ds-restart-transfer', transfer); release(); }
@@ -157,8 +160,9 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
     }
     const body=await response.json().catch(()=>({}));
     if(body?.preparing===true)return await finishRestart(safe,null,{preparing:await readPreparation(safe)??{preparing:true},release});
-    if(!force&&response.status===409){endAway(document);return 'busy';}
-    if(!response.ok) throw new Error(body.error||`Restart failed (${response.status})`);
+    const code = body?.details?.code;
+    if(!force&&response.status===409&&code!=='rebuild-required'&&code!=='rebuild-running'){endAway(document);return 'busy';}
+    if(!response.ok){restartFailed(body?.error||`Restart failed (${response.status})`,safe,code);return;}
     return await finishRestart(safe,body,{release});
   } catch(error) { restartFailed(error instanceof Error?error.message:String(error),safe); return; }
   finally { release(); }

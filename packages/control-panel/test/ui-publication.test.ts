@@ -98,7 +98,10 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /showProgressDialog\('setup', job\)/, 'installation gets its own live-log progress state');
   const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8');
   assert.match(consoleSource, /const \{ jobs: list, latestMaintenance[^}]*\} = await get\('\/api\/jobs'\);[\s\S]*?for \(const j of list\) jobs\.set\(j\.id, snapshotJob\(j, jobs\.get\(j\.id\)\)\);/, 'reloading restores queued and running jobs through the snapshot merge');
-  assert.match(consoleSource, /lines: live\?\.lines\?\.length \? live\.lines : snapshot\.lines \?\? \[\]/, 'the merge restores saved log lines when the live stream has none');
+  const { mergeJobSnapshot } = await import('../ui/shared/job-lines.js');
+  const savedJob = { id: 1, instance: 'job-1', kind: 'package', state: 'running', lines: ['pipeline: stage'] };
+  assert.deepEqual(mergeJobSnapshot(savedJob, { ...savedJob, lines: [] }).lines, savedJob.lines, 'the merge restores saved log lines when the live stream has none');
+  assert.deepEqual(mergeJobSnapshot(savedJob, { ...savedJob, instance: 'job-2', lines: ['another job'] }).lines, savedJob.lines, 'old panel output cannot be adopted by a new job');
   assert.match(app, /console: \{ jobs: state\.jobs, events: false \}/, 'the console fills the page\'s own jobs store');
   assert.match(app, /j\.kind === 'packager-setup' && j\.state === 'running'/, 'a restored setup job disables duplicate setup actions');
   assert.match(await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8'), /const JOB_TONES = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');
@@ -201,8 +204,10 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(shared, /\.ds-help\.field-error, \.ds-dialog-caption \{ font-size: var\(--ds-font-size-xs\); font-weight: var\(--ds-font-weight-regular\); line-height: var\(--ds-line-height-snug\); \}/, 'field errors retain the exact standard description typography shared with dialog captions');
   assert.doesNotMatch(shared, /\[aria-invalid="true"\][^{]*\{[^}]*var\(--ds-error-subtle\)/, 'invalid fields do not use a red-filled background');
   assert.match(shared, /input:disabled, select:disabled, textarea:disabled, input:read-only\[aria-disabled="true"\], \.dropdown-btn:disabled \{[^}]*opacity: var\(--ds-opacity-disabled\);/, 'disabled inputs, published read-only inputs and dropdowns share one muted look');
-  assert.match(css, /#ask-cancel, #ask-ok \{ min-width: 96px; width: auto;[^}]*white-space: nowrap; \}/, 'confirmation actions keep a 96 px minimum and never wrap their label');
-  assert.match(shared, /\.item \.ds-icon-button:hover:not\(:disabled\)/, 'item delete icons have a visible shared hover');
+  assert.match(shared, /--action-button-w: 96px;/, 'confirmation actions keep the shared 96 px target');
+  assert.match(shared, /\.ds-dialog-actions > button \{ min-inline-size: min\(var\(--action-button-w\), 100%\); max-inline-size: 100%;[^}]*overflow-wrap: anywhere;/, 'dialog actions stay inside the viewport and long labels can wrap');
+  assert.match(shared, /\.item \.ds-icon-button:where\(:not\(\.ds-icon-button-danger\)\):hover:not\(:disabled\)/, 'ordinary item icons have a visible shared hover');
+  assert.match(shared, /\.ds-icon-button\.ds-icon-button-danger:is\(:hover, :focus-visible\):not\(:disabled, \[aria-disabled="true"\]\) \{ color: var\(--ds-error\); background: var\(--ds-error-subtle\); \}/, 'item delete icons retain their shared danger hover and focus');
   assert.match(css, /\.publication-live-link \{ flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; text-decoration: underline;[^}]*text-overflow: ellipsis; \}/, 'a long live address shortens instead of growing the row, underlined in the title colour');
   assert.match(css, /\.publication-live-tail \{ flex: none; white-space: pre; \}/, 'the version and age are never cut');
   assert.match(css, /\.publication-live-section \.item \.title \{ display: flex; min-width: 0; white-space: nowrap; \}/, 'the live title only lays out its address and tail: its text style is the Builds title');

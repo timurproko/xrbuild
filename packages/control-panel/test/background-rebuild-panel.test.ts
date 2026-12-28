@@ -10,7 +10,7 @@ import { EventHub } from '../src/http.ts';
 import type { BackgroundKeeper } from '../src/background-rebuild.ts';
 import { PreparationList } from '../src/preparations.ts';
 import { Panel } from '../src/panel.ts';
-import type { JobContext } from '../src/jobs.ts';
+import { JobIssue, type JobContext } from '../src/jobs.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 type Internals = {
@@ -185,6 +185,28 @@ test('each stale preparation entry is prepared by its own background job in list
   assert.deepEqual(jobs().filter(job => job.kind === 'host-rebuild').map(job => job.title), ['Background: application components', 'Background: host and plugins']);
 });
 
+test('a components fingerprint change ends silently and the panel rebuilds the quiet inputs automatically', { timeout: 120000 }, async t => {
+  const { panel, internals, jobs, check, keeper } = await workspaceLab(t);
+  internals.workspaceApps = async () => [];
+  let attempts = 0;
+  const list = entries([], { during: () => {
+    if (++attempts === 1) throw new JobIssue('Embedded inputs changed during operation; retry', 'inputs-changed');
+  } });
+  Object.defineProperty(panel, 'preparations', { configurable: true, get: () => list });
+  (panel as unknown as { desktopSetup: { deps: { tools(): Promise<object> } } }).desktopSetup.deps.tools = async () => ({});
+  await check();
+  const components = () => jobs().filter(job => job.title === 'Background: application components');
+  assert.deepEqual(components().map(job => [job.state, job.superseded]), [['cancelled', true]]);
+  assert.ok(components()[0]!.lines.some(line => line.startsWith('SUPERSEDED:')));
+  const end = Date.now() + 8_000;
+  while (components().at(-1)?.state !== 'done' && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.deepEqual(components().map(job => job.state), ['cancelled', 'done']);
+  const log = JSON.stringify((panel as unknown as { activity: { list(): unknown[] } }).activity.list());
+  assert.doesNotMatch(log, /Background rebuild of application components failed/);
+  assert.match(log, /Background rebuild finished: application components/);
+  keeper().close();
+});
+
 test('a background job that needs the panel restarted uses the quiet restart once, and a restart just made is not repeated', { timeout: 120000 }, async t => {
   const home = await fs.realpath(await temporaryDirectory(t, { prefix: 'background-restart' }));
   const saved = { run: process.env.XRB_TEST_RUN, root: process.env.XRB_TEST_ROOT };
@@ -269,7 +291,9 @@ test('over HTTP: Cancel on a background job in Jobs cancels it without the "not 
   assert.equal(second.cancelledByPerson, undefined, 'a job another action stopped is not held');
   // A late keepalive report from a stopped run is no person's action, whatever its validation answers.
   const third = hold();
-  const late = await f.request('POST', '/api/headset/frame', { token: 'a-stopped-run', stage: 'frame' });
+  const late = await fetch(new URL('/api/headset/frame', f.server.url), {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'a-stopped-run', stage: 'frame' }),
+  });
   assert.ok(late.status >= 400, 'the report is refused as before: ' + late.status);
   assert.ok(['queued', 'running'].includes(third.state), 'a headset frame report leaves a background job alive: ' + third.state);
   panel.jobs.cancel(third.id);

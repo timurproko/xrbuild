@@ -78,7 +78,7 @@ const notice = `document.querySelector('[data-toast-id="update-activation"]')`;
 const click = (text: string) => `Array.from(${notice}.querySelectorAll('button')).find(b => b.textContent === ${JSON.stringify(text)}).click()`;
 // The status-bar label that replaced the old Restarting notice and dialog.
 const label = `document.querySelector('[data-status-reloading]')`;
-const labelShown = `${label} && !${label}.hidden && ${label}.textContent.includes('Reloading')`;
+const labelShown = `${label} && !${label}.hidden && ${label}.textContent.includes('Restarting')`;
 // Pages keep their document when the new panel serves the same files; these tests cover the reload, so the page
 // has been loaded from "older files".
 const olderFiles = `document.xrbUiRevision = 'older-files'; void 0`;
@@ -249,7 +249,8 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
       assert.equal(await evaluate("!!document.querySelector('[data-ds-rebuild-dialog][open]')"), false);
       assert.deepEqual(f.stopped, []);
       if (mode === 'later') {
-        await evaluate(click('Later'));
+        await evaluate(`${notice}.querySelector('[aria-label=Dismiss]').click()`);
+        assert.match(await evaluate(`sessionStorage.getItem('panel.updateActivationLater')`), new RegExp('^'+origin+':'));
         await navigate(page, '!!document.xrbStatusBar');
         assert.equal(await evaluate(`!!${notice}`), false);
         await evaluate(`window.__updateOldDocument = true; ${olderFiles};`);
@@ -260,7 +261,9 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
         const blocked = f.original.panel.jobs.start('host-rebuild', null, 'maintenance', () => new Promise<void>(resolve => { unblock = resolve; }));
         try {
           const response = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
-          assert.equal(response.status, 409); assert.equal(blocked.state, 'running'); assert.deepEqual(f.stopped, []);
+          assert.equal(response.status, 409);
+          assert.equal((await response.json()).details.code, 'rebuild-running');
+          assert.equal(blocked.state, 'running'); assert.deepEqual(f.stopped, []);
         } finally { unblock(); await f.original.panel.jobs.wait(blocked); }
         await evaluate(click('Restart now'));
       } else {
@@ -273,7 +276,7 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
     const continuation = panel.jobs.list().find(job => job.title === 'Finish workspace plugins after Update');
     assert.ok(continuation); assert.equal((await panel.jobs.wait(panel.jobs.get(continuation.id)!)).state, 'done');
     await until(() => evaluate(`!window.__updateOldDocument && !document.xrbPanelRestarting && !!document.xrbStatusBar`), 'new page reloaded');
-    if (mode === 'idle') assert.equal(await evaluate(`sessionStorage.getItem('test-update-restarting')`), 'Reloading');
+    if (mode === 'idle') assert.equal(await evaluate(`sessionStorage.getItem('test-update-restarting')`), 'Restarting');
     assert.deepEqual(f.builds, ['core', 'workspace']);
     assert.equal(f.calls.filter(call => call.args[0] === 'fetch').length, fetches);
     assert.equal(f.oldRestarts(), mode === 'replaced' ? 0 : 1);
@@ -493,7 +496,8 @@ test('a timed-out Update offers a durable Restart that acts on the reachable ori
     await until(async () => attempts === 1 && await evaluate(labelShown), 'initial restart in progress');
     await evaluate('window.__restartClockOffset = 31_000');
     await until(() => evaluate(`${notice}?.textContent.includes('Choose Restart to try again.')`), 'reachable recovery guidance');
-    assert.equal(await evaluate(`!!${notice}.querySelector('[aria-label="Dismiss"]')`), false, 'the only working recovery action cannot be dismissed');
+    // Every toast has the shared Dismiss X now; the recovery stays the notice's one primary action and never times out.
+    assert.deepEqual(await evaluate(`[...${notice}.querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-label')])`), [['Restart', null], ['', 'Dismiss']], 'the only working recovery action is the primary Restart');
     await sleep(5200);
     assert.equal(await evaluate(`Array.from(${notice}.querySelectorAll('button')).some(button => button.textContent === 'Restart')`), true);
     await evaluate(click('Restart'));

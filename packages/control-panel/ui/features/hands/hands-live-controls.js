@@ -75,7 +75,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   // closes by itself once Start can run.
   function explainBlocked() {
     toast({ id: 'hands-start-blocked', title: "Hands can't start", message: blockedReason, tone: 'warn', timeoutMs: 0,
-      actions: [{ label: 'Open Setup', onClick: () => page.openSetup?.() }] });
+      action: { label: 'Open Setup', onClick: () => page.openSetup?.() } });
   }
   function update(next) { status = next.phase === 'retired' ? { ...next, phase: next.reason ? 'failed' : 'stopping' } : next; render(); }
   const unsubscribe = session.subscribeLifecycle(update);

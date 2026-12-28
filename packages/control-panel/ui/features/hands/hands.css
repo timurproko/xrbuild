@@ -226,7 +226,6 @@
 .hands-mesh-layer.is-off :is([data-mesh-fields], [data-correction-fields]) { opacity: var(--ds-opacity-disabled); }
 .hands-layers [data-correction-fields] .ds-switch { color: var(--ds-text-secondary); font-weight: var(--ds-font-weight-regular); }
 /* Adjustment save failures show as a toast (hands-adjustments.js); this block only carries their state and actions. */
-.hands-adjustments-recovery { display: none !important; }
 /* A post-processing layer preparing, starting or failing: a small badge after its name in the Display box, on every tab. */
 /* The slot keeps room for the longest state, "Preparing 100%"; the badge itself is only as wide as its text. */
 .hands-display-slot { display: inline-flex; justify-content: flex-end; min-width: 6.6rem; margin-left: auto; padding-left: var(--ds-space-12); }

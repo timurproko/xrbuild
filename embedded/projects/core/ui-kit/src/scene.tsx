@@ -10,30 +10,36 @@ import { uiKitTheme } from './theme.ts';
 
 /** The middle row (round button, trackball, dial) shares one title line under its centres. */
 const MIDDLE_TITLE = 0.05;
+const CARD_BUTTON_X = 0.105;
 
 /** Scene content only: importing this module never starts an app or changes the page. */
 export interface UiKitSceneProps {
   theme?: UiKitThemeSelection; accentColor?: string;
   /** The controls fly in from outside the view, one after another, and settle in their places when the scene mounts. */
   reveal?: boolean;
+  /** Show the Glass card demo button and its card (on by default). */
+  glassCard?: boolean;
+  /** Show the themed showcase board and backdrop without affecting lighting (on by default). */
+  scenery?: boolean;
+  /** Override the axis selector's title without changing its layout. */
+  segmentedTitle?: string;
   /** Replaces the bottom-left stepped slider in place: named steps, the initial one and a callback with the chosen index. */
   stepper?: UiKitStepper;
 }
 export interface UiKitStepper { title: string; labels: readonly string[]; labelSide?: 'top' | 'bottom' | 'none'; initialStep?: number; onStep?: (step: number) => void }
-export function UiKitScene({ theme, accentColor, stepper, reveal }: UiKitSceneProps = {}) {
+export function UiKitScene({ theme, accentColor, stepper, reveal, glassCard = true, scenery = true, segmentedTitle }: UiKitSceneProps = {}) {
   // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
-  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} /></UiKitThemeProvider>;
+  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} glassCard={glassCard} scenery={scenery} segmentedTitle={segmentedTitle} /></UiKitThemeProvider>;
 }
 /** Reveal timing: each control's flight, the delay between controls, and how far outside its place it starts. */
 const REVEAL_S = 0.7, REVEAL_STAGGER_S = 0.05, REVEAL_FROM_M = 0.55;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
-function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: boolean }) {
+function UiKitContent({ stepper, reveal, glassCard, scenery, segmentedTitle }: Pick<UiKitSceneProps, 'stepper' | 'reveal' | 'segmentedTitle'> & { glassCard: boolean; scenery: boolean }) {
   const app = useRuntime();
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
   const [enabled, setEnabled] = useState(true);
-  const [cardOpen, setCardOpen] = useState(false);
   const remember = (name: string) => (control: Control | null) => {
     if (control) controls.current.set(name, control); else controls.current.delete(name);
   };
@@ -55,7 +61,9 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
       if (out.lengthSq() < 1e-6) out.set(0, -1, 0);
       const from = out.normalize().multiplyScalar(REVEAL_FROM_M);
       control.position.copy(from);
-      return { control, from, delay: i * REVEAL_STAGGER_S };
+      // Keep later controls on the same stagger even if the demo's slot is empty.
+      const slot = !glassCard && at.x > CARD_BUTTON_X ? i + 1 : i;
+      return { control, from, delay: slot * REVEAL_STAGGER_S };
     });
     elapsed.current = 0;
     return () => { for (const flight of flights.current ?? []) flight.control.position.set(0, 0, 0); flights.current = null; };
@@ -74,9 +82,9 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
   const themeId = useUiKitTheme().id;
   return <>
     {themeId === 'glass' || themeId === 'hardware' ? <RoomLight intensity={themeId === 'glass' ? 0.3 : 0.4} /> : null}
-    {themeId === 'glass' ? <GlassBackdrop /> : null}
-    {/* Glass and Hardware controls sit on their panel: a frosted window, or a machined plate. */}
-    {themeId === 'glass' || themeId === 'hardware' ? <Board width={0.62} height={0.36} position={[0, 0.008, -0.014]} /> : null}
+    {scenery && themeId === 'glass' ? <GlassBackdrop /> : null}
+    {/* Glass and Hardware controls sit on their showcase panel: a frosted window, or a machined plate. */}
+    {scenery && (themeId === 'glass' || themeId === 'hardware') ? <Board width={0.62} height={0.36} position={[0, 0.008, -0.014]} /> : null}
     <hemisphereLight args={['#dfe8ff', '#1a1e26', 1.6]} />
     <directionalLight color="#ffffff" intensity={2.2} position={[-0.3, 0.5, 0.8]} />
     <Button ref={remember('pill')} title="Button (pill)" shape="pill" text="Press" position={[-0.215, 0.125, 0]} enabled={enabled} />
@@ -98,14 +106,21 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
       : <Slider key="stepped" ref={remember('stepped')} title="Stepped slider" steps={5} value={0.25} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled} />}
     <Slider ref={remember('slider')} title="Slider" value={0.5} length={0.13} position={[0.19, -0.105, 0]} enabled={enabled} />
     <Trackball ref={value => { trackball.current = value; remember('trackball')(value); }} title="Trackball" radius={0.05} titleOffset={MIDDLE_TITLE} position={[0, 0.018, 0.02]} enabled={enabled} />
-    {/* The trackball's axis switcher is its own control, titled by its kind like the others, with its status below it. */}
-    <Segmented ref={remember('mode')} title="Segmented" options={['Full', 'X', 'Y', 'Z']} initialIndex={0} latchSelected={false} position={[0, -0.105, 0]} enabled={enabled}
+    {/* The label is set at construction; a new title replaces only this selector. */}
+    <Segmented key={segmentedTitle ?? 'Segmented'} ref={remember('mode')} title={segmentedTitle ?? 'Segmented'} options={['Full', 'X', 'Y', 'Z']} initialIndex={0} latchSelected={false} position={[0, -0.105, 0]} enabled={enabled}
       onChange={event => { if (trackball.current) trackball.current.axis = (['free', 'x', 'y', 'z'] as const)[event.index as number]; }} />
     <Dial ref={remember('dial')} title="Dial" titleOffset={MIDDLE_TITLE} position={[0.215, 0.018, 0]} enabled={enabled} />
     <Button ref={remember('dialogButton')} title="Dialog" shape="pill" text="Open" position={[-0.075, 0.125, 0]} enabled={enabled}
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />
-    <Dialog ref={dialog} title="Dialog Title" text={'A sheet 7 cm in front of the board.\nThe board shows through, blurred.'} />
-    <Button ref={remember('cardButton')} title="Glass card" shape="pill" text="Show" titleOffset={MIDDLE_TITLE} position={[0.105, 0.018, 0]} enabled={enabled}
+    <Dialog ref={dialog} title="Dialog Title" text="A sheet 7 cm in front of the board." />
+    {glassCard ? <GlassCardDemo buttonRef={remember('cardButton')} enabled={enabled} /> : null}
+  </>;
+}
+
+function GlassCardDemo({ buttonRef, enabled }: { buttonRef: (control: Control | null) => void; enabled: boolean }) {
+  const [cardOpen, setCardOpen] = useState(false);
+  return <>
+    <Button ref={buttonRef} title="Glass card" shape="pill" text="Show" titleOffset={MIDDLE_TITLE} position={[CARD_BUTTON_X, 0.018, 0]} enabled={enabled}
       onClick={() => setCardOpen(true)} />
     <GlassCard title="Glass card" text="A block for an app's own content on the Board's surface: a bold title, a body that wraps to the card, and the kit's buttons along its bottom."
       actions={['Close', 'Got it']} position={[0, 0.01, 0.08]} visible={cardOpen} interactive={cardOpen} onAction={() => setCardOpen(false)} />
@@ -113,8 +128,8 @@ function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: bo
 }
 
 /**
- * Glass needs something behind it to refract: a soft, warm room of colour far behind the controls, and a room
- * environment for the reflections along the glass edges. Showcase scenery only, shown with the Glass style.
+ * A soft, warm room of colour behind the Glass showcase controls. The visible backdrop is optional;
+ * RoomLight independently supplies reflections to the controls.
  */
 const backdropFragment = /* glsl */ `
 varying vec2 vUv;

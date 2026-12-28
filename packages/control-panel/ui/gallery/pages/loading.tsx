@@ -15,7 +15,7 @@ export default definePage({
   ],
   usage: {
     import: "import { LoadingStatus, ReloadingItems } from '/design-system/composites/index.ts';\nimport { pageLoading } from '/features/shell/page-loading.js';",
-    code: "await pageLoading.track(async () => { /* draw the page */ }); // the card holds <LoadingStatus />\n// While the panel restarts the status bar shows <ReloadingItems label=\"Reloading\" />",
+    code: "await pageLoading.track(async () => { /* draw the page */ }); // the card holds <LoadingStatus />\n// A page reload uses <ReloadingItems label=\"Reloading\" />; a panel restart uses Restarting.",
     live: card,
   },
 });

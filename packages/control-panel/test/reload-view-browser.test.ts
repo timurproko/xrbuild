@@ -14,7 +14,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 };
 const label = `document.querySelector('[data-status-reloading]')`;
 
-test('requested reload retains Apps until startup data is ready, or shows loading without a snapshot', options, async t => {
+test('a restart retains Apps until startup data is ready, or shows loading without a snapshot', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'apps-reload' });
   const local = process.env.LOCALAPPDATA;
   process.env.LOCALAPPDATA = root;
@@ -96,14 +96,14 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
       return { active: root.matches(':active-view-transition'), oldVisible: old.opacity === '1' && parseFloat(old.width) > 0,
         hidesNew: next.opacity === '0', label: ${label}.textContent.trim(), bodyPending: document.querySelector('#dashboard').inert };
     })()`);
-    assert.deepEqual(frame, { active: true, oldVisible: true, hidesNew: true, label: 'Reloading', bodyPending: true });
+    assert.deepEqual(frame, { active: true, oldVisible: true, hidesNew: true, label: 'Restarting', bodyPending: true });
     await capture('status-reloading.png');
     await evaluate('releaseProjects()');
     await waitFor(`document.querySelector('#projects').innerText.includes('UI Kit') && ${label}.hidden && !document.documentElement.matches(':active-view-transition')`);
     assert.equal(await evaluate(`document.querySelector('#projects').ariaLabel`), 'Available projects');
     await waitForStartup();
     await capture('status-ready.png');
-    t.diagnostic('Chrome held the outgoing Apps frame and Reloading status while projects were pending, then revealed Available projects.');
+    t.diagnostic('Chrome held the outgoing Apps frame and Restarting status while projects were pending, then revealed Available projects.');
 
     await evaluate('window.previousApps = true');
     // Opt the incoming document out in CSS so Chrome exercises the no-snapshot path without a transition to cancel.

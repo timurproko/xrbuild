@@ -1,6 +1,17 @@
-.agents-storage-selection { align-items: center; }
-.agents-storage-status { justify-self: end; justify-content: flex-end; flex-wrap: wrap; }
-.agents-storage-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-8); border-top: 1px solid var(--ds-border-default); padding-top: var(--ds-space-8); }
-.agents-storage-row h3 { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); }
-/* Add key keeps one place in a provider's fields, its own line above the models, whether the provider has keys or not. */
-.agents-add-key { grid-column: 1 / -1; }
+[data-agents-section] > [hidden] { display: none; }
+[data-agents-key-list] { row-gap: var(--ds-space-16); }
+/* This small illustration depicts a Cloudflare control, not a control the panel owns. */
+.agents-permission-picture {
+  --permission-paper: #fff; --permission-outline: #e2e4e6; --permission-ink: #1c1c1c;
+  --permission-muted: #666b70; --permission-track: #155df4; --permission-thumb: #8bc7ff;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-12); min-width: 0;
+  padding: var(--ds-space-12); border: 1px solid var(--permission-outline); border-radius: var(--ds-radius-md);
+  background: var(--permission-paper); color: var(--permission-ink); pointer-events: none; user-select: none;
+}
+.agents-permission-copy { display: grid; min-width: 0; gap: var(--ds-space-4); overflow-wrap: anywhere; }
+.agents-permission-copy > span { color: var(--permission-muted); font-size: var(--ds-font-size-sm); }
+.agents-permission-switch {
+  flex: none; display: flex; justify-content: end; align-items: center; inline-size: 34px; block-size: 18px; padding: 1px;
+  border-radius: 6px; background: var(--permission-track);
+}
+.agents-permission-switch::after { content: ''; inline-size: 16px; block-size: 16px; border-radius: 5px; background: var(--permission-thumb); }

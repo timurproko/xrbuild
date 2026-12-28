@@ -5,6 +5,6 @@ export { drawRebuildDialog } from './rebuild-dialog-view.tsx';
 export type { StatusBarModel, StatusBarView, StatusItemView, MoreItemView, ConsoleTabView, StatusBarHandlers } from './status-bar.tsx';
 export type { ConsoleModel, ConsoleView, ConsoleHandlers, ChipView, LogRowView, JobCardView } from './drawer.tsx';
 export { createElement } from 'react';
-export { drawInto } from '../../shared/draw.tsx';
+export { drawInto } from '../../design-system/components/draw.tsx';
 export { NameEditor } from '../../design-system/composites/name-editor.tsx';
 export { drawSessionClosedHeader } from './status-dialogs.tsx';

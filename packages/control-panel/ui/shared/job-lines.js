@@ -4,6 +4,22 @@
 /** Only explicit maintenance attempts affect the status bar's recovery priority. */
 export const isMaintenanceAttempt = ({ kind, title }) => kind === 'update' || kind === 'host-rebuild' || kind === 'web-build' && title?.startsWith('rebuild:');
 
+/** A numeric ID is a row number, not a job identity across panel restarts. */
+export function sameJobInstance(a, b) {
+  if (!a || !b || a.id !== b.id) return false;
+  if (a.instance || b.instance) return !!a.instance && a.instance === b.instance;
+  // Older panels and fixtures may omit the stable identity. Still reject a known conflicting job.
+  const aTime = a.queuedMs ?? a.startedMs, bTime = b.queuedMs ?? b.startedMs;
+  return !(a.kind && b.kind && a.kind !== b.kind || a.title && b.title && a.title !== b.title || aTime && bTime && aTime !== bTime);
+}
+const jobRank = state => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
+/** Merge a summary with streamed state/output only when it is the very same job. */
+export function mergeJobSnapshot(snapshot, live) {
+  if (!sameJobInstance(snapshot, live)) return { ...snapshot, lines: snapshot.lines ?? [] };
+  return { ...(live.kind && jobRank(live.state) > jobRank(snapshot.state) ? live : snapshot),
+    lines: live.lines?.length ? live.lines : snapshot.lines ?? [] };
+}
+
 /** The most lines one job keeps. */
 export const MAX_JOB_LINES = 2000;
 /** Lines a job never trims before ordinary output, up to a quarter of its lines: the plan, warnings, measurements, ends. */
@@ -229,6 +245,20 @@ export function displayJobLines(lines = []) {
  * first clause is not a readable sentence (a path, a code like ENOENT, exception text), it is `fallback`. The full
  * error stays in the log (`FAILED: …`).
  */
+/** Toast copy is independent of technical diagnostics, which remain in the job log. */
+export function jobFailureMessage(job) {
+  const operation = { publish: 'publishing', update: 'updating', activate: 'activating the release', 'delete-release': 'deleting the release', unpublish: 'unpublishing' };
+  const kind = { run: 'preparing the app', 'preview-run': 'preparing the app', 'source-export': 'exporting source', package: 'building the package',
+    'packager-setup': 'installing support', 'tool-setup': 'installing tools', publication: 'publishing', 'icon-render': 'rendering the icon',
+    'cache-cleanup': 'cleaning the cache', 'desktop-setup': 'setting up Desktop', 'mesh-setup': 'installing hand mesh support', update: 'updating',
+    'project-refresh': 'refreshing the app', 'publisher-account': 'signing in', 'publisher-setup': 'setting up the publisher' };
+  const work = (job.kind === 'publication' && Object.hasOwn(operation, job.operation) ? operation[job.operation] : undefined)
+    ?? (Object.hasOwn(kind, job.kind) ? kind[job.kind] : 'building');
+  if (job.failureCode === 'inputs-changed') return `Files changed while ${work}, so try again.`;
+  if (job.failureCode === 'prerequisite-failed') return 'An earlier step did not finish, so try again.';
+  return `Something went wrong while ${work}.`;
+}
+
 export function failureSummary(error, fallback = 'The job failed; the log below shows why.') {
   let text = String(error ?? '').split(/\r?\n/)[0].trim();
   // A program fault (TypeError, RangeError…) is raw exception text, never a summary.

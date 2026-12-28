@@ -7,9 +7,9 @@ import { mountToolNavigation, isPanelUnavailable } from '../features/shell/navig
 import { openColorPopover, closeColorPopover, installNumberSteppers } from '../design-system/design-system.js';
 import { mountHandsShell } from '../features/hands/hands-shell.js';
 import { mountProviderRecorder } from '../features/hands/hands-recorder.js';
-import { mountHandLayers, shortLayerName } from '../features/hands/hands-layers.js';
+import { mountHandLayers } from '../features/hands/hands-layers.js';
+import { handMeshDisplayName } from '../shared/hand-mesh-name.js';
 import { LAYER_COLORS, layerColorKey } from '../features/hands/hands-layer-slots.js';
-export { shortLayerName };
 import { handsWriteQueue, commitHandsFields } from '../features/hands/hands-commits.js';
 import { handsRuntimeRequests, movedPreset } from '../features/hands/hands-runtime-target.js';
 import { mountPanelSplitter, mountTabOverflow } from '../features/hands/hands-layout.js';
@@ -29,13 +29,11 @@ const enqueue = handsWriteQueue();
 let drawn; const firstDrawn = new Promise(resolve => { drawn = resolve; });
 const beginWrite = () => { writes++; profileGeneration++; readGeneration++; };
 const endWrite = () => { writes--; profileGeneration++; };
-// Provider save/read problems are toasts with their recovery actions; the inline line stays hidden.
+// Retry stays on the toast; a conflict can be discarded separately in Setup.
 function message(text = '') {
   updateHandsPage({ message: text });
   if (!text) { closeToast('hands-source'); return; }
-  toast({ title: 'Skeleton provider', message: text, tone: 'err', id: 'hands-source', actions: [
-    { label: 'Retry', onClick: () => currentHandsPage().on.retry() },
-    ...(sourceConflict ? [{ label: 'Use saved', onClick: () => currentHandsPage().on.discard() }] : [])] });
+  toast({ title: 'Skeleton provider', message: text, tone: 'err', id: 'hands-source', action: { label: 'Retry', onClick: () => currentHandsPage().on.retry() } });
 }
 const moved = movedPreset();
 const request = handsRuntimeRequests(sendRequest);
@@ -68,7 +66,6 @@ function renderSource() {
   const options = [null, ...listed, ...(missing ? [{ owner: selected.split('/')[0], id: selected.split('/')[1], label: `${selected} (missing)`, available: false }] : [])];
   const choices = options.map(p => p ? { value: key(p), label: `${p.label}${p.available ? '' : ' (unavailable)'}`, disabled: !p.available } : { value: '', label: 'Choose a provider' });
   updateHandsPage({ provider: { choices, value: selected, disabled: sourceBusy || !!snapshot.runtime, title: snapshot.runtime ? PROVIDER_FIXED_TITLE : PROVIDER_SAVED_TITLE },
-    // Recovery actions live in the toast; the block only holds the controllers' state for it.
     recovery: { visible: false, discard: !!sourceConflict } });
   document.body.toggleAttribute('data-hands-runtime', !!snapshot.runtime);
   presetsMenu?.setRuntime(snapshot.runtime ? snapshot.runningApp : null);
@@ -281,13 +278,13 @@ const disposeShell = mountHandsShell({ setHost: (...args) => view?.setHost(...ar
     async allow() {
       const response = await fetch('/api/browser/auto-fullscreen', { method: 'POST' }), body = await response.json().catch(() => ({}));
       if (!response.ok) { toast({ title: 'Could not change the Chrome policy', message: body.error ?? '', tone: 'err' }); throw new Error(body.error); }
-      toast({ title: 'Added to Chrome policy', message: 'The 3D view now opens fullscreen without a click.', actions: [{ label: 'Open Chrome policies', onClick: openChromePolicies }] });
+      toast({ title: 'Added to Chrome policy', message: 'The 3D view now opens fullscreen without a click.', action: { label: 'Open Chrome policies', onClick: openChromePolicies } });
       return body;
     },
     async disallow() {
       const response = await fetch('/api/browser/auto-fullscreen', { method: 'DELETE' }), body = await response.json().catch(() => ({}));
       if (!response.ok) { toast({ title: 'Could not change the Chrome policy', message: body.error ?? '', tone: 'err' }); throw new Error(body.error); }
-      toast({ title: 'Removed from Chrome policy', message: 'The 3D view needs a click to go fullscreen again.', actions: [{ label: 'Open Chrome policies', onClick: openChromePolicies }] });
+      toast({ title: 'Removed from Chrome policy', message: 'The 3D view needs a click to go fullscreen again.', action: { label: 'Open Chrome policies', onClick: openChromePolicies } });
       return body;
     },
   } });
@@ -328,7 +325,7 @@ const renderDisplayChoices = () => {
   const choice = (key, label, ready, badge, fullName = label) => ({ key, label, ready, fullName, badge });
   const skeletons = displayCorrection ? [choice('raw', skeletonName(), true, tracking), ...(displayFirst ? [choice('layer', displayFirst.label, true, null)] : []), choice('skeleton', displayCorrection.label, true, null)] : [choice('skeleton', skeletonName(), true, tracking)];
   const groups = [{ heading: 'Skeleton', choices: skeletons },
-    ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayActivity, displayLayer.label)] }] : [])];
+    ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', handMeshDisplayName(displayLayer.label), displayLayer.ready, displayActivity, handMeshDisplayName(displayLayer.label))] }] : [])];
   publishDisplay({ value, groups, toggle: toggleDisplay, collapsed: displayCollapsed, setCollapsed: setDisplayCollapsed });
   // The skeleton's options apply only while it is displayed.
   adjustments?.setSkeletonOptionsEnabled(value.includes('skeleton'));

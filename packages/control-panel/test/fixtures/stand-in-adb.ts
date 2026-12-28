@@ -1,15 +1,11 @@
 // A stand-in for the pinned adb that answers like a Meta Quest 3: the subset of adb the headset run uses, with the same
 // output formats, the Quest's own state (Wi-Fi address, reverse ports, immersive activity) and every call recorded.
 import { spawn, type ChildProcess } from 'node:child_process';
+import http from 'node:http';
+import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { HEADSET_RUNTIME_ID } from '../../src/headset-runtime-gateway.ts';
 import type { AdbResult, AdbRun } from '../../src/headset-adb.ts';
-
-// The public Headset integration's development runtime declaration, without downloading its APK.
-export const QUEST_RUNTIME = {
-  label: 'Immersive headset runtime', detail: 'Installs on the connected headset', version: '1.11.1',
-  packageId: 'com.igalia.wolvic', activity: 'com.igalia.wolvic.VRBrowserActivity',
-  launchOptions: { launch_immersive: true, hide_webxr_interstitial: true, hide_whats_new: true, launch_immersive_element_xpath: '//*[@data-app-immersive-entry]' },
-  async withInstaller({ install }: { install(file: string): Promise<void> }) { await install('runtime.apk'); },
-};
 
 export interface StandInQuest {
   /** USB serial; null while no cable is plugged in. */
@@ -17,7 +13,7 @@ export interface StandInQuest {
   /** `device`, `unauthorized` or `offline` as adb lists the links. */
   state: string;
   model: string;
-  wifiIp: string;
+  wifiIp: string | null;
   /** Whether `adb tcpip` was run, so the Quest listens on its Wi-Fi port. */
   listening: boolean;
 }
@@ -27,15 +23,50 @@ export class StandInAdb {
   /** The Wi-Fi link adb holds: its serial, or null. */
   wifiLink: string | null = null;
   readonly reversed = new Set<number>();
+  readonly remapped = new Map<number, number>();
+  readonly forwarded = new Set<number>();
+  devtoolsPort: number | null = null;
   activity: URL | null = null;
   rejectLaunch = false;
+  metaInstalled = true;
+  runtimeInstalled = false;
+  runtimeSigner = 'local';
+  runtimeDigestSupported = true;
+  rejectRuntimeLaunch = false;
+  runtimeCrashes = 0;
+  crashDialogOpen = false;
+  runtimeViewsWhileDialogOpen = 0;
+  crashRecords = '';
+  crashAt(epoch = Date.now() / 1000): void {
+    this.crashDialogOpen = true;
+    this.crashRecords += ['FATAL EXCEPTION: main', 'Process: com.oculus.browser, PID: 5252',
+      'java.lang.RuntimeException: Unable to destroy activity {com.oculus.browser/com.oculus.browser.WebXRCustomTabActivity}: fixture failure',
+    ].map(line => `${epoch.toFixed(3)}  5252  5252 E AndroidRuntime: ${line}\r\n`).join('');
+  }
+  launchGate?: Promise<void>;
+  holder?: ChildProcess;
+  readonly holdSerials: string[] = [];
+  usbRestartMs = 0;
+  wifiAddressFailures = 0;
+  wifiUnreachable = false;
+  private restartingUntil = 0;
   onLaunch?: (url: URL) => void;
-  runtimeVersion: string | null = null;
-  runtimeInstallVersion = QUEST_RUNTIME.version;
   readonly calls: string[][] = [];
 
-  run: AdbRun = async args => { this.calls.push(args); return this.answer(args); };
-  hold = (_serial: string): ChildProcess => spawn(process.execPath, ['-e', 'setInterval(()=>{},1e6)'], { stdio: 'ignore', windowsHide: true });
+  run: AdbRun = async (args, options) => {
+    this.calls.push(args);
+    const restart = this.restartingUntil - Date.now();
+    if (args[2] === 'wait-for-device' && args[1] === this.quest.cable && restart > 0) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(restart + 5, options?.timeoutMs ?? 15_000)));
+    }
+    const answer = this.answer(args);
+    if (args.includes('android.intent.action.VIEW')) await this.launchGate;
+    return answer;
+  };
+  hold = (serial: string): ChildProcess => {
+    this.holdSerials.push(serial);
+    return this.holder = spawn(process.execPath, ['-e', 'setInterval(()=>{},1e6)'], { stdio: 'ignore', windowsHide: true });
+  };
 
   // adb lists product, model and device only for a device that allows USB debugging: it learns them from the device's
   // own reply, which an unauthorized or offline device does not send.
@@ -43,51 +74,118 @@ export class StandInAdb {
     const identity = this.quest.state === 'device' ? `product:eureka model:${this.quest.model} device:eureka ` : '';
     return `${serial.padEnd(22)}${this.quest.state} ${usb ? 'usb:1-1 ' : ''}${identity}transport_id:${usb ? 1 : 2}`;
   }
+  private get runtimePath() { return `/data/app/~~sample==/${HEADSET_RUNTIME_ID}-${this.runtimeSigner}==/base.apk`; }
+
   private answer(args: string[]): AdbResult {
     const ok = (stdout = ''): AdbResult => ({ code: 0, stdout, stderr: '' }), fail = (stdout: string): AdbResult => ({ code: 1, stdout, stderr: '' });
     const rest = [...args], serial = rest[0] === '-s' ? (rest.shift(), rest.shift()) : undefined;
     const [verb, ...tail] = rest;
-    if (serial && serial !== this.quest.cable && serial !== this.wifiLink) return fail(`error: device '${serial}' not found`);
+    const usb = Date.now() >= this.restartingUntil ? this.quest.cable : null;
+    if (serial && serial !== usb && serial !== this.wifiLink) return fail(`error: device '${serial}' not found`);
     if (verb === 'devices') {
       const lines = ['List of devices attached'];
-      if (this.quest.cable) lines.push(this.line(this.quest.cable, true));
+      if (usb) lines.push(this.line(usb, true));
       if (this.wifiLink) lines.push(this.line(this.wifiLink, false));
       return ok(lines.join('\r\n') + '\r\n\r\n');
     }
-    if (verb === 'tcpip') { this.quest.listening = true; return ok(`restarting in TCP mode port: ${tail[0]}\r\n`); }
+    if (verb === 'wait-for-device') return ok();
+    if (verb === 'tcpip') {
+      this.restartingUntil = Date.now() + this.usbRestartMs;
+      this.quest.listening = true;
+      return ok(`restarting in TCP mode port: ${tail[0]}\r\n`);
+    }
     if (verb === 'connect') {
-      if (this.quest.listening && tail[0] === `${this.quest.wifiIp}:5555`) { this.wifiLink = tail[0]; return ok(`connected to ${tail[0]}\r\n`); }
+      if (this.quest.listening && !this.wifiUnreachable && Date.now() >= this.restartingUntil && tail[0] === `${this.quest.wifiIp}:5555`) {
+        const already = this.wifiLink === tail[0]; this.wifiLink = tail[0];
+        return ok(`${already ? 'already ' : ''}connected to ${tail[0]}\r\n`);
+      }
       return fail(`cannot connect to ${tail[0]}: No connection could be made because the target machine actively refused it. (10061)\r\n`);
     }
-    if (verb === 'install') {
-      if (tail[0] !== '-R' || this.runtimeVersion) return fail('Failure [INSTALL_FAILED_ALREADY_EXISTS]');
-      this.runtimeVersion = this.runtimeInstallVersion;
-      return ok('Performing Streamed Install\r\nSuccess\r\n');
+    if (verb === 'forward') {
+      if (tail[0] === '--remove') { this.forwarded.delete(Number(tail[1]?.split(':')[1])); return ok(); }
+      if (tail.join(' ') !== '--no-rebind tcp:0 localabstract:chrome_devtools_remote' || !this.devtoolsPort) return fail('devtools socket unavailable');
+      this.forwarded.add(this.devtoolsPort);
+      return ok(`${this.devtoolsPort}\r\n`);
+    }
+    if (verb === 'logcat' && tail.includes('crash')) return ok(this.crashRecords);
+    if (verb === 'pull' && this.runtimeInstalled && tail[0] === this.runtimePath && tail[1]) { writeFileSync(tail[1], this.runtimeSigner); return ok('pulled'); }
+    if (verb === 'install' && tail.length === 1) {
+      if (this.runtimeInstalled) return fail('INSTALL_FAILED_ALREADY_EXISTS');
+      this.runtimeInstalled = true; return ok('Success\r\n');
     }
     if (verb === 'reverse') {
+      if (tail[0] === '--list') return ok([...this.reversed].map(port => `UsbFfs tcp:${port} tcp:${this.remapped.get(port) ?? port}\r\n`).join(''));
       const port = Number(/tcp:(\d+)/.exec(tail.join(' '))?.[1]);
-      if (tail[0] === '--remove') this.reversed.delete(port);
+      if (tail[0] === '--remove') { this.reversed.delete(port); this.remapped.delete(port); }
       else if (tail[0] === '--no-rebind' && this.reversed.has(port)) return fail('adb: error: cannot rebind existing socket');
-      else this.reversed.add(port);
+      else {
+        this.reversed.add(port);
+        const pc = Number(tail.at(-1)?.split(':')[1]);
+        if (pc && pc !== port) this.remapped.set(port, pc);
+      }
       return ok(tail[0] === '--remove' ? '' : `${port}\r\n`);
     }
     if (verb === 'shell') {
       const [program, ...flags] = tail;
-      if (program === 'dumpsys' && flags[0] === 'package') return ok(this.runtimeVersion
-        ? `Packages:\r\n  Package [${flags[1]}] (fd32ab):\r\n    versionCode=10000 minSdk=26 targetSdk=34\r\n    versionName=${this.runtimeVersion}\r\n`
-        : `Unable to find package: ${flags[1]}\r\n`);
-      if (program === 'ip') return ok(`4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n`);
+      if (program === 'pm' && flags[0] === 'path' && flags[1] === 'com.oculus.browser') return this.metaInstalled ? ok('package:/system/app/Browser/Browser.apk\r\n') : fail('');
+      if (program === 'pm' && flags[0] === 'path' && flags[1] === HEADSET_RUNTIME_ID) return this.runtimeInstalled ? ok('package:' + this.runtimePath + '\r\n') : fail('');
+      if (program === 'toybox' && flags[0] === 'sha256sum') {
+        if (!this.runtimeDigestSupported || !this.runtimeInstalled || flags[1] !== `'${this.runtimePath}'`) return fail('digest unavailable');
+        return ok(`${createHash('sha256').update(this.runtimeSigner).digest('hex')}  ${this.runtimePath}\r\n`);
+      }
+      if (program === 'am' && flags[0] === 'force-stop' && flags[1] === HEADSET_RUNTIME_ID) {
+        if (this.activity?.hostname === 'localhost') this.activity = null;
+        return ok();
+      }
+      if (program === 'date' && flags[0] === '+%s.%N') return ok(`${(Date.now() / 1000).toFixed(3)}\r\n`);
+      if (program === 'ip') {
+        if (this.wifiAddressFailures > 0) { this.wifiAddressFailures--; return { code: 1, stdout: '', stderr: 'error: device offline' }; }
+        const loopback = '1: lo: <LOOPBACK,UP> mtu 65536\r\n    inet 127.0.0.1/8 scope host lo\r\n';
+        return ok(loopback + (this.quest.wifiIp ? `4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n` : ''));
+      }
       if (program === 'am' && flags[0] === 'start') {
-        if (flags.includes('android.intent.action.MAIN')) return ok('Starting: Intent { act=android.intent.action.MAIN }\r\n');
-        if (!flags.includes('-W') || !flags.includes('launch_immersive')) return fail('Error: missing immersive launch options');
+        const runtime = flags.slice(1, 7).join(' ') === `-W -a android.intent.action.VIEW -n ${HEADSET_RUNTIME_ID}/${HEADSET_RUNTIME_ID}.LauncherActivity -d`;
+        if ((!runtime && flags.slice(1, 7).join(' ') !== '-W -a android.intent.action.VIEW -p com.oculus.browser -d') || flags.length !== 8) return fail('Error: unexpected launch options');
         const address = (flags[flags.indexOf('-d') + 1] ?? '').replace(/^'|'$/g, '');
-        if (this.rejectLaunch) return ok(`Starting: Intent { dat=${address} }\r\nStatus: timeout\r\n`);
+        if (runtime && this.rejectRuntimeLaunch || this.rejectLaunch) return ok(`Starting: Intent { dat=${address} }\r\nStatus: timeout\r\n`);
         this.activity = new URL(address);
+        if (runtime && this.crashDialogOpen) this.runtimeViewsWhileDialogOpen++;
         this.onLaunch?.(this.activity);
+        if (runtime && this.runtimeCrashes > 0) {
+          this.runtimeCrashes--;
+          this.crashAt(Date.now() / 1000 + 0.02);
+          this.activity = null;
+        }
         return ok(`Starting: Intent { dat=${address} }\r\nStatus: ok\r\nLaunchState: COLD\r\nWaitTime: 827\r\nComplete\r\n`);
       }
-      if (program === 'am' && flags[0] === 'force-stop') { this.activity = null; return ok(); }
     }
     return fail(`adb: unknown command ${rest.join(' ')}`);
   }
+}
+
+/** A local in-memory DevTools inventory. No real device, browser profile or ADB executable is used. */
+export async function standInDevTools(adb: StandInAdb) {
+  const state = { targets: [] as Array<{ id: string; url: string; title?: string; type: string }>, closed: [] as string[],
+    lists: 0, stallList: false, closeGate: undefined as Promise<void> | undefined, onList: undefined as (() => void) | undefined,
+    onClosed: undefined as ((id: string) => void) | undefined };
+  const server = http.createServer((req, res) => {
+    if (!adb.devtoolsPort || !adb.forwarded.has(adb.devtoolsPort)) { res.writeHead(503).end(); return; }
+    if (req.url === '/json/list') {
+      state.lists++;
+      if (state.stallList) return;
+      state.onList?.();
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state.targets)); return;
+    }
+    const id = /^\/json\/close\/([^/?]+)$/.exec(req.url ?? '')?.[1];
+    if (!id) { res.writeHead(404).end(); return; }
+    state.closed.push(id);
+    void Promise.resolve(state.closeGate).then(() => {
+      const index = state.targets.findIndex(target => target.id === id);
+      if (index >= 0) { state.targets.splice(index, 1); state.onClosed?.(id); }
+      res.writeHead(index >= 0 ? 200 : 404).end();
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  adb.devtoolsPort = (server.address() as { port: number }).port;
+  return Object.assign(state, { close: () => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); } });
 }

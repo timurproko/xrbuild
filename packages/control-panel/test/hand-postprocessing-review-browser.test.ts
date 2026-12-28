@@ -37,7 +37,7 @@ for (const next of ['', 'workspace:other/surface']) test(`completed settings dra
     assert.equal(await evaluate(`snapshot.choice.settings['workspace:example/surface'].values.detail`), .8);
     assert.equal(await evaluate(`component.listing().selected`), next);
     assert.equal(await evaluate('root.dataset.dirty'), 'false');
-    assert.equal(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), '');
+    assert.equal(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving])')`), null);
     assert.notEqual(await evaluate(`root.querySelector('[data-mesh-runtime]').textContent`), 'Not yet saved.');
   });
 });

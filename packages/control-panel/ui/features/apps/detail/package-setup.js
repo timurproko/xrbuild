@@ -7,7 +7,7 @@ import { renderDetail } from '../workflow.js';
 import { servicesWait, quietJobs } from '../loading.js';
 import { preparationStepText } from '../../../shared/job-lines.js';
 import { handBuildReason } from '../../../shared/models/hand-package-support.js';
-import { packageEmbedded, packagePublicationReady } from '../../../shared/models/package-embed.js';
+import { packageEmbedded, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.js';
 import { publisherDisplayName, effectivePublicationStatus, activePublicationJob, releasesOf, effectiveReleases, ACTION_LABELS, releaseLabel, publicationKey } from './publication.js';
 import { dropdownModel, textModel } from './platform-slots.js';
 import { packageSetupSettledStatus, packageSetupSettled, platformFlow, actionPills, actionPillTimers, handPresetStatus } from '../detail.js';
@@ -241,11 +241,17 @@ export const packageBuildActive = (projectId) => [...state.jobs.values()].some((
  * The Build tab's action row and the lines under the package fields, through the packager plugin of the project's
  * platform. Without one (no plugin for the platform, or a standalone app) there is no package action.
  */
-export function packageModel(p) {
-  const pk = p.packaging, none = { action: null, details: { errors: [], publicationText: null } };
+export function packageModel(p, lastPublicationText = null) {
+  const pk = p.packaging, none = { action: null, details: { errors: [] }, publicationText: null };
   // Building needs the packager: Build waits for the plugin services, the rest of the tab drawn as last known.
   const wait = servicesWait(p);
   if (!pk?.available) return wait ? { ...none, action: waitingAction({ id: 'act-package', label: 'Build' }) } : none;
+  const publicationState = packagePublicationStatus(p)?.state;
+  const publicationPending = pk.publishedOnly && (publicationState === 'checking' || publicationState === 'pending');
+  if (pk.publishedOnly && (publicationPending ? lastPublicationText : !packagePublicationReady(p))) {
+    const label = state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager;
+    return { ...none, publicationText: `Publish this app before building for ${label}.` };
+  }
   const usesHands = appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest);
   const preset = appHandPresetId(p, p.manifest);
   if (usesHands) refreshHandPresetStatus(preset);
@@ -254,18 +260,14 @@ export function packageModel(p) {
     guard: { attribute: 'data-build-hand-guard', tooltip: handReason, ariaLabel: `Build unavailable: ${handReason}` },
     button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: `Build: ${handReason}` },
   } };
-  // Not an error: the disabled Build says on hover what makes it available (a disabled button gets no hover itself).
-  // A published-only platform (Headset) has no Embed choice: it always needs the app's live publication.
-  const publicationNeeded = pk.publishedOnly ? `Publish this app before building for ${state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager}.` : PUBLICATION_NEEDED;
-  const needsPublication = (pk.publishedOnly || !packageEmbedded(p.manifest, pk.platform)) && !packagePublicationReady(p);
-  if (wait) return { action: waitingAction({ id: 'act-package', label: 'Build' }), details: { errors: [], publicationText: needsPublication && pk.publishedOnly ? publicationNeeded : null } };
-  if (needsPublication) return {
+  if (wait || publicationPending) return { ...none, action: waitingAction({ id: 'act-package', label: 'Build' }) };
+  // Optional Embed: the fields remain usable because choosing Embedded can make Build available.
+  if (!pk.publishedOnly && !packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
+    ...none,
     action: {
-      guard: { attribute: 'data-package-publication', tooltip: publicationNeeded, ariaLabel: `Build unavailable: ${publicationNeeded}` },
-      button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: `Build: ${publicationNeeded}` },
+      guard: { attribute: 'data-package-publication', tooltip: PUBLICATION_NEEDED, ariaLabel: `Build unavailable: ${PUBLICATION_NEEDED}` },
+      button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: `Build: ${PUBLICATION_NEEDED}` },
     },
-    // Published-only: the same sentence again below Build as a warning row, since the tooltip alone is easy to miss.
-    details: { errors: [], publicationText: pk.publishedOnly ? publicationNeeded : null },
   };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
@@ -303,6 +305,6 @@ export function packageModel(p) {
         tooltip: setup.reason && setup.state === 'setup-required' ? setup.reason : undefined },
       spinner: building ? quietStep(p.id, 'package') : null,
     },
-    details: { errors: [...reason, ...pk.errors.map((e) => e.message)], publicationText: null },
+    details: { errors: [...reason, ...pk.errors.map((e) => e.message)] }, publicationText: null,
   };
 }

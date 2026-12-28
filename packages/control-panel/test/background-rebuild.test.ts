@@ -67,7 +67,7 @@ test('a failed piece is not retried until a watched area of its inputs changes',
   keeper.close();
 });
 
-test('retry tries a failed piece again with no change to a watched area (the status bar\'s failed item, XR2-705)', async () => {
+test('retry tries a failed piece again with no change to a watched area', async () => {
   let failing = true;
   const { state, fake } = host(() => [piece('app:apps/demo')], () => failing ? { state: 'failed' } : { state: 'done' });
   const keeper = new BackgroundKeeper(fake, 10);
@@ -79,6 +79,34 @@ test('retry tries a failed piece again with no change to a watched area (the sta
   await until(() => state.rebuilt.length === 2);
   assert.deepEqual(state.rebuilt, ['app:apps/demo', 'app:apps/demo']);
   keeper.close();
+});
+
+test('a superseded build drops an overdue earlier check and retries after a new quiet window', async () => {
+  let stale = true, attempts = 0;
+  const { fake } = host(() => stale ? [piece('services', ['core'])] : []);
+  const keeper = new BackgroundKeeper(fake, 80);
+  const times: number[] = [];
+  fake.rebuild = async () => {
+    times.push(Date.now());
+    if (++attempts === 1) {
+      keeper.touch('core'); // The watcher fires while the build is held.
+      await settle(120); // Its first timer elapsed before the job found the changed fingerprint.
+      return { state: 'superseded' };
+    }
+    stale = false;
+    return { state: 'done' };
+  };
+  try {
+    await keeper.check();
+    const ended = Date.now();
+    assert.equal(attempts, 1, 'no instant catch-up pass');
+    await settle(35); keeper.touch('core');
+    await until(() => attempts === 2);
+    assert.equal(attempts, 2);
+    assert.ok(times[1]! - ended >= 100, 'the second edit restarted the quiet debounce');
+    await keeper.check();
+    assert.equal(attempts, 2, 'it settles on the current build');
+  } finally { keeper.close(); }
 });
 
 test('a piece still stale after its own job finished is not started again by later checks, until its area changes', async () => {

@@ -16,11 +16,11 @@ export const canResume = (doc, ping) =>
 /** Swaps the page to the ready panel. Resolves 'resumed' (same document) or 'reloading' (the switch to a new one has started). */
 export async function swapPage(origin, ping, doc = document) {
   const reload = async () => {
-    if (await swapInBackground(doc).done) return 'reloading';
+    if (await swapInBackground(doc, { kind: 'restart' }).done) return 'reloading';
     const view = doc.defaultView;
     // Warm the page from the new server first, so the replacement document paints at once.
     await view.fetch(view.location.href, { cache: 'reload', signal: AbortSignal.timeout(5000) }).catch(() => {});
-    replacePanelDocument(doc);
+    replacePanelDocument(doc, { kind: 'restart' });
     return 'reloading';
   };
   if (canResume(doc, ping)) {

@@ -202,8 +202,10 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     const deleteButton = id => `document.querySelector('[data-id="${id}"] .recorder-delete')`;
     await wait(`!${deleteButton(ids[0])}.disabled`);
     await evaluate(`${deleteButton(ids[0])}.click()`);
-    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("dialog.ask h3,dialog.ask p,dialog.ask button")).map(e=>e.textContent)'), ['Delete recording?', 'Renamed synthetic example', 'Cancel', 'Delete']);
-    await evaluate('document.querySelector("dialog.ask button").click()');
+    // The standard confirmation's shared frame adds an icon-only corner Close; the question, name and choices stay exact.
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("dialog.ask h3,dialog.ask p,dialog.ask button:not(.ds-dialog-close)")).map(e=>e.textContent)'), ['Delete recording?', 'Renamed synthetic example', 'Cancel', 'Delete']);
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("dialog.ask .ds-dialog-close")).map(e=>[e.getAttribute("aria-label"),e.textContent])'), [['Close', '']]);
+    await evaluate('Array.from(document.querySelectorAll("dialog.ask button")).find(b=>b.textContent==="Cancel").click()');
     assert.equal((await library.list()).length, 2);
     await evaluate(`${deleteButton(ids[0])}.click();document.querySelector("dialog.ask button.danger-solid").click()`);
     await wait('document.querySelectorAll(".recorder-row").length===1');

@@ -173,7 +173,7 @@ export function lockSavedSettingsWhileRunning(p) {
     return;
   }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
-    if (LIVE_SETTINGS.test(input.name) || input.name.startsWith('appSettings.') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
+    if (LIVE_SETTINGS.test(input.name) || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
     const owner = input.closest('label, .field, .dropdown');
     lock(input, owner);
     const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');
@@ -182,16 +182,25 @@ export function lockSavedSettingsWhileRunning(p) {
   for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
 }
 
-export async function startProjectRun(p) {
+export async function startProjectRun(p, clickedAt = Date.now()) {
+  const clientSteps = [Date.now() - clickedAt]; // Run press and any platform save before this callback
+  const startedAt = performance.now();
   await platformFlow.settled(p.id);
+  clientSteps.push(Math.round(performance.now() - startedAt));
+  const settingsAt = performance.now();
   const { platform } = await runSettings.ensure(p.id);
+  clientSteps.push(Math.round(performance.now() - settingsAt));
   // The Run tab's own platform and values, whichever tab this is started from.
   const run = presentProject(p.served ?? p, 'display'), flat = flatMode(run);
   const mode = p.canDev && (!p.entryExists || devMode(run)) ? 'dev' : 'built';
   if (platform === 'browser' || platform === 'headset') {
     const token = crypto.randomUUID();
+    const launchAt = performance.now();
     return startManagedRun(p, mode, flat, async () => {
-      const started = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/${platform === 'headset' ? 'headset-run' : 'preview'}`, { receipt, mode, token, ...(platform === 'headset' ? { connection: headsetConnection() } : {}) }));
+      const headset = platform === 'headset';
+      const steps = [...clientSteps, Math.round(performance.now() - launchAt)];
+      const started = await withRunReceipt(p.id, receipt => api('POST', `${projectUrl(p.id)}/${headset ? 'headset-run' : 'preview'}`, { receipt, mode, token,
+        ...(headset ? { connection: headsetConnection(), clickedAt, sentAt: Date.now(), clientSteps: steps } : {}) }), runSettings, headset ? steps : undefined);
       sessionStorage.setItem(previewTokenKey(p), token);
       return started;
     });

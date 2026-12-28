@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { panelStore } from '../../state/panel-store.ts';
 import { useStore } from '../../state/store.ts';
 import { fitProjectFooter } from '../../design-system/composites/sidebar-footer-fit.ts';

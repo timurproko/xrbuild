@@ -4,7 +4,7 @@
 // behaviour lives in hooks beside them; nothing here may import a store, a feature or a controller
 // (test/composites-boundary.test.ts).
 export { ContextMenu, type ContextMenuProps } from './context-menu.tsx';
-export { Dialog, DialogClose, DialogCornerActions, DialogHeader, type DialogCloseProps, type DialogProps } from './dialog.tsx';
+export { Dialog, DialogActions, DialogClose, DialogCornerActions, DialogDescription, DialogError, DialogHeader, type DialogCloseProps, type DialogProps } from './dialog.tsx';
 export { Dependencies, type DependenciesProps, type DependencyGroup, type DependencyInstall, type DependencyRow, type DependencyState, type DependencyStep } from './dependencies.tsx';
 export { ErrorDialog, type ErrorDialogProps } from './error-dialog.tsx';
 export { EmptyState } from './empty-state.tsx';

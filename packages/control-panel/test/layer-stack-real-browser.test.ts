@@ -161,7 +161,7 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
       // The first save fails, which raises the Retry alert; reads are slow from here on, as after an answered save.
       await evaluate(`(() => { const inner = window.fetch; window.wroteOnce = true; window.failedOnce = false; window.fetch = (url, init) => String(url).startsWith('/api/hands') && init?.method && init.method !== 'GET' && !window.failedOnce ? (window.failedOnce = true, Promise.reject(new Error('offline'))) : inner(url, init); })()`);
       await pick(evaluate, 'Skeleton: Smoothing');
-      await waitFor('Retry alert', () => evaluate(`!!document.querySelector('.ds-toast-actions button')`));
+      await waitFor('Retry alert', () => evaluate(`!!document.querySelector('button.ds-toast-action')`));
     } else {
       await pick(evaluate, 'Skeleton: Smoothing');
       await waitFor('first save answered', () => evaluate(`(window.writesDone ?? 0) >= 1`));
@@ -175,9 +175,9 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
     // Until the chosen preset shows, the old layer controls are still on screen: a pick now must take no edit, a Retry must send nothing.
     const meanwhile = async () => {
       if (mode === 'held') return pick(evaluate, 'Skeleton: Constraints');
-      await evaluate(`[...document.querySelectorAll('.ds-toast-actions button')].find(b => b.textContent === 'Retry').click()`);
+      await evaluate(`[...document.querySelectorAll('button.ds-toast-action')].find(b => b.textContent === 'Retry').click()`);
       // A dismissed alert stays mounted for its leave animation, so the mark, not the button, shows the dismissal.
-      assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="hands-correction"] .ds-toast-actions button') && !document.querySelector('[data-toast-id="hands-correction"]').hasAttribute('data-leaving')`), true, 'the Smoothing Retry alert stays up while the preset is being chosen');
+      assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="hands-correction"] button.ds-toast-action') && !document.querySelector('[data-toast-id="hands-correction"]').hasAttribute('data-leaving')`), true, 'the Smoothing Retry alert stays up while the preset is being chosen');
     };
     if (held) {
       if (mode === 'retry') writesBeforeDrain = await evaluate(`(window.pending ?? 0) + (window.writesDone ?? 0)`);

@@ -21,7 +21,7 @@ export function openAiCompatible(spec) {
   const baseOf = route => route.baseUrl ?? spec.baseUrl;
   return {
     id: spec.id, label: spec.label, group: 'API key', keyUrl: spec.keyUrl, keyPrefix: spec.keyPrefix,
-    canImage: !!spec.canImage, defaultImageModel: spec.imageModel ?? '',
+    canImage: !!spec.canImage, defaultImageModel: spec.imageModel ?? '', chatPolicy: spec.chatPolicy,
     /** The listed model ids that make pictures; the provider's list does not say which they are. */
     imageModels: models => spec.imageModelPattern ? models.filter(id => spec.imageModelPattern.test(id)) : [],
     gatewaySlug: spec.gatewaySlug ?? null,
@@ -35,7 +35,7 @@ export function openAiCompatible(spec) {
       const json = await response.json().catch(() => null);
       const list = Array.isArray(json?.data) ? json.data : Array.isArray(json?.models) ? json.models : null;
       if (!list) throw new CallError('The server did not answer like an AI service (no model list).', 502);
-      return list.map(entry => String(entry.id ?? entry.name ?? '').replace(/^models\//, '')).filter(Boolean).sort();
+      return list.map(entry => String(entry.id ?? entry.name ?? '').replace(/^models\//, '')).filter(Boolean);
     },
 
     async chat(route, values, call, { fetch: fetchImpl, signal, onText }) {

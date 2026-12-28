@@ -5,6 +5,6 @@ import { join, type Tone } from './types.ts';
 const CLASS: Record<Tone, string> = { neutral: 'neutral', none: 'none', ok: 'ok', warn: 'busy', busy: 'busy', err: 'err', rebuild: 'rebuild', live: 'live', run: 'run' };
 
 /** A state badge: a pill whose tone says ok, warning, error or a quiet status. */
-export function Badge({ tone = 'neutral', className, children, ...rest }: { tone?: Tone; children?: ReactNode } & HTMLAttributes<HTMLSpanElement>) {
-  return <span className={join('state', CLASS[tone], className)} {...rest}>{children}</span>;
+export function Badge({ tone = 'neutral', variant, className, children, ...rest }: { tone?: Tone; variant?: 'soft'; children?: ReactNode } & HTMLAttributes<HTMLSpanElement>) {
+  return <span className={join('state', CLASS[tone], variant === 'soft' && 'state--soft', className)} {...rest}>{children}</span>;
 }

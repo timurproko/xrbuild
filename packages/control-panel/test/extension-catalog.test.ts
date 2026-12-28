@@ -9,7 +9,8 @@ import { promisify } from 'node:util';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { resolvedPluginBinDirs } from '../src/host-build.ts';
-import { containedModule, discoverProjectCatalog, resolvePluginCatalog, withinRoot } from '../src/extension-catalog.ts';
+import { containedModule, discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder, withinRoot } from '../src/extension-catalog.ts';
+import { checkPortableRunAppScope } from '../src/portable-run-store.ts';
 import { discoverPackagers } from '../src/packagers.ts';
 import { discoverPublishers } from '../src/publishers.ts';
 import { readUserPluginConfig } from '../src/plugin-config.ts';
@@ -128,6 +129,22 @@ test('public-only discovery and a separate project repository need no private wo
   const missing = path.join(f.root, 'missing');
   assert.deepEqual((await resolvePluginCatalog(missing, f.core)).selected.map(p => p.key), ['bundled:product']);
   await assert.rejects(fs.access(missing));
+});
+
+test('scoped project discovery still rejects live and archived claims to one saved Run name', async t => {
+  const f = await fixture(t), manifest = { name:'Demo', kind:'app' };
+  await f.write(f.workspace,'projects/unsorted/demo/app.json',manifest);
+  await f.write(f.workspace,'projects/other/unrelated/app.json',manifest);
+  const folder = scopedProjectFolder('workspace:demo');
+  assert.equal(folder,'demo');
+  assert.equal(scopedProjectFolder('../demo'),undefined);
+  let catalog = await discoverProjectCatalog(f.core,f.workspace,f.workspace,folder);
+  assert.deepEqual(catalog.projects.map(entry=>entry.key),['workspace:demo']);
+  await checkPortableRunAppScope(f.core,f.workspace,catalog.projects[0],catalog);
+  await f.write(f.workspace,'projects/archive/demo/app.json',manifest);
+  catalog = await discoverProjectCatalog(f.core,f.workspace,f.workspace,folder);
+  assert.deepEqual(catalog.projects.map(entry=>entry.project.id),['demo','archive/demo']);
+  await assert.rejects(checkPortableRunAppScope(f.core,f.workspace,catalog.projects[0],catalog),/More than one project/);
 });
 
 test('module containment rejects traversal, absolute paths, sibling-prefix tricks and junctions', async t => {

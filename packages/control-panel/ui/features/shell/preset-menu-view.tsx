@@ -3,7 +3,8 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { NameEditor, PresetActions, PresetList, PresetMenu, PresetNotice, PresetSave, type NameEditorType, type PresetSaveProps } from '../../design-system/composites/index.ts';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
+export { bindPresetReorder } from '../../design-system/composites/preset-menu.tsx';
 
 export interface PresetEditing {
   id: string;
@@ -22,7 +23,7 @@ export interface PresetMenuView {
   name: string;
   /** Rows, a loading or failure notice, or nothing yet. */
   content: 'rows' | 'loading' | 'error' | 'none';
-  presets: Array<{ id: string; name: string; draggable: boolean }>;
+  presets: Array<{ id: string; name: string }>;
   selected: string;
   custom: boolean;
   withActions: boolean;

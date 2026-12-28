@@ -23,7 +23,7 @@ export interface Piece {
 }
 
 /** `held`: a person pressed Cancel on the job, so the piece waits for a change like a failed one. */
-export interface PieceOutcome { state: 'done' | 'failed' | 'cancelled' | 'refused'; held?: boolean }
+export interface PieceOutcome { state: 'done' | 'failed' | 'cancelled' | 'refused' | 'superseded'; held?: boolean }
 
 /** What the keeper needs from the panel. */
 export interface KeeperHost {
@@ -113,6 +113,12 @@ export class BackgroundKeeper {
       // A piece whose files could not be read now is neither built nor released: it keeps its hold and is looked at again.
       if (!piece) { if (stale.some(item => item.unchecked)) this.schedule(this.busyRetryMs); return; }
       const outcome = await this.host.rebuild(piece);
+      if (outcome.state === 'superseded') {
+        // A watch timer may already have fired during the job. Discard that queued pass and give the new inputs a quiet window.
+        this.again = false;
+        this.schedule();
+        return;
+      }
       // Cancelled: a person's action came first and its end schedules the next check.
       if (outcome.state === 'cancelled') { if (outcome.held) this.settled.set(piece.key, this.signature(piece)); return; }
       if (outcome.state === 'refused') { this.schedule(this.busyRetryMs); return; }

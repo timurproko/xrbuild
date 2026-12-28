@@ -15,6 +15,8 @@ export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
   ref?: Ref<HTMLInputElement>;
   /** The hover hint of the whole switch. */
   hint?: string;
+  /** Keep an open action hint under the pointer while a click changes its wording. */
+  keepHintOnClick?: boolean;
   /** Classes of the wrapper, beside the input's own `className`. */
   wrapperClassName?: string;
 }
@@ -24,12 +26,13 @@ export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
  * draws the track alone. The stylesheet shows whichever of the two words matches `:checked`, so the word follows a click
  * and a value set by script alike, with no redraw. Controlled with `checked` and `onChange`, or uncontrolled with `defaultChecked`.
  */
-export function Switch({ sides, bare, hint, wrapperClassName, className, children, ...input }: SwitchProps) {
+export function Switch({ sides, bare, hint, keepHintOnClick, wrapperClassName, className, children, ...input }: SwitchProps) {
   const control = <input type="checkbox" role="switch" className={className} {...input} />;
-  if (bare) return <label className={join('ds-switch', wrapperClassName)} {...tip(hint)}>{control}{children}</label>;
+  const tooltip = { ...tip(hint), 'data-tooltip-click-update': keepHintOnClick && hint ? '' : undefined };
+  if (bare) return <label className={join('ds-switch', wrapperClassName)} {...tooltip}>{control}{children}</label>;
   if (!sides) {
     return (
-      <span className={join('ds-switch ds-switch-on-off', wrapperClassName)} {...tip(hint)}>
+      <span className={join('ds-switch ds-switch-on-off', wrapperClassName)} {...tooltip}>
         {control}
         <span className="ds-switch-state" data-state="on" aria-hidden="true">On</span>
         <span className="ds-switch-state" data-state="off" aria-hidden="true">Off</span>
@@ -38,5 +41,5 @@ export function Switch({ sides, bare, hint, wrapperClassName, className, childre
   }
   const side = (which: 'on' | 'off', text?: string) => text ? <span className="ds-switch-side" data-side={which} aria-hidden="true">{text}</span> : null;
   const [left, right] = sides.reversed ? [side('on', sides.on), side('off', sides.off)] : [side('off', sides.off), side('on', sides.on)];
-  return <span className={join('ds-switch ds-switch-sides', sides.reversed && 'ds-switch-reversed', wrapperClassName)} {...tip(hint)}>{left}{control}{right}</span>;
+  return <span className={join('ds-switch ds-switch-sides', sides.reversed && 'ds-switch-reversed', wrapperClassName)} {...tooltip}>{left}{control}{right}</span>;
 }

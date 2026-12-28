@@ -7,7 +7,9 @@ export default definePage({
   description: 'A small pill that names the state of one thing.',
   usedIn: 'Plugins, Builds, Jobs, Hands, Headset Run status',
   variants: [
-    tone('Neutral', 'neutral'), tone('None', 'none'), tone('Ok', 'ok'), tone('Warn', 'warn'), tone('Error', 'err'), tone('Rebuild', 'rebuild'), tone('Live', 'live'), tone('Run', 'run'),
+    tone('Neutral', 'neutral'), tone('None', 'none'), tone('Ok', 'ok'), tone('Warn', 'warn'),
+    { label: 'Soft warning', node: <Badge tone="warn" variant="soft">Unavailable</Badge> },
+    tone('Error', 'err'), tone('Rebuild', 'rebuild'), tone('Live', 'live'), tone('Run', 'run'),
   ],
   usage: {
     import: "import { Badge } from '/design-system/components/index.ts';",

@@ -1,7 +1,8 @@
-import { beginAway, RELOADING_LABEL } from './panel-away.js';
+import { beginAway, panelAwayLabel } from './panel-away.js';
 import { applyView, saveView, takeView } from '../../shared/view-state.js';
 export const PAGE_LOADING_DELAY_MS = 400;
 export const RESTART_HANDOFF_KEY = 'panel.restartHandoff';
+const RESTART_HANDOFF_KIND_KEY = 'panel.restartHandoffKind';
 /** The id of the hidden page a background swap is loading (background-swap.js); theme.js reads it in that page. */
 export const BACKGROUND_SWAP_KEY = 'panel.backgroundSwap';
 const RESTART_HANDOFF_MS = 120000;
@@ -10,12 +11,14 @@ const RESTART_HANDOFF_MS = 120000;
  * frame until the replacement has drawn; a background swap passes `held: false`, because the browser shows the page it
  * already drew out of sight (background-swap.js) at once.
  */
-export function replacePanelDocument(doc = document, { held = true } = {}) {
+export function replacePanelDocument(doc = document, { held = true, kind = 'reload' } = {}) {
   const view = doc.defaultView;
-  if (held) beginAway(doc);
+  if (held) beginAway(doc, '', kind);
   saveView(doc);
   try {
-    // A replacement that loads afresh after all (the browser dropped the drawn page) still shows Reloading until ready.
+    // If the browser drops the drawn page, the replacement keeps the same restart/reload label until ready.
+    // theme.js reads the numeric timestamp before modules load to opt in to retaining the outgoing frame.
+    view.sessionStorage.setItem(RESTART_HANDOFF_KIND_KEY, kind);
     view.sessionStorage.setItem(RESTART_HANDOFF_KEY, String(Date.now()));
     // An unfinished view has nothing useful to retain; let the replacement show its loading feedback.
     if (held && !doc.body.hasAttribute('data-page-shell-pending') && doc.xrbEnableReloadTransition) {
@@ -27,8 +30,14 @@ export function replacePanelDocument(doc = document, { held = true } = {}) {
   view.location.replace(view.location.href);
 }
 function takeRestartHandoff(view) {
-  try { const at = Number(view.sessionStorage.getItem(RESTART_HANDOFF_KEY)); view.sessionStorage.removeItem(RESTART_HANDOFF_KEY); return at > 0 && Date.now() - at < RESTART_HANDOFF_MS; }
-  catch { return false; }
+  try {
+    const at = Number(view.sessionStorage.getItem(RESTART_HANDOFF_KEY));
+    const kind = view.sessionStorage.getItem(RESTART_HANDOFF_KIND_KEY);
+    view.sessionStorage.removeItem(RESTART_HANDOFF_KEY);
+    view.sessionStorage.removeItem(RESTART_HANDOFF_KIND_KEY);
+    if (at > 0 && Date.now() - at < RESTART_HANDOFF_MS) return kind === 'restart' ? 'restart' : 'reload';
+  } catch { /* No stored handoff. */ }
+  return false;
 }
 /** Delayed visual feedback, with explicit content readiness AND the document's resource readiness. */
 /** The Loading card a page shows while it draws; hidden until the page has taken longer than the delay. */
@@ -42,18 +51,20 @@ export function loadingCard(doc = document) {
 export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY_MS, sinceNavigation = true, indicator = null, resourcesReady = null, restartHandoff = null } = {}) {
   const view = doc.defaultView, targets = [...doc.querySelectorAll('[data-page-content]')];
   // The replacement keeps the reload label and restores the saved view before releasing the old frame.
-  let handoff = !!(restartHandoff ?? takeRestartHandoff(view));
-  if (handoff && doc.documentElement?.dataset) doc.documentElement.dataset.restartHandoff = '';
+  const kind = restartHandoff ?? takeRestartHandoff(view);
+  let handoff = !!kind;
+  if (handoff && doc.documentElement?.dataset) doc.documentElement.dataset.restartHandoff = kind === 'reload' ? 'reload' : 'restart';
   let savedView = handoff ? takeView(doc) : null;
   // The status bar mounts after the page's own startup reads; until then a placeholder bar carries the same label, and the
   // real bar replaces it when it mounts (status-bar.js).
   if (handoff && doc.body && !doc.xrbStatusBar) {
     const bar = doc.createElement('footer');
     bar.className = 'ds-status-bar'; bar.dataset.statusBarHandoff = '';
-    bar.innerHTML = `<span class="ds-status-spacer" aria-hidden="true"></span><span class="ds-status-item ds-status-reloading" data-status-reloading role="status"><span class="ds-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
+    const label = panelAwayLabel(doc);
+    bar.innerHTML = `<span class="ds-status-spacer" aria-hidden="true"></span><span class="ds-status-item ds-status-reloading" data-status-reloading role="status"><span class="ds-status-reloading-spinner" aria-hidden="true"></span><span>${label}</span></span>`;
     doc.body.append(bar);
-    // The bar and its label are drawn here so they show before React loads; the Reloading component then draws the same label.
-    if (typeof view.HTMLElement === 'function' && bar instanceof view.HTMLElement) void import('./page-loading-view.tsx').then(({ drawReloadingBar }) => { if (bar.isConnected) drawReloadingBar(bar, RELOADING_LABEL); }).catch(() => {});
+    // The bar and its label paint before React loads; the shared view then draws the same label.
+    if (typeof view.HTMLElement === 'function' && bar instanceof view.HTMLElement) void import('./page-loading-view.tsx').then(({ drawReloadingBar }) => { if (bar.isConnected) drawReloadingBar(bar, label); }).catch(() => {});
   }
   const dropHandoff = () => {
     doc.querySelector('[data-status-bar-handoff]')?.remove();
@@ -133,7 +144,7 @@ export function adoptBackgroundSwap(doc = document) {
   if (!doc.prerendering || !doc.xrbBackgroundSwap) return;
   doc.addEventListener('prerenderingchange', () => {
     const view = doc.defaultView;
-    try { view.sessionStorage.removeItem(RESTART_HANDOFF_KEY); view.sessionStorage.removeItem(BACKGROUND_SWAP_KEY); } catch { /* Nothing to drop. */ }
+    try { view.sessionStorage.removeItem(RESTART_HANDOFF_KEY); view.sessionStorage.removeItem(RESTART_HANDOFF_KIND_KEY); view.sessionStorage.removeItem(BACKGROUND_SWAP_KEY); } catch { /* Nothing to drop. */ }
     const saved = takeView(doc);
     if (!saved) return;
     const apply = () => { if (!applyView(saved, doc)) view.setTimeout(() => applyView(saved, doc), 600); };

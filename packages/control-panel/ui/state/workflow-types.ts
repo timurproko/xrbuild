@@ -62,8 +62,6 @@ export interface ActionRowModel {
 export interface PackageDetailsModel {
   /** Lines in the field-error style (a reason or the packager's errors). */
   errors: string[];
-  /** A published-only platform: the sentence and the way to publish (it starts nothing). */
-  publicationText?: string | null;
 }
 
 export interface PublicationResultModel { tone: 'warn' | 'error'; title: string; message: string; configureHref?: string | null; status?: boolean }
@@ -125,6 +123,7 @@ export interface WorkflowActions {
   setup(): void;
   /** Installs Headset setup's platform-tools step for a Headset Run, after its license. */
   installHeadsetTools(): void;
+  installHeadsetRuntime(): void;
   publish(operation: 'publish' | 'update'): void;
   activate(): void;
   unpublish(publisher: string): void;
@@ -148,10 +147,13 @@ export interface WorkflowModel {
   scope: string;
   /** The Run form's general error line. */
   generalError: string;
+  headsetRuntimeMessage?: string;
   /** Whether the Run form (platform, options) is drawn: not on Publish. */
   settingsForm: boolean;
   build: BuildFormModel | null;
   action: ActionRowModel | null;
+  /** A known publication requirement on a published-only platform replaces the package form and action. */
+  buildPublicationText: string | null;
   /** The Builds section shows on Build for a platform with a packager; its rows come from the packages model. */
   showBuilds: boolean;
   /** Publish's Live section: where the app is published now; null when nowhere. */

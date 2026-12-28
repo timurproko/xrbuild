@@ -11,7 +11,7 @@ const withServer = async (make, body) => { const server = await make(); try { aw
 
 test('OpenAI lists models with a bearer key at its documented address', () => withServer(openAiServer, async (server, options) => {
   const models = await providerAdapters.get('openai').listModels({ key: GOOD_KEY, headers: {} }, {}, options);
-  assert.deepEqual(models, ['gpt-4o', 'gpt-4o-mini', 'gpt-image-1']);
+  assert.deepEqual(models, ['gpt-4o-mini', 'gpt-4o', 'gpt-image-1'], 'adapters preserve the provider’s model order');
   assert.equal(server.requests[0].path, '/v1/models');
   assert.equal(server.requests[0].headers['x-original-host'], 'api.openai.com');
   assert.equal(server.requests[0].headers.authorization, `Bearer ${GOOD_KEY}`);

@@ -35,9 +35,9 @@ const browserOnly = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STAR
 test('a mesh toggle refuses a deleted-preset read instead of saving its Default fallback', browserOnly, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(`snapshot.presetId='p-deleted';component.refresh(snapshot,{discard:true});const field=root.querySelector('[data-mesh-field="detail"]');field.value='.7';field.dispatchEvent(new Event('input',{bubbles:true}));snapshot.presetId='default';snapshot.revision='b'.repeat(64);const toggle=root.querySelector('[data-mesh-layer-enabled]');toggle.checked=false;toggle.dispatchEvent(new Event('change',{bubbles:true}));`);
-    for (let i = 0; i < 100 && !await evaluate(`root.querySelector('[data-mesh-message]').textContent.includes('deleted')`); i++) await sleep(10);
+    for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent.includes('deleted')`); i++) await sleep(10);
     assert.deepEqual(await evaluate('requests'), []);
-    assert.match(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), /deleted/);
+    assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent`), /deleted/);
     assert.equal(await evaluate(`root.querySelector('[data-mesh-layer-enabled]').checked`), true);
   });
 });
@@ -61,7 +61,7 @@ for (const timing of ['before-read', 'after-read']) test(`deleting a preset ${ti
       await wait('window.polledDefault');
       await evaluate(`const toggle=document.querySelector('[data-mesh-layer-enabled]');toggle.checked=false;toggle.dispatchEvent(new Event('change',{bubbles:true}));`);
     } else await evaluate('window.releaseMeshRead()');
-    await wait(`document.querySelector('[data-mesh-message]').textContent.includes('deleted')`);
+    await wait(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving]) .ds-toast-text')?.textContent.includes('deleted')`);
     const writes = await evaluate('window.meshWrites');
     assert.deepEqual(writes.map((body: { presetId: string }) => body.presetId), timing === 'before-read' ? [] : [f.id]);
     assert.deepEqual(await fs.readFile(path.join(f.workspace, 'config/hands/profile.json')), savedAfterDelete);
@@ -94,7 +94,7 @@ test('one reset restores adjustment and mesh defaults in Custom without changing
     assert.deepEqual(mesh.choice.selected, { owner: 'workspace:example', id: 'surface' }); assert.equal(mesh.choice.enabled, true); assert.equal(mesh.choice.settings['workspace:example/surface'].values.detail, .6);
     assert.equal((await f.request('/presets')).selected, 'default');
     assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').value`), '1');
-    assert.equal(await evaluate(`document.querySelector('[data-mesh-message]').textContent`), '');
+    assert.equal(await evaluate(`document.querySelector('[data-toast-id="hands-postprocessing"]:not([data-leaving])')`), null);
     assert.deepEqual((await f.request('?presetId=' + f.id)).profile, { ...state.profile, sizeFactor: 1.2, offsetMm: { x: 20, y: 0, z: 0 }, appearance: { ...state.profile.appearance, opacity: .7 } });
     assert.equal((await f.request('/postprocessing?presetId=' + f.id)).choice.settings['workspace:example/surface'].values.detail, .8);
   });

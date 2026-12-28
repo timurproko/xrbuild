@@ -36,21 +36,34 @@ test('item 24: the Jobs count is a small blue number matching the Logs dot, and 
       };
     ` });
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
-    await navigate(server.url, `!!document.querySelector('[data-console-item="jobs"]')`);
-    // Both indicators shown as they are while a job runs and an unseen error waits.
-    await evaluate(`(()=>{const c=document.querySelector('[data-console-item="jobs"] .ds-console-count');c.textContent='1';c.hidden=false;document.querySelector('[data-console-item="log"] .ds-console-alert').hidden=false})()`);
+    await navigate(server.url, `!!document.querySelector('[data-console-item="jobs"]') && !!document.xrbConsole`);
+    // Both indicators shown as they are while a job runs and an unseen error waits. The Jobs count is only rendered
+    // while a job is active, so a fixture job drives it through the console view.
+    const setFixtureJobs = (n: number) => evaluate(`(()=>{const v=document.xrbConsole;v.jobs.clear();for(let i=0;i<${n};i++)v.jobs.set(i+100,{id:i+100,state:'running',kind:'fixture',title:'Fixture job'});v.jobsChanged()})()`);
+    await setFixtureJobs(1);
+    await until(`document.querySelector('[data-console-item="jobs"] .ds-console-count')?.textContent === '1'`, 'the Jobs count shows one active job');
+    await evaluate(`document.querySelector('[data-console-item="log"] .ds-console-alert').hidden=false`);
     const look = await evaluate(`(()=>{
       const c=document.querySelector('[data-console-item="jobs"] .ds-console-count'),d=document.querySelector('[data-console-item="log"] .ds-console-alert'),s=getComputedStyle(c);
       const label=item=>{const r=document.createRange();r.selectNodeContents(document.querySelector('[data-console-item="'+item+'"] span'));return r.getBoundingClientRect()};
       const cr=c.getBoundingClientRect(),dr=d.getBoundingClientRect(),jl=label('jobs'),ll=label('log');
       return {background:s.backgroundColor,radius:s.borderRadius,color:s.color,accent:getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
-        height:cr.height,dot:dr.height,countMid:(cr.top+cr.bottom)/2-(jl.top+jl.height*0.58),dotMid:(dr.top+dr.bottom)/2-(ll.top+ll.height*0.58)};
+        type:[c,c.previousElementSibling].map(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight,Number(getComputedStyle(e).fontWeight)]),
+        countMid:(cr.top+cr.bottom)/2-(jl.top+jl.bottom)/2,centers:(cr.top+cr.bottom)/2-(dr.top+dr.bottom)/2,dotMid:(dr.top+dr.bottom)/2-(ll.top+ll.height*0.58)};
     })()`) as Record<string, string | number>;
     assert.equal(look.background, 'rgba(0, 0, 0, 0)', 'no filled badge behind the number');
     assert.equal(look.radius, '0px', 'no pill or circle');
     assert.notEqual(look.color, 'rgb(255, 255, 255)');
-    assert.ok(Number(look.height) <= Number(look.dot) + 4, `the number is about the dot's size (${look.height} vs ${look.dot})`);
-    assert.ok(Math.abs(Number(look.countMid)) <= 1.5 && Math.abs(Number(look.dotMid)) <= 1.5, `both sit on the middle of their label's x-height (${look.countMid}, ${look.dotMid})`);
+    // The approved status bar sets the count a little smaller than its label and bold, centred on the label and on the same
+    // optical centre as the Logs dot (status-bar-browser covers its exact size and spacing).
+    const [countType, labelType] = look.type as unknown as [string, string, number][];
+    assert.ok(parseFloat(countType[0]) < parseFloat(labelType[0]) && parseFloat(labelType[0]) - parseFloat(countType[0]) <= 2, `the number is a little smaller than its label (${countType[0]} vs ${labelType[0]})`);
+    assert.equal(countType[2], 700, 'the number is bold');
+    assert.ok(Math.abs(Number(look.centers)) <= 0.55, `the number and the dot share an optical centre (${look.centers})`);
+    assert.ok(Math.abs(Number(look.countMid)) <= 1.5, `the number sits on its label's middle (${look.countMid})`);
+    assert.ok(Math.abs(Number(look.dotMid)) <= 1.5, `the dot sits on the middle of its label's x-height (${look.dotMid})`);
+    await setFixtureJobs(0);
+    await until(`!document.querySelector('[data-console-item="jobs"] .ds-console-count')`, 'the fixture job is cleared');
 
     const camera = `document.querySelector('input[data-run-param="flat"]')`;
     const viewer = `document.querySelector('nav button.proj[data-id="viewer"]')`;

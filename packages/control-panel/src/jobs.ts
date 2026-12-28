@@ -2,11 +2,13 @@
 // kept per job (last lines, so a reloaded page shows the history) and streamed to the UI.
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { appendJobLine, isMaintenanceAttempt, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/shared/job-lines.js';
 
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 export type JobOperation = 'publish' | 'update' | 'activate' | 'delete-release' | 'unpublish';
+export type JobFailureCode = 'inputs-changed' | 'prerequisite-failed';
 
 export interface JobPublication {
   enabled: boolean;
@@ -29,6 +31,8 @@ export interface JobRelease {
 
 export interface Job {
   id: number;
+  /** Stable across queue transitions; numeric row IDs may be reused after a panel restart. */
+  instance?: string;
   kind: JobKind;
   /** Fixed prerequisite action for associating desktop setup output with its checklist rows. */
   setupAction?: 'toolchain' | 'native-deps';
@@ -40,6 +44,8 @@ export interface Job {
   endedMs: number | null;
   exitCode: number | null;
   error: string | null;
+  /** Stable reason for short notices; `error` and `lines` keep the diagnostic. */
+  failureCode?: JobFailureCode;
   operation: JobOperation | null;
   publication: JobPublication | null;
   release: JobRelease | null;
@@ -51,6 +57,8 @@ export interface Job {
   cancelBlocked?: string | null;
   /** Terminal cancellation, after owned commands and job cleanup have stopped. */
   cancelled?: boolean;
+  /** The background build never committed output because its inputs changed. It is not a failure or a person's Cancel. */
+  superseded?: boolean;
   /** Update's current step (its last `step <id>` line), kept because /api/jobs sends only the last lines. */
   step?: string | null;
   /** The package pipeline stage (its last `pipeline: <stage>` line), kept apart from the trimmed lines. */
@@ -71,6 +79,11 @@ export const MAX_LINES = MAX_JOB_LINES;
 const PROGRESS_CHANGE_MS = 1000;
 
 export class JobRefused extends Error {}
+
+export class JobIssue extends Error {
+  readonly failureCode: JobFailureCode;
+  constructor(message: string, failureCode: JobFailureCode) { super(message); this.failureCode = failureCode; }
+}
 
 /** A failed operation can retain its partial results and a mandatory final recovery instruction. */
 export class JobFailure extends Error {
@@ -365,12 +378,16 @@ export class JobRunner extends EventEmitter {
         throwIfJobCancelled(work.ctx);
         job.state = 'done';
       } catch (e) {
-        job.cancelled = work.abort.signal.aborted;
+        const aborted = work.abort.signal.aborted;
+        const superseded = !aborted && !!job.background && e instanceof JobIssue && e.failureCode === 'inputs-changed';
+        if (superseded) job.superseded = true;
+        job.cancelled = aborted || superseded;
         job.state = job.cancelled ? 'cancelled' : 'failed';
-        job.error = job.cancelled ? `${JOB_LABELS[job.kind] ?? 'Job'} cancelled` : (e as Error).message;
+        job.error = aborted ? `${JOB_LABELS[job.kind] ?? 'Job'} cancelled` : (e as Error).message;
+        if (!job.cancelled && e instanceof JobIssue) job.failureCode = e.failureCode;
         if (e instanceof JobFailure) job.result = e.result;
         if (!(e instanceof JobFailure && e.outputLogged)) {
-          work.ctx.line(`${job.cancelled ? 'CANCELLED' : 'FAILED'}: ${job.error}`);
+          work.ctx.line(`${superseded ? 'SUPERSEDED' : aborted ? 'CANCELLED' : 'FAILED'}: ${job.error}`);
           if (e instanceof JobFailure && e.lastLine) work.ctx.line(e.lastLine);
         }
       }
@@ -390,6 +407,7 @@ export class JobRunner extends EventEmitter {
     const work = this.work.get(job.id);
     work?.abort.abort();
     job.state = state; job.cancelled = state === 'cancelled'; job.error = error; job.endedMs = Date.now(); job.waitingFor = null;
+    if (state === 'failed') job.failureCode = 'prerequisite-failed';
     work?.ctx.line(`${state === 'cancelled' ? 'CANCELLED' : 'FAILED'}: ${error}`);
     this.work.delete(job.id);
     publishCancelState(job);
@@ -459,7 +477,7 @@ export class JobRunner extends EventEmitter {
     const queued = !!admission || blockers.length > 0;
     const now = Date.now();
     const job: Job = {
-      id: this.nextId++, kind, projectId, title, state: queued ? 'queued' : 'running', queuedMs: queued ? now : null, waitingFor: blockers[0]?.title ?? null,
+      id: this.nextId++, instance: randomUUID(), kind, projectId, title, state: queued ? 'queued' : 'running', queuedMs: queued ? now : null, waitingFor: blockers[0]?.title ?? null,
       startedMs: now, endedMs: null, exitCode: null, error: null, operation, publication, release: release ? { ...release } : null, result: null, lines: [],
       ...(background ? { background: true } : {}),
     };

@@ -451,7 +451,10 @@ test('native bundled run uses packaged entry and user-owned scoped config, icons
   assert.deepEqual(await snapshot(f.core), before);
   assert.equal((await runSettingsClient(f.url).act('bundled:demo', 'run', { mode: 'dev' })).status, 409);
   const p = await f.bundled('demo');
-  await assert.rejects(f.panel.hostArgs(p, { ...p.manifest!, host: { args: ['--render-icon=icon.png'] } }, undefined, await hostSelection(f.panel, p.manifest!)), /Prepare embedded/);
+  const selection = await hostSelection(f.panel, p.manifest!);
+  for (const arg of ['--input=other', '--config=other.json', '--plugin.desktop.managedMonitor=other']) {
+    await assert.rejects(f.panel.hostArgs(p, { ...p.manifest!, host: { args: [arg] } }, undefined, selection), /Choose the (hand provider|monitor)/);
+  }
 });
 
 test('copy strips deployment, signing, machine and generated state and belongs only to the selected project root', async t => {

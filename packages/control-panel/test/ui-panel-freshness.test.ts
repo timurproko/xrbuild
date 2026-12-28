@@ -6,7 +6,7 @@ import { restartReason, visibleMaintenance } from '../ui/features/console/status
 import { appCode } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 
-test('panel freshness selects Restart alone while outdated, then lets the next needed action appear', async () => {
+test('panel freshness updates Restart in More without displacing the Update chip', async () => {
   const app = await appCode();
   const index = await fs.readFile(path.join(ui, 'pages/index.html'), 'utf8');
   const navigation = await fs.readFile(path.join(ui, 'features/shell/navigation.js'), 'utf8');
@@ -29,8 +29,8 @@ test('panel freshness selects Restart alone while outdated, then lets the next n
   render();
   assert.equal(shown.restart.needed, true);
   assert.equal(shown.restart.reason, 'Panel code changed');
-  const visible = () => visibleMaintenance({ restart: shown.restart.needed, update: true });
-  assert.deepEqual(visible(), ['restart']);
+  const visible = () => { const needs = { restart: shown.restart.needed, update: true }; return visibleMaintenance(needs); };
+  assert.deepEqual(visible(), ['update'], 'Restart stays in More and does not displace Update');
   state.panel = { outdated: false, newestSource: null };
   render();
   assert.deepEqual(shown.restart, { needed: false, reason: '' });

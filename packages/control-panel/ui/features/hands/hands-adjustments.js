@@ -77,14 +77,14 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     root.dataset.dirty = String(edits.size > 0);
     root.dataset.saving = String(busy);
     const text = failure ?? (retryDelivery ? "Couldn't apply to the running app. Retry or rebuild/relaunch." : '');
-    // Failures show as a toast with the same Retry / Use saved actions; the inline block stays as their hidden state.
+    // Retry stays on the toast. Use saved is a separate, local choice after a conflict.
     publish({ recovery: { visible: !!text, text, discard: !!conflict, busy } });
     const shown = text ? `${text}|${!!conflict}|${busy}` : '';
     if (shown === shownToast) return;
     shownToast = shown;
     if (!text) { closeToast(TOAST_ID); return; }
     toast({ id: TOAST_ID, title: 'Hand adjustments', message: text, tone: 'err', timeoutMs: 0,
-      actions: [{ label: 'Retry', onClick: () => retryNow() }, ...(conflict ? [{ label: 'Use saved', onClick: () => discardNow() }] : [])] });
+      action: { label: 'Retry', onClick: () => retryNow() } });
   }
   function render() {
     if (state) {

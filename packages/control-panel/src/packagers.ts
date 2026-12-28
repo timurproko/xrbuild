@@ -227,6 +227,13 @@ export interface PackagerBuildResult {
   sizeBytes: number;
 }
 
+export interface HeadsetDevelopmentRuntime {
+  termsUrl: string;
+  identity(root: string): Promise<{ packageId: string; fingerprint: string } | null>;
+  inspect(apk: string, signal?: AbortSignal): Promise<string>;
+  prepare(root: string, options: { acceptTerms: boolean; log(msg: string): void; signal?: AbortSignal }): Promise<{ packageId: string; fingerprint: string; apk: string }>;
+}
+
 export interface PackagerMetadata {
   /** platform name, as projects select it (e.g. "station") */
   name: string;
@@ -253,8 +260,8 @@ export interface PackagerMetadata {
    * Checked at discovery; an invalid one is reported and ignored, and absence keeps the target's behavior.
    */
   run?: PlatformRunDeclarationV1;
-  /** Optional separately provisioned native runtime for local device development, not used by Build. */
-  deviceRuntime?: import('./headset-adb.ts').HeadsetRuntime;
+  /** Optional, owner-reviewed Headset Run launcher; separate from Build and its setup. */
+  developmentRuntime?: HeadsetDevelopmentRuntime;
   identityFields: IdentityField[];
   validate(identity: Record<string, unknown>): IdentityError[];
   /** Job-only machine preparation before content staging. Never runs from status/discovery or accepts target paths. */
@@ -308,6 +315,9 @@ function isPackager(p: unknown): p is Packager {
     && (o.fullscreen === undefined || typeof o.fullscreen === 'boolean')
     && (o.content === undefined || o.content === 'published')
     && (o.prepareBuild === undefined || typeof o.prepareBuild === 'function')
+    && (o.developmentRuntime === undefined || o.name === 'headset' && !!o.developmentRuntime
+      && /^https:\/\//.test(o.developmentRuntime.termsUrl) && typeof o.developmentRuntime.identity === 'function'
+      && typeof o.developmentRuntime.prepare === 'function' && typeof o.developmentRuntime.inspect === 'function')
     && ((o.setup === undefined && o.setupStatus === undefined) || (typeof o.setup === 'function' && typeof o.setupStatus === 'function'));
 }
 

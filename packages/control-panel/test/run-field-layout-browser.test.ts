@@ -42,6 +42,9 @@ test('General keeps half columns and a following switches line; busy ends at wri
     let rayTop: number | null = null;
     for (const values of [[], ['hand'], ['controller'], ['hand','controller']]) {
       await evaluate(`(()=>{const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value=${JSON.stringify(JSON.stringify(values))};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      // run-settings-shown also fires for per-platform previews, so the edit may still wait for the Headset platform save
+      // before it shows: wait for the fields it governs to follow, then measure.
+      await until(`(()=>{const root=document.querySelector('#component-settings');return !!root.querySelector('[name="headsetControllerModels"]')===${values.includes('controller')}&&!!root.querySelector('[data-headset-input="handRay"]')===${values.includes('hand')};})()`);
       const g = await geometry(); assert.ok(Math.abs(g.width-desktop)<=1); assert.equal(g.x,0); assert.equal(g.model,values.includes('controller')); assert.equal(g.ray,values.includes('hand'));
       if (g.model) assert.ok(Math.abs(g.modelWidth-desktop)<=1);
       // Asked for: switches share a settings column two or three to it, so a lone one keeps a column of its own, under Inputs.
@@ -57,13 +60,16 @@ test('General keeps half columns and a following switches line; busy ends at wri
       if (surface === 'build') await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]').getAttribute('aria-selected')==='true'&&!!document.querySelector('#component-settings [name="headsetInputs"]')`);
       assert.deepEqual(await structure(), { ...inert, display: false }, `${surface}: inert structure`);
+      // The Headset fields paint from the platform preview before Build's platform write lands: wait for it to be saved.
+      if (surface === 'build') await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(saved=>saved.manifest?.platform==='headset')`);
     }
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true'&&!!document.querySelector('#component-settings [name="headsetInputs"]')`);
     const narrow = await evaluate(`(()=>{const grid=document.querySelector('.runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.querySelectorAll('.dropdown')].map(e=>e.getBoundingClientRect());const result={width:fields[0].width,wrap:fields[1].top>fields[0].top,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
     assert.deepEqual(narrow,{width:320,wrap:true,inside:true});
-    // Hold the acknowledgement and all catalog reads independently. A completed write must not spin for the catalog.
-    await evaluate(`(()=>{const read=window.fetch;window.__holdCatalog=true;window.__catalog=[];window.fetch=async(...args)=>{const u=new URL(String(args[0]),location.href);if(u.pathname==='/api/projects'&&(!args[1]?.method||args[1].method==='GET')&&window.__holdCatalog)await new Promise(r=>window.__catalog.push(r));const response=await read(...args);if(args[1]?.method==='PUT'&&u.pathname.endsWith('/portable-run')){window.__writePersisted=true;await new Promise(r=>window.__releaseWrite=r);}return response;};const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value='[]';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    // Hold the acknowledgement and all catalog reads from the write on independently. A completed write must not spin for the
+    // catalog. A platform save still settling (it reloads the catalog before an edit may start) is not held, or it never settles.
+    await evaluate(`(()=>{const read=window.fetch;window.__holdCatalog=true;window.__catalog=[];window.fetch=async(...args)=>{const u=new URL(String(args[0]),location.href);if(args[1]?.method==='PUT'&&u.pathname.endsWith('/portable-run'))window.__writeStarted=true;if(u.pathname==='/api/projects'&&(!args[1]?.method||args[1].method==='GET')&&window.__holdCatalog&&window.__writeStarted)await new Promise(r=>window.__catalog.push(r));const response=await read(...args);if(args[1]?.method==='PUT'&&u.pathname.endsWith('/portable-run')){window.__writePersisted=true;await new Promise(r=>window.__releaseWrite=r);}return response;};const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value='[]';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     try {
       await until(`window.__writePersisted && document.querySelector('#component-settings [name="headsetInputs"]').closest('.dropdown').getAttribute('aria-busy')==='true'`);
       await evaluate(`window.__releaseWrite()`);

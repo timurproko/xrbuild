@@ -42,14 +42,15 @@ export function Panel({ as = 'section', flush, className, children, ...rest }: B
   return box(as, join('ds-card', className), { ...rest, 'data-flush': flush ? '' : undefined } as HTMLAttributes<HTMLElement>, children);
 }
 
-/** A section of a view: a heading, then its content one stack gap apart. The heading names the section. */
-export function Section({ title, level = 3, headingClass = 'ds-section-label', className, children, ...rest }:
-  Omit<BoxProps, 'title'> & { title?: ReactNode; level?: 2 | 3 | 4; headingClass?: string }) {
+/** A section of a view: a heading with an optional end action, then its content one stack gap apart. */
+export function Section({ title, level = 3, headingClass = 'ds-section-label', headingAction, className, children, ...rest }:
+  Omit<BoxProps, 'title'> & { title?: ReactNode; level?: 2 | 3 | 4; headingClass?: string; headingAction?: ReactNode }) {
   const id = useId();
   const Heading = `h${level}` as 'h3';
+  const heading = title ? <Heading id={id} className={headingClass}>{title}</Heading> : null;
   return (
     <section {...rest} className={join('ds-stack', className)} aria-labelledby={title ? id : rest['aria-labelledby']}>
-      {title ? <Heading id={id} className={headingClass}>{title}</Heading> : null}
+      {headingAction ? <Flex align="center" gap={8}>{heading}<Spacer />{headingAction}</Flex> : heading}
       {children}
     </section>
   );

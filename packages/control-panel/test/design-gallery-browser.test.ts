@@ -164,10 +164,10 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     })()`);
     await until(evaluate,`!!document.querySelector('#discovery-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild all is in the status bar\'s More menu, with Rebuild and Update beside it');
+    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild is in the status bar\'s More menu');
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="rebuild-all"]')`),false);
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update','build-failed'],'maintenance lives in the status bar');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update'],'Update is the status bar’s only inline action');
     await evaluate(`window.__disposeTool()`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').children.length`),0);
     await evaluate(`(async()=>{
@@ -178,7 +178,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.fetch=original;
     })()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration']);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update','build-failed'],'the status bar survives failed discovery');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update'],'the status bar survives failed discovery');
     await evaluate(`window.__disposeTool()`);
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
@@ -217,19 +217,19 @@ test('Design keeps its status bar and Restart when navigation discovery answers 
       window.fetch=function(input,init){return String(input)==='/api/navigation'?held.then(()=>original.call(this,input,init)):original.call(this,input,init);};
     }`});
     const restart=`document.querySelector('[data-status-item="restart"]')`;
-    await navigate(`${f.url}design`,`${frameReady}&&${restart}&&!${restart}.hidden`);
+    await navigate(`${f.url}design`,`${frameReady}&&${restart}?.getAttribute('aria-disabled')==='false'`);
     const after=await evaluate(`new Promise(resolve=>{
       const bar=document.querySelector('.ds-status-bar'),menu=document.querySelector('#panel-menu'),item=menu.querySelector('[data-navigation]');
       const observer=new MutationObserver(()=>{
         if(item.isConnected)return;
         observer.disconnect();
         const now=${restart};
-        resolve({sameBar:document.querySelector('.ds-status-bar')===bar,restartHidden:!now||now.hidden});
+        resolve({sameBar:document.querySelector('.ds-status-bar')===bar,restartAvailable:now?.getAttribute('aria-disabled')==='false'});
       });
       observer.observe(menu,{childList:true,subtree:true});
       window.__releaseNavigation();
     })`);
-    assert.deepEqual(after,{sameBar:true,restartHidden:false});
+    assert.deepEqual(after,{sameBar:true,restartAvailable:true});
   });
 });
 
@@ -423,14 +423,59 @@ test('Button variants keep the shared width, and the busy spinner is centred on 
   });
 });
 
+test('Input with a trailing action shares field focus styling and gives the action its own ring', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await navigate(`${f.url}design?page=input`,frameReady);
+    const look = (selector: string, focus = false) => evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (${focus}) el.focus();
+      const s = getComputedStyle(el);
+      return { focused: document.activeElement === el, outline: s.outline, outlineStyle: s.outlineStyle,
+        offset: s.outlineOffset, border: s.border, radius: s.borderRadius, shadow: s.boxShadow, opacity: s.opacity };
+    })()`);
+    const ink = (selector: string) => evaluate(`(() => {
+      const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+      return [s.outlineStyle, s.borderStyle, s.boxShadow];
+    })()`);
+    const noInk = ['none', 'none', 'none'];
+    for (const [state, plain, action] of [
+      ['valid', '#example-text', '#sample-input-action'],
+      ['invalid', '[name="sample-input-invalid"]', '#sample-input-action-invalid'],
+      ['disabled', '[name="sample-input-disabled"]', '#sample-input-action-disabled'],
+    ]) {
+      const normal = await look(plain, true);
+      assert.equal(normal.focused, state !== 'disabled', state);
+      assert.deepEqual(await look(action, true), normal, `focus appearance: ${state}`);
+      assert.deepEqual(await ink(`.ds-input-with-action:has(> ${action})`), noInk, `wrapper: ${state}`);
+      if (state === 'valid') assert.ok(normal.outlineStyle === 'none' && normal.shadow !== 'none', 'the shared field ring is visible');
+      if (state === 'invalid') assert.equal(normal.outlineStyle, 'solid', 'the invalid field retains its usual keyboard ring');
+      if (state === 'disabled') assert.ok(await evaluate(`document.querySelector('.ds-input-with-action:has(#sample-input-action-disabled) button').disabled`));
+    }
+    const input = '#sample-input-action', button = `.ds-input-with-action:has(> ${input}) button`;
+    await evaluate(`document.querySelector('${input}').blur()`);
+    const idle = await look(input);
+    await look(input, true);
+    await send('Input.dispatchKeyEvent', {type:'rawKeyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    await send('Input.dispatchKeyEvent', {type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    const eye = await look(button);
+    assert.equal(eye.focused, true);
+    assert.equal(eye.outlineStyle, 'solid');
+    assert.deepEqual(await look(input), idle, 'the field appears unfocused while its button has keyboard focus');
+    assert.deepEqual(await ink(`.ds-input-with-action:has(> ${input})`), noInk);
+  });
+});
+
 test('every Toast tile keeps its card and close button inside the tile',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
     await navigate(`${f.url}design?page=toast`,frameReady);
-    const out=await evaluate(`[...document.querySelectorAll('.design-tile')].map(tile=>{const body=tile.querySelector('.design-tile-body').getBoundingClientRect(),close=tile.querySelector('.ds-toast-close')?.getBoundingClientRect();return {label:tile.querySelector('.design-tile-label').textContent,hasClose:!!close,inside:!!close&&close.right<=body.right+0.5&&close.left>=body.left};})`) as {label:string,hasClose:boolean,inside:boolean}[];
-    assert.equal(out.length,5);
-    for(const tile of out)assert.ok(tile.hasClose&&tile.inside,`${tile.label}: the close button lies inside its tile`);
+    const out=await evaluate(`[...document.querySelectorAll('.design-tile')].map(tile=>{const body=tile.querySelector('.design-tile-body').getBoundingClientRect(),close=tile.querySelector('.ds-toast-close'),r=close.getBoundingClientRect(),title=tile.querySelector('.ds-toast strong'),text=title.getBoundingClientRect();return {label:tile.querySelector('.design-tile-label').textContent,dismiss:close.getAttribute('aria-label'),inside:r.right<=body.right+0.5&&r.left>=text.right,wrap:text.height>parseFloat(getComputedStyle(title).lineHeight)*1.5,actions:[...tile.querySelectorAll('.ds-toast button:not(.ds-toast-close)')].map(b=>b.matches('.ds-toast-action.small:not(.primary)'))};})`) as {label:string,dismiss:string,inside:boolean,wrap:boolean,actions:boolean[]}[];
+    assert.equal(out.length,6);
+    for(const tile of out){assert.equal(tile.dismiss,'Dismiss');assert.ok(tile.inside,`${tile.label}: dismissal and title each have room`);assert.ok(tile.actions.length<=1&&tile.actions.every(Boolean));}
+    assert.equal(out.find(tile=>tile.label==='Wrapping title')?.wrap,true);
+    if(process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'133-after-toast-gallery.png'),Buffer.from(png.data,'base64'));}
   });
 });
 
@@ -446,6 +491,65 @@ test('Switch variants look distinct: on and off tracks, white thumb, disabled fa
   });
 });
 
+test('a command picker can mute already-added options; unavailable and disabled multi-select choices stay muted', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    await openFixture('workflow-card','state=run',navigate,f.url);
+    for (const [mode, bright] of [['checked', true], ['muted', false], ['unavailable', false], ['multi', false]]) {
+      const shape = await evaluate(`(() => {
+        const mode = ${JSON.stringify(mode)}, previous=document.querySelector('#marked-test'); previous?.remove();
+        const owner = document.createElement('div'); owner.className='dropdown'; owner.id='marked-test'; owner.style.width='240px';
+        owner.dataset.options='a|b'; owner.dataset.labels=JSON.stringify({a: mode==='unavailable'?'One (unavailable)':'One',b:'Two'});
+        owner.dataset.disabled='a'; if(mode==='multi')owner.dataset.multi='1';
+        if(mode!=='multi')owner.dataset.checked='a'; if(mode==='muted')owner.dataset.disabledCheckTone='muted';
+        owner.innerHTML='<input type="hidden"><button class="dropdown-btn" type="button">Pick</button>';
+        owner.firstElementChild.value=mode==='multi'?'["a"]':''; document.body.prepend(owner); owner.lastElementChild.click();
+        const row=document.querySelector('.dropdown-list [role=option]'), probe=document.createElement('span'); probe.style.color='var(--ds-interactive)'; row.append(probe);
+        const checked=getComputedStyle(row).color===getComputedStyle(probe).color;
+        const state=[checked,row.disabled,row.getAttribute('aria-selected'),row.hasAttribute('data-already-chosen')]; document.body.click();return state;
+      })()`);
+      assert.deepEqual(shape, [bright, true, 'true', bright], String(mode));
+    }
+  });
+});
+
+test('single-choice checks keep their inset: below chevrons on short lists and beside the gutter when scrolling', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    await openFixture('workflow-card','state=run',navigate,f.url);
+    let checkInset = 0;
+    for (const mode of ['normal','compact','pill','wider','scrollbar','grouped']) {
+      const shape = await evaluate(`(async () => {
+        const mode = ${JSON.stringify(mode)}, previous=document.querySelector('#align-test'); previous?.remove();
+        const owner=document.createElement('div'); owner.className='dropdown'; owner.id='align-test'; owner.style.width='235px';
+        if(mode==='compact'||mode==='pill')owner.classList.add('ds-select','ds-select-'+mode);
+        const values=mode==='scrollbar'?Array.from({length:35},(_,i)=>'o'+i):['o0','o1'];
+        owner.dataset.options=values.join('|');owner.dataset.labels=JSON.stringify({o0:'Chosen',o1:mode==='wider'?'An intentionally much longer unselected caption to widen the menu':'Other'});
+        if(mode==='grouped')owner.dataset.groups=JSON.stringify({o0:'First group',o1:'Second group'});
+        owner.innerHTML='<input type="hidden" value="o0"><button type="button" class="dropdown-btn">Choose</button>'; document.body.prepend(owner);
+        const button=owner.lastElementChild; button.click();
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        const list=document.querySelector('.dropdown-list'), option=list.querySelector('[aria-selected=true]');
+        const n=(style,key)=>parseFloat(style[key])||0, rect=e=>e.getBoundingClientRect();
+        const r=getComputedStyle(option),a=getComputedStyle(button,'::after'),c=getComputedStyle(option,'::after'),b=getComputedStyle(button);
+        const chevron=rect(button).right-n(b,'borderRightWidth')-n(a,'right')-(n(a,'width')+n(a,'borderRightWidth'))/2;
+        const check=rect(option).right-n(r,'borderRightWidth')-n(c,'right');
+        const result={delta:check-(mode==='wider'?rect(list).right-rect(button).right+chevron:chevron), wider:rect(list).width>rect(button).width+1,
+          scroll:list.scrollHeight>list.clientHeight, group:!!list.querySelector('.ds-option-group'), textInset:rect(option.querySelector('.ds-option-label')).left-rect(option).left,
+          checkInset:rect(option).right-check, gutter:!!list.hasAttribute('data-ds-menu-scroll')};
+        document.body.click();return result;
+      })()`);
+      if (mode === 'normal') checkInset = shape.checkInset;
+      if (mode === 'scrollbar') assert.deepEqual([shape.gutter,shape.checkInset],[true,checkInset]);
+      else assert.ok(Math.abs(shape.delta) < .1, `${mode}: ${JSON.stringify(shape)}`);
+      assert.equal(shape.wider, mode==='wider', mode);
+      assert.equal(shape.scroll, mode==='scrollbar', mode);
+      assert.equal(shape.group, mode==='grouped', mode);
+      assert.equal(shape.textInset, 12, mode);
+    }
+  });
+});
+
 test('Field titles stay aligned with their controls with a hint or an error, and Select, Number and Tabs respond', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
@@ -458,8 +562,32 @@ test('Field titles stay aligned with their controls with a hint or an error, and
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['One','Two','Three']);
     await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Three').click()`);
     assert.equal(await evaluate(`document.querySelector('[name="sample-select"]').value`),'three');
+    const pill = (name:string) => `document.querySelector('[name="sample-pill${name}"]').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const look = (name:string) => evaluate(`(() => { const button = ${pill(name)}, css = getComputedStyle(button); return [button.hasAttribute('data-has-choice'), css.backgroundColor, css.color, getComputedStyle(button, '::after').borderRightColor]; })()`) as Promise<[boolean, string, string, string]>;
+    const [active, accentFill, accentText, accentChevron] = await look('');
+    assert.equal(active, true);
+    assert.equal(accentChevron, accentText);
+    for (const suffix of ['-unset', '-disabled', '-loading']) {
+      const [hasChoice, fill, text, chevron] = await look(suffix);
+      assert.equal(hasChoice, false, suffix);
+      assert.notEqual(fill, accentFill, suffix);
+      assert.notEqual(text, accentText, suffix);
+      assert.notEqual(chevron, accentChevron, suffix);
+    }
+    await evaluate(`${pill('-unset')}.click()`);
+    await evaluate(`document.querySelector('.dropdown-list [role=option]').click()`);
+    const [chosen, , chosenText, chosenChevron] = await look('-unset');
+    assert.deepEqual([chosen, chosenText, chosenChevron], [true, accentText, accentChevron], 'the pill accents as soon as a choice is made');
     await navigate(`${f.url}design?page=number`,frameReady);
     assert.equal(await evaluate(`(()=>{const input=document.querySelector('[name="sample-number"]');input.closest('.ds-number-control').querySelector('[data-number-step=up]').click();return input.value;})()`),'5');
+    const number=`document.querySelector('[name="sample-number"]')`, wrapper=`${number}.closest('.ds-number-control')`;
+    await evaluate(`${number}.disabled=true`);
+    await until(evaluate,`[...${wrapper}.querySelectorAll('button')].every(b=>b.disabled)`);
+    assert.deepEqual(await evaluate(`[getComputedStyle(${wrapper}).opacity,getComputedStyle(${number}).opacity]`),['0.45','1']);
+    await evaluate(`${wrapper}.querySelector('[data-number-step=up]').click()`);
+    assert.equal(await evaluate(`${number}.value`),'5');
+    await evaluate(`${number}.disabled=false`);
+    await until(evaluate,`[...${wrapper}.querySelectorAll('button')].every(b=>!b.disabled)`);
   });
 });
 
@@ -474,25 +602,25 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(f.url,`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'design-system-open','the Dev entry ends the menu; Rebuild all is in the status bar\'s More menu');
+    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'design-system-open','the Dev entry ends the menu; Rebuild is in the status bar\'s More menu');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-menu [data-navigation="design-system"]').click()`);
     await until(evaluate,frameReady);
     f.apiRequests.length=0;
     assert.equal(await evaluate(`document.title`),'XR Build · Design');
     assert.equal(await evaluate(`document.querySelector('h1').textContent.trim()`),'XR Build Design');
     assert.equal(await evaluate(`location.pathname`),'/design');
-    await openPage(evaluate,'dependencies');
-    await until(evaluate,`!!document.querySelector('iframe[data-fixture="install-dependencies"]')?.contentDocument?.querySelector('[data-desktop-setup]')?.open`);
     assert.equal(await evaluate(`document.querySelector('#panel-menu-button').classList.contains('ds-product-menu')`),true);
     await evaluate(`document.querySelector('#panel-menu-button').click()`);
     await until(evaluate,`document.querySelectorAll('#panel-menu > *').length===${expectedMenu.length}`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#panel-menu > *')].map(item=>item.getAttribute('role')==='separator'?'separator':item.textContent)`),expectedMenu);
     assert.equal(await evaluate(`document.querySelectorAll('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="update"],#panel-menu .menu-dot').length`),0,'maintenance is not in the menu');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['update:Update','build-failed:Build failed'],'the Design shell carries the shared status bar');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['update:Update'],'the Design shell carries the shared status bar');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
     assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Design) to the first');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
-    assert.equal(await evaluate(`document.querySelector('#panel-menu').hidden&&document.activeElement.id==='panel-menu-button'`),true);
+    await until(evaluate, `document.querySelector('#panel-menu').hidden&&document.activeElement.id==='panel-menu-button'`);
+    await openPage(evaluate,'dependencies');
+    await until(evaluate,`!!document.querySelector('iframe[data-fixture="install-dependencies"]')?.contentDocument?.querySelector('[data-desktop-setup]')?.open`);
     assert.equal(await evaluate(`new Promise(resolve=>{const frame=document.querySelector('iframe[data-fixture="install-dependencies"]'),request=new frame.contentWindow.XMLHttpRequest();request.open('GET','/api/host/setup');request.onload=()=>resolve(false);request.onerror=()=>resolve(true);request.send();})`),true,'the fixture CSP blocks real API requests independently of the fetch mock');
     assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'only the shell reads navigation, maintenance status and the running app; fixture APIs are simulated');
     await evaluate(`window.__maintenanceCalls=[];window.__originalFetch=window.fetch;window.fetch=async(input,options={})=>{
@@ -511,11 +639,11 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
       items.find(item => item.textContent === 'Restart')?.click();
       return result;
     })()`);
-    assert.deepEqual(maintenance, { inline: [], more: ['Restart', 'Rebuild all'] });
+    assert.deepEqual(maintenance, { inline: ['Update'], more: ['Rebuild', 'Restart'] });
     await until(evaluate,`document.querySelector('[data-toast-id="panel-restart-failed"]')?.textContent.includes('Synthetic maintenance refusal')&&!document.querySelector('dialog[open]')`);
-    assert.equal(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.textContent).join()`),'Restart,Close');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())`), ['Restart', 'Dismiss']);
     const nextMaintenance = await evaluate(`(() => {
-      [...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].find(button => button.textContent === 'Close').click();
+      document.querySelector('[data-toast-id="panel-restart-failed"] button[aria-label="Dismiss"]').click();
       document.xrbStatusBar.set('restart', {needed:false});
       const visible = ${visibleMaintenance};
       document.querySelector('[data-status-menu="more"]').click();
@@ -535,6 +663,22 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
   });
   assert.equal(f.panel.panel.jobs.list().length,0);
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});
+});
+
+test('the gallery status bar shows Update or a read-only progress label, never a failure action', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    const samples = `document.querySelectorAll('.design-status-bar footer')`;
+    await navigate(`${f.url}design?page=status-bar`, `${samples}.length >= 7`);
+    assert.deepEqual(await evaluate(`[...${samples}].map(bar=>[...bar.querySelectorAll('[data-status-item]:not([hidden]),[data-status-working]:not([hidden]),[data-status-reloading]:not([hidden])')].map(e=>[e.textContent.trim(), e.tagName]))`),
+      [[['Update', 'BUTTON']], [['Rebuilding', 'SPAN']], [], [], [], [['Restarting', 'SPAN']], [['Updating', 'SPAN']]]);
+    assert.equal(await evaluate(`!!document.querySelector('[data-status-item="build-failed"]')`), false);
+    if (process.env.XRB_STATUS_RULE_PROOF && process.env.XRB_TEST_ROOT) {
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_STATUS_RULE_PROOF}.png`), Buffer.from(image.data, 'base64'));
+    }
+  });
 });
 
 test('the Dependencies fixture draws every state on the normal page background with simulated-only actions', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
@@ -578,23 +722,427 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     await openFixture('dialogs','state=error',navigate,f.url);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open] h3')].map(e=>e.textContent)`),['Update needs attention']);
     assert.match(await evaluate(`document.querySelector('[data-error-details]').textContent`),/Core:[\s\S]*Workspace:[\s\S]*Pending:/);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-ds-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`),['Copy error details','Close','Retry']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-ds-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`),['Close','Copy error details','Close','Retry']);
     await openFixture('dialogs','state=loading',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-loading-card h3').textContent,document.querySelector('.ds-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
     for(const [state,title,icon] of [['progress','Installing desktop prerequisites','running'],['success','Setup complete','done'],['failure','Setup failed','failed']] as const){
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       assert.deepEqual(await evaluate(`[document.querySelector('[data-ds-rebuild-dialog]').open,document.querySelector('[data-ds-rebuild-title]').textContent,document.querySelector('[data-ds-rebuild-status]').dataset.state]`),[true,title,icon],state);
     }
-    for(const [state,dialog,title] of [['extension','.ask','Stop the running app?'],['session-closed','.ds-progress-dialog','Session closed'],['agents-key','[data-agents-key-dialog]','Add OpenAI key'],['agents-key-replace','[data-agents-key-dialog]','Replace “SHOWROOM_AI”'],['preset-save','.ds-preset-save','Save preset'],['widget-items','.debug-widget-items-dialog','Hands widget']] as const){
+    for(const [state,dialog,title] of [['extension','.ask','Stop the running app?'],['session-closed','.ds-progress-dialog','Session closed'],['agents-key','[data-agents-key-dialog]','Add key'],['agents-key-replace','[data-agents-key-dialog]','Replace “SHOWROOM_AI”'],['preset-save','.ds-preset-save','Save preset'],['widget-items','.debug-widget-items-dialog','Hands widget']] as const){
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       await until(evaluate,`!!document.querySelector('dialog[open]${dialog}')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);
-      if(state==='agents-key'||state==='agents-key-replace'){
-        assert.equal(await evaluate(`document.querySelector('dialog[open]${dialog} a').href`),'https://platform.openai.com/api-keys',`${state} points to the provider's key page`);
-      }
+
     }
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');
+  });
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
+});
+
+test('Plugin icon specimens use shared sizing, tint and disabled treatment', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:840,height:850,deviceScaleFactor:1,mobile:false});
+    await openFixture('plugin-card','state=icons',navigate,f.url);
+    await until(evaluate,`document.querySelectorAll('[data-specimen]').length===12`);
+    const measured = await evaluate(`(async () => {
+      await document.fonts.ready;
+      document.documentElement.dataset.theme='dark';
+      return [...document.querySelectorAll('[data-specimen]')].map(e=>{
+        const well=e.querySelector('.plugin-symbol'), ink=well.firstElementChild, svg=ink.querySelector('svg');
+        return [e.dataset.specimen,svg?.dataset.pluginArtwork ?? ink.textContent,svg?.getBoundingClientRect().width ?? parseFloat(getComputedStyle(ink).fontSize),getComputedStyle(well).opacity,getComputedStyle(ink).filter];
+      });
+    })()`);
+    assert.deepEqual(measured.map((row: string[])=>row[1]),['👋','tv','monitor','visor','cloud','globe','joystick','🧩','🤖','〽️','cloud','★']);
+    assert.ok(measured.every((row: unknown[])=>row[2]===24));
+    assert.equal(new Set(measured.filter((row: string[])=>row[0]!=='AI').map((row: string[])=>row[4])).size,1);
+    assert.equal(measured[10][3],'0.45');
+    if (process.env.XRB_ICON_PROOF && process.env.XRB_TEST_ROOT) {
+      for (const [zoom, dpr, label] of [[1,1,'100'],[1.5,1,'150'],[1,4,'4x']] as const) {
+        await send('Emulation.setDeviceMetricsOverride',{width:840,height:850,deviceScaleFactor:dpr,mobile:false});
+        await evaluate(`document.documentElement.style.zoom=${zoom}`);
+        const sample = await evaluate(`(() => {
+          const box=e=>e.getBoundingClientRect(), grid=document.querySelector('[data-plugin-artwork-specimen]'), r=box(grid);
+          const view = grid.querySelector('[data-specimen=Display]');
+          return {clip:{x:r.x,y:r.y,width:r.width,height:r.height,scale:1},
+            sizes:[...view.querySelectorAll('svg')].map(e=>[box(e).width,box(e).height]),
+            antenna:[...view.querySelectorAll('svg')].map(e=>Number(e.querySelector('path').getAttribute('stroke-width')) * box(e).width/64)};
+        })()`);
+        assert.deepEqual(sample.sizes,[[24*zoom,24*zoom],[38*zoom,38*zoom]]);
+        assert.ok(sample.antenna.every((w:number)=>w >= 1.5 * zoom));
+        const image = await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:sample.clip});
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`plugin-icons-107-${label}.png`),Buffer.from(image.data,'base64'));
+      }
+    }
+  });
+});
+
+test('Data tables use smaller body text while dates and row actions fit', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const query = 'table[aria-label="This PC saved keys"]';
+    await openFixture('plugin-card','state=ai-keys',navigate,f.url);
+    await until(evaluate, `!!document.querySelector('${query} .ds-help')`);
+    for (const width of [700,325]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      const sample = await evaluate(`(async () => {
+        await document.fonts.ready;
+        const table=document.querySelector('${query}'), row=table.tBodies[0].rows[0];
+        const cells=[...row.cells], h=[...row.querySelectorAll('.ds-help')].find(e=>e.textContent.startsWith('Last tested'));
+        const lines=element=>{const r=document.createRange();r.selectNodeContents(element);return r.getClientRects().length;};
+        const center=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2;};
+        const lineDepth=element=>Math.round(element.getBoundingClientRect().height/parseFloat(getComputedStyle(element).lineHeight));
+        return { body:cells.map(e=>getComputedStyle(e).fontSize), head:getComputedStyle(table.querySelector('thead th')).fontSize,
+          help:getComputedStyle(h).fontSize, fits:cells.every(e=>e.scrollWidth<=e.clientWidth), date:lines(cells[2]), notes:lineDepth(h), keyNameLines:(()=>{const r=document.createRange();const name=cells[0].firstChild;r.selectNodeContents(name);return r.getClientRects().length;})(),
+          centers:[...row.querySelectorAll('input[role=switch],button[aria-label^=Actions]')].map(e=>Math.abs(center(e)-center(e.closest('td')))) };
+      })()`);
+      assert.deepEqual(sample.body, Array(7).fill('13.6px'));
+      assert.equal(sample.head, '12.48px');
+      assert.equal(sample.help, '11.52px');
+      assert.ok(sample.fits);
+      assert.equal(sample.keyNameLines, 1, 'a saved key name stays on one line at every width');
+      assert.ok(sample.centers.length === 2 && sample.centers.every((value: number)=>value <= 1), JSON.stringify(sample));
+      if (width === 700) assert.deepEqual([sample.date, sample.notes], [1, 1]);
+      t.diagnostic(`${width}px: date ${sample.date} line(s), last tested ${sample.notes} line(s)`);
+    }
+  });
+});
+
+test('Searchable Select keeps focus, groups and the checked option while it filters', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1000,height:740,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=select`,frameReady);
+    const list = `document.querySelector('.dropdown-list')`, button=`document.querySelector('[name=sample-search-model] + button')`, search=`${list}.querySelector('[role=combobox]')`;
+    const key = async (key:string, code:number) => {
+      await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code:key,windowsVirtualKeyCode:code});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:code});
+    };
+    const type = (value:string) => evaluate(`(()=>{const e=${search};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    const place = () => evaluate(`(()=>{const menu=${list}.getBoundingClientRect(), anchor=${button}.getBoundingClientRect();return [menu.width,menu.bottom<=anchor.top]})()`);
+    const content = () => evaluate(`(()=>{const l=${list};return [[...l.querySelectorAll('.ds-option-group')].map(e=>e.textContent),[...l.querySelectorAll('[role=option]')].map(e=>e.textContent),l.querySelector('[role=status]').textContent]})()`);
+    await evaluate(`${button}.focus()`);
+    await key('ArrowDown',40);
+    assert.equal(await evaluate(`document.activeElement===${search}`),true);
+    assert.equal(await evaluate(`${list}.querySelector('[aria-selected=true]').textContent`),'Nova.2-Pro');
+    assert.equal(await evaluate(`(()=>{const e=${list}.querySelector('[aria-selected=true]'),s=getComputedStyle(e,'::after');return s.content!=='none' && s.borderBottomWidth!=='0px';})()`),true);
+    const initialPlace=await place();
+    assert.equal(await evaluate(`(()=>{const l=${list},r=l.querySelector('[role=listbox]'),top=${search}.getBoundingClientRect().top;r.scrollTop=70;return r.scrollHeight>r.clientHeight && r.scrollTop>0 && top===${search}.getBoundingClientRect().top;})()`),true);
+    await type('pRO 2_nOvA');
+    assert.deepEqual(await content(),[['Nova'],['Nova.2-Pro'],'1 result']);
+    assert.deepEqual(await place(),initialPlace,'filtering retains popup width and side');
+    await type('vision_AURORA');
+    assert.deepEqual(await content(),[['Aurora'],['Aurora_Vision'],'1 result']);
+    await type('nova');
+    await key('ArrowDown',40);
+    assert.equal(await evaluate(`document.getElementById(${search}.getAttribute('aria-activedescendant')).textContent`),'Nova.2-Pro');
+    await key('ArrowUp',38);
+    await key('Enter',13);
+    assert.equal(await evaluate(`${button}.textContent`),'Nova 1');
+    await evaluate(`${button}.click()`);
+    await type('no-name');
+    assert.deepEqual(await content(),[[],[],'No models found']);
+    assert.equal(await evaluate(`${list}.querySelector('.ds-dropdown-empty').textContent`),'No models found');
+    await key('Escape',27);
+    assert.equal(await evaluate(`${search}.value`),'');
+    assert.equal(await evaluate(`${list}.querySelector('[role=option]').textContent`),'Provider default');
+    await key('Escape',27);
+    assert.equal(await evaluate(`!${list} && document.activeElement===${button}`),true);
+    await evaluate(`${button}.click()`);
+    await type('vega');
+    await key('Tab',9);
+    assert.equal(await evaluate(`!${list}`),true);
+    await evaluate(`${button}.click()`);
+    assert.equal(await evaluate(`${search}.value`),'');
+    await key('Escape',27);
+    await evaluate(`document.querySelector('[name=sample-search-short] + button').click()`);
+    assert.equal(await evaluate(`!!${list}.querySelector('[role=combobox]')`),false);
+  });
+});
+
+test('Select gallery popups reserve space only for scrolling and keep the search inset', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    const measurements: Array<{ gap:number; pad:number; top:number; search:boolean; clear:boolean; over:boolean; rails:number; left:number; right:number; offset:number; focused:boolean }> = [];
+    for (const zoom of [1,1.5]) {
+      await send('Emulation.setDeviceMetricsOverride',{width:Math.floor(1300/zoom),height:Math.floor(1000/zoom),deviceScaleFactor:zoom,mobile:false});
+      await navigate(`${f.url}design?page=select`,frameReady);
+      const button = (name:string) => `document.querySelector('[name=${name}] + button')`;
+      for (const kind of ['short','search','plain','multi','pill']) {
+        const name = kind === 'short' ? 'sample-search-short' : kind === 'search' ? 'sample-search-model' : `sample-scroll-${kind}`;
+        await evaluate(`(async()=>{${button(name)}.scrollIntoView({block:'center'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));${button(name)}.click()})()`);
+        const list = `document.querySelector('.dropdown-list')`;
+        const measure = async (label:string) => {
+          await evaluate(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`);
+          const layout = await evaluate(`(()=>{
+            const l=${list}, s=l.querySelector('.ds-dropdown-search'), r=l.querySelector('.ds-dropdown-results')??l;
+            const e=r.querySelector('[role=option],.ds-dropdown-empty'), a=r.querySelector('[aria-selected=true]')??e;
+            const rail=[...document.querySelectorAll('.ds-scrollbar-y:not([hidden])')].find(x=>x.getAttribute('aria-controls')===r.id);
+            const rect=x=>x.getBoundingClientRect(), box=rect(r), row=rect(e), br=rect(l), n=(x,key)=>parseFloat(getComputedStyle(x)[key])||0;
+            return {gap:rail?rect(rail).left-rect(a).right:0,pad:n(l,'paddingLeft'),top:s?box.top-rect(s).bottom:0,search:!!s,
+              clear:!!s?.querySelector('.ds-search-close').getClientRects().length,over:r.scrollHeight>r.clientHeight,rails:rail?1:0,
+              left:row.left-br.left,right:br.right-row.right,offset:rail?box.right-rect(rail).right:0,focused:document.activeElement===s?.querySelector('input')};
+          })()`);
+          measurements.push(layout);
+          if (process.env.XRB_DROPDOWN_PROOF && process.env.XRB_TEST_ROOT) {
+            const image = await send('Page.captureScreenshot',{format:'png',fromSurface:true});
+            await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_DROPDOWN_PROOF}-${label}-${zoom*100}.png`),Buffer.from(image.data,'base64'));
+          }
+          return layout;
+        };
+        const first = await measure(kind);
+        if (kind === 'search') {
+          const input = `${list}.querySelector('input')`, type = (text:string) => evaluate(`(()=>{const e=${input};e.value=${JSON.stringify(text)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+          await type('nova'); const typed = await measure('search-text');
+          await type('nothing-matches'); const empty = await measure('search-empty-results');
+          assert.equal(await evaluate(`${list}.querySelector('.ds-dropdown-empty').textContent`),'No models found');
+          await evaluate(`${list}.querySelector('.ds-search-close').click()`);
+          const cleared = await measure('search-cleared');
+          assert.equal(await evaluate(`${input}.value`),'');
+          t.diagnostic(JSON.stringify({ zoom,first,typed,empty,cleared }));
+        }
+        await evaluate(`document.body.click()`);
+      }
+    }
+    for (const row of measurements) {
+      if (row.over) assert.ok(row.rails === 1 && row.gap > 1 && row.offset > 0, JSON.stringify(row));
+      else assert.ok(row.rails === 0 && Math.abs(row.left-row.right) < .1, JSON.stringify(row));
+      if (row.search) assert.ok(row.focused && row.top >= row.pad, JSON.stringify(row));
+    }
+    assert.deepEqual(measurements.filter(row=>row.search).map(row=>row.clear),[false,true,true,false,false,true,true,false]);
+    await send('Emulation.setDeviceMetricsOverride',{width:1000,height:320,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=menu`,frameReady);
+    await evaluate(`(async()=>{const anchor=document.querySelector('[aria-label="Many actions"]');anchor.scrollIntoView({block:'center'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));anchor.click()})()`);
+    const pop = `document.querySelector('[aria-label="Scrolling actions"]:not([hidden])')`;
+    const bar = `document.querySelector('.ds-scrollbar-y[aria-controls="'+${pop}.id+'"]')`;
+    await until(evaluate,`!!${pop}?.hasAttribute('data-ds-menu-scroll')`);
+    assert.ok(await evaluate(`${bar}.getBoundingClientRect().left-${pop}.firstElementChild.getBoundingClientRect().right >= 3`));
+    await evaluate(`${bar}.dispatchEvent(new PointerEvent('pointerdown',{button:-1,bubbles:true}))`);
+    assert.equal(await evaluate(`!!${pop}`),true,'the menu tracks its own scrollbar as inside the popup');
+  });
+});
+
+test('the focused dropdown search uses the same hairline as sidebar search', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:850,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=select`,frameReady);
+    await evaluate(`document.querySelector('#design-nav [aria-label="Search"]').click()`);
+    await until(evaluate,`!!document.querySelector('#design-nav .ds-search-bar')`);
+    await evaluate(`document.querySelector('[name=sample-search-model] + button').click()`);
+    const lines = await evaluate(`(()=>{
+      const a=document.querySelector('#design-nav .ds-search-bar'),b=document.querySelector('.ds-dropdown-search');
+      const size=e=>{const s=getComputedStyle(e);return [s.borderBottomColor,s.borderBottomWidth,s.borderBottomStyle];};
+      return {focused:b.contains(document.activeElement), sidebar:size(a), dropdown:size(b)};
+    })()`);
+    if (process.env.XRB_SEARCH_HAIRLINE_PROOF && process.env.XRB_TEST_ROOT) {
+      const image = await send('Page.captureScreenshot',{format:'png'});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_SEARCH_HAIRLINE_PROOF}-search-lines.png`),Buffer.from(image.data,'base64'));
+    }
+    assert.equal(lines.focused,true);
+    assert.deepEqual(lines.dropdown,lines.sidebar);
+    assert.deepEqual(lines.dropdown.slice(1),['1px','solid']);
+  });
+});
+
+test('floating dropdown thumbs reach both ends even over panel chrome', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1000,height:650,deviceScaleFactor:1,mobile:false});
+    const proof: Array<{chrome:string;kind:string;start:number;end:number;cap:boolean}> = [];
+    for (const chrome of ['status','console','clear']) for (const kind of ['plain','search']) {
+      await navigate(`${f.url}design?page=select`,frameReady);
+      await evaluate(`(()=>{
+        document.body.style.minHeight='200vh';
+        const owner=document.querySelector('[name=${kind==='plain'?'sample-scroll-plain':'sample-search-model'}]').closest('.dropdown');
+        owner.style.cssText='position:fixed;left:380px;width:300px;top:80px;z-index:10';
+        if('${chrome}'==='console') {const console=document.createElement('div');console.className='ds-console';console.style.cssText='display:block;position:fixed;bottom:30px;left:0;right:0;height:120px';document.body.append(console);}
+        if('${chrome}'!=='clear') owner.style.top=innerHeight-266-owner.offsetHeight+'px';
+        owner.querySelector('.dropdown-btn').click();
+      })()`);
+      const area = `(document.querySelector('.ds-dropdown-results')??document.querySelector('.dropdown-list'))`;
+      const thumb = `document.querySelector('.ds-scrollbar-y[aria-controls="'+${area}.id+'"] .ds-scrollbar-thumb')`;
+      await until(evaluate,`!!${thumb}`);
+      const snap = async (side:string) => {
+        const gap = await evaluate(`(async()=>{const r=${area}; r.scrollTop=${side==='start'?0:`r.scrollHeight`};
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=r.getBoundingClientRect(),th=${thumb}.getBoundingClientRect();return ${side==='start'?'th.top-box.top-r.clientTop':'box.top+r.clientTop+r.clientHeight-th.bottom'};})()`);
+        if (process.env.XRB_SCROLL_CAP_PROOF && process.env.XRB_TEST_ROOT) {
+          const png=await send('Page.captureScreenshot',{format:'png'});
+          await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_SCROLL_CAP_PROOF}-${chrome}-${kind}-${side}.png`),Buffer.from(png.data,'base64'));
+        }
+        return gap;
+      };
+      proof.push({chrome,kind,start:await snap('start'),end:await snap('end'),cap:await evaluate(`(()=>{const main=document.scrollingElement,bar=document.querySelector('.ds-scrollbar-y[aria-controls="'+main.id+'"]');const chrome=document.querySelector('${chrome==='console'?'.ds-console:not([hidden])':'.ds-status-bar'}');return !!bar && !!chrome && bar.getBoundingClientRect().bottom<=chrome.getBoundingClientRect().top;})()`)});
+    }
+    for (const sample of proof) {
+      t.diagnostic(JSON.stringify(sample));
+      assert.ok(Math.abs(sample.start - sample.end) < .1, JSON.stringify(sample));
+      assert.equal(sample.cap,true,'document scrollbars still stay above chrome');
+    }
+  });
+});
+
+test('the previous Build lock and App AI off use identical EmptyState paint', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:850,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=empty`,frameReady);
+    const geometry = await evaluate(`(async()=>{await document.fonts.ready;return [...document.querySelectorAll('[data-empty-reference] p')].map(e=>{const s=getComputedStyle(e);return [e.className,e.getBoundingClientRect().height,s.padding,s.font,s.color,s.textAlign,s.justifyContent,s.borderStyle];})})()`);
+    assert.equal(geometry.length,2);
+    assert.deepEqual(geometry[0],geometry[1]);
+    t.diagnostic(JSON.stringify(geometry[0]));
+    if (process.env.XRB_AI_CARD_PROOF && process.env.XRB_TEST_ROOT) {
+      const image = await send('Page.captureScreenshot',{format:'png'});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'118-build-reference-vs-ai.png'),Buffer.from(image.data,'base64'));
+    }
+  });
+});
+
+test('Dialog corner actions keep the close glyph equally inset as titles wrap at 100% and 150%', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+    for (const [state, titleSelector] of [['confirmation','h3'],['extension','h3'],['error','h3'],['icon-studio','h1'],['progress','h3'],['desktop-setup','h3']]) {
+      await openFixture(state === 'desktop-setup' ? 'install-dependencies' : 'dialogs', `state=${state === 'desktop-setup' ? 'missing' : state}`, navigate, f.url);
+      await until(evaluate, `!!document.querySelector('dialog[open] .ds-dialog-close')`);
+      for (const zoom of [1, 1.5]) {
+        const sample = await evaluate(`(async () => {
+          await document.fonts.ready;
+          document.documentElement.style.zoom=${zoom};
+          const dialog=document.querySelector('dialog[open]'), first=dialog.querySelector('.ds-dialog-close'), title=dialog.querySelector('${titleSelector}');
+          const glyph=dialog.querySelector('.ds-dialog-close[aria-label="Close"] svg path');
+          const rect=e=>e.getBoundingClientRect();
+          return [1,2,3].map(lines => {
+            title.style.whiteSpace='pre-line';
+            title.textContent=Array(lines).fill('Working on this request').join('\\n');
+            const range=document.createRange(); range.selectNodeContents(title);
+            // The X has round stroke caps; the path's bounding box alone excludes their radius.
+            const stroke=parseFloat(getComputedStyle(glyph).strokeWidth)*glyph.getScreenCTM().a/2;
+            return { top:rect(glyph).top-rect(dialog).top-stroke, right:rect(dialog).right-rect(glyph).right-stroke,
+              lines:[...new Set([...range.getClientRects()].filter(r=>r.width).map(r=>r.top))].length,
+              fits:[...range.getClientRects()].every(r=>r.right<=rect(first).left) };
+          });
+        })()`);
+        assert.deepEqual(sample.map((m: {lines:number}) => m.lines), [1,2,3], `${state} at ${zoom}`);
+        for (const m of sample) {
+          assert.ok(Math.abs(m.top - sample[0].top) < .05 && Math.abs(m.right - sample[0].right) < .05, `${state} at ${zoom}: ${JSON.stringify(sample)}`);
+          assert.ok(Math.abs(m.top-m.right) < .1, `${state} at ${zoom}: ${JSON.stringify(m)}`);
+          assert.ok(m.fits, `${state} title ends before the corner actions`);
+        }
+        if (state === 'confirmation' && zoom === 1) assert.ok(Math.abs(sample[0].right - 24.25) < .05);
+      }
+    }
+  });
+});
+
+test('Cloudflare permission illustration stays white, static and full-width', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({navigate,evaluate,send})=>{
+    await openFixture('dialogs','state=relay-permissions',navigate,f.url);
+    await until(evaluate,`!!document.querySelector('.agents-permission-picture')`);
+    for (const [width,zoom,theme] of [[660,1,'dark'],[660,1,'light'],[300,1.5,'dark']] as const) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height:750,deviceScaleFactor:1,mobile:false});
+      const sample = await evaluate(`(async () => {
+        await document.fonts.ready;
+        document.documentElement.dataset.theme='${theme}';document.documentElement.style.zoom=${zoom};
+        const box=e=>e.getBoundingClientRect(), dialog=document.querySelector('dialog[open]'), desc=dialog.querySelector('.ds-dialog-description'), picture=desc.nextElementSibling,
+          toggle=picture.querySelector('.agents-permission-switch'), copy=picture.querySelector('.agents-permission-copy'), r=box(dialog);
+        return {white:getComputedStyle(picture).backgroundColor, inert:getComputedStyle(picture).pointerEvents==='none' && picture.tabIndex===-1 && !picture.querySelector('input,button,[tabindex]'),
+          label:picture.getAttribute('aria-label'), full:box(picture).width===box(desc).width, right:box(toggle).left>=box(copy).right,
+          centered:Math.abs(box(copy).top+box(copy).height/2-box(toggle).top-box(toggle).height/2)<.1,
+          fits:dialog.scrollWidth<=dialog.clientWidth, clip:{x:r.x,y:r.y,width:r.width,height:r.height,scale:1}};
+      })()`);
+      assert.deepEqual([sample.white,sample.inert,sample.label,sample.full,sample.right,sample.centered,sample.fits],
+        ['rgb(255, 255, 255)',true,'On the Cloudflare page the switch Account API Tokens Write is on',true,true,true,true]);
+      if (process.env.XRB_PERMISSION_PROOF && process.env.XRB_TEST_ROOT) {
+        const image=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:sample.clip});
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`102-permission-${theme}-${zoom*100}.png`),Buffer.from(image.data,'base64'));
+      }
+    }
+  });
+});
+
+test('Small dialogs share their frame, text wraps, and narrow actions wrap to the right', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const selector = 'dialog[open].ds-dialog-small';
+    const frames = ['preset-save','preset-save-overwrite','agents-key','agents-key-replace','confirmation','danger','question','rename','address','message',
+      'unpublish','sign-out','extension','relay-permissions','relay-permissions-long','error','error-plain','error-restart','widget-items'];
+    const expect = (query: string) => until(evaluate, query);
+    async function open(state: string) { await openFixture('dialogs', `state=${state}`, navigate, f.url); await expect(`!!document.querySelector('${selector}')`); }
+    const frame = `(() => {
+      const dialog = document.querySelector('${selector}'), box = dialog.getBoundingClientRect(), s = getComputedStyle(dialog);
+      const layout = dialog.querySelector('.ds-dialog-frame'), head = layout.querySelector('.ds-dialog-header');
+      const title = head.querySelector('h3'), close = head.querySelector('button:not([hidden])'), action = layout.querySelector('.ds-dialog-actions');
+      const closeBox = close.getBoundingClientRect(), titleBox = title.getBoundingClientRect();
+      const buttons = action ? [...action.querySelectorAll('button:not([hidden])')].filter(button => button.getClientRects().length) : [];
+      return { bounds:[box.width,s.padding], text:[getComputedStyle(title).fontSize,getComputedStyle(title).fontWeight],
+        close:[box.right-closeBox.right,closeBox.top-box.top,closeBox.width,closeBox.height],
+        titleInset:[titleBox.left-box.left,titleBox.top-box.top],
+        bodyGap:getComputedStyle(layout).rowGap, actionGap:action ? getComputedStyle(action).columnGap : null,
+        buttons:buttons.map(b=>[b.getBoundingClientRect().height,b.getBoundingClientRect().width,b.textContent]),
+        wraps:dialog.scrollWidth<=dialog.clientWidth };
+    })()`;
+    for (const state of frames) {
+      await open(state);
+      await evaluate(`(async()=>{await document.fonts.ready;document.querySelector('${selector}').scrollTop=0;})()`);
+      const shape = await evaluate(frame);
+      assert.deepEqual(shape.bounds, [420, '20px'], state);
+      assert.deepEqual(shape.text, ['20.8px', '700'], state);
+      assert.deepEqual(shape.close, [15,15,28,28], state);
+      assert.deepEqual(shape.titleInset, [21,21], state);
+      assert.ok(shape.wraps, state);
+      assert.equal(shape.bodyGap, '12px', state);
+      if (shape.buttons.length) {
+        assert.equal(shape.actionGap, '10px', state);
+        assert.ok(shape.buttons.every(([height, width]: number[]) => height === 34 && width >= 96), state);
+      }
+      if (state.startsWith('relay-permissions')) {
+        const info = await evaluate(`(() => {
+          const d = document.querySelector('${selector}'), p = d.querySelector('.ds-dialog-description');
+          const css = getComputedStyle(p), buttons = [...d.querySelectorAll('.ds-dialog-actions > button')];
+          return { lines:p.getBoundingClientRect().height/parseFloat(css.lineHeight), fits:p.scrollWidth<=p.clientWidth,
+            buttons:buttons.map(b=>[b.textContent,b.classList.contains('primary'),b.classList.contains('danger-solid')]) };
+        })()`);
+        assert.deepEqual(info.buttons, [['Cancel',false,false],['Allow',true,false]]);
+        assert.ok(info.fits && info.lines >= (state.endsWith('long') ? 5 : 2), JSON.stringify(info));
+      }
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 240, height: 800, deviceScaleFactor: 1, mobile: false });
+    await open('relay-permissions-long');
+    // The focused Cancel can scroll a tall dialog to its footer. Measure at the top as above.
+    await evaluate(`(async()=>{await document.fonts.ready;document.querySelector('${selector}').scrollTop=0;})()`);
+    assert.deepEqual((await evaluate(frame)).close, [15,15,28,28], 'narrow dialog keeps the same corner');
+    assert.deepEqual(await evaluate(`(() => {
+      const d = document.querySelector('${selector}'), [cancel, allow] = [...d.querySelectorAll('.ds-dialog-actions button')].map(b=>b.getBoundingClientRect());
+      return [d.getBoundingClientRect().width,d.scrollWidth<=d.clientWidth,allow.top-cancel.bottom,allow.right-cancel.right,document.activeElement?.textContent];
+    })()`), [208,true,10,0,'Cancel']);
+    await evaluate(`document.querySelector('${selector} .ds-dialog-close').click()`);
+    await expect(`!document.querySelector('${selector}')`);
+  });
+});
+
+test('Add and Replace key show the provider link and keep its address in the tooltip only', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const dialog = "dialog[open][data-agents-key-dialog]", url = 'https://platform.openai.com/api-keys';
+    for (const [state, hasKeyPage] of [['agents-key', true], ['agents-key-replace', true], ['agents-key-no-page', false], ['agents-key-replace-no-page', false]] as const) {
+      await openFixture('dialogs',`state=${state}`,navigate,f.url);
+      await until(evaluate,`!!document.querySelector('${dialog}')`);
+      const description = await evaluate(`(() => {
+        const p = document.querySelector('${dialog} p.muted'), a = p?.querySelector('a');
+        return { copy: p?.textContent, link: a ? [a.textContent, a.getAttribute('aria-label'), a.href, a.target, a.rel] : null };
+      })()`);
+      assert.deepEqual(description, hasKeyPage
+        ? {copy:'Paste your OpenAI key below. Get a key',link:['Get a key','Get a key at OpenAI',url,'_blank','noopener noreferrer']}
+        : {copy:'Paste your OpenAI key below.',link:null}, state);
+      if (hasKeyPage) {
+        await evaluate(`document.querySelector('${dialog} p.muted a').dispatchEvent(new PointerEvent('pointerover', {bubbles:true,pointerType:'mouse'}))`);
+        await until(evaluate,`document.querySelector('${dialog} [role="tooltip"]:popover-open')?.textContent === ${JSON.stringify(url)}`);
+      }
+    }
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });
@@ -725,7 +1273,7 @@ test('Dependencies, Progress dialog and Prerequisites share caption spacing, log
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
       const use=async(file:string,state:string)=>{await openFixture(file,`state=${state}`,navigate,f.url);await evaluate(`document.documentElement.dataset.theme='${theme}'`);await evaluate(`document.fonts.ready`);};
       await use('install-dependencies','blocked');
-      const reference=await evaluate(`(()=>{const e=document.querySelector('[data-desktop-error]'),card=document.querySelector('[data-desktop-group="toolchain"]'),buttons=document.querySelector('.ds-dialog-actions'),s=getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`) as any;
+      const reference=await evaluate(`(()=>{const e=document.querySelector('[data-desktop-error]'),card=document.querySelector('[data-desktop-group="toolchain"]'),buttons=e.closest('dialog').querySelector('.ds-dialog-actions'),s=getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`) as any;
       await use('dialogs','progress');
       const log=await evaluate(logStyle),standardFaces=await evaluate(faces);
       for(const state of states){
@@ -763,6 +1311,98 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
     assert.equal(await evaluate(`document.querySelector('.publication-result.warn .publication-result-head').textContent.trim()`),'Publisher not configured');
     await open('workflow-card','build-error');
     assert.equal(await evaluate(`document.querySelector('#act-version').getAttribute('aria-invalid')`),'true');
+  });
+});
+
+test('shared messages stay the height of a small action and grow when wrapping, without changing ordinary items', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    await openFixture('workflow-card','state=run-headset-adb',navigate,f.url);
+    await until(evaluate,`!!document.querySelector('[data-headset-install]')`);
+    const measurements=await evaluate(`(() => {
+      const sample=document.querySelector('[data-headset-setup]'); const box=document.createElement('div'); document.body.append(box);
+      const rows=width=>{ box.style.width=width+'px';return ['action','notice','wrapped','ordinary'].map(mode=>{
+        const row=sample.cloneNode(true),copy=row.querySelector('.item-message');
+        copy.textContent=mode==='wrapped'?'An intentionally long warning message that wraps onto multiple lines on a narrow panel.':'Set up to continue.';
+        if(mode!=='action')row.querySelector('button').remove();if(mode==='ordinary')copy.className='title';box.replaceChildren(row);
+        const r=row.getBoundingClientRect(),line=copy.getBoundingClientRect();return [r.height,Math.abs((r.top+r.bottom-line.top-line.bottom)/2)];
+      });};const result=[rows(600),rows(240)];box.style.width='600px';
+      const tones=['warn','info','err','neutral'].map(tone=>{
+        const row=sample.cloneNode(true);row.classList.replace('tone-warn','tone-'+tone);row.querySelector('button').remove();box.replaceChildren(row);
+        const stripe=row.querySelector('.stripe'),message=row.querySelector('.item-message');
+        const swatch=name=>{const el=document.createElement('span');el.style.color='var('+name+')';box.append(el);const color=getComputedStyle(el).color;el.remove();return color;};
+        return [row.getBoundingClientRect().height,getComputedStyle(message).color,getComputedStyle(stripe).backgroundColor,swatch(({warn:'--ds-warning',info:'--ds-interactive',err:'--ds-error',neutral:'--ds-text-secondary'})[tone])];
+      });box.remove();return {result,tones};
+    })()`);
+    for (const [height, text, stripe, expected] of measurements.tones) assert.deepEqual([height,text,stripe],[46,measurements.tones[0][1],expected]);
+    for (const [action, notice, wrapped, ordinary] of measurements.result) {
+      assert.equal(action[0],46); assert.equal(notice[0],action[0]);
+      assert.ok(action[1] < .1 && notice[1] < .1 && wrapped[1] < .1);
+      assert.ok(ordinary[0] < notice[0]);
+    }
+    assert.ok(measurements.result[1][2][0] > 46, 'the narrow wrapped row can grow');
+  });
+});
+
+test('Workflow notice spacing uses the same gaps around Run and Build rows', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000}, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    for (const [state, selector, build] of [
+      ['run-headset-adb', '[data-headset-setup]', false], ['build-unpublished', '[data-package-publication-text]', true],
+      ['run-headset-browser-missing', '[data-headset-problem].tone-warn', false],
+    ] as const) {
+      await openFixture('workflow-card', `state=${state}`, navigate, f.url);
+      await until(evaluate, `!!document.querySelector(${JSON.stringify(selector)})`);
+      const spacing = await evaluate(`(() => {
+        const row = document.querySelector(${JSON.stringify(selector)}), card = row.closest('.project-hero'), toolbar = card.querySelector('.settings-toolbar');
+        const next = ${build} ? card.querySelector('.package-history') : card;
+        return [row.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom,
+          next.getBoundingClientRect()[${build} ? 'top' : 'bottom'] - row.getBoundingClientRect().bottom - (${build} ? 0 : parseFloat(getComputedStyle(card).borderBottomWidth))];
+      })()`);
+      t.diagnostic(`${state}: ${JSON.stringify(spacing)} CSS px`);
+      assert.deepEqual(spacing, [16, 16], state);
+      if (process.env.XRB_NOTICE_PROOF && process.env.XRB_TEST_ROOT && state === 'run-headset-adb') {
+        const clip = await evaluate(`(() => {const e=document.querySelector('.project-hero'),r=e.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1}})()`);
+        const png = await send('Page.captureScreenshot', { format:'png', captureBeyondViewport:true, clip });
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_NOTICE_PROOF}-${state}.png`), Buffer.from(png.data, 'base64'));
+      }
+    }
+  });
+});
+
+test('Workflow gallery previews each Headset Run state without device or restart requests', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const states = [
+      ['run-headset', null, 'Connected', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-cable', null, 'Disconnected', 'Plug in the Quest with a USB cable and turn on Developer Mode', null, false, 'Cable'],
+      ['run-headset-wifi', null, 'Disconnected', 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi', null, false, 'WiFi'],
+      ['run-headset-adb', 'Install Android tools on this PC to use a headset.', null, null, 'Install', false, null],
+      ['run-headset-adb-unavailable', 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).', null, null, null, false, null],
+      ['run-headset-debugging', 'Put the headset on and allow USB debugging (it shows unauthorized)', 'Disconnected', 'Put the headset on and allow USB debugging (it shows unauthorized)', null, false, 'Cable'],
+      ['run-headset-multiple', 'More than one Quest is connected; unplug the ones you do not want to run on', 'Disconnected', 'More than one Quest is connected; unplug the ones you do not want to run on', null, false, 'Cable'],
+      ['run-headset-browser-missing', 'Meta Browser is not available on the selected headset', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-adb-installing', 'Install Android tools on this PC to use a headset.', null, null, 'Install', true, null],
+    ] as const;
+    await navigate(`${f.url}design?page=workflow-card`, `document.querySelectorAll('iframe[src*="run-headset"]').length === ${states.length}`);
+    for (const [state, copy, badge, hint, action, busy, connection] of states) {
+      await openFixture('workflow-card',`state=${state}`,navigate,f.url);
+      const shown = `(() => {
+        const row = document.querySelector('[data-headset-problem]'), badge = document.querySelector('[data-headset-status]'), button = row?.querySelector('button');
+        const picker = document.querySelector('#act-wifi')?.closest('.dropdown').querySelector('.ds-option-label');
+        return [(row?.querySelector('.item-message') ?? row)?.textContent.trim() ?? null, badge?.textContent ?? null,
+          badge?.dataset.dsTooltipTitle ?? badge?.getAttribute('title') ?? null, button?.textContent ?? null,
+          button?.getAttribute('aria-busy') === 'true' && button.disabled, picker?.textContent.trim() ?? null, !!document.querySelector('#act-dev')];
+      })()`;
+      const want = [copy, badge, hint, action, busy, connection, !!connection];
+      await until(evaluate, `JSON.stringify(${shown}) === ${JSON.stringify(JSON.stringify(want))}`).catch(async () => assert.deepEqual(await evaluate(shown), want, state));
+      assert.deepEqual(await evaluate(shown), want, state);
+      if (action && !busy) {
+        await evaluate(`document.querySelector('[data-headset-problem] button').click()`);
+        assert.equal(await evaluate(`document.documentElement.dataset.pressed`), 'installHeadsetTools');
+      }
+    }
+    assert.deepEqual(f.apiRequests.filter(request => /\/api\/(headset|restart)/.test(request)), []);
   });
 });
 

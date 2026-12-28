@@ -101,19 +101,19 @@ function reconcileMeta(html: string, matches: (tag: string) => boolean, tag: str
   return kept || tag === null ? next : insertHeadTag(next, tag);
 }
 
-async function writeChanged(file: string, body: string | Buffer): Promise<boolean> {
+async function writeChanged(file: string, body: string | Buffer, checkOnly = false): Promise<boolean> {
   const current = await fs.readFile(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
   const next = typeof body === 'string' ? Buffer.from(body) : body;
   if (current?.equals(next)) return false;
-  await fs.writeFile(file, next);
+  if (!checkOnly) await fs.writeFile(file, next);
   return true;
 }
 
 /** Adds the manifest project icon to a completed browser build without changing project source files. */
-export async function finalizeBrowserBuild(entry: string, icon: BrowserBuildIcon): Promise<BrowserBuildFinalization> {
+export async function finalizeBrowserBuild(entry: string, icon: BrowserBuildIcon, { checkOnly = false } = {}): Promise<BrowserBuildFinalization> {
   const indexFile = path.join(entry, 'index.html');
   const iconFile = path.join(entry, APP_FAVICON_FILE);
   const { image, custom } = await readProjectIcon(icon);
@@ -132,8 +132,8 @@ export async function finalizeBrowserBuild(entry: string, icon: BrowserBuildIcon
   nextHtml = reconcileMeta(nextHtml, (tag) => attribute(tag, 'data-app-description') !== null,
     description && !authoredDescription ? `<meta name="description" content="${escapeAttribute(description)}" data-app-description>` : null);
   const [iconChanged, htmlChanged] = await Promise.all([
-    writeChanged(iconFile, image),
-    nextHtml === html ? false : fs.writeFile(indexFile, nextHtml).then(() => true),
+    writeChanged(iconFile, image, checkOnly),
+    nextHtml === html ? false : checkOnly ? true : fs.writeFile(indexFile, nextHtml).then(() => true),
   ]);
   return { changed: iconChanged || htmlChanged, htmlChanged, iconChanged, href };
 }

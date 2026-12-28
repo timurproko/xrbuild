@@ -5,7 +5,7 @@ import { renderDetail, saveSettings, showFieldErrors } from '../workflow.js';
 import { versionFieldProblem } from '../../../shared/models/package-version.js';
 import { publishedVersions, closeMenu, placeMenu } from '../menus.js';
 import { toast, closeToast } from '../../../design-system/enhancers/toast.js';
-import { failureSummary } from '../../../shared/job-lines.js';
+import { jobFailureMessage } from '../../../shared/job-lines.js';
 import { showProgressDialog, progressKind, renderProgressDialog } from '../header.js';
 import { renderJobsSoon, itemTitle } from '../debug.js';
 import { renderProjects } from '../projects-list.js';
@@ -179,7 +179,8 @@ export function reportPublicationFailure(job) {
   const title = PUBLICATION_FAILURE_TITLES[job?.operation];
   if (!title || reportedPublicationFailures.has(job.id)) return;
   reportedPublicationFailures.add(job.id);
-  toast({ id: `publication-failure-${job.projectId}`, title, message: failureSummary(job.error, 'See the job output in Logs.'), tone: 'err' });
+  toast({ id: `publication-failure-${job.projectId}`, title, message: jobFailureMessage(job), tone: 'err',
+    action: { label: 'Show log', onClick: () => document.xrbConsole?.showJob(job.id) } });
 }
 
 export async function startPublicationJob(p, operation, body) {

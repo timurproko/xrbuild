@@ -1,5 +1,6 @@
 import { pluginsView, monitorsRequest, monitorsQuiet, pluginRequests } from '../loading.js';
 import { projectSurface, runOverrides, projectRunning, refreshHandPresetStatus, currentHandPresetBadge } from '../detail.js';
+import { hasProjectPublishers } from '../../../shared/models/project-workflow.js';
 import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.js';
 import { state } from '../core.js';
 import { appSettingTabs } from '../../../shared/models/app-setting-sections.js';
@@ -63,18 +64,17 @@ export function appOwnSections(rp) {
   const settings = rp.manifest?.appSettings;
   if (!settings?.length) return [];
   const values = { ...rp.manifest.appSettingValues, ...runOverrides(rp)?.appSettings };
-  const disabled = !!rp.readOnly, title = disabled ? 'Duplicate this app to change its app settings' : '';
   const control = setting => {
     const name = `appSettings.${setting.id}`, label = setting.label, value = values[setting.id] ?? setting.default;
-    if (setting.type === 'enum') return { kind: 'select', select: { label, ...selectModel(name, value, { raw: true, disabled, title,
+    if (setting.type === 'enum') return { kind: 'select', select: { label, ...selectModel(name, value, { raw: true,
       options: setting.choices.map(choice => choice.id), optionLabels: Object.fromEntries(setting.choices.map(choice => [choice.id, choice.label])) }) } };
-    if (setting.type === 'toggle') return { kind: 'boolean', label, name, checked: !!value, disabled, title };
+    if (setting.type === 'toggle') return { kind: 'boolean', label, name, checked: !!value };
     if (setting.type === 'text') {
-      return { kind: 'text', label, name, value: value ?? '', disabled, title, error: (!disabled && state.fieldErrors[name]) || null, maxLength: setting.maxLength, url: setting.format === 'url' };
+      return { kind: 'text', label, name, value: value ?? '', error: state.fieldErrors[name] ?? null, maxLength: setting.maxLength, url: setting.format === 'url' };
     }
     const bounds = { min: setting.min, max: setting.max, step: setting.step };
-    if (hasAppSettingSlider(setting)) return { kind: 'range', label, name, value, ...bounds, unit: setting.unit ?? '', disabled, title, error: (!disabled && state.fieldErrors[name]) || null };
-    return { kind: 'number', label, name, value, ...bounds, disabled, title, error: (!disabled && state.fieldErrors[name]) || null };
+    if (hasAppSettingSlider(setting)) return { kind: 'range', label, name, value, ...bounds, unit: setting.unit ?? '', error: state.fieldErrors[name] ?? null };
+    return { kind: 'number', label, name, value, ...bounds, error: state.fieldErrors[name] ?? null };
   };
   return appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) }));
 }
@@ -144,11 +144,12 @@ export function generalModel(rp, { renderShown = true } = {}) {
   if (!view) return null;
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
-  const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!shownSettings(rp.id).view(rp.id) && !shownSettings(rp.id).problem(rp.id));
+  const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!rp.runSettingsView && !shownSettings(rp.id).problem(rp.id));
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
     runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
-  // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
-  const projectionWaiting = core && !rp.runShown && !view.facts.running;
+  // A platform preview can paint projection, but only the active view admits an idle edit.
+  // Live edits use the running app's reported projection instead.
+  const projectionWaiting = core && !view.facts.running && (!rp.runShown || shownSettings(rp.id).view(rp.id)?.platform !== rp.runSettingsPlatform);
   const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
     runSwitchModel(projectionWaiting && f.id === 'flat' ? { ...f, disabled: true } : f, core));
   return dropdowns.length || switches.length ? { dropdowns, switches } : null;
@@ -179,7 +180,7 @@ export function governorStepperModels(rp) {
   const running = view.facts.running, status = state.run?.status, epoch = state.run?.capture?.epoch;
   // A host that does not report the values cannot take them live either.
   const liveReady = GOVERNOR_TUNING.every(setting => typeof status?.[setting.key] === 'number');
-  const saved = (rp.runShown ? shownSettings(rp.id).view(rp.id)?.values.general : null) ?? {};
+  const saved = rp.runSettingsView?.values.general ?? {};
   const disabled = !!governor.disabled || !governor.value || (running && !liveReady);
   const reason = governor.disabled ? governor.reason ?? governor.tooltip : !governor.value ? 'Turn on Sync render with tracking to change this.'
     : running && !liveReady ? 'This run cannot change it. Stop the app to change it.' : null;
@@ -224,6 +225,8 @@ export function buildSettingsModel(p, rp) {
     debug: features.includes('debug') ? debugModel(rp) : null,
     // The App card's AI tab draws with the card's other sections, run entry or not. If it waited for the entry (a Headset app before
     // its plugin declaration arrives), another App tab would win the tab selection meanwhile and overwrite a saved AI tab.
-    ai: { projectId: p.id }, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
+    ai: { projectId: p.id, agentsEnabled: state.plugins?.agentsEnabled ?? pluginsView()?.agentsEnabled,
+      packageable: p.manifest?.kind === 'app' && !p.archived && (!!p.packaging?.available || Object.values(p.packagingChoices ?? {}).some(choice => choice.available) || hasProjectPublishers(p)),
+      locked: projectRunning(p) || [...state.jobs.values()].some(job => ['host-rebuild','update'].includes(job.kind) && ['queued','running'].includes(job.state)) }, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
   };
 }

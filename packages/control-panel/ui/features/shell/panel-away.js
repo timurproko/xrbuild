@@ -1,8 +1,10 @@
-// While the panel restarts, the page stays on screen and shows one status-bar label, "Reloading".
+// While the panel restarts, the page stays on screen and shows one status-bar label, "Restarting".
 // Controls that send something to the panel wait: they show disabled with a tooltip, and nothing they would
 // have sent is kept for later. Every restart path (Restart, Rebuild's restart, Update activation, a followed preparation
 // and the reloaded page's own handoff) goes through here so there is one picture and one rule.
+export const RESTARTING_LABEL = 'Restarting';
 export const RELOADING_LABEL = 'Reloading';
+export const panelAwayLabel = doc => (doc.xrbPanelAwayKind ?? doc.documentElement?.dataset.restartHandoff) === 'reload' ? RELOADING_LABEL : RESTARTING_LABEL;
 export const AWAY_TOOLTIP = 'Waiting for the panel to reload';
 /** Controls whose press sends to the panel. A page may mark its own with `data-sends-to-panel`. */
 export const SENDING_CONTROLS = [
@@ -60,10 +62,11 @@ export function watchRestart(doc) {
 }
 
 /** Starts waiting: label up, sending controls paused. Idempotent. */
-export function beginAway(doc = document, detail = '') {
+export function beginAway(doc = document, detail = '', kind = 'restart') {
   const state = stateOf(doc);
   // The detail (a preparation step) can change while away; the label shows the newest.
   doc.xrbPanelAwayDetail = detail;
+  doc.xrbPanelAwayKind = kind;
   if (state.away) { doc.xrbStatusBar?.syncBlocked(); return; }
   state.away = true;
   doc.xrbPanelRestarting = true;
@@ -89,7 +92,7 @@ export function endAway(doc = document) {
   state.observer?.disconnect(); state.observer = null;
   for (const type of ['click', 'submit']) doc.removeEventListener(type, state.block, true);
   state.block = null;
-  doc.xrbPanelRestarting = false; doc.xrbPanelAwayDetail = '';
+  doc.xrbPanelRestarting = false; doc.xrbPanelAwayDetail = ''; delete doc.xrbPanelAwayKind;
   delete doc.documentElement.dataset.panelAway;
   unmark(doc);
   doc.xrbStatusBar?.syncBlocked();

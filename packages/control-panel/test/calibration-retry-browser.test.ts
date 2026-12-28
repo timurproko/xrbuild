@@ -51,7 +51,7 @@ test('Calibration Retry sends a new Rebuild without waiting for failed-build pan
       };` });
     await browser.navigate(`http://127.0.0.1:${port}/calibration/`, "document.getElementById('calibration-root')?.hidden === false");
     assert.equal(await browser.evaluate("document.getElementById('cal-connect').disabled"), true);
-    await browser.evaluate("document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('.ds-toast-actions button').click()");
+    await browser.evaluate("document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('button.ds-toast-action').click()");
     await until("!!document.querySelector('[data-ds-rebuild-retry]:not([hidden]):not(:disabled)')?.getClientRects().length");
     assert.equal(await browser.evaluate('Number(sessionStorage.views)'), 1, 'failed builds must not reload');
     await shot('retry-first-build-failed');

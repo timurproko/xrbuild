@@ -3,6 +3,7 @@
 // chips, the "Rebuilding" or "Updating" label that takes a chip's place while its job runs (or "Exporting" beside them
 // during a source export) and the "Reloading" label. status-bar.js and console.js decide what each part shows and publish
 // it here; this file draws it with the ids, classes and data attributes the panel's tests and styles read.
+import { useId } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../../state/store.ts';
@@ -54,7 +55,7 @@ function ConsoleTabs({ tabs, handlers }: { tabs: ConsoleTabView[]; handlers: Sta
     props: { 'data-console-item': tab.id, onKeyDown: event => handlers.tabKey(event.nativeEvent, event.currentTarget) },
     content: <>
       <span>{tab.label}</span>
-      {tab.id === 'jobs' ? <span className="ds-console-count" hidden={!tab.busy}>{tab.busy ?? ''}</span> : null}
+      {tab.id === 'jobs' && tab.busy ? <span className="ds-console-count" aria-hidden="true">{tab.busy}</span> : null}
       {tab.id === 'log' ? <span className="ds-console-alert" hidden={!tab.alert} aria-hidden="true"></span> : null}
     </>,
   }));
@@ -86,26 +87,30 @@ function Bar({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers
 }
 
 function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers }) {
+  const panelsLabel = useId();
   const { model } = useStore(stores.bar);
   const tabs = useStore(stores.tabs).model;
   if (!model) return null;
+  const maintenance = model.items.filter(item => item.inMenu);
   return <>
-    {model.items.filter(item => item.inMenu).map(item => (
-      <MenuItem key={item.id} data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
-        onClick={() => handlers.item(item.id)}>{item.label}</MenuItem>
-    ))}
     {tabs?.length ? <>
-      <hr />
-      {inSavedOrder(tabs).map(tab => (
-        <button key={tab.id} type="button" role="menuitemcheckbox" className="ds-status-show" aria-checked={tab.shown} data-status-show={tab.id}
-          onClick={() => handlers.showTab(tab.id, !tab.shown)}>
-          <span className="ds-status-show-box" aria-hidden="true"></span><span>{tab.label}</span>
-        </button>
-      ))}
+      <div role="group" aria-labelledby={panelsLabel}>
+        <span className="label" id={panelsLabel}>Panels</span>
+        {inSavedOrder(tabs).map(tab => (
+          <button key={tab.id} type="button" role="menuitemcheckbox" className="ds-status-show" aria-checked={tab.shown} data-status-show={tab.id}
+            onClick={() => handlers.showTab(tab.id, !tab.shown)}>
+            <span className="ds-status-show-box" aria-hidden="true"></span><span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
     </> : null}
-    {tabs?.length && model.moreItems.length ? <hr /> : null}
+    {tabs?.length && (model.moreItems.length || maintenance.some(item => !item.hidden)) ? <hr /> : null}
     {model.moreItems.map(entry => (
       <MenuItem key={entry.id} data-status-more={entry.id} aria-disabled={entry.disabled} data-tooltip={entry.tooltip} onClick={() => handlers.moreItem(entry.id)}>{entry.label}</MenuItem>
+    ))}
+    {maintenance.map(item => (
+      <MenuItem key={item.id} data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
+        onClick={() => handlers.item(item.id)}>{item.label}</MenuItem>
     ))}
   </>;
 }

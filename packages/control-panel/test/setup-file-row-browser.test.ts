@@ -125,9 +125,9 @@ test('both real adapters align file actions and open only declared help without 
       // Only author plans can omit a file; keep both idle and running actions in the original footer.
       input = null; state = 'running'; await evaluate(`open('panel')`);
       assert.equal(await evaluate(`document.querySelector('[data-setup-file]').hidden`), true);
-      assert.equal(await evaluate(`document.querySelector('.ask-buttons [data-setup-install]')!==null`), true);
+      assert.equal(await evaluate(`document.querySelector('[data-setup-actions] [data-setup-install]')!==null`), true);
       await evaluate(`document.querySelector('[data-setup-install]').click()`);
-      assert.equal(await evaluate(`document.querySelector('.ask-buttons [data-setup-cancel]').hidden`), false);
+      assert.equal(await evaluate(`document.querySelector('[data-setup-actions] [data-setup-cancel]').hidden`), false);
       await evaluate(`document.querySelector('[data-setup-cancel]').click();document.querySelector('[data-setup-x]').click()`);
       assert.equal(uploads, 6, 'packaged selections never upload');
       planFailed = true; await evaluate(`open('panel')`);

@@ -2,53 +2,134 @@
 // The connection is saved in this browser like Dev server, never in a preset or the app.
 import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '../../shared/storage.ts';
+import type { HeadsetStatus } from '../../../src/headset-adb.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
-/**
- * `problem`: the reason is something to fix before any Quest can be found or used, shown in the open under Platform.
- * `setup`: Headset setup's platform-tools step, which the Run tab offers to install while no adb is installed.
- */
-export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
-export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string; deviceRuntime?: string }
+export type { HeadsetStatus } from '../../../src/headset-adb.ts';
 
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
+const READ_TIMEOUT_MS = 15_000;
+// The panel shares device readings for one second; a confirming read must not reuse that answer.
+const CONFIRM_AFTER_MS = 1_050;
 
 export const headsetConnection = (): HeadsetConnection => (readStored(CONNECTION_KEY) === 'wifi' ? 'wifi' : 'cable');
 
-let status: HeadsetStatus | null = null, reading: Promise<void> | null = null, timer: ReturnType<typeof setInterval> | undefined;
-let installing = false;
+let status: HeadsetStatus | null = null, epoch = 0, timer: ReturnType<typeof setInterval> | undefined;
+let reading: { epoch: number; work: Promise<void> } | undefined;
+let installation: { checking: boolean; success: boolean; confirmAt: number } | null = null;
+let installTicket: symbol | undefined, runtimeTicket: symbol | undefined;
+let removalCheckAt = 0;
+let toolsAvailable = true;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
+
+/** Bound the entire read, including the response body, so one stalled request cannot block later polls. */
+async function readDevice(connection: HeadsetConnection): Promise<HeadsetStatus> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('The headset connection check timed out'));
+      controller.abort();
+    }, READ_TIMEOUT_MS);
+  });
+  const request = fetch(`/api/headset/device?connection=${connection}`, { signal: controller.signal }).then(async response => {
+    if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
+    return await response.json() as HeadsetStatus;
+  });
+  try { return await Promise.race([request, timeout]); }
+  finally { clearTimeout(timer!); }
+}
 
 /**
  * Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off, in the
  * tooltip only: a read fails while the panel restarts, and that must not flash a warning.
  */
 export function refreshHeadsetStatus(): Promise<void> {
-  const connection = headsetConnection();
-  if (reading) return reading;
-  return reading = fetch(`/api/headset/device?connection=${connection}`).then(async response => {
-    if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
-    return await response.json() as HeadsetStatus;
-  }).then((next: HeadsetStatus) => {
-    if (connection === headsetConnection()) status = next;
+  const connection = headsetConnection(), started = epoch;
+  if (reading?.epoch === started) return reading.work;
+  const current = () => started === epoch && connection === headsetConnection();
+  const work = readDevice(connection).then(next => {
+    if (!current()) return;
+    const wasInstalling = !!installation;
+    if (installation) {
+      if (!installation.checking) return;
+      if (installation.success && !next.tools) {
+        if (!installation.confirmAt) { installation.confirmAt = Date.now() + CONFIRM_AFTER_MS; return; }
+        if (Date.now() < installation.confirmAt) return;
+      }
+      installation = null;
+    }
+    // Removed PC tools should show Install again, but not on one stray reading.
+    if (!wasInstalling && status?.tools && !status.problem && !next.tools) {
+      if (!removalCheckAt) { removalCheckAt = Date.now() + CONFIRM_AFTER_MS; return; }
+      if (Date.now() < removalCheckAt) return;
+    }
+    removalCheckAt = 0;
+    toolsAvailable = next.tools;
+    status = next;
   }, (error: Error) => {
-    if (connection === headsetConnection()) status = { tools: true, quest: null, reason: error.message, problem: false };
-  }).finally(() => { reading = null; notify(); });
+    if (!current()) return;
+    if (installation) {
+      if (installation.checking && !installation.success) installation = null;
+      return; // A transport failure does not say whether an install succeeded.
+    }
+    status = { tools: true, quest: null, reason: error.message, problem: false };
+  }).finally(() => {
+    if (reading?.work === work) reading = undefined;
+    if (current()) notify();
+  });
+  reading = { epoch: started, work };
+  return work;
 }
 
 export function setHeadsetConnection(connection: HeadsetConnection): void {
   writeStored(CONNECTION_KEY, connection);
-  status = null; notify();
+  epoch++; installation = null; removalCheckAt = 0;
+  status = null;
+  notify();
   void refreshHeadsetStatus();
 }
 
 export const headsetStatus = (): HeadsetStatus | null => status;
 
-/** While the Run tab's install of the adb runs, its Install stays busy, also once its progress dialog is closed. */
-export function markHeadsetToolsInstalling(running: boolean): void { installing = running; notify(); }
-const headsetToolsInstalling = () => installing;
+/** Keep the initial Install row until a read started after a terminal job state can replace it. */
+export function markHeadsetToolsInstalling(running: true): symbol;
+export function markHeadsetToolsInstalling(running: false, success: boolean, ticket: symbol): Promise<void>;
+export function markHeadsetToolsInstalling(running: boolean, success = false, ticket?: symbol): symbol | Promise<void> {
+  if (!running) return finishInstall(success, ticket);
+  epoch++; removalCheckAt = 0;
+  installation = { checking: false, success: false, confirmAt: 0 };
+  installTicket = Symbol('headset install');
+  notify(); return installTicket;
+}
+async function finishInstall(success: boolean, ticket?: symbol) {
+  if (ticket !== installTicket) return;
+  installTicket = undefined;
+  const pending = installation;
+  if (pending) { pending.checking = true; pending.success = success; }
+  // Reads that were underway when the job ended must not decide what to show next.
+  epoch++;
+  await refreshHeadsetStatus();
+  if (pending && installation === pending && pending.confirmAt) {
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, pending.confirmAt - Date.now())));
+    if (installation === pending) await refreshHeadsetStatus();
+  }
+}
+const headsetToolsInstalling = () => !!installation;
+const headsetRuntimeInstalling = () => !!runtimeTicket;
+export function beginHeadsetRuntimeInstall(): symbol | undefined {
+  if (runtimeTicket) return undefined;
+  runtimeTicket = Symbol('headset runtime install');
+  notify(); return runtimeTicket;
+}
+export async function finishHeadsetRuntimeInstall(ticket: symbol): Promise<void> {
+  if (runtimeTicket !== ticket) return;
+  epoch++; // do not let an older read restore the missing-runtime row
+  await refreshHeadsetStatus();
+  runtimeTicket = undefined; notify();
+}
 
 /** Watches the device while someone looks at a Headset Run; the first watcher reads at once, the last one stops the polling. */
 export function watchHeadset(onChange: () => void): () => void {
@@ -56,15 +137,23 @@ export function watchHeadset(onChange: () => void): () => void {
   if (listeners.size === 1) { void refreshHeadsetStatus(); timer = setInterval(() => void refreshHeadsetStatus(), POLL_MS); }
   return () => {
     listeners.delete(onChange);
-    if (!listeners.size) { clearInterval(timer); timer = undefined; }
+    if (!listeners.size) {
+      clearInterval(timer); timer = undefined;
+      // Selecting Headset again needs a fresh result, not a reading from before polling stopped.
+      if (!installation) { epoch++; status = null; removalCheckAt = 0; }
+    }
   };
 }
 
 const subscribe = (listener: () => void) => watchHeadset(listener);
-export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean } {
+const noHeadset = () => () => {};
+/** Keep the last toolbar shape during a new connection read or a failed poll. */
+export const useHeadsetToolsAvailable = (headset: boolean) => useSyncExternalStore(headset ? subscribe : noHeadset, () => !headset || toolsAvailable, () => true);
+export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean; runtimeInstalling: boolean } {
   const current = useSyncExternalStore(subscribe, headsetStatus, () => null);
   useSyncExternalStore(subscribe, () => readStored(CONNECTION_KEY), () => null);
-  return { status: current, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false) };
+  return { status: current, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false),
+    runtimeInstalling: useSyncExternalStore(subscribe, headsetRuntimeInstalling, () => false) };
 }
 
 /** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */

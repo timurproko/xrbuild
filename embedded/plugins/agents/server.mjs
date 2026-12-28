@@ -10,11 +10,14 @@ import { CallError } from './src/http.mjs';
  */
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
-  if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Agents needs panel extension version 1');
+  if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('The AI plugin needs panel extension version 1');
   const testing = context.agentsTesting ?? globalThis[Symbol.for('app.agents.testing')];
+  // An older live panel can discover this module before it can address per-app storage. Never migrate its data.
+  if (!testing && typeof context.capabilities?.appAiStorageV1 !== 'function') throw new Error('Restart the panel to load the updated AI storage service');
   let credentials = testing?.credentials ?? null, credentialsProblem = '';
   if (!credentials) { try { credentials = defaultCredentialBackend(); } catch (error) { credentialsProblem = error.message; } }
-  const service = await createAgents({ workspace: context.workspace, pluginId: context.plugin.id, credentials, credentialsProblem, ...testing?.service });
+  const service = await createAgents({ workspace: context.workspace, pluginId: context.plugin.id, credentials, credentialsProblem,
+    appStorage: context.capabilities?.appAiStorageV1, ...testing?.service });
   context.signal?.addEventListener('abort', () => { void service.close(); }, { once: true });
   return {
     version: 1,

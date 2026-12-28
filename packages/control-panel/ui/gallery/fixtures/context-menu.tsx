@@ -7,7 +7,7 @@ import { Field } from '/design-system/components/index.ts';
 import { createVersionMenu } from '/features/shell/version-menu.js';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
 import { installFullscreenScreenMenu } from '/features/hands/fullscreen-screens.js';
-import { drawInto } from '/shared/draw.tsx';
+import { drawInto } from '/design-system/components/draw.tsx';
 import { reachSaveHandler, samplePresets } from './sample-presets.ts';
 
 reachSaveHandler();

@@ -3,6 +3,7 @@
 // layer status) and publishes it; these components only draw it and report a toggle.
 import { flushSync } from 'react-dom';
 import { Checkbox, CollapseButton } from '../../design-system/components/index.ts';
+import { SidebarStatusDot } from '../../design-system/composites/sidebar-list.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { createStore, useStore } from '../../state/store.ts';
 
@@ -80,6 +81,7 @@ function DisplayChoices({ model }: { model: DisplayModel | null }) {
           <label key={choice.key} className="hands-display-check" data-tooltip={choice.ready ? choice.fullName : hint(choice)}>
             <input type="checkbox" checked={isOn(model, choice)} disabled={!choice.ready} onChange={event => model.toggle(choice.key, event.target.checked)} />
             <span className="hands-display-name">{choice.label}</span>
+            {model.collapsed && choice.key === 'mesh' && choice.badge?.tone === 'busy' ? <SidebarStatusDot inline plugin phase="warn" label={choice.badge.text} /> : null}
             <span className="hands-display-slot">
               <span className="hands-display-state" data-tone={choice.badge?.tone ?? ''} data-empty={choice.badge ? undefined : ''}>{choice.badge?.text ?? ''}</span>
             </span>

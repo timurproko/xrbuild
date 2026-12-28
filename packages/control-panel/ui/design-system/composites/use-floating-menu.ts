@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { openFloating, positionFloating } from '../design-system.js';
+import { openFloating, ownsFloatingScroll, positionFloating } from '../design-system.js';
 
 /**
  * The open and close behaviour of a menu that floats under a button: it opens aligned to the button's right edge, follows
@@ -15,7 +15,7 @@ export function useFloatingMenu<Owner extends HTMLElement>() {
     if (focus) button.current?.focus();
   };
   useEffect(() => {
-    const outside = (event: PointerEvent) => { if (menu.current && !menu.current.hidden && !owner.current?.contains(event.target as Node)) close(); };
+    const outside = (event: PointerEvent) => { if (menu.current && !menu.current.hidden && !owner.current?.contains(event.target as Node) && !ownsFloatingScroll(menu.current, event.target)) close(); };
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('scroll', place, { capture: true });
     return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('scroll', place, { capture: true }); };

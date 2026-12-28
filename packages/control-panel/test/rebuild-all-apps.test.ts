@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { APP_RUNTIME_SOURCE } from '../src/app-runtime.ts';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -61,9 +62,39 @@ test('the apps step of Rebuild rebuilds every workspace app that needs it, skips
   assert.match(await fs.readFile(path.join(stale, 'dist/index.html'), 'utf8'), /stale/);
 });
 
+test('a change only in the core runtime makes a workspace app with a current build need Rebuild', async t => {
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'rebuild-runtime-change' }));
+  const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  const dir = await app(workspace, 'headset-sample', 'Headset sample', writes('sample'));
+  const pkg = JSON.parse(await fs.readFile(path.join(dir, 'package.json'), 'utf8'));
+  await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ ...pkg, dependencies: { '@app/runtime': 'file:./runtime' } }));
+  const runtime = path.join(core, APP_RUNTIME_SOURCE);
+  await fs.mkdir(path.join(runtime, 'src'), { recursive:true });
+  await fs.writeFile(path.join(runtime, 'package.json'), JSON.stringify({ name:'@app/runtime' }));
+  const stereo = path.join(runtime, 'src/stereo.ts');
+  await fs.writeFile(stereo, 'export const inward = false;\n');
+  await fs.cp(runtime, path.join(dir, 'runtime'), { recursive:true });
+  const panel = new Panel(core, workspace, new EventHub());
+  t.after(() => panel.dispose());
+  const step = (panel as unknown as { rebuildStaleApps(ctx: JobContext): Promise<AppsStep> }).rebuildStaleApps.bind(panel);
+  const lines: string[] = [], ctx: JobContext = { line:text=>lines.push(text), run:async()=>{ throw new Error('not used'); } };
+  (panel as unknown as { executeBrowserBuild(p: { dir:string }): Promise<void> }).executeBrowserBuild = async p => {
+    const version = await fs.readFile(path.join(p.dir, 'runtime/src/stereo.ts'), 'utf8');
+    await fs.mkdir(path.join(p.dir, 'dist'), { recursive:true });
+    await fs.writeFile(path.join(p.dir, 'dist/index.html'), `<html><body>${version}</body></html>`);
+  };
+  assert.deepEqual((await step(ctx)).rebuilt, ['Headset sample'], lines.join('\n'));
+  assert.deepEqual((await step(ctx)).current, ['Headset sample']);
+  await fs.writeFile(stereo, 'export const inward = true;\n');
+  lines.length = 0;
+  assert.deepEqual((await step(ctx)).rebuilt, ['Headset sample'], lines.join('\n'));
+  assert.match(lines.join('\n'), /Headset sample: rebuilding \(runtime\/ differs from this core\)/);
+  assert.match(await fs.readFile(path.join(dir, 'dist/index.html'), 'utf8'), /inward = true/);
+});
+
 test('Rebuild and Rebuild all run the apps step after the host steps and return it; GET host lists the apps that need it', () => {
   const panel = source('../src/panel.ts');
-  assert.match(panel, /'rebuild all' : 'rebuild app-host', async ctx => \{[\s\S]*?const apps = await this\.rebuildStaleApps\(ctx\);[\s\S]*?return \{ \.\.\.await resolvedHostFreshness\(this\.repo, this\.workspace\), apps \};/);
+  assert.match(panel, /'rebuild' : 'rebuild app-host', async ctx => \{[\s\S]*?const apps = await this\.rebuildStaleApps\(ctx\);[\s\S]*?return \{ \.\.\.await resolvedHostFreshness\(this\.repo, this\.workspace\), apps \};/);
   assert.match(panel, /appsNeedRebuild: await this\.appsNeedingRebuild\(\)/, 'GET host waits for the apps that need Rebuild');
 });
 

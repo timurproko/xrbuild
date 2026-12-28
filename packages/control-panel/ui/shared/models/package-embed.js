@@ -1,13 +1,17 @@
 /** Missing settings preserve the embedded default on every package platform. */
 export const packageEmbedded = (manifest, platform) => manifest?.plugins?.[platform]?.embed !== 'false';
 
+/** The last status of the selected destination, including when its first check is pending. */
+export function packagePublicationStatus(project) {
+  const publication = project.manifest?.publication;
+  if (!publication) return null;
+  return project.publicationDestinations?.[publication.publisher]?.status ?? project.publicationStandalone?.status ?? project.publication?.status;
+}
+
 /** Only the selected, currently published route enables an online package. */
 export function packagePublicationReady(project) {
-  const publication = project.manifest?.publication;
-  if (!publication) return false;
-  const info = project.publicationDestinations?.[publication.publisher];
-  const status = info?.status ?? project.publicationStandalone?.status ?? project.publication?.status;
-  return status?.state === 'published' && (status.deployedSlug === undefined || status.deployedSlug === publication.slug);
+  const status = packagePublicationStatus(project);
+  return status?.state === 'published' && (status.deployedSlug === undefined || status.deployedSlug === project.manifest?.publication?.slug);
 }
 
 /** A Desktop package opens windowed unless Fullscreen is chosen; a platform that fixes fullscreen ignores the choice. */

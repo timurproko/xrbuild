@@ -110,7 +110,7 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
           {correction ? <Swatch id={swatchId} data-corrective-swatch="" label="Choose this layer's skeleton color" color={model.swatch.color} onClick={event => model.host.swatch(event.currentTarget)} /> : null}
           <Switch bare wrapperClassName={`hands-mesh-layer-switch${model.layerSwitch.pending ? ' is-pending' : ''}`} aria-label="Layer on" {...a('layer-enabled')} ref={switchRef} checked={model.layerSwitch.on}
             disabled={model.layerSwitch.disabled || model.layerSwitch.pending} aria-busy={model.layerSwitch.pending || undefined} onChange={event => on.toggle(event.currentTarget.checked)} />
-          <IconButton icon="close" label="Remove layer" data-no-tooltip="" {...a('layer-remove')} onClick={on.remove} />
+          <IconButton icon="close" tone="danger" label="Remove layer" data-no-tooltip="" {...a('layer-remove')} onClick={on.remove} />
         </Flex>
         <Stack id={bodyId} data-layer-body="" hidden={model.collapsed}>
           <SettingFields model={model} kind={kind} />
@@ -131,7 +131,7 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
         </Stack>
       </Stack>
       <p {...a('runtime')} role="status" hidden>{model.runtime}</p>
-      <Recovery hidden withMessage message={recovery.message} messageAttributes={a('message')} retryAttributes={a('retry')} discardAttributes={a('discard')} {...a('recovery')}
+      <Recovery discardOnly hidden={!recovery.discard} withMessage message={recovery.message} messageAttributes={a('message')} retryAttributes={a('retry')} discardAttributes={a('discard')} {...a('recovery')}
         discard={recovery.discard} busy={recovery.busy} onRetry={on.retry} onDiscard={on.discard} />
     </Stack>
   );

@@ -1,9 +1,9 @@
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { Button, Spinner } from '../../design-system/components/index.ts';
 import { Dialog } from '../../design-system/composites/index.ts';
 
 export function mountIconStudioDialog(dialog: HTMLElement) {
-  return drawInto(dialog, <Dialog form={{ method: 'dialog', className: 'studio' }} title="Change icon" titleTag="h1" titleId="studio-title" headerClassName="studio-head ds-dialog-header-compact"
+  return drawInto(dialog, <Dialog customLayout form={{ method: 'dialog', className: 'studio' }} title="Change icon" titleTag="h1" titleId="studio-title" headerClassName="studio-head ds-dialog-header-compact"
     close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel', title: 'Close' } }}>
     <div className="studio-grid">
       <span className="label" id="studio-preview-label">Render preview</span>

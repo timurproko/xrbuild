@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, Checkbox, CodeBlock, Icon, join, Spinner, type Attrs, type XrbIconName } from '../components/index.ts';
 import { iconSvg } from '../design-system.js';
-import { DialogClose } from './dialog.tsx';
+import { DialogActions, DialogClose } from './dialog.tsx';
 import { useAutoclose, type AutocloseStorage } from './use-autoclose.ts';
 
 export type ProgressState = 'running' | 'done' | 'failed';
@@ -75,13 +75,13 @@ export function ProgressDialog({ parts, state = 'running', title, message, outpu
       <DialogClose attributes={{ ...parts.close, 'data-tooltip': closeTooltip }} />
     </ProgressStatus>
     <CodeBlock variant="log" aria-label={outputLabel} {...(parts.output as object)} copy={{ label: 'Copy job log', ...(parts.copy as object) }}>{output}</CodeBlock>
-    <div className={join('row ask-buttons', state === 'running' && 'is-building')} {...(parts.actions as object)}>
+    <DialogActions className={join('ask-buttons', state === 'running' && 'is-building')} {...(parts.actions as object)}>
       <Checkbox label="Autoclose on finish" {...(parts.autoclose as object)} checked={autoclose.checked} onChange={autoclose.onChange} />
       <span className="spacer"></span>
       <Button className="action-button" disabled hidden={state !== 'running'} {...(parts.cancel as object)}>Cancel</Button>
       <Button className="action-button" hidden={!retry} {...(parts.retry as object)}>Retry</Button>
       <Button variant="primary" className="action-button" hidden={!restart} {...(parts.restart as object)}>Restart</Button>
       <Button variant="primary" className="action-button" data-away-safe="" {...(parts.dismiss as object)}>Close</Button>
-    </div>
+    </DialogActions>
   </>;
 }

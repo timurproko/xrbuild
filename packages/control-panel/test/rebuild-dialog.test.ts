@@ -110,7 +110,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.doesNotMatch(navigation,/data-ds-rebuild-output|function rebuildDialog|function renderRebuild/);
   assert.doesNotMatch(app,/data-ds-rebuild-output|id="host-rebuilding"/);
   assert.doesNotMatch(index,/id="host-rebuilding"|data-ds-rebuild-dialog/);
-  assert.match(system,/\.ds-progress-status-icon/);assert.match(system,/\.ds-progress-dialog \.ask-buttons\.is-building button/);
+  assert.match(system,/\.ds-progress-status-icon/);assert.match(system,/\.ds-progress-dialog \.ds-dialog-actions\.is-building button/);
   assert.doesNotMatch(product,/panel-rebuilding|rebuild-status-icon|rebuild-check|rebuild-error/);
 });
 

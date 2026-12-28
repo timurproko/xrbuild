@@ -91,6 +91,56 @@ function fakeRun(server: Awaited<ReturnType<typeof fixture>>, projectId: string 
   return run;
 }
 
+test('Debug preset keyboard and drag order keep the saved default and the selected board', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async t => {
+  const server = await fixture(t, 'enabled', false, false);
+  const url = new URL('api/debug/presets', server.url);
+  const read = async () => (await fetch(url)).json();
+  const initial = await read();
+  const created = await fetch(new URL(`${url.pathname}/create`, url), { method: 'POST', headers: { Origin: url.origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'duplicate', source: initial.document.defaultPreset, name: 'Lab', revision: initial.revision }) });
+  assert.equal(created.status, 200);
+  const { document: original, createdId } = await created.json();
+  const ids = original.presets.map((p: { id: string }) => p.id), defaultId = original.defaultPreset;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const menu = `document.querySelector('.debug-presets-menu')`;
+    const row = (id: string) => `${menu}.querySelector('[data-preset-id="${id}"]')`;
+    const list = `[...${menu}.querySelectorAll('[data-preset-id]')].map(e=>e.dataset.presetId)`;
+    const until = async (test: () => Promise<boolean>, message: string) => {
+      for (let i=0; i<100; i++) { if (await test()) return; await sleep(30); }
+      assert.fail(message);
+    };
+    const visit = async () => {
+      await navigate(new URL('debug/', server.url).href, `!!document.querySelector('#debug-presets [data-presets-button]')`);
+      await evaluate(`document.querySelector('#debug-presets [data-presets-button]').click()`);
+      await until(() => evaluate(`${list}.length===4`), 'the four Debug presets load');
+    };
+    const proof = async (suffix: string) => {
+      if (!process.env.XRB_PRESET_PROOF || !process.env.XRB_TEST_ROOT) return;
+      const clip = await evaluate(`(()=>{const b=${menu}.getBoundingClientRect();return {x:b.x-8,y:b.y-8,width:b.width+16,height:b.height+16,scale:1}})()`);
+      const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_PRESET_PROOF}-debug${suffix}.png`), Buffer.from(data, 'base64'));
+    };
+    await visit(); await proof('');
+    assert.deepEqual(await evaluate(list), ids);
+    assert.equal(await evaluate(`${row(defaultId)}.getAttribute('aria-checked')`), 'true');
+    await evaluate(`${row(ids[1])}.focus();${row(ids[1])}.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,cancelable:true,bubbles:true}))`);
+    await until(async () => (await read()).document.presets[0].id === ids[1], 'keyboard moves Cameras ahead of the default');
+    assert.equal((await read()).document.defaultPreset, defaultId, 'moving ahead of the saved default changes only order');
+    await until(() => evaluate(`!document.querySelector('#debug-presets [data-presets-button]').disabled`), 'keyboard reorder settles');
+    await evaluate(`(()=>{const from=${row(createdId)},to=${row(ids[1])},dt=new DataTransfer(),r=to.getBoundingClientRect();
+      from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:dt}));
+      for(const type of ['dragover','drop'])to.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt,clientY:r.top+1}));
+      from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
+    await until(async () => (await read()).document.presets[0].id === createdId, 'drag moves a custom preset above the built-ins');
+    await visit(); await proof('-reordered');
+    const saved = (await read()).document;
+    assert.deepEqual(await evaluate(list), [createdId, ids[1], ids[0], ids[2]]);
+    assert.equal(await evaluate(`${row(defaultId)}.getAttribute('aria-checked')`), 'true');
+    assert.equal(saved.defaultPreset, defaultId);
+    assert.deepEqual(saved.presets.find((p: { id: string })=>p.id===defaultId), original.presets[0]);
+  });
+});
+
 test('app and Debug pages use the same responsive card grid and quiet idle widgets', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -839,7 +889,7 @@ test('missing Hands provider is a deduplicated toast instead of a blocking launc
       assert.equal(await evaluate(`document.querySelectorAll('${toast}').length`), 1, 'repeated refusal leaves one toast');
       assert.equal(await evaluate(`document.querySelector('${toast}').getAttribute('role')`), 'alert');
       assert.match(await evaluate(`document.querySelector('${toast}').textContent`), /Hand requires a provider choice in Hands/);
-      assert.equal(await evaluate(`document.querySelector('${toast} .ds-toast-actions button').textContent`), 'Open Hands');
+      assert.equal(await evaluate(`document.querySelector('${toast} button.ds-toast-action').textContent`), 'Open Hands');
       assert.equal(await evaluate(`!!document.querySelector('dialog:modal')`), false);
       assert.equal(await evaluate(`${start}.getAttribute('aria-label')`), 'Start');
     }

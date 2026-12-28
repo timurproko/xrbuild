@@ -6,7 +6,6 @@ import {pathToFileURL} from 'node:url';
 import {contextPaths,inside,locked,read,writable} from './ownership.mjs';
 import {identityErrors,versionCode} from './identity.mjs';
 import {RUN_DECLARATION} from './run-declaration.mjs';
-import {headsetDevRuntime} from './dev-runtime.mjs';
 import {signingDir,signingKey,signingStep,signingGuidance,redacting} from './signing.mjs';
 import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
 import {installAndroidSdk,installGradle,installJdk,installLibrary,installPlatformTools} from './install.mjs';
@@ -14,6 +13,7 @@ import {buildApk} from './mobile-build.mjs';
 import {ensureIdentity} from './identity-lifecycle.mjs';
 import {signingHelper} from './apk-signing.mjs';
 import {verifyApkAssets} from './apk-assets.mjs';
+import {developmentRuntime} from './dev-runtime.mjs';
 export function launcherRoute(value){
  if(typeof value!=='string'||!value)throw Error('Publish the WebXR app or select a publisher before building its headset package');
  if(/[%\\\s]/.test(value))throw Error('The WebXR launch URL must be a clean HTTPS route');
@@ -29,7 +29,7 @@ export async function createPackager(context,dependencies={}){
  const paths=await contextPaths(context),load=dependencies.loadToolchain??loadToolchain,build=dependencies.buildApk??buildApk;
  return{
   name:'headset',label:'Headset',target:'webxr',content:'published',needs:{built:true,source:true},run:RUN_DECLARATION,
-  deviceRuntime:headsetDevRuntime(context),
+  developmentRuntime:developmentRuntime(()=>load(context)),
   identityFields:[{key:'id',label:'Package ID',kind:'text',required:true,fixed:true,hidden:true,deriveStyle:'package',prefix:'com.xrbuild.',hint:'Updates require the same package ID and signing key'},{key:'title',label:'Title',kind:'text',required:true},{key:'version',label:'Version',kind:'version',required:true}],
   validate:identityErrors,
   async setupStatus(o){

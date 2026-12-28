@@ -678,9 +678,17 @@
       "kind": "function",
       "length": 1
     },
+    "designSystemReference": {
+      "kind": "function",
+      "length": 0
+    },
     "effectiveSettings": {
       "kind": "function",
       "length": 1
+    },
+    "extensionOwnerFixture": {
+      "kind": "function",
+      "length": 2
     },
     "generateVendorPathReviews": {
       "kind": "function",

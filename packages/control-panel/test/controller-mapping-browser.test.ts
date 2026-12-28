@@ -236,7 +236,7 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       // The shipped schemas lead the block's Run presets menu, read-only, and choosing one sets both controllers.
       await openRunMenu();
       assert.deepEqual(await evaluate(`[...${runMenu}.querySelectorAll('[data-preset-id]')].map(e=>[e.dataset.presetName, e.draggable, getComputedStyle(e.querySelector('.ds-preset-grip')).visibility])`),
-        [['Default', false, 'hidden'], ['Left-handed mirror', false, 'hidden'], ['Trigger only', false, 'hidden'], ['Fire and zoom', true, 'visible']], 'the shipped presets come first and show no grip, since they cannot be dragged');
+        [['Default', true, 'visible'], ['Left-handed mirror', true, 'visible'], ['Trigger only', true, 'visible'], ['Fire and zoom', true, 'visible']], 'every row can reorder without changing names or values');
       await evaluate(`${runMenu}.querySelector('[data-preset-id="builtin:default"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))`);
       assert.deepEqual(await evaluate(`[...${runMenu}.querySelectorAll('.ds-preset-context:not([hidden]) [data-preset-action]:not([hidden])')].map(e=>e.textContent)`), ['Duplicate'], 'a shipped preset can only be duplicated');
       await press('Escape');

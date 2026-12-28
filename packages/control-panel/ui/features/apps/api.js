@@ -51,6 +51,7 @@ function watchPluginDiscovery(path) {
 export const ensureRunSettings = (p) => {
   if (p?.manifest?.kind !== 'app') return;
   for (const store of [runSettings, buildSettings]) if (!store.view(p.id) && !store.problem(p.id)) void store.ensure(p.id).catch(() => {});
+  runSettings.prefetch(p.id);
 };
 
 /**
@@ -73,14 +74,25 @@ export function runSettingsRecovery(p) {
  * Runs an action on exactly the settings shown. The panel refuses it when they changed since; then the new ones show. Build
  * and Export present the settings of Build's own platform (`buildSettings`); every other action, Run's.
  */
-export async function withRunReceipt(id, send, store = runSettings) {
+export async function withRunReceipt(id, send, store = runSettings, headsetSteps) {
+  const platformAt = performance.now();
   await platformFlow.settled(id);
+  headsetSteps?.push(Math.round(performance.now() - platformAt));
   // An edit on the other tab changes this platform's values too, and the change notice may still be on its way.
   try {
     // Both tabs edit the same saved record when they share a platform, so a save pending on either one comes first.
-    for (const other of [runSettings, buildSettings]) if (other.view(id)) await other.receipt(id).catch(() => {});
-    if (store === buildSettings) await store.reload(id, { forReceipt: true }).catch(() => {});
-    return await send(await store.receipt(id));
+    const writesAt = performance.now();
+    if (headsetSteps) {
+      // Only local writes on Build can affect Run. Its passive read is not the receipt used for headset admission.
+      await buildSettings.waitForWrites(id).catch(() => {});
+      headsetSteps.push(Math.round(performance.now() - writesAt));
+    } else {
+      for (const other of [runSettings, buildSettings]) if (other.view(id)) await other.receipt(id).catch(() => {});
+      if (store === buildSettings) await store.reload(id, { forReceipt: true }).catch(() => {});
+    }
+    const receiptAt = performance.now(), receipt = await store.receipt(id);
+    headsetSteps?.push(Math.round(performance.now() - receiptAt));
+    return await send(receipt);
   }
   catch (error) {
     if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') void store.reload(id).catch(() => {});
@@ -100,9 +112,9 @@ export function renderSettingsStatus() {
   const message = String(entry.error.message).replace(/^Not saved[:.]?\s*/i, '');
   if (shownSaveErrors.get(p.id) === message) return;
   shownSaveErrors.set(p.id, message);
-  toast({ id, title: 'Not saved', message, tone: 'err', actions: [{ label: 'Retry', onClick: action(async () => {
+  toast({ id, title: 'Not saved', message, tone: 'err', action: { label: 'Retry', onClick: action(async () => {
     shownSaveErrors.delete(p.id); await settingsWriter.retry(p.id); await loadProjects();
-  }) }] });
+  }) } });
 }
 
 
@@ -190,7 +202,7 @@ export function report(e) {
     return;
   }
   if (e?.status === 409 && rawMessage === 'Hand requires a provider choice in Hands') {
-    toast({ id: 'hands-provider-required', title: 'Provider required', message: rawMessage, tone: 'warn', actions: [{ label: 'Open Hands', href: '/hands/' }] });
+    toast({ id: 'hands-provider-required', title: 'Provider required', message: rawMessage, tone: 'warn', action: { label: 'Open Hands', href: '/hands/' } });
     return;
   }
   const rawDetails = !blocked && e?.data?.details && !e.data.details.needsConfirm ? e.data.details : '';
@@ -300,23 +312,35 @@ shownRunSettings = state.shownRunSettings;
 discardRetiredRunChoices();
 
 const settingsChanged = (id) => {
-  const key = JSON.stringify([runSettings.view(id), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
+  if (selected()?.id === id) runSettings.prefetch(id);
+  const key = JSON.stringify([runSettings.view(id), runSettings.previewViews(id), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
   representProject(id);
   if (selected()?.id === id) { renderDetail(false); renderRun(); }
   document.dispatchEvent(new CustomEvent('run-settings-shown', { detail: { id } }));
 };
-runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged });
+runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged, preloadPlatforms: true });
 /** The saved values of the platform Build and Export package, which is not always the Run platform. */
 buildSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged, surface: 'build' });
 
-/** Every method of the shown settings, for a menu that outlives a tab switch: each call reaches the store of the tab then shown. */
-// A change made right after a platform press waits for that press to be saved, so it addresses the platform just chosen.
-const CHANGES = new Set(['edit', 'clear', 'apply', 'monitor', 'library', 'resetReplaced']);
-settingsOfShownTab = new Proxy({}, { get: (_, name) => (id, ...rest) => CHANGES.has(name)
-  ? platformFlow.settled(id).then(() => shownSettings(id)[name](id, ...rest))
-  : shownSettings(id)[name](id, ...rest) });
+/** The mounted menu lives across workflow tabs and platform changes. Preview paint and mutation admission stay separate. */
+const menuScope = (id) => {
+  const p = allProjects().find(project => project.id === id), store = shownSettings(id), platform = p?.runSettingsPlatform ?? null;
+  return { store, platform, key: `${store === buildSettings ? 'build' : 'run'}:${platform ?? ''}` };
+};
+const CHANGES = new Set(['clear', 'apply', 'library']);
+settingsOfShownTab = new Proxy({}, { get: (_, name) => (id, ...args) => {
+  const scope = menuScope(id);
+  if (name === 'scope') return scope;
+  if (name === 'view') return scope.platform ? scope.store.view(id, scope.platform) : null;
+  if (!CHANGES.has(name)) return scope.store[name](id, ...args);
+  // The chosen platform must first save its slot. A different app, tab or platform may have won meanwhile.
+  return platformFlow.settled(id).then(() => {
+    if (!scope.platform || menuScope(id).key !== scope.key || selected()?.id !== id) throw new Error('The Run platform changed; make the change again');
+    return scope.store[name](id, ...args);
+  });
+} });
 
 /** The settings the lower Settings card shows and edits: Build's own on the Build tab, Run's on every other tab. */
 shownSettings = (id) => {

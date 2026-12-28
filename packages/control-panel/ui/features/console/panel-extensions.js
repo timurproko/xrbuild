@@ -5,6 +5,7 @@ import { confirmPanelAction } from './panel-extension-confirm.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { runControlTarget, setRunControlTarget } from '../../shared/models/run-control-target.js';
 import { isPanelUnavailable } from '../../shared/panel-availability.js';
+import { ExtensionGap, extensionAnswered, extensionFailed, extensionResponseError } from '../../shared/extension-availability.js';
 import { pollPanel } from '../../services/panel-poll.js';
 import { syncRunStatusTooltip } from '../shell/run-status.js';
 
@@ -109,13 +110,19 @@ export function mountPanelExtensions(doc, drawer, origin) {
         runControls: Object.freeze({ register(mount) { const stop = runControl(mount, abort.signal); cleanups.push(stop); return stop; } }),
         async request(action, { method = 'GET', body } = {}) {
           if (abort.signal.aborted || !/^[a-z][a-z0-9/-]{0,80}$/.test(action)) throw new Error('Extension retired or invalid operation');
-          if (sessionClosed()) { const error = new Error('The panel is restarting or closed'); error.status = 503; throw error; }
+          if (sessionClosed()) throw extensionFailed(item.key, method, new ExtensionGap(method));
           try {
             const response = await win.fetch(scoped(item.api + action), { method, cache: 'no-store', signal: abort.signal, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
             const result = await response.json().catch(error => { if (response.ok) throw error; return {}; });
-            if (!response.ok) { const error = new Error(result.error || 'Extension operation failed'); error.status = response.status; throw error; }
+            const error = response.ok ? null : extensionResponseError(method, response.status, result);
+            if (!(error instanceof ExtensionGap)) extensionAnswered(item.key);
+            if (error) throw error;
             unreachable = false; return result;
-          } catch (error) { if (error?.name !== 'AbortError') unreachable = isPanelUnavailable(error); throw error; }
+          } catch (error) {
+            const problem = extensionFailed(item.key, method, error);
+            if (error?.name !== 'AbortError') unreachable = problem instanceof ExtensionGap;
+            throw problem;
+          }
         },
       });
       const stop = await extension.mount(host);

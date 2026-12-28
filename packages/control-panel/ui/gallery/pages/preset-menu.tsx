@@ -32,7 +32,7 @@ export default definePage({
   variants: [
     { label: 'Default', plain: true, node: <Presets selected="default" /> },
     { label: 'Custom', plain: true, node: <Presets selected="custom" hint="The dot shows values that match no preset." /> },
-    { label: 'Read only', plain: true, node: <Presets selected="studio" readOnly hint="Every preset is locked." /> },
+    { label: 'Read only', plain: true, node: <Presets selected="studio" readOnly hint="Names and values are read-only; order can change." /> },
     { label: 'Open', frame: frame('presets-open') },
     { label: 'Open, custom values', frame: frame('presets-custom') },
     { label: 'Loading', frame: frame('presets-loading', 140) },

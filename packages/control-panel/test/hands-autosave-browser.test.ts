@@ -53,11 +53,11 @@ test('autosave retains network failures, queues finished edits with source write
       await until(evaluate, `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
       const commit = (key: string, value: number) => evaluate(`(()=>{const e=document.querySelector('[data-field="${key}"]');e.value='${value}';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       await evaluate('failApply=true'); await commit('offsetMm.x', 20);
-      await until(evaluate, `!document.querySelector('[data-recovery]').hidden && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
+      await until(evaluate, `!!document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving])') && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
       assert.equal((await readHandsState(core, workspace)).profile.offsetMm.x, 0);
       assert.equal(await evaluate(`document.querySelector('[data-field="offsetMm.x"]').value`), '20');
-      assert.match(await evaluate(`document.querySelector('[data-status]').textContent`), /Couldn't save.*Offline/);
-      await evaluate(`failApply=false;document.querySelector('[data-action="retry"]').click()`); await until(evaluate, settled);
+      assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-text')?.textContent`), /Couldn't save.*Offline/);
+      await evaluate(`failApply=false;document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving]) .ds-toast-action').click()`); await until(evaluate, settled);
       assert.equal((await readHandsState(core, workspace)).profile.offsetMm.x, 20);
       await evaluate('delayNext=true'); await commit('offsetMm.x', 25);
       await until(evaluate, `!!window.releaseApply`);
@@ -66,7 +66,7 @@ test('autosave retains network failures, queues finished edits with source write
       await until(evaluate, `(${settled}) && !document.querySelector('#hands-provider').disabled`);
       const state = await readHandsState(core, workspace);
       assert.equal(state.profile.offsetMm.x, 30); assert.equal(state.profile.offsetMm.y, 7); assert.equal(state.provider?.id, 'beta');
-      assert.equal(await evaluate(`document.querySelector('[data-recovery]').hidden`), true);
+      assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="hands-adjustments-save"]:not([data-leaving])')`), false);
       const before = await evaluate('adjustmentWrites'); await commit('offsetMm.x', 151); await sleep(150);
       assert.equal(await evaluate('adjustmentWrites'), before);
       assert.equal((await readHandsState(core, workspace)).profile.offsetMm.x, 30);

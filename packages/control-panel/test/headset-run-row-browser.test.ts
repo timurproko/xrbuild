@@ -1,8 +1,8 @@
-// The Headset Run row. The owner asked for the Quest's state as a grey Disconnected or green Connected label in the
-// panel's own badge style, and for the connection as one checkbox named WiFi at the row's right end, in place of the
-// Quest's name as plain text and a Cable / Wi-Fi switch after the Headset tab.
+// The Headset Run row keeps its Quest status badge and uses a connection dropdown beside Dev server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
@@ -18,7 +18,7 @@ const STATUS = `(() => { const badge = document.querySelector('[data-headset-sta
   text: badge.textContent, tone: ['neutral', 'ok'].filter(tone => badge.classList.contains('state') && badge.classList.contains(tone)).join(),
   hint: badge.getAttribute('data-ds-tooltip-title') }; })()`;
 
-test('Headset Run shows a grey Disconnected or green Connected badge and a WiFi checkbox at the right end', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
+test('Headset Run accents either connection choice and keeps its Quest status badge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
   panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any, ...(p.name === 'headset' ? { run: HEADSET_DECLARATION } : {}) })), problems: [] };
   panel.publishers = { found: [], problems: [] };
@@ -31,6 +31,12 @@ test('Headset Run shows a grey Disconnected or green Connected badge and a WiFi 
   adb.quest.cable = null;
   panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, hold: adb.hold, settleMs: 0, wifi: { read: async () => wifiAddress.value, write: async address => { wifiAddress.value = address; } } });
 
+  const readStatus = panel.headsetStatus.bind(panel);
+  const first = Promise.withResolvers<void>(), wifi = Promise.withResolvers<void>();
+  panel.headsetStatus = async (connection: string) => {
+    await (connection === 'wifi' ? wifi : first).promise;
+    return readStatus(connection);
+  };
   await withBrowser(async ({ evaluate, navigate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
     // The page reads the Quest every three seconds and the panel keeps a reading for one.
@@ -39,27 +45,133 @@ test('Headset Run shows a grey Disconnected or green Connected badge and a WiFi 
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await until(`document.querySelector('.platform-options [data-choice="webxr:headset"]')?.getAttribute('aria-pressed') === 'true'`, 'Run is on Headset');
 
+    const refreshing = async () => {
+      await until(`!!document.querySelector('[data-headset-status]')`);
+      assert.deepEqual(await evaluate(STATUS), { text: 'Refreshing', tone: 'neutral', hint: null });
+      assert.equal(await evaluate(`document.querySelector('#run-dock button').disabled`), true);
+      assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime], [data-headset-runtime-offer]')`), false);
+    };
+    try { await refreshing(); } finally { first.resolve(); }
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status names the missing Quest');
     assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Plug in the Quest with a USB cable and turn on Developer Mode' });
+    const badgeGap = `document.querySelector('[data-headset-status]').getBoundingClientRect().left - document.querySelector('.platform-options').getBoundingClientRect().right`;
+    assert.equal(await evaluate(badgeGap), 16, 'the disconnected badge uses the same horizontal gap as a field with status');
 
-    // One checkbox named WiFi, off for the cable, in the group that ends at the row's right edge and not after the tab.
-    assert.deepEqual(await evaluate(`(() => { const wifi = document.querySelector('#act-wifi'), pill = wifi.closest('label');
-      const edge = element => element.getBoundingClientRect(), group = edge(wifi.closest('.settings-tools')), row = edge(document.querySelector('.settings-toolbar'));
-      return { type: wifi.type, name: pill.textContent.trim(), checked: wifi.checked, endsAtRowEnd: Math.abs(group.right - row.right) < 1,
-        afterStatus: edge(pill).left > edge(document.querySelector('[data-headset-status]')).right, switches: document.querySelectorAll('.headset-connection, [data-connection]').length }; })()`),
-      { type: 'checkbox', name: 'WiFi', checked: false, endsAtRowEnd: true, afterStatus: true, switches: 0 });
-
-    // Checked means Wi-Fi: this browser keeps it, and the panel is asked for a Quest over Wi-Fi.
-    await evaluate(`document.querySelector('#act-wifi').click()`);
+    const trigger = `document.querySelector('#act-wifi').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const label = `${trigger}.querySelector('.ds-option-label').textContent.trim()`;
+    const appearance = `(() => { const s = getComputedStyle(${trigger}); return [s.backgroundColor, s.color, s.borderColor, s.width]; })()`;
+    const geometry = `(() => { const pill = ${trigger}, dev = document.querySelector('#act-dev').closest('label'), edge = el => el.getBoundingClientRect();
+      const tokens = el => { const s = getComputedStyle(el); return [s.borderRadius, s.fontSize, s.fontWeight, edge(el).height]; };
+      return { sameSizeAndType: JSON.stringify(tokens(pill)) === JSON.stringify(tokens(dev)), sameLine: Math.abs(edge(pill).top - edge(dev).top) < 1,
+        chipGap: edge(dev).left - edge(pill).right, endsAtRowEnd: Math.abs(edge(dev).right - edge(pill.closest('.settings-toolbar')).right) < 1,
+        chevron: getComputedStyle(pill, '::after').borderRightWidth !== '0px' }; })()`;
+    assert.deepEqual(await evaluate(geometry), { sameSizeAndType: true, sameLine: true, chipGap: 6, endsAtRowEnd: true, chevron: true });
+    assert.deepEqual(await evaluate(`[${label}, ${trigger}.getAttribute('aria-haspopup'), ${trigger}.getAttribute('aria-label'),
+      ${trigger}.parentElement.getAttribute('data-ds-tooltip-title')]`), ['Cable', 'listbox', 'Quest connection: Cable', 'How to reach the Quest']);
+    const cableAppearance = await evaluate(appearance) as string[];
+    await evaluate(`document.querySelector('#act-dev').checked = true`);
+    assert.deepEqual(cableAppearance.slice(0, 3), await evaluate(`(() => { const s = getComputedStyle(document.querySelector('#act-dev').closest('label')); return [s.backgroundColor, s.color, s.borderColor]; })()`), 'Cable matches the checked Dev server pill');
+    assert.equal(await evaluate(`getComputedStyle(${trigger}, '::after').borderRightColor`), cableAppearance[1], 'Chevron uses the same accent as the label');
+    const options = `[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e => [e.textContent.trim(), e.getAttribute('aria-selected')])`;
+    await evaluate(`${trigger}.click()`);
+    assert.deepEqual(await evaluate(options), [['Cable', 'true'], ['WiFi', 'false']]);
+    await evaluate(`document.querySelector('.dropdown-list [role="option"]:last-child').click()`);
+    try { await refreshing(); } finally { wifi.resolve(); }
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi'`, 'the status answers for Wi-Fi');
-    assert.deepEqual(await evaluate(`[document.querySelector('#act-wifi').checked, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), [true, 'wifi', 'Disconnected']);
-    await evaluate(`document.querySelector('#act-wifi').click()`);
+    assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), ['WiFi', 'wifi', 'Disconnected']);
+    await evaluate(`${trigger}.blur()`);
+    await until(`JSON.stringify(${appearance}) === ${JSON.stringify(JSON.stringify(cableAppearance))}`, 'WiFi and Cable are equally accented at rest');
+
+    // It uses the shared Select keyboard navigation and returns focus to the unchanged trigger.
+    const press = async (key: string) => {
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+    };
+    await evaluate(`${trigger}.focus()`);
+    await press('ArrowDown');
+    assert.deepEqual(await evaluate(options), [['Cable', 'false'], ['WiFi', 'true']]);
+    await press('Home');
+    await press('Enter');
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status answers for the cable again');
-    assert.deepEqual(await evaluate(`[document.querySelector('#act-wifi').checked, localStorage.getItem('xrb.headset.connection')]`), [false, 'cable']);
+    assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), document.activeElement === ${trigger}]`), ['Cable', 'cable', true]);
 
     // The Quest is plugged in: the badge turns green and names it on hover.
     adb.quest.cable = '2G0YC1ZF8K03EY';
     await until(`${STATUS}?.text === 'Connected'`, 'the status sees the Quest');
     assert.deepEqual(await evaluate(STATUS), { text: 'Connected', tone: 'ok', hint: 'Meta Quest 3' });
+    assert.equal(await evaluate(badgeGap), 16);
+    await send('Emulation.setDeviceMetricsOverride', { width: 500, height: 860, deviceScaleFactor: 1, mobile: false });
+    await until(`innerWidth === 500`);
+    // The full page has a minimum width; also constrain the card to exercise the row's wrap below that limit.
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = '240px'`);
+    const narrow = await evaluate(`(() => { const line = document.querySelector('.platform-line'), badge = line.querySelector('[data-headset-status]').getBoundingClientRect();
+      const buttons = line.querySelector('.platform-options').getBoundingClientRect();
+      return { wrap: badge.top >= buttons.bottom, inBounds: badge.right <= line.getBoundingClientRect().right,
+        line: line.getBoundingClientRect().width, buttons: buttons.width, badge: badge.width }; })()`) as { wrap:boolean; inBounds:boolean; line:number; buttons:number; badge:number };
+    assert.ok(narrow.wrap && narrow.inBounds, `the badge wraps inside the platform row: ${JSON.stringify(narrow)}`);
+
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = '184px'`);
+    assert.deepEqual(await evaluate(`(() => {
+      const cable = ${trigger}.getBoundingClientRect(), dev = document.querySelector('#act-dev').closest('label').getBoundingClientRect();
+      const end = document.querySelector('.settings-toolbar').getBoundingClientRect().right;
+      return [dev.top - cable.bottom, end - cable.right, end - dev.right];
+    })()`), [6, 0, 0], 'the pills wrap as whole controls at the same gap and keep their right edge');
+
+    const received: unknown[] = [];
+    const termsUrl = 'https://developer.oculus.com/licenses/oculussdk/';
+    let installed = false;
+    panel.headsetStatus = async (connection: string) => ({ ...await readStatus(connection), runtime: { installed, termsUrl } });
+    panel.headsetRuntimeSetup = async (connection: string, acceptTerms: boolean) => {
+      received.push({ connection, acceptTerms });
+      if (received.length === 1) return { id: 501, instance: 'new-panel-install', kind: 'tool-setup', title: 'Install XR Build Dev', state: 'failed', error: 'The Quest disconnected.', lines: ['[Quest] The Quest disconnected.'] };
+      installed = true;
+      return { id: 502, instance: 'new-panel-retry', kind: 'tool-setup', title: 'Install XR Build Dev', state: 'done' };
+    };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = ''`);
+    await until(`!!document.querySelector('[data-headset-runtime-offer]')`, 'optional runtime row becomes available');
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-offer]').textContent`), 'Install development runtime to run apps in immersive mode.Install');
+    const runtimeLayout = `(() => {
+      const line = document.querySelector('.platform-line'), status = line.querySelector('[data-headset-status]').getBoundingClientRect();
+      const runtime = line.querySelector('[data-headset-runtime]').getBoundingClientRect();
+      return { sameLine: status.top === runtime.top, inside: runtime.right <= line.getBoundingClientRect().right,
+        handsGap: runtime.left - status.right === parseFloat(getComputedStyle(line).getPropertyValue('--ds-space-6')) };
+    })()`;
+    const grouped = { sameLine: true, inside: true, handsGap: true };
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime]').classList.contains('neutral')`), true);
+    assert.equal(await evaluate(badgeGap), 16);
+    assert.deepEqual(await evaluate(runtimeLayout), grouped);
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = '240px'`);
+    assert.deepEqual(await evaluate(runtimeLayout), grouped, 'both badges wrap together inside the narrow card');
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = ''`);
+    assert.equal(await evaluate(`document.querySelectorAll('[data-headset-problem]').length`), 0);
+    const save = async (name: string) => {
+      if (!process.env.XRB_HEADSET_PROOF) return;
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(path.join(process.env.XRB_HEADSET_PROOF, `142-${name}.png`), Buffer.from(image.data, 'base64'));
+    };
+    await save('runtime-offer');
+    await evaluate(`(async () => {
+      const url = performance.getEntriesByType('resource').find(entry => entry.name.endsWith('/features/apps/core.js')).name;
+      const { state } = await import(url);
+      state.jobs.set(501, { id: 501, instance: 'old-panel-rebuild', kind: 'host-rebuild', title: 'Rebuild', state: 'done', lines: ['This is an unrelated Rebuild log'] });
+    })()`);
+    await evaluate(`document.querySelector('[data-headset-runtime-install]').click()`);
+    await until(`document.querySelector('#ask').open`);
+    assert.equal(await evaluate(`document.querySelector('#ask-ok').textContent`), 'Install');
+    assert.deepEqual(await evaluate(`[document.querySelector('#ask-link').textContent, document.querySelector('#ask-link').href]`), ['Meta SDK License Agreement', termsUrl]);
+    assert.deepEqual(received, []);
+    await evaluate(`document.querySelector('#ask-ok').click()`);
+    await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent === 'Runtime install failed'`);
+    assert.equal(await evaluate(`document.querySelector('#job-progress-output').textContent`), '[Quest] The Quest disconnected.');
+    await save('runtime-failure');
+    await evaluate(`document.querySelector('#job-progress-retry').click()`);
+    await until(`document.querySelector('#ask').open`);
+    await evaluate(`document.querySelector('#ask-ok').click()`);
+    await until(`document.querySelector('[data-headset-runtime]').classList.contains('ok') && !document.querySelector('[data-headset-runtime-offer]')`, 'installed tag is green and the offer disappears');
+    assert.deepEqual(received, [{ connection: 'cable', acceptTerms: true }, { connection: 'cable', acceptTerms: true }]);
+    assert.equal(await evaluate(badgeGap), 16);
+    assert.deepEqual(await evaluate(runtimeLayout), grouped);
+    await save('runtime-installed');
   });
 });

@@ -18,6 +18,9 @@ export interface HandRegistry { providers: HandProvider[]; revision: string; pro
 export const handProviderKey = (key: HandProviderKey) => `${key.owner}/${key.id}`;
 export const sameHandProvider = (a: HandProviderKey | null, b: HandProviderKey | null) => a === null || b === null ? a === b : a.owner === b.owner && a.id === b.id;
 
+export const webxrHandProvider = (): HandProvider => ({ owner: 'core', id: 'webxr', label: 'WebXR hands', transport: 'webxr',
+  purpose: 'tracked', available: true, reason: 'Requires a supported browser and explicit XR session', aliases: [] });
+
 /** Pure catalog adaptation. Probes query metadata only; no input_create/start is called. */
 export function handRegistry(catalog: PluginCatalog, native: ProviderList, presentation: ProviderList = native): HandRegistry {
   const providers: HandProvider[] = [];
@@ -26,8 +29,7 @@ export function handRegistry(catalog: PluginCatalog, native: ProviderList, prese
     providers.push({ owner: 'core', id, label, transport: 'native', runtimeName: id, purpose, available: installed,
       reason: installed ? id === 'replay' ? 'Recording required in provider configuration; checked at launch' : 'Not started; device availability checked at launch' : native.error ?? 'Native provider is not installed', aliases: [id] });
   }
-  providers.push({ owner: 'core', id: 'webxr', label: 'WebXR hands', transport: 'webxr', purpose: 'tracked', available: true,
-    reason: 'Requires a supported browser and explicit XR session', aliases: [] });
+  providers.push(webxrHandProvider());
   for (const plugin of catalog.plugins) {
     const selected = catalog.selected.some(p => p.key === plugin.key), enabled = pluginEnabled(plugin, catalog.prefs);
     const owned = native.providers.filter(p => !p.builtin && p.path && pluginOwnsPath(plugin, p.path));

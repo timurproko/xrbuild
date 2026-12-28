@@ -5,14 +5,28 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-owner-heading { justify-content: space-between; width: 100%; }
 /* Inside its card the title row is the card's header: no sticky mask, a divider below like a tab row. */
 .card > .settings-owner-heading { position: static; z-index: auto; box-shadow: none; background: transparent; display: flex; align-items: center; gap: var(--ds-space-8); width: auto; border-bottom: 1px solid var(--ds-border-default); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--ds-text-secondary); }
+/* The card's 12px stack gap plus this inset puts its body 16px below the divider. */
+.card > .settings-owner-heading { margin-block-end: calc(var(--ds-space-4) + var(--settings-ink-alignment, 0px)); }
+/* Balance the half-pixel of optical leading across the initial label's letterforms. */
+.settings-plugin-card { --settings-ink-alignment: calc(var(--ds-space-1) / 2); }
+.settings-plugin-card:empty { display: none; }
+/* Cap-trimmed titles and bare boxes have no field-label leading of their own. */
+.card > .settings-owner-heading:has(+ :is(.dropdown, .ds-switch, input, button),
+  + .settings-card-fields > .settings-destination:first-child,
+  + .settings-config > :nth-child(1 of :not([hidden])) > .settings-destination:first-child) { margin-block-end: var(--ds-space-10); }
+/* Shared Notice already supplies 4px of its own inset. */
+.card > .settings-owner-heading:has(+ .ds-notice-row) { margin-block-end: var(--ds-space-6); }
 .settings-owner-heading > h2 { margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-.settings-owner-heading > .settings-saving { margin-left: auto; }
+.settings-saving-slot { display: grid; place-items: center; flex: none; inline-size: var(--ds-tab-icon-hit); block-size: var(--ds-tab-icon-hit); }
 .settings-owner-section + .settings-owner-section { margin-top: var(--ds-space-20); }
 .settings-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-stack); }
 /* A section's folded Advanced spans the card under that section's fields; its own grid keeps the two columns. */
 .settings-card-fields > :is(.settings-section, .settings-advanced) { grid-column: 1 / -1; }
 .settings-card-fields > label { min-width: 0; }
-.settings-section, .settings-subgroup.ds-section-divider { margin: var(--ds-space-field) 0 0; }
+.settings-section:not(.ds-section-divider) { margin: var(--ds-space-field) 0 0; }
+/* App and plugin sections share the divider inset. Cap-trimmed headings don't have the field's label leading. */
+.settings-subgroup.ds-section-divider, .settings-plugin-card .ds-section-divider { --ds-divider-before: var(--ds-space-field); }
+.settings-destination.ds-section-divider { --ds-divider-leading: calc(var(--ds-space-4) - var(--ds-space-1)); }
 /* Every settings block starts its content the same distance below its title row, section heading or not. */
 .settings-card-fields > .settings-section:first-child, .settings-destination:first-child .settings-section { margin-top: 0; }
 /* Destination sections: the same heading and divider as other settings sections, with a switch on the right;
@@ -20,7 +34,20 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-card-fields > .settings-destination { grid-column: 1 / -1; }
 .settings-destination { display: grid; gap: var(--ds-space-stack); }
 .settings-destination-head { display: flex; align-items: center; gap: var(--ds-space-12); }
-.settings-destination-title { display: grid; gap: var(--ds-space-2); flex: 1; min-width: 0; }
+/* Match the title-to-field inset, allowing for the help text's shorter leading. */
+.settings-destination-title { display: grid; gap: calc(var(--ds-space-16) + var(--ds-space-2) - var(--ds-space-1) / 2); flex: 1; min-width: 0; }
+/* An uppercase section title starts at the same cap-height inset, with or without a help line or an action. */
+.settings-destination-head .settings-destination-title > .settings-section { margin: 0; text-box: trim-both cap alphabetic; }
+/* A lone icon is centred on the compact title but never sets its height. Reserve only its width. */
+.settings-destination-head:has(> .settings-destination-title > .settings-section:only-child):has(> button.ds-icon-button:last-child) {
+  position: relative; padding-inline-end: calc(var(--ds-space-24) + var(--ds-space-4) + var(--ds-space-12));
+}
+.settings-destination-head:has(> .settings-destination-title > .settings-section:only-child) > button.ds-icon-button:last-child {
+  position: absolute; inset-inline-end: 0; inset-block-start: 50%; transform: translateY(-50%);
+}
+.settings-destination:has(> .settings-destination-head > .settings-destination-title > .settings-section:only-child):has(> .settings-destination-head > button.ds-icon-button:last-child) {
+  --ds-notice-layout-gap: var(--ds-space-16); row-gap: var(--ds-notice-layout-gap);
+}
 .settings-destination-body, .settings-config { display: grid; gap: var(--ds-space-stack); }
 /* A publisher's account row (name with Sign in / Sign out) or its prerequisite (Install with the Prerequisite chip). */
 .settings-publisher-access { display: grid; gap: var(--ds-space-4); min-width: 0; }
@@ -33,7 +60,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-prerequisite-head { display: flex; align-items: center; gap: var(--ds-space-10); flex-wrap: wrap; }
 .settings-prerequisite > .ds-help { margin: 0; }
 .settings-destination-body > .errors, .settings-config > .errors, .settings-destination-problem { margin: 0; }
-.settings-card-disabled { opacity: var(--ds-opacity-strong); }
 
 /* ---- project and plugin list content */
 /* The stripe shows only a colour the developer set (right-click menu), at full strength. */
@@ -51,10 +77,8 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* Steady while running like the header status; only starting and stopping blink. */
 .run-dot { display: block; width: 9px; height: 9px; border-radius: var(--ds-radius-round); }
 .run-dot:is(.launching, .stopping) { animation: blink var(--ds-duration-pulse) ease-in-out infinite; }
-.run-dot.launching { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* the header run status colours: starting yellow, */
-.run-dot.running { background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }  /* running green, */
-.run-dot.stopping { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* stopping yellow, */
-.run-dot.paused { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* paused steady yellow */
+.run-dot:is(.launching, .stopping, .paused, .plugin-issue.warn) { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }
+.run-dot.running { background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }
 /* A plugin with a badge (not compiled, invalid) carries the same corner bulb in its badge colour, steady. */
 .run-dot.plugin-issue { animation: none; }
 .run-dot.plugin-issue.rebuild { background: var(--ds-rebuild); box-shadow: var(--ds-shadow-halo-rebuild); }
@@ -72,13 +96,13 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .hero-top { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: var(--ds-space-20); align-items: center; }
 /* The selected app's icon, name and Run live in the header; the card starts at its workflow tabs,
    whose row also carries the Folder/JSON actions at its right edge. */
-.project-hero .hero-tag { display: flex; align-items: center; gap: var(--ds-space-6); flex-wrap: wrap; }
+.project-hero .hero-tag { align-items: center; flex-wrap: wrap; }
 .project-workflow-tabs { margin-bottom: var(--ds-space-4); }
 .project-hero .hero-actions { display: flex; align-items: center; gap: var(--ds-space-8); flex: none; }
-.project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--ds-edge-icon-pull); }
+.project-workflow-tabs > .hero-actions { align-self: center; }
 /* The Hands readiness chips' line: one line in the neighbouring column's width, chips whole (never cut), the rest behind '…'. */
 .field-with-status:has(> .status-chips) { grid-template-columns: 100% 100%; }
-.status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ds-space-6); min-width: 0; overflow: hidden; }
+.status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ds-space-chip); min-width: 0; overflow: hidden; }
 .status-chips > .state { flex: none; }
 .status-chips > .state.is-overflow { display: none; }
 .status-chips > .status-chips-more { cursor: default; }
@@ -140,17 +164,11 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* A row's delete icon shows while the row is hovered or holds focus; without hover (touch) it always shows. */
 .package-history .item .package-delete { opacity: 0; transition: opacity var(--ds-duration-fast); }
 .package-history .item:is(:hover, :focus-within) .package-delete { opacity: 1; }
-/* A row's delete (a build, or unpublishing from a publisher) takes the danger tone when pointed at or focused. */
-.package-history .item .package-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--ds-error); background: var(--ds-error-subtle); }
 @media (hover: none) { .package-history .item .package-delete { opacity: 1; } }
 @keyframes package-out { to { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-out { animation: package-out var(--ds-duration-slow) cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .package-history .item.package-new { animation: none; } .package-history .item.package-out { animation: none; opacity: 0; } }
 .package-history .item .title { font-weight: var(--ds-font-weight-regular); font-family: var(--font-mono); font-size: var(--ds-font-size-md); }
-/* The publish notice under Build is a Builds row in the warning tone: as tall as one (a row is as tall as its 28px delete
-   button), its sentence in regular weight and free to wrap. */
-.package-publication-needed .main { display: grid; align-items: center; min-height: 28px; }
-.package-publication-needed .title { font-weight: var(--ds-font-weight-regular); white-space: normal; }
 /* The builds list's header reads like the Settings card's: uppercase muted title, count badge, chevron at the right edge. */
 .package-history > .collapse-heading { display: flex; align-items: center; gap: var(--ds-space-8); min-height: 28px; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--ds-text-secondary); }
 .package-history > .collapse-heading > h2 { display: flex; align-items: center; gap: var(--ds-space-8); margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
@@ -176,7 +194,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .version-field[aria-busy="true"] .version { padding-right: 34px; }
 .version-field[aria-busy="true"] > label::after { content: ""; position: absolute; right: var(--ds-space-12); bottom: var(--ds-space-12); box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
-.settings-toolbar .display-options { display: inline-flex; gap: var(--ds-space-8); }
+.settings-toolbar .display-options { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ds-space-chip); }
 .project-surface-content { display: grid; gap: var(--ds-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
 .settings-toolbar { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: end; gap: var(--ds-space-8); }
@@ -222,22 +240,13 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .studio-side { width: 220px; display: flex; flex-direction: column; gap: var(--ds-space-10); }
 .studio-actions { display: flex; flex-direction: column; gap: var(--ds-space-8); }
 
-/* ---- dialogs (ask(): confirm / prompt / message; the archive list) */
-dialog.ask { width: min(460px, 92vw); padding: var(--ds-space-20) var(--ds-space-24); }
-dialog.ask form { display: flex; flex-direction: column; gap: var(--ds-space-12); }
-/* A question asked over another open dialog (the job's progress) covers it: the dialog behind no longer shows through. */
-dialog.ask.is-stacked::backdrop { background: var(--ds-surface-page); }
-dialog.ask #ask-input[aria-invalid="true"] { background: var(--ds-surface-subtle); border-color: transparent; }
-dialog.ask #ask-input[aria-invalid="true"]:hover { border-color: var(--ds-border-default); }
+/* ---- dialog detail: the shared frame and action layout live in the design system. */
+#ask-input[aria-invalid="true"] { background: var(--ds-surface-subtle); border-color: transparent; }
+#ask-input[aria-invalid="true"]:hover { border-color: var(--ds-border-default); }
 .restart-status { display: flex; align-items: center; gap: var(--ds-space-16); }
 .restart-status h3, .restart-status p { margin: 0; }
 .restart-status p { margin-top: var(--ds-space-4); }
-dialog.ask h3 { font-size: var(--ds-font-size-lg); }
-dialog.ask p { margin: 0; white-space: pre-wrap; }
-dialog.ask .ask-address { white-space: nowrap; }
-dialog.ask .log { max-height: 200px; }
-.ask-buttons { margin-top: var(--ds-space-6); }
-#ask-cancel, #ask-ok { min-width: 96px; width: auto; box-sizing: border-box; white-space: nowrap; }
+.ask-address { white-space: nowrap; }
 #archive { width: min(560px, 92vw); }
 #archive-list { max-height: 60vh; overflow: auto; }
 
@@ -264,7 +273,8 @@ dialog.ask .log { max-height: 200px; }
 .plugin-hero-actions { grid-column: 2 / 4; grid-row: 2; display: flex; align-items: center; flex-wrap: wrap; gap: var(--ds-space-8) var(--ds-space-16); }
 .plugin-hero-actions .plugin-roles { margin-left: auto; justify-content: flex-end; }
 .plugin-toggle-action { height: 34px; }
-.plugin-roles { display: flex; flex-wrap: wrap; gap: var(--ds-space-6); }
+.plugin-roles { display: flex; flex-wrap: wrap; gap: var(--ds-space-chip); }
+.plugin-roles [data-plugin-unavailable][aria-hidden="true"] { visibility: hidden; }
 .plugin-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--ds-space-20) var(--ds-space-24); width: 100%; }
 .plugin-setting { display: grid; min-width: 0; gap: var(--ds-space-6); margin: 0; }
 .plugin-setting-text, .plugin-setting-boolean { grid-column: 1 / -1; }
@@ -286,7 +296,7 @@ dialog.ask .log { max-height: 200px; }
 #plugin-nav .proj.plugin-disabled.selected { background: var(--ds-surface-subtle); }
 #plugin-sort { margin-inline: auto var(--ds-edge-icon-pull); }
 #plugin-back:hover:not(:disabled) { border-bottom-color: transparent; color: var(--ds-text-primary); }
-.hero-tag { display: flex; gap: var(--ds-space-6); }
+.hero-tag { display: flex; gap: var(--ds-space-chip); }
 
 /* ---- sections of the project list (xrb-panel.json): headings, drag & drop, new section */
 .sec { transition: background var(--ds-duration-fast); }
@@ -363,9 +373,6 @@ dialog.ask .log { max-height: 200px; }
 
 /* The element React draws the Settings and App cards into adds no box: the cards stay children of the form it holds. */
 .settings-host { display: contents; }
-/* The Settings card shares the Plugins card header: a full-width divider under the title. */
-/* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
-#component-settings > .card > .settings-owner-heading { margin-bottom: var(--ds-space-4); }
 #component-settings-title, #app-settings-title { padding-inline: var(--ds-tab-label-inset); }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--ds-edge-icon-pull); }
@@ -382,7 +389,7 @@ dialog.ask .log { max-height: 200px; }
 /* The tab names the section, so its own heading row goes; a section's gear (Run, Hands) moves onto the header row,
    just left of the chevron, so no empty band is left above the section's first field. */
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading { display: contents; }
-.settings-owner-heading > [data-section-heading-action] { display: flex; margin-inline-start: auto; }
+.settings-owner-heading > [data-section-heading-action] { display: flex; flex: none; align-items: center; gap: var(--ds-space-8); margin-inline-start: auto; }
 .settings-owner-heading:has(> [data-section-heading-action]) > :is(.run-presets-menu, .run-presets, .card-collapse) { margin-left: 0; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .ds-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--ds-edge-icon-pull) + 28px + 8px); margin: 0; }
 /* With the Run presets icon before the chevron, a section's gear (Hands) moves one more icon to the left. */
@@ -397,6 +404,15 @@ dialog.ask .log { max-height: 200px; }
    dropdown box, so the row is the dropdown's height. */
 .field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: var(--ds-space-16); min-width: 0; }
 .field-with-status > .dropdown { min-width: 0; }
+/* Key storage and its status share the Provider and Provider key tracks, even when the status is absent. */
+.app-ai-fields > .ds-field-label:has(> .field-with-status), .app-ai-fields .field-with-status { grid-column: 1 / -1; grid-template-columns: subgrid; }
+.app-ai-fields .field-with-status > .state { justify-self: start; }
+.app-ai-fields .field-with-status > .state:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
+.app-settings-group[data-ai-section] { container: app-ai / inline-size; }
+@container app-ai (max-width: 460px) {
+  .app-ai-fields.settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .app-ai-fields .field-with-status { row-gap: var(--ds-space-6); }
+}
 .component-color-row { display: flex; align-items: center; gap: var(--ds-space-12); min-height: 36px; }
 .component-color-row button.ds-swatch.component-color { width: 24px; height: 24px; border: 3px solid var(--ds-surface-subtle); background-clip: padding-box; box-shadow: none; transform: none; }
 /* Like a dropdown: its fill (surface-2) always around the colour, and on hover the same hover line at the edge. */
@@ -418,8 +434,6 @@ dialog.ask .log { max-height: 200px; }
 /* The plugin glyph alone, like the progress dialogs' status icon: no tile behind it. */
 .hands-adjust-dialog .hands-adjust-icon .plugin-symbol, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol { width: 32px; height: 32px; background: transparent; }
 .hands-adjust-dialog .hands-adjust-icon .plugin-symbol-emoji, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol-emoji { font-size: var(--ds-font-size-3xl); }
-/* The close button stays in the top corner, level with the title, however tall the header is. */
-.hands-adjust-dialog .hands-adjust-header > .ds-dialog-close-corner, .debug-overlay-dialog .debug-overlay-header > .ds-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
 .hands-adjust-dialog .hands-adjust-heading, .debug-overlay-dialog .debug-overlay-heading { flex: 1 1 auto; min-width: 0; }
 .hands-adjust-dialog .hands-adjust-heading h3, .hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading h3, .debug-overlay-dialog .debug-overlay-heading p { margin: 0; }
 .hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading p { margin-top: var(--ds-space-4); }
@@ -473,7 +487,7 @@ dialog.ask .log { max-height: 200px; }
 .settings-section-tabs > [draggable="true"] { cursor: pointer; }
 .settings-section-tabs > .ds-tab-dragging { cursor: grabbing; }
 /* APPLICATION folds like Runtime: folded, its section tabs fill the header row up to the chevron and only the selected
-   section shows, without its heading (the tab names it) or a divider above it. It has no section gear to leave room for. */
+   section shows, without its heading (the tab names it) or a divider above it. */
 .app-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--ds-edge-icon-pull); }
 .app-settings-card > .settings-owner-heading > .app-section-tabs {
   flex: 1 1 auto; min-width: 0; height: auto; align-self: stretch; border: 0; overflow-x: auto; scrollbar-width: none;
@@ -498,18 +512,11 @@ dialog.ask .log { max-height: 200px; }
 .controller-settings-group .ds-controller-half,
 .controller-settings-group .ds-controller-half[data-hand="right"] { grid-template-areas: "callouts figure"; }
 .controller-settings-group .ds-controller-map.is-lineless .ds-controller-half { grid-template-columns: minmax(0, 1fr); grid-template-areas: "figure" "callouts"; }
-/* A dialog action under way: a small spinner before its progress label (ask busyLabel). */
-#ask-ok[aria-busy="true"] { display: inline-flex; align-items: center; gap: var(--ds-space-8); }
-#ask-ok[aria-busy="true"]::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 
 /* These rules name the Settings and Apps pages' own classes. */
 .empty-note.app-error { color: var(--ds-error); background: var(--ds-error-subtle); border-color: var(--ds-error); }
 /* Headset Run: whether the Quest is connected follows the Headset tab on its line; what blocks finding a Quest shows
    under that line, a missing adb as a prerequisite laid out like a publisher's (Install, the chip, its reason). */
-.platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-8); min-width: 0; }
-.headset-problem { margin-top: var(--ds-space-8); }
-.headset-prerequisite { display: grid; gap: var(--ds-space-4); min-width: 0; }
+.platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-8) var(--ds-space-16); min-width: 0; }
 
 /* ---- Settings > Agents: the page is the settings card's own sections and fields and its key dialog is an ask dialog; only the key input's Show button has rules here. */
-.agents-key-input { display: flex; gap: var(--ds-space-8); align-items: center; }
-.agents-key-input > input { flex: 1 1 auto; min-width: 0; }

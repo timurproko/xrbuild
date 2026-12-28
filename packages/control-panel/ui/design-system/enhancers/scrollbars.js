@@ -6,6 +6,7 @@ export function installOverlayScrollbars(doc = document) {
   const win = doc.defaultView;
   if (!win?.ResizeObserver || !win.MutationObserver || !win.matchMedia || !doc.body) return () => {};
   const regions = new Map(), layers = new Map(), generatedIds = new Map();
+  const menuScroll = '.menu, .ds-dropdown-results, [data-ds-floating-list]';
   const events = new win.AbortController(), {signal} = events;
   const forced = win.matchMedia('(forced-colors: active)');
   let frame = 0, dirty = true, stopped = false, suspended = false;
@@ -114,16 +115,16 @@ export function installOverlayScrollbars(doc = document) {
       if (/(auto|scroll|overlay)/.test(`${style.overflowX} ${style.overflowY}`)) candidates.add(element);
     }
     for (const [element, bars] of regions) if (!candidates.has(element) || !element.isConnected) {
-      bars.forEach(state=>state.dispose());regions.delete(element);resize.unobserve(element);
+      bars.forEach(state=>state.dispose());regions.delete(element);resize.unobserve(element);element.removeAttribute('data-ds-menu-scroll');
       if (generatedIds.has(element)) {if (element.id === generatedIds.get(element)) element.removeAttribute('id');generatedIds.delete(element);}
     }
     for (const element of candidates) if (element && !regions.has(element)) {regions.set(element,[]);resize.observe(element);}
   }
   const SIDE_PANELS = '.ds-workspace-sidebar, .debug-panel, .hands-panel';
   function viewport(element, isPage, inset) {
-    // Bars of the page and of anything on it end above the bottom chrome (the status bar and an open console), which
-    // float over the page; only the chrome's own scrollers draw inside it.
-    const onPage = isPage || !element.closest('.ds-status-bar, .ds-console');
+    const popup = isPage ? null : element.closest(':popover-open, dialog:modal, .dropdown-list');
+    // Top-layer content and portaled dropdowns are above page chrome; ordinary scrollers still stop at it.
+    const onPage = isPage || (!popup && !element.closest('.ds-status-bar, .ds-console'));
     const chrome = onPage ? [...doc.querySelectorAll('.ds-status-bar, .ds-console:not([hidden])')].map(e=>e.getBoundingClientRect().top).filter(top=>top>0) : [];
     const box = isPage ? {left:0,top:0,right:win.innerWidth,bottom:win.innerHeight} : element.getBoundingClientRect();
     const result = {left:box.left,top:box.top,right:box.right,bottom:box.bottom};
@@ -148,10 +149,10 @@ export function installOverlayScrollbars(doc = document) {
       }
       // Anything scrolled under the sticky header draws its bar behind the header, not over it.
       const header = doc.querySelector('.ds-app-bar, .top');
-      if (header && !header.contains(element) && win.getComputedStyle(header).position !== 'static') chrome.push(-header.getBoundingClientRect().bottom);
+      if (!popup && header && !header.contains(element) && win.getComputedStyle(header).position !== 'static') chrome.push(-header.getBoundingClientRect().bottom);
       // A sidebar or side panel's scroller keeps its bar inside its content area; it never runs beside the panel's
       // tab header.
-      const panel = element.closest(SIDE_PANELS);
+      const panel = !popup && element.closest(SIDE_PANELS);
       // Its content area runs from the panel's tab header (or the card's top edge when it has none) to the card's
       // bottom edge; the bar keeps 16px from that area's top and bottom, as the console's does below its tab line.
       let area = null;
@@ -168,10 +169,12 @@ export function installOverlayScrollbars(doc = document) {
         area = {top,
           bottom: element.nextElementSibling?.matches('.ds-sidebar-list-footer') ? Math.min(bottom, own.bottom) : bottom};
       }
-      for (let parent = element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
+      // Floating content is not clipped by ancestors outside its popup.
+      for (let parent = element === popup ? null : element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
         const style = win.getComputedStyle(parent),clip = parent.getBoundingClientRect();
         if (style.overflowX !== 'visible') {result.left = Math.max(result.left,clip.left);result.right = Math.min(result.right,clip.right);}
         if (style.overflowY !== 'visible') {result.top = Math.max(result.top,clip.top);result.bottom = Math.min(result.bottom,clip.bottom);}
+        if (parent === popup) break;
       }
       if (area) {result.top = area.top;result.bottom = area.bottom;}
     }
@@ -197,6 +200,7 @@ export function installOverlayScrollbars(doc = document) {
       const hidden = forced.matches || !visible(element) || (isPage && doc.body.closest('[data-ds-scrollbar="none"], [data-page-shell-pending]')) || (modal && !modal.contains(element)) || (doc.fullscreenElement && !doc.fullscreenElement.contains(element)) || box.right <= box.left || box.bottom <= box.top;
       const axes = {y:!hidden && (isPage || /auto|scroll|overlay/.test(style.overflowY)) && !/hidden|clip/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1,
         x:!hidden && (isPage || /auto|scroll|overlay/.test(style.overflowX)) && !/hidden|clip/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1};
+      if (element.matches(menuScroll)) element.toggleAttribute('data-ds-menu-scroll', axes.y);
       for (const axis of ['y','x']) {
         let state = bars.find(item=>item.axis === axis);
         if (!axes[axis]) {if (state) {state.dispose();bars.splice(bars.indexOf(state),1);}continue;}
@@ -233,7 +237,7 @@ export function installOverlayScrollbars(doc = document) {
   doc.fonts?.ready.then(()=>schedule(true));
   const dispose = () => {
     stopped = true;win.cancelAnimationFrame(frame);events.abort();resize.disconnect();mutations.disconnect();
-    for (const bars of regions.values()) bars.forEach(state=>state.dispose());
+    for (const [element,bars] of regions) { bars.forEach(state=>state.dispose()); element.removeAttribute('data-ds-menu-scroll'); }
     for (const layer of layers.values()) layer.remove();
     for (const [element,id] of generatedIds) if (element.id === id) element.removeAttribute('id');
     doc.documentElement.classList.remove('ds-overlay-scrollbars');mounted.delete(doc);

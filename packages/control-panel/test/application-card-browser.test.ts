@@ -82,7 +82,9 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
     await capture('collapsed');
     await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
     await until(`document.querySelector('#app-tab-own-sound').getAttribute('aria-selected') === 'true'`, 'Sound selected');
-    assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [[null, false], ['Sound', true], ['UI Kit', false], ['AI', false]]);
+    // Folded, AI's panel drops its own heading (its actions move to the card heading); its tab labels it instead.
+    assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [[null, false], ['Sound', true], ['UI Kit', false], [null, false]]);
+    assert.deepEqual(await evaluate(`(() => { const s = document.querySelector('#app-section-ai'); return [s.getAttribute('role'), s.getAttribute('aria-labelledby'), document.getElementById(s.getAttribute('aria-labelledby'))?.textContent]; })()`), ['tabpanel', 'app-tab-ai', 'AI']);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`), false);
   });
 });

@@ -1,9 +1,8 @@
 // Toasts: short notices in the bottom-right corner, shared by every panel page and plugin UI.
-//   toast({ title, message?, tone?, actions?, id?, timeoutMs?, dismissible? }) -> { close }
-// Use dismissible:false with timeoutMs:0 only when hiding the notice would leave no recovery action.
+//   toast({ title, message?, tone?, action?, id?, timeoutMs?, onDismiss? }) -> { close }
 // Optional document/root arguments let embedded notices reuse this component in an isolated shadow root.
 // A toast with the same `id` replaces the previous one. Info and success fade after a few seconds (paused while hovered);
-// an error with actions stays until it is acted on or closed. Server code raises the same toast with a `toast` event.
+// an error with an action stays until it is acted on or closed. Server code raises the same toast with a `toast` event.
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -33,28 +32,28 @@ function host(doc, root) {
   return layer;
 }
 
-export function toast({ title, message = '', tone = 'info', actions = [], id = null, timeoutMs, dismissible = true } = {}, doc = globalThis.document, root = doc) {
+export function toast({ title, message = '', tone = 'info', action, id = null, timeoutMs, onDismiss } = {}, doc = globalThis.document, root = doc) {
   if (!doc || !title) return { close() {} };
   const layer = host(doc, root);
   if (!layer.childElementCount) layer.xrbRaise?.();
   if (id && open.has(id)) open.get(id).close(true);
   const shownTone = TONES.has(tone) ? tone : 'info';
-  const valid = (Array.isArray(actions) ? actions : []).filter(a => a && typeof a.label === 'string' && (typeof a.onClick === 'function' || typeof a.href === 'string')).slice(0, 2);
+  const valid = typeof action?.label === 'string' && (typeof action.onClick === 'function' || typeof action.href === 'string');
   // The card is drawn by the Toast component inside a box-less wrapper, so the layer still stacks one box per notice.
   const slot = doc.createElement('div'); slot.style.display = 'contents'; slot.setAttribute('data-react-root', '');
   layer.append(slot);
   const reactRoot = createRoot(slot);
-  const sticky = (shownTone === 'err' || shownTone === 'rebuild') && valid.length > 0;
+  const sticky = (shownTone === 'err' || shownTone === 'rebuild') && valid;
   const life = Number.isFinite(timeoutMs) ? timeoutMs : sticky ? 0 : shownTone === 'err' || shownTone === 'warn' ? 8000 : 5000;
   let timer = null, closed = false, leaving = false;
   const arm = () => { clearTimeout(timer); if (life > 0) timer = setTimeout(() => handle.close(), life); };
   const draw = () => flushSync(() => reactRoot.render(createElement(Toast, {
-    title: String(title).slice(0, 120), message: message ? String(message).slice(0, 400) : '', tone: shownTone, id: id ? String(id) : null, dismissible, leaving,
+    title: String(title).slice(0, 120), message: message ? String(message).slice(0, 400) : '', tone: shownTone, id: id ? String(id) : null, leaving,
     // An action that writes to the panel joins panel-away.js's pause (tooltip, no press) instead of closing the alert.
     // `holdWhile` keeps the alert up and presses nothing while it answers true (a preset is being chosen).
-    actions: valid.map(action => ({ label: action.label.slice(0, 32), sendsToPanel: !!action.sendsToPanel,
-      onPress: () => { if (action.holdWhile?.()) return; handle.close(); if (action.onClick) action.onClick(); else doc.defaultView.location.assign(action.href); } })),
-    onClose: () => handle.close(), onPointerEnter: () => clearTimeout(timer), onPointerLeave: arm,
+    action: valid ? { label: action.label.slice(0, 32), sendsToPanel: !!action.sendsToPanel,
+      onPress: () => { if (action.holdWhile?.()) return; handle.close(); if (action.onClick) action.onClick(); else doc.defaultView.location.assign(action.href); } } : undefined,
+    onClose: () => { if (!closed) { handle.close(); onDismiss?.(); } }, onPointerEnter: () => clearTimeout(timer), onPointerLeave: arm,
   })));
   const remove = () => { reactRoot.unmount(); slot.remove(); };
   const handle = {
@@ -73,9 +72,14 @@ export function toast({ title, message = '', tone = 'info', actions = [], id = n
 /** Closes the toast with this id, if it is showing. */
 export function closeToast(id) { open.get(id)?.close(); }
 
-/** Shows toasts the server sends as `toast` events (title, message, tone, id, actions with href). */
+/** Shows toasts the server sends as `toast` events (title, message, tone, id, action with href). */
 export function listenForToasts(events) {
   events.addEventListener('toast', event => {
-    try { const t = JSON.parse(event.data); toast({ title: t.title, message: t.message, tone: t.tone, id: t.id, actions: (t.actions ?? []).filter(a => typeof a?.href === 'string' && a.href.startsWith('/')) }); } catch {}
+    try {
+      const t = JSON.parse(event.data);
+      // Older extension versions can still send an array; use only the first safe local action.
+      const action = [t.action, ...(Array.isArray(t.actions) ? t.actions : [])].find(a => typeof a?.href === 'string' && /^\/(?![\\/])[^\x00-\x1f]*$/.test(a.href));
+      toast({ title: t.title, message: t.message, tone: t.tone, id: t.id, action });
+    } catch {}
   });
 }

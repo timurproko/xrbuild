@@ -25,7 +25,7 @@ export function runAsk($, { dlg, closeButton, inputElement, okBtn, showInputErro
       ev.preventDefault();
       const value = input ? inputElement.value.trim() : true;
       if (!validate) return done(value);
-      okBtn.disabled = true; $('#ask-cancel').disabled = true; busy = true;
+      okBtn.disabled = true; $('#ask-cancel').disabled = true; closeButton.disabled = true; busy = true;
       onBusy();
       try {
         const error = await validate(value);
@@ -38,12 +38,12 @@ export function runAsk($, { dlg, closeButton, inputElement, okBtn, showInputErro
       } catch (error) {
         fail(error);
       } finally {
-        okBtn.disabled = false; $('#ask-cancel').disabled = false; busy = false;
+        okBtn.disabled = false; $('#ask-cancel').disabled = false; closeButton.disabled = false; busy = false;
         onIdle();
       }
     };
     $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
-    closeButton.onclick = (event) => { event.preventDefault(); done(null); };
+    closeButton.onclick = (event) => { event.preventDefault(); if (!busy) done(null); };
     // A confirmation over a progress dialog must hide the dialog underneath.
     dlg.classList.toggle('is-stacked', [...document.querySelectorAll('dialog[open]')].some(other => other !== dlg));
     dlg.showModal();
@@ -56,12 +56,12 @@ export function runAsk($, { dlg, closeButton, inputElement, okBtn, showInputErro
  * the entered text with `input`) on OK, and null on Cancel / Escape. `$` finds the dialog's parts (#ask, #ask-title…)
  * in the page that drew them with mountAskDialog.
  */
-export function askIn($, { title, message = '', address = '', input = null, link = null, ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
+export function askIn($, { title, message = '', address = '', input = null, link = null, linkLabel = 'Read the terms', ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
   $('#ask-title').textContent = title;
-  closeButton.hidden = !closeOnly;
+  closeButton.hidden = !closeOnly && !cancel;
   actions.hidden = closeOnly;
   const messageElement = $('#ask-message');
   messageElement.textContent = message;
@@ -71,7 +71,7 @@ export function askIn($, { title, message = '', address = '', input = null, link
   messageElement.hidden = !message;
   const termsLink = $('#ask-link');
   termsLink.hidden = !link;
-  if (link) { termsLink.href = link; termsLink.textContent = 'Read the terms'; }
+  if (link) { termsLink.href = link; termsLink.textContent = linkLabel; }
   const field = $('#ask-field');
   field.hidden = !input;
   const inputElement = $('#ask-input');
@@ -100,7 +100,7 @@ export function askIn($, { title, message = '', address = '', input = null, link
   $('#ask-cancel').textContent = cancel ?? '';
   $('#ask-cancel').hidden = !cancel;
   return runAsk($, { dlg, closeButton, inputElement, okBtn, showInputError, input, validate,
-    onBusy: () => { if (busyLabel) { okBtn.textContent = busyLabel; okBtn.setAttribute('aria-busy', 'true'); } },
+    onBusy: () => { if (busyLabel) okBtn.textContent = busyLabel; okBtn.setAttribute('aria-busy', 'true'); },
     onIdle: () => { okBtn.textContent = ok; okBtn.removeAttribute('aria-busy'); },
     onCancel: (event, busy) => { if (busy || (!cancel && !closeOnly)) event.preventDefault(); },
     onFocus: () => (input ? inputElement : closeOnly ? closeButton : focus === 'cancel' && cancel ? $('#ask-cancel') : okBtn).focus(),

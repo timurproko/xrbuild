@@ -8,13 +8,15 @@ export const DEBUG_RUN_ID = 'debug:background';
 
 /**
  * The run status caption of a runner state, for the Apps page and this header alike so every page reads the same word.
- * `status` is the host's latest status line: a run still starting whose page already draws reads Running. `run.step` names the preparation step.
+ * A native run still starting whose page already draws reads Running. Headset reports when its page loads, separately from XR.
  */
 export function appRunStatusLabel(run, status = run?.status) {
-  // A Run waiting on its own preparation names the step in this caption instead of opening a dialog.
-  if (run?.phase === 'starting' && run.step && status?.pageFps == null && !run.paused) return run.step;
+  if (run?.phase === 'starting' && status?.pageFps == null && !run.paused) return run.step || 'Launching';
   return lifecycleStatusLabel(run?.phase, { startedMs: run?.startedMs, pageFps: status?.pageFps, paused: run?.paused });
 }
+
+/** Frame-dependent controls must not confuse a loaded Headset page with an immersive draw. */
+export const runHasFrames = run => run?.phase === 'running' && (!run.headset || run.headset.frameReady);
 
 /** The header presentation of a runner state, or null when no app is running. */
 export function appRunPresentation(run) {
@@ -23,10 +25,10 @@ export function appRunPresentation(run) {
   return {
     status: appRunStatusLabel(run),
     paused: !!run.paused,
-    pausable: run.phase === 'running' && !!run.channelUrl,
+    pausable: runHasFrames(run) && !!run.channelUrl,
     name,
     tooltip: `Stop ${name}`,
-    disabled: run.phase === 'starting' || run.phase === 'stopping',
+    disabled: (run.phase === 'starting' && !run.headset) || run.phase === 'stopping',
   };
 }
 
@@ -48,7 +50,7 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   let run = null, stopping = false, disposed = false, polling = false;
   const render = () => {
     const view = appRunPresentation(run);
-    setRunControlTarget(slot, view ? JSON.stringify([run.projectId, run.startedMs]) : null, !!view && run.phase === 'running');
+    setRunControlTarget(slot, view ? JSON.stringify([run.projectId, run.startedMs]) : null, !!view && runHasFrames(run));
     doc.body.dataset.appRun = view ? 'active' : '';
     slot.hidden = !view;
     if (!view) return;

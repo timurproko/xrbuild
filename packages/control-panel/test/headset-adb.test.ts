@@ -5,14 +5,71 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { HeadsetLink, parseDevices, pinnedAdb } from '../src/headset-adb.ts';
-import { QUEST_RUNTIME, StandInAdb } from './fixtures/stand-in-adb.ts';
+import { execAdb, HeadsetLink, isHeadsetLaunchCrash, parseDevices, pinnedAdb, type AdbResult } from '../src/headset-adb.ts';
+import { HEADSET_RUNTIME_ID } from '../src/headset-runtime-gateway.ts';
+import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 
 const link = (adb: StandInAdb | null, saved: { value: string | null } = { value: null }) => new HeadsetLink({
   run: adb?.run ?? null, hold: adb?.hold,
   wifi: { read: async () => saved.value, write: async address => { saved.value = address; } },
 });
 const SERIAL = '2G0YC1ZF8K03EY';
+
+test('a real child exit 1 with empty streams is package absence, not synthesized stderr', async () => {
+  const run = execAdb(process.execPath, ['-e', 'process.exit(1)', '--']);
+  assert.deepEqual(await run(['-s', SERIAL, 'shell', 'pm', 'path', HEADSET_RUNTIME_ID]), { code: 1, stdout: '', stderr: '' });
+  const standby = new StandInAdb(); standby.run = run;
+  assert.equal(await link(standby).runtimePackage(SERIAL), null);
+  await assert.rejects(link(standby).selectLaunch(SERIAL), /Meta Browser is not available/);
+});
+
+test('runtime lookup allows daemon notices, validates one package path and keeps the selected transport', async () => {
+  const adb = new StandInAdb(), devices = adb.run;
+  adb.quest.listening = true; adb.wifiLink = '192.168.1.42:5555';
+  const notices = '* daemon not running; starting now at tcp:5037\r\n* daemon started successfully\r\n';
+  adb.run = async (args, opts) => {
+    const reply = await devices(args, opts);
+    return args.includes(HEADSET_RUNTIME_ID) ? { ...reply, stderr: notices } : reply;
+  };
+  assert.equal(await link(adb).runtimePackage(adb.wifiLink), null);
+  adb.runtimeInstalled = true;
+  assert.match((await link(adb).runtimePackage(adb.wifiLink))!, /^\/data\/app\/.+\/base\.apk$/);
+  assert.ok(adb.calls.every(call => call[1] === adb.wifiLink), 'no fallback to cable when both transports are present');
+});
+
+test('runtime lookup retries transient transport loss or timeout then accepts absence', async () => {
+  const adb = new StandInAdb();
+  const attempts: AdbResult[] = [
+    { code: 1, stdout: '', stderr: `adb: error: device '${SERIAL}' offline` },
+    { code: -1, stdout: '', stderr: '', transportFailure: 'timeout' },
+    { code: 1, stdout: '', stderr: '' },
+  ];
+  adb.run = async (args, options) => {
+    assert.deepEqual(args, ['-s', SERIAL, 'shell', 'pm', 'path', HEADSET_RUNTIME_ID]);
+    assert.equal(options?.timeoutMs, 850);
+    return attempts.shift()!;
+  };
+  assert.equal(await link(adb).runtimePackage(SERIAL), null);
+  assert.equal(attempts.length, 0);
+});
+
+test('runtime lookup reports bounded, redacted failure rather than assuming an app is missing', async () => {
+  const scenarios: Array<{ reply: AdbResult; attempts: number; message: RegExp }> = [
+    { reply: { code: 1, stdout: '', stderr: `adb: device '${SERIAL}' not found` }, attempts: 3, message: /Quest disconnected or is offline/ },
+    { reply: { code: 1, stdout: '', stderr: `adb: ${SERIAL} unauthorized` }, attempts: 1, message: /Quest debugging is not allowed/ },
+    { reply: { code: 1, stdout: '', stderr: 'adb: more than one device/emulator, 192.168.1.42:5555' }, attempts: 1, message: /more than one device or transport/ },
+    { reply: { code: -1, stdout: '', stderr: '', transportFailure: 'timeout' }, attempts: 3, message: /ADB timed out/ },
+    { reply: { code: -1, stdout: '', stderr: '', transportFailure: 'process' }, attempts: 1, message: /Android platform-tools could not start/ },
+    { reply: { code: 2, stdout: '', stderr: '' }, attempts: 1, message: /valid XR Build Dev package path \(exit 2\)/ },
+    { reply: { code: 0, stdout: `package:/data/app/${SERIAL}/base.apk\npackage:/data/app/other/split.apk`, stderr: '' }, attempts: 1, message: /valid XR Build Dev package path/ },
+  ];
+  for (const { reply, attempts, message } of scenarios) {
+    const adb = new StandInAdb(); let reads = 0;
+    adb.run = async () => { reads++; return reply; };
+    await assert.rejects(link(adb).runtimePackage(SERIAL), (error: Error) => message.test(error.message) && !error.message.includes(SERIAL) && !error.message.includes('192.168.1.42'));
+    assert.equal(reads, attempts);
+  }
+});
 
 test('adb devices -l is read for the Quest and its link (Meta VR Developer Hub session, Dec 25)', () => {
   const output = 'List of devices attached\r\n2G0YC1ZF8K03EY       device usb:1-1 product:eureka model:Quest_3 device:eureka transport_id:1\r\n192.168.1.42:5555     device product:eureka model:Quest_3 device:eureka transport_id:2\r\nemulator-5554 device product:sdk model:Pixel\r\n\r\n';
@@ -32,7 +89,7 @@ test('the status names the one Quest, or says why none can run and whether that 
   const none = await link(adb).status('cable');
   assert.equal(none.quest, null); assert.match(none.reason!, /Plug in the Quest/); assert.equal(none.problem, false);
   const noAdb = await link(null).status('cable');
-  assert.equal(noAdb.tools, false); assert.match(noAdb.reason!, /install Android platform-tools \(adb\)/); assert.equal(noAdb.problem, true);
+  assert.equal(noAdb.tools, false); assert.equal(noAdb.reason, 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).'); assert.equal(noAdb.problem, true);
 });
 
 test('a Quest still asking to allow USB debugging blocks a cable run with that reason, not a plug-in hint', async () => {
@@ -56,19 +113,60 @@ test('Headset setup\'s adb is its platform-tools step\'s, else the one in its An
   assert.equal(await pinnedAdb(workspace), path.join(tools, exe));
 });
 
-test('Wi-Fi mode shows the Quest on the cable, then the Wi-Fi link, and reconnects the saved address without the cable', async () => {
+test('Wi-Fi reads wlan0 before the USB restart, then waits for adbd and uses the confirmed Wi-Fi link', async () => {
   const adb = new StandInAdb(), saved = { value: null as string | null }, headset = link(adb, saved);
+  adb.usbRestartMs = 180;
   assert.equal((await headset.status('wifi')).quest?.transport, 'usb');
   assert.equal(await headset.connect('wifi', () => {}), '192.168.1.42:5555');
   assert.equal(saved.value, '192.168.1.42:5555');
-  assert.deepEqual(adb.calls.filter(call => call.includes('tcpip') || call[0] === 'connect').map(call => call.join(' ')), [`-s ${SERIAL} tcpip 5555`, 'connect 192.168.1.42:5555']);
+  assert.deepEqual(adb.calls.filter(call => call[3] === 'ip' || call.includes('tcpip') || call.includes('wait-for-device') || call[0] === 'connect').map(call => call.join(' ')), [
+    `-s ${SERIAL} shell ip -f inet addr show`, 'connect 192.168.1.42:5555', `-s ${SERIAL} tcpip 5555`, `-s ${SERIAL} wait-for-device`, 'connect 192.168.1.42:5555',
+  ]);
+  assert.equal((await headset.status('wifi')).quest?.transport, 'wifi', 'two transports of the same Quest are not two Wi-Fi devices');
   adb.quest.cable = null;
   assert.equal((await headset.status('wifi')).quest?.transport, 'wifi');
-  // The link drops (the Quest slept); the saved address brings it back with no cable.
+  // The link drops; the saved address brings it back without the cable and without another restart.
   adb.wifiLink = null;
   assert.equal(await link(adb, saved).connect('wifi', () => {}), '192.168.1.42:5555');
+  assert.equal(adb.calls.filter(call => call.includes('tcpip')).length, 1);
   adb.quest.listening = false; adb.wifiLink = null;
-  assert.match((await link(adb, saved).status('wifi')).reason!, /USB cable once/);
+  assert.match((await link(adb, saved).status('wifi')).reason!, /Could not reach the Quest.*same network/);
+});
+
+test('already listening on a saved or freshly read address reconnects first without tcpip', async () => {
+  for (const value of ['192.168.1.42:5555', null]) {
+    const adb = new StandInAdb(), saved = { value };
+    adb.quest.listening = true;
+    if (!value) adb.wifiAddressFailures = 1;
+    assert.equal(await link(adb, saved).connect('wifi', () => {}), '192.168.1.42:5555');
+    assert.equal(saved.value, '192.168.1.42:5555');
+    assert.equal(adb.calls.filter(call => call[3] === 'ip').length, value ? 0 : 2);
+    assert.ok(!adb.calls.some(call => call.includes('tcpip')));
+  }
+});
+
+test('first Wi-Fi switch retries the same saved target only after adbd changes', async () => {
+  const adb = new StandInAdb(), saved = { value: '192.168.1.42:5555' };
+  assert.equal(await link(adb, saved).connect('wifi', () => {}), saved.value);
+  assert.deepEqual(adb.calls.filter(call => call[0] === 'connect' || call.includes('tcpip')).map(call => call[0] === 'connect' ? 'connect' : 'tcpip'), ['connect', 'tcpip', 'connect']);
+});
+
+test('Wi-Fi distinguishes a successful empty wlan0 read from a failed read and switches neither', async () => {
+  const adb = new StandInAdb(), headset = link(adb);
+  adb.quest.wifiIp = null;
+  await assert.rejects(headset.connect('wifi', () => {}), /The Quest has no Wi-Fi address/);
+  assert.equal(adb.calls.filter(call => call[3] === 'ip').length, 1);
+  adb.wifiAddressFailures = Infinity;
+  await assert.rejects(headset.connect('wifi', () => {}), /Could not read the Quest’s Wi-Fi address over USB/);
+  assert.equal(adb.calls.filter(call => call[3] === 'ip').length, 4);
+  assert.ok(!adb.calls.some(call => call.includes('tcpip') || call[0] === 'connect'));
+});
+
+test('Wi-Fi on an unreachable network retries then gives the network diagnosis, not a missing address', async () => {
+  const adb = new StandInAdb(); adb.wifiUnreachable = true;
+  await assert.rejects(link(adb).connect('wifi', () => {}), /Could not reach the Quest;.*same network$/);
+  assert.equal(adb.calls.filter(call => call.includes('tcpip')).length, 1);
+  assert.equal(adb.calls.filter(call => call[0] === 'connect').length, 6);
 });
 
 test('Cable mode runs on the cable Quest and refuses when only Wi-Fi is left', async () => {
@@ -79,19 +177,129 @@ test('Cable mode runs on the cable Quest and refuses when only Wi-Fi is left', a
   await assert.rejects(link(adb).connect('cable', () => {}), /Plug in the Quest/);
 });
 
-// The approved Headset Run design replaces the broadcast and never falls back to a flat window.
-test('the admitted loopback app goes to the explicit immersive activity and Android refusal opens no fallback', async () => {
+test('a late crash marker must name the Meta browser and the immersive activity in the same fatal block', () => {
+  const adb = new StandInAdb(), now = Date.now() / 1000;
+  adb.crashAt(now + 0.1);
+  assert.ok(isHeadsetLaunchCrash(adb.crashRecords, now));
+  assert.ok(!isHeadsetLaunchCrash(adb.crashRecords, now + 0.2));
+  assert.ok(!isHeadsetLaunchCrash(adb.crashRecords.replace('Process: com.oculus.browser,', 'Process: com.example.other,'), now));
+  assert.ok(!isHeadsetLaunchCrash(adb.crashRecords.replaceAll('WebXRCustomTabActivity', 'OtherActivity'), now));
+  assert.ok(!isHeadsetLaunchCrash(adb.crashRecords.replace('FATAL EXCEPTION: main', 'Sleep mode'), now));
+});
+
+test('Android refusal of the Meta VIEW redacts the receipt and never launches a fallback', async () => {
   const adb = new StandInAdb(), headset = link(adb), page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=private');
-  await headset.launch(SERIAL, page, QUEST_RUNTIME);
-  assert.deepEqual(adb.calls[0], ['-s', SERIAL, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
-    '-n', 'com.igalia.wolvic/com.igalia.wolvic.VRBrowserActivity', '-d', `'${page.href}'`, '--ez', 'launch_immersive', 'true',
-    '--ez', 'hide_webxr_interstitial', 'true', '--ez', 'hide_whats_new', 'true', '--es', 'launch_immersive_element_xpath', `'//*[@data-app-immersive-entry]'`]);
-  await headset.closePage(SERIAL, QUEST_RUNTIME);
+  const lane = await headset.selectLaunch(SERIAL);
+  assert.equal(lane.id, 'meta-browser'); assert.equal(lane.entry, 'manual');
+  assert.deepEqual(adb.calls[0], ['-s', SERIAL, 'shell', 'pm', 'path', 'com.oculus.browser']);
   adb.rejectLaunch = true;
-  await assert.rejects(headset.launch(SERIAL, page, QUEST_RUNTIME), error => error instanceof Error && /Android did not start/.test(error.message) && !error.message.includes('private'));
-  await assert.rejects(headset.launch(SERIAL, new URL('http://192.168.1.42:5181/'), QUEST_RUNTIME), /only the panel’s local/);
-  assert.equal(adb.calls.length, 3);
+  await assert.rejects(headset.open(SERIAL, page, lane), error => error instanceof Error && /Android did not open Meta Browser/.test(error.message) && !error.message.includes('private'));
+  assert.deepEqual(adb.calls[1], ['-s', SERIAL, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-p', 'com.oculus.browser', '-d', `'${page.href}'`]);
+  await assert.rejects(headset.open(SERIAL, new URL('http://192.168.1.42:5181/'), lane), /only a local/);
+  assert.equal(adb.calls.length, 2);
   assert.equal(adb.activity, null);
+});
+
+test('Meta DevTools closes only the exact owned page and removes just its forward', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL), devtools = await standInDevTools(adb);
+  t.after(() => devtools.close());
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=only-our-receipt');
+  const own = { id: 'target-A', url: page.href, type: 'page' };
+  const other = { id: 'target-B', url: `${page.href}-different`, title: 'Unrelated tab', type: 'page' };
+  const close = (ms = 2_500) => headset.closeOwnedPage(SERIAL, page, lane, Date.now() + ms);
+  devtools.targets = [other, own];
+  adb.forwarded.add(49999);
+  assert.equal(await close(), 'closed');
+  assert.deepEqual(devtools.targets, [other]);
+  assert.deepEqual(devtools.closed, [own.id]);
+  assert.deepEqual([...adb.forwarded], [49999]);
+  assert.deepEqual(adb.calls.filter(call => call[2] === 'forward'), [
+    ['-s', SERIAL, 'forward', '--no-rebind', 'tcp:0', 'localabstract:chrome_devtools_remote'],
+    ['-s', SERIAL, 'forward', '--remove', `tcp:${adb.devtoolsPort}`],
+  ]);
+  assert.equal(await close(), 'absent');
+  devtools.targets = [own, { ...own, id: 'copied-tab' }];
+  assert.equal(await close(), 'ambiguous');
+  devtools.targets = [own];
+  const secondRead = devtools.lists + 2;
+  devtools.onList = () => { if (devtools.lists === secondRead) devtools.targets = [{ ...own, url: other.url }]; };
+  assert.equal(await close(), 'absent', 'a re-navigated target is not closed');
+  devtools.onList = undefined;
+  devtools.targets = [own];
+  assert.equal(await close(), 'closed', 'only page is still closed by its target, never by stopping the browser');
+  assert.deepEqual(devtools.targets, []);
+  assert.deepEqual(devtools.closed, [own.id, own.id]);
+  assert.ok(!adb.calls.some(call => call.includes('force-stop')));
+});
+
+test('Play closes exact built-in new tabs only, after revalidating the Run and each target', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL), devtools = await standInDevTools(adb);
+  t.after(() => devtools.close());
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=active');
+  const target = (id: string, url: string, type = 'page') => ({ id, url, type });
+  const own = target('owned', page.href);
+  const changed = target('changed', 'chrome://newtab/');
+  const real = target('other-page', 'https://other.invalid/newtab');
+  const blank = target('unknown-blank', 'about:blank');
+  const decorated = target('noncanonical', 'chrome-native://newtab/?query=anything');
+  const worker = target('worker', 'chrome://newtab/', 'service_worker');
+  const empty = target('empty', 'chrome://newtab'), native = target('native', 'chrome-native://newtab/');
+  devtools.targets = [own, changed, real, blank, decorated, worker, empty, native];
+  devtools.onList = () => { if (devtools.lists === 2) changed.url = 'https://navigated.invalid/'; };
+  await headset.closeEmptyCompanions(SERIAL, page, lane, Date.now() + 1_800);
+  assert.deepEqual(devtools.closed, ['empty', 'native']);
+  assert.deepEqual(devtools.targets, [own, changed, real, blank, decorated, worker]);
+  assert.equal(adb.forwarded.size, 0);
+
+  devtools.targets = [own, empty];
+  const secondRead = devtools.lists + 2;
+  devtools.onList = () => { if (devtools.lists === secondRead) own.url = 'https://now-another-page.invalid/'; };
+  await headset.closeEmptyCompanions(SERIAL, page, lane, Date.now() + 1_800);
+  assert.deepEqual(devtools.closed, ['empty', 'native'], 'if the Run navigates away before close, the remaining empty tab stays');
+  assert.equal(adb.forwarded.size, 0);
+});
+
+test('Play tidying aborts on Stop without a close or a leftover forward', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL), devtools = await standInDevTools(adb);
+  t.after(() => devtools.close());
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=active');
+  devtools.targets = [{ id: 'run', url: page.href, type: 'page' }, { id: 'empty', url: 'chrome://newtab/', type: 'page' }];
+  const abort = new AbortController();
+  devtools.onList = () => { if (devtools.lists === 2) { devtools.stallList = true; abort.abort(); } };
+  await headset.closeEmptyCompanions(SERIAL, page, lane, Date.now() + 1_800, abort.signal);
+  assert.equal(devtools.lists, 2);
+  assert.deepEqual(devtools.closed, []);
+  assert.equal(adb.forwarded.size, 0);
+});
+
+test('Stop also closes the built-in new tab that appears after our sole page goes away', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL), devtools = await standInDevTools(adb);
+  t.after(() => devtools.close());
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=stopping');
+  devtools.targets = [{ id: 'sole', url: page.href, type: 'page' }];
+  devtools.onClosed = id => {
+    if (id === 'sole') setTimeout(() => devtools.targets.push({ id: 'empty-window', url: 'chrome-native://newtab/', type: 'page' }), 225);
+  };
+  assert.equal(await headset.closeOwnedPage(SERIAL, page, lane, Date.now() + 2_500), 'closed');
+  assert.deepEqual(devtools.closed, ['sole', 'empty-window']);
+  assert.deepEqual(devtools.targets, []);
+  assert.ok(!adb.calls.some(call => call.includes('force-stop')));
+});
+
+test('missing, slow and disconnected DevTools replies fail closed within the cleanup budget', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL);
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=retired');
+  const close = () => headset.closeOwnedPage(SERIAL, page, lane, Date.now() + 550);
+  assert.equal(await close(), 'unavailable');
+  const devtools = await standInDevTools(adb); t.after(() => devtools.close());
+  devtools.stallList = true;
+  const started = Date.now();
+  assert.equal(await close(), 'unavailable');
+  assert.ok(Date.now() - started < 900);
+  assert.equal(adb.forwarded.size, 0);
+  adb.quest.cable = null;
+  assert.equal(await close(), 'unavailable');
+  assert.deepEqual(devtools.closed, []);
 });
 
 test('the approved owned-route cleanup leaves an existing reverse on the Quest intact', async () => {
@@ -99,4 +307,8 @@ test('the approved owned-route cleanup leaves an existing reverse on the Quest i
   await headset.reverse(SERIAL, [5300]);
   await assert.rejects(headset.reverse(SERIAL, [5181, 5300]), /cannot rebind/);
   assert.deepEqual([...adb.reversed], [5300]);
+  await headset.reverse(SERIAL, [5181]);
+  adb.remapped.set(5181, 5182);
+  await headset.unreverse(SERIAL, [5181]);
+  assert.deepEqual([...adb.reversed], [5300, 5181], 'cleanup does not remove a changed tuple');
 });

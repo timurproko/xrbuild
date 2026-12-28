@@ -8,12 +8,18 @@ import { DEFAULT_DISPLAY } from '../src/host.ts';
 // SDK provably matches the math shown on the device.
 test('immersive crop planes preserve the finite panel window', () => {
   const panel = new PanelFrame();
-  panel.update({ mode: 'world', center: new THREE.Vector3(1, 2, 3), scale: 2 }, new THREE.PerspectiveCamera());
+  const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(.3, -.8, .45));
+  panel.update({ mode: 'world', center: new THREE.Vector3(1, 2, 3), scale: 2.5, quaternion }, new THREE.PerspectiveCamera());
   const planes = panelCropPlanes(panel, DEFAULT_DISPLAY);
-  const centre = panel.pointToWorld([0, 0, 0]);
-  assert.ok(planes.every((plane) => plane.distanceToPoint(centre) < 0));
-  assert.ok(planes[1].distanceToPoint(panel.pointToWorld([DEFAULT_DISPLAY.widthM, 0, 0])) > 0, 'right overflow is cropped');
-  assert.ok(planes[3].distanceToPoint(panel.pointToWorld([0, DEFAULT_DISPLAY.heightM, 0])) > 0, 'top overflow is cropped');
+  const hw = DEFAULT_DISPLAY.widthM / 2, hh = DEFAULT_DISPLAY.heightM / 2;
+  const distances = (x: number, y: number, z: number) => planes.map(plane => plane.distanceToPoint(panel.pointToWorld([x,y,z])));
+  assert.ok(distances(0, 0, 0).every(d => d > 0), 'Three retains non-negative signed distances');
+  for (const [i, x, y] of [[0, hw, 0], [1, -hw, 0], [2, 0, hh], [3, 0, -hh]] as const) {
+    const at = distances(x, y, .12), inside = distances(.9*x, .9*y, .12), outside = distances(1.1*x, 1.1*y, .12);
+    assert.ok(Math.abs(at[i]) < 1e-8 && at.every((d,j) => i === j || d > 0), `edge ${i} lies on just its plane`);
+    assert.ok(inside.every(d => d > 0), `inside edge ${i} survives`);
+    assert.ok(outside.every((d,j) => i === j ? d < 0 : d > 0), `overflow beyond edge ${i} is cropped exactly there`);
+  }
 });
 
 function referenceOffAxis(target: THREE.Matrix4, ex: number, ey: number, ez: number, hw: number, hh: number, near: number, far: number) {

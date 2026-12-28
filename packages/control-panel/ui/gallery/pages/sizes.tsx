@@ -4,7 +4,7 @@ import { TokenTable, tokenPage } from '../token-table.tsx';
 const sizes = (name: string, value: string) => tokenPage(name, value) === 'sizes';
 
 export default definePage({
-  description: 'Fixed sizes the components are drawn at, the layers that stack above the page, and the opacities.',
+  description: 'Fixed component sizes, layer order, and opacities. The run header reserves the width of its widest status with 10 px on each side.',
   usedIn: 'Every page',
   variants: [],
   tokens: [

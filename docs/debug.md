@@ -106,7 +106,7 @@ Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem
 ## Presets
 
 Presets live in the selected workspace, `config/plugins/debug/presets.json`, so every browser sees the same presets
-and card order. The sliders-style Presets icon opens the same shared menu as Hands. Choose a preset, use Add preset, or right-click a row to rename, duplicate or delete. Drag rows (or use Alt+Up/Down) to reorder them: the first is the default, without a suffix or separate default action. **Reset to defaults** restores the built-ins (Performance, Cameras, System) while keeping your own presets and order. Built-ins that are still there are restored in place; deleted ones come back as new presets. If all 64 places are taken, it asks you to delete some first. Saves are atomic: an interrupted save leaves the previous file readable. A file that cannot be read
+and card order. The sliders-style Presets icon opens the same shared menu as Hands. Choose a preset, use Add preset, or right-click a row to rename, duplicate or delete. Drag any row (or use Alt+Up/Down) to reorder it, including built-ins. Moving a row changes menu order only: the saved default and the order used to compose an app's layouts do not change. **Reset to defaults** restores the built-ins (Performance, Cameras, System) while keeping your own presets and order. Built-ins that are still there are restored in place; deleted ones come back as new presets. If all 64 places are taken, it asks you to delete some first. Saves are atomic: an interrupted save leaves the previous file readable. A file that cannot be read
 shows the built-ins with a notice; the next save keeps a copy as `presets.corrupt.json` and replaces it. Two
 browsers or panels editing at once never overwrite each other: the later save reloads the current presets instead.
 The panel gives every preset its id and never uses one twice, so an app can never come to show another preset than the one chosen for it.
@@ -143,7 +143,7 @@ its Desktop Run presets. Whether the overlay shows at all, **Debug → Overlay**
 turning it off keeps the presets. With no preset checked, Overlay reads Off and cannot be turned on. The settings file
 keeps its earlier key names (`debugLayouts`, `layoutIds`).
 
-- **Several presets** show as one overlay: preset order, then card order. Every card is its own widget, also when two presets
+- **Several presets** show as one overlay: saved layout composition order, then card order. Changing menu order alone never rearranges the overlay. Every card is its own widget, also when two presets
   hold the same card, and a camera card keeps the camera of its preset. Together they may hold at most 64 cards. With more,
   Run, Publish, Build and a live change are refused with the count; nothing is dropped. Choose fewer presets, remove cards, or turn the overlay off.
 - **A deleted preset** stays named in the saved settings and is skipped: Presets no longer checks it. Nothing takes its
@@ -155,7 +155,7 @@ keeps its earlier key names (`debugLayouts`, `layoutIds`).
 - **While the app runs**, Presets and the switch change that run only. Nothing is saved, and the next Run starts with the
   saved choice again. To change what later runs show, stop the app first. Widgets in the console stay when the overlay is off.
 - **Saving a preset while the app runs** changes its overlay at once, with no restart, when the run shows that preset:
-  **Save preset**, a rename, a deletion, **Reset to defaults** and a new order of presets shown together redraw its cards
+  **Save preset**, a rename, a deletion or **Reset to defaults** can redraw its cards
   as the next Run would show them, and deleting the only preset it shows takes its overlay away. Board edits not yet saved
   as a preset, other presets and the Overlay tab's options leave its cards as they are. A save that would take the run past
   64 cards leaves its overlay as it was. A run started with the overlay off stays off, and a preset picked in the app's

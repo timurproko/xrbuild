@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { setupHelpLink, type SetupHelpLink } from '../ui/shared/models/setup-help.js';
+import { handMeshDisplayName } from '../ui/shared/hand-mesh-name.js';
 import { createWriteStream } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -48,7 +49,7 @@ export interface MeshSetupInput { label: string; accept: string; helpLink?: Setu
  */
 export interface MeshSetupKind { id: string; label: string; requires?: { setting: string; value: unknown } }
 export interface MeshSetupPlan {
-  owner: string; kind: string | null; label: string | null; consent: string; installed: boolean;
+  owner: string; pluginName: string; kind: string | null; label: string | null; consent: string; installed: boolean;
   /** Installed, and the setup can re-check it for the current plugin version without downloading. */
   refresh: boolean; destination: string;
   /** The local file this install needs the person to choose, or null. */
@@ -161,7 +162,7 @@ export async function meshSetupPlan(core: string, workspace: string, owner: stri
   const needs = !python ? null : python.placement === 'env' ? await pythonEnvPlan(plugin.key, plugin.meta.python!)
     : await pythonRuntimePlan(plugin.meta.python!, { set: python.set, interpreter: python.interpreter });
   const extra = needs && !needs.ready ? needs : null;
-  return { owner: plugin.key, kind: kind?.id ?? null, label: kind?.label ?? null, consent: extra ? `${plan.consent}+${extra.key}` : plan.consent, installed,
+  return { owner: plugin.key, pluginName: handMeshDisplayName(plugin.meta.handMesh?.label ?? plugin.meta.title ?? plugin.id), kind: kind?.id ?? null, label: kind?.label ?? null, consent: extra ? `${plan.consent}+${extra.key}` : plan.consent, installed,
     refresh: installed && typeof module.refresh === 'function', destination: plan.destination, input: installed ? null : setupInput(plan.input), python,
     downloadBytes: plan.downloadBytes + (extra?.downloadBytes ?? 0), installedBytes: plan.installedBytes, licences: [...new Set([...plan.licences, ...(extra?.items.map(i => i.licence) ?? [])])],
     items: [...plan.items, ...(extra?.items ?? [])].map(({ name, version, publisher, licence, bytes }) => ({ name, version, publisher, licence, bytes })),

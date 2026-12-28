@@ -190,7 +190,7 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 #### Scenario: Panel activation
 
 - **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
-- **THEN** the Update dialog closes, the `Reloading` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
+- **THEN** the Update dialog closes, the `Restarting` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
 
 #### Scenario: Panel activation past a workspace kept on its branch
 
@@ -483,7 +483,7 @@ Plugins SHALL accept `post-processing` as a manifest type. A plugin that declare
 
 ### Requirement: Shared toasts
 
-Panel pages, core and plugins SHALL show short notices as toasts in the bottom-right corner with a tone, a title, an optional line and up to two actions. Server-side toasts SHALL reach every open page and only offer panel links as actions. Recoverable Hands errors SHALL appear as toasts with their Retry or Use saved actions instead of inline messages.
+Panel pages, core and plugins SHALL show short notices as bottom-right toasts with a tone, a title, optional detail, at most one primary action and a dismiss control. Server-side toasts SHALL reach open pages and only offer panel links as actions. Recoverable Hands errors SHALL use a toast instead of an inline message.
 
 #### Scenario: Saving a layer fails
 - **WHEN** saving a post-processing layer fails
@@ -925,7 +925,7 @@ While restarting, pages SHALL preserve loaded plugin lists on refused refreshes 
 
 #### Scenario: Restart from the menu
 - **WHEN** the person chooses Restart and background refreshes fail while the new process starts
-- **THEN** the page shows only the `Reloading` label, then resumes or reloads, without a Something went wrong dialog
+- **THEN** the page shows only the `Restarting` label, then resumes or reloads, without a Something went wrong dialog
 
 #### Scenario: First snapshot preparation is slow
 - **WHEN** explicit Restart enters a responsive snapshot preparation lasting longer than thirty seconds
@@ -1314,36 +1314,35 @@ While an app runs, its saved settings and their dropdowns SHALL be locked, and t
 
 ### Requirement: Maintenance status bar
 
-Maintenance SHALL prioritise Restart, then Rebuild, then Update. Restart SHALL appear only in More; the bar SHALL show at most one inline chip, Rebuild or Update. Pending unswapped browser assets SHALL count as Restart needed. A failed Update SHALL NOT change priority; an active Update SHALL block Restart and Rebuild. Blocked actions SHALL be disabled with a reason. Inline chips SHALL keep distinct colours and hover reasons. Maintenance actions SHALL NOT appear in the header or its menu.
+The only inline maintenance action SHALL be Update, offered when no progress label owns the slot. Restart and Rebuild belong in More; Restart stays visible and has a reason when blocked. Pending unswapped browser assets count as Restart needed. A panel restart uses Restarting; a plain document reload uses Reloading.
 
 #### Scenario: Nothing needed
 - **WHEN** no restart, rebuild or update is needed
-- **THEN** no maintenance action shows, and the bar keeps its height and console items
+- **THEN** the inline area offers no maintenance action and keeps its height and console items
 
 #### Scenario: Update available
-- **WHEN** new commits are available but no restart or rebuild is needed
-- **THEN** only Update shows, and a successful Update rebuilds and restarts as needed without another click
+- **WHEN** new commits are available and no active progress label owns the slot
+- **THEN** Update can appear even if Restart is available in More
 
 #### Scenario: Update failed
-- **WHEN** the latest Update failed and higher-priority work is needed
-- **THEN** only the highest-priority action is offered, without a second inline chip beside Update
+- **WHEN** the latest Update failed and other work is available
+- **THEN** the bar still offers at most the Update action, with Restart and Rebuild remaining in More
 
 #### Scenario: Rebuild needed
-- **WHEN** host sources changed, no restart is needed and Update is available
-- **THEN** only Rebuild shows, with its reason on hover, and clicking it starts Rebuild
+- **WHEN** host sources changed
+- **THEN** there is no inline Rebuild chip and manual Rebuild remains in More
 
 #### Scenario: A failed Rebuild can be recovered by Update
-- **WHEN** the latest maintenance attempt was a failed Rebuild, Restart is not needed, and an available Update can run
-- **THEN** Update is the only chip so it can pull the fix and rebuild; when Update is blocked, Rebuild keeps priority
+- **WHEN** the latest Rebuild failed and Update can run
+- **THEN** Update can pull a fix without an extra recovery chip
 
 #### Scenario: Jobs history is cleared during recovery
-- **WHEN** the person clears finished Jobs after a failed Rebuild and Update is still the available recovery
-- **THEN** the cleared jobs disappear from history but the only maintenance chip is still Update, including after a page reload in the same panel session
-- **AND** an older jobs snapshot cannot restore a cleared job or change the visible chip, while a later maintenance attempt supersedes the earlier one for priority
+- **WHEN** the person clears finished Jobs after a failed Rebuild and Update is still available
+- **THEN** the finished jobs disappear without affecting the available Update, and an older jobs snapshot cannot restore a cleared job
 
 #### Scenario: Rebuild finishes
-- **WHEN** a Rebuild succeeds and its result or the panel's changed code needs a restart
-- **THEN** the panel restarts by itself without forcing, and afterwards Rebuild is no longer shown
+- **WHEN** Rebuild succeeds and its result or the panel's changed code needs a restart
+- **THEN** the existing restart rules apply and the status bar has no Rebuild action after the work
 
 #### Scenario: Restart alone
 - **WHEN** the panel code changed and neither an update nor a rebuild is needed
@@ -1351,19 +1350,19 @@ Maintenance SHALL prioritise Restart, then Rebuild, then Update. Restart SHALL a
 
 #### Scenario: Browser assets pending
 - **WHEN** a development browser-asset change cannot be loaded by a stylesheet swap
-- **THEN** More offers Restart with Panel files changed as its reason until a fresh document loads
+- **THEN** More indicates that panel files changed until a fresh document loads
 
 #### Scenario: Rebuild and browser assets both pending
 - **WHEN** components need a rebuild and a browser-asset change needs a restart
-- **THEN** More offers Restart without an inline badge, and Rebuild shows inline once Restart is satisfied if still needed
+- **THEN** the menu exposes the actions with their current availability and neither becomes an inline action
 
 #### Scenario: Blocked by other work
-- **WHEN** a desktop setup runs while only Restart is needed, or Update is active while Restart or Rebuild is needed
-- **THEN** the action is disabled with the blocking reason in its menu or hover text
+- **WHEN** desktop setup blocks Restart or Update is active while Restart or Rebuild is requested
+- **THEN** the blocked menu action is disabled with its reason
 
 #### Scenario: Hovering a needed item
-- **WHEN** the pointer or keyboard focus rests on a coloured item, such as Rebuild while host sources changed
-- **THEN** it shows a stronger tint of its own colour, with no outline ring
+- **WHEN** the pointer or keyboard focus rests on the available Update chip
+- **THEN** it uses the standard status bar interaction styling without introducing another maintenance action
 
 ### Requirement: Activity console on every page
 
@@ -1790,7 +1789,7 @@ The app menu's Rebuild SHALL load changed plugin services without a Restart need
 #### Scenario: Rebuild after plugin code changed
 - **GIVEN** plugin code changed since the panel started
 - **WHEN** the person presses Rebuild
-- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Reloading` label when they cannot be swapped
+- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Restarting` label when they cannot be swapped
 
 ### Requirement: The chosen platform answers hover
 The chosen platform segment and a checked toggle pill such as Embedded SHALL answer hover with the same lighter fill as the selected app in the list, with an accent edge.
@@ -2541,7 +2540,7 @@ A Rebuild job SHALL write to its log how long each prepared step and each of its
 
 ### Requirement: Rebuild skips current native output
 
-Rebuild SHALL compile the host and the selected native plugins only when the freshness check used before Run reports them missing or outdated, and SHALL name each skipped step in its log. Rebuild all SHALL rebuild application components and compile the host and plugins regardless of their state, as Rebuild did before, with the same dialog, guards and cancellation as Rebuild.
+Rebuild SHALL compile the host and the selected native plugins only when the freshness check used before Run reports them missing or outdated, and SHALL name each skipped step in its log. Rebuild in More SHALL rebuild application components and compile the host and plugins regardless of their state, as Rebuild did before, with the same dialog, guards and cancellation as Rebuild.
 
 #### Scenario: Nothing changed
 - **WHEN** Rebuild is pressed while components, host and plugins are current
@@ -2556,7 +2555,7 @@ Rebuild SHALL compile the host and the selected native plugins only when the fre
 - **THEN** only that plugin's contributions run, the host and plugins are not compiled, and the log says the host and plugins are current
 
 #### Scenario: Rebuild all
-- **WHEN** Rebuild all is chosen while everything is current
+- **WHEN** Rebuild is chosen in More while everything is current
 - **THEN** components are built into a new generation and the host and plugins are compiled
 
 ### Requirement: Unchanged host output keeps its runtime
@@ -2797,23 +2796,23 @@ A run SHALL report the same app version the Build tab shows for the selected pla
 
 ### Requirement: Advanced actions in the status bar More menu
 
-The status bar SHALL always show a More button with vertical dots at its far left, followed by the console tabs, with the maintenance chips and labels at its right end. More SHALL open a menu containing, only when needed, Restart, then a separator, a checkbox per console tab, a second separator and last Rebuild all, so Rebuild all stays in the same place as the list of tabs grows. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
+The status bar SHALL show More before its console tabs. Its More menu SHALL list available console visibility choices in Panels, followed by a separator when there are panel choices, then Rebuild and Restart. Restart remains listed when it is not needed. Unavailable actions SHALL be disabled with a reason.
 
 #### Scenario: Rebuilding everything
-- **WHEN** the person opens More and chooses Rebuild all
-- **THEN** a full rebuild starts as it did from the header menu
+- **WHEN** the person opens More and chooses Rebuild
+- **THEN** a full rebuild starts
 
 #### Scenario: Rebuild all below the tabs
-- **WHEN** the person opens More
-- **THEN** a separator line sits between the last tab checkbox and Rebuild all
+- **WHEN** the person opens More with console tab choices
+- **THEN** the separator follows the Panels choices and precedes Rebuild and Restart, in that order
 
 #### Scenario: Restart needed
 - **WHEN** a restart, update or rebuild is needed
-- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears at the bar's right end
+- **THEN** More stays in place and offers Restart and Rebuild, and only an available Update appears at the bar's right end
 
 #### Scenario: Sides of the bar
-- **WHEN** a page shows the status bar with Rebuild needed
-- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Rebuild ends at the standard right page inset
+- **WHEN** a page shows the status bar with Update available
+- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Update ends at the standard right page inset
 
 ### Requirement: Publish answers its click at once
 
@@ -3419,7 +3418,7 @@ The panel SHALL offer Debug > Close button per app, off by default and saved so 
 
 ### Requirement: Restart is one continuous transition
 
-A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, `Reloading`, and SHALL show no Loading card or partly loaded page in between.
+A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, `Restarting`, and SHALL show no Loading card or partly loaded page in between.
 
 #### Scenario: Restarting gives way to the ready page
 - **WHEN** the user restarts the panel and the new page's data is still loading after the reload
@@ -3541,7 +3540,7 @@ to a timestamped backup beside it first, and the log SHALL name the changed file
 
 ### Requirement: Rebuild brings out-of-date workspace apps up to date
 
-After its host steps, the status bar's Rebuild and Rebuild all SHALL run each workspace app's own Rebuild when its
+After its host steps, Rebuild from More and the non-forced Rebuild SHALL run each workspace app's own Rebuild when its
 core copies differ from this core, an install after a refresh is unfinished, or its browser output has no matching
 build. Current apps SHALL be skipped with a log line, one app's failure SHALL NOT stop the others, and the job SHALL
 end with a summary naming failed apps. The Rebuild indicator SHALL show when apps need it, except for copy differences
@@ -3550,7 +3549,7 @@ covered by an active dev link.
 #### Scenario: Out-of-date apps are rebuilt and current ones skipped
 
 - **GIVEN** one workspace app whose `runtime/` differs from this core and one that is current
-- **WHEN** the user chooses Rebuild all in the status bar's More menu
+- **WHEN** the user chooses Rebuild in the status bar's More menu
 - **THEN** after the host steps the first app's copies are refreshed and it is rebuilt, and the log says the second is
   current and skipped
 
@@ -3801,7 +3800,7 @@ The control panel SHALL suppress generic errors for lost network responses and e
 
 - **GIVEN** Update announced that the panel is restarting to apply changes
 - **WHEN** an in-flight panel API request fails with no HTTP response while the server is unavailable
-- **THEN** the `Reloading` label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
+- **THEN** the `Restarting` label remains the only connectivity feedback and the page resumes or reloads when the replacement panel is ready
 
 #### Scenario: An API request loses its connection outside a restart
 
@@ -4324,7 +4323,7 @@ The Application card SHALL fold with its own chevron: collapsed, its sections ar
 
 ### Requirement: Restarts are quiet
 
-No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading` SHALL appear at the bar's right end, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away for a restart, one status-bar label reading `Restarting` SHALL appear at the bar's right end, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
 
 #### Scenario: Restart shows a label, not a dialog
 - **WHEN** the user restarts the panel
@@ -4333,8 +4332,8 @@ No panel restart path (manual Restart from More, the Restart needed prompt, Rebu
 
 #### Scenario: Reloading takes the maintenance item's place
 - **GIVEN** the status bar shows Update with its dot and label
-- **WHEN** the panel restarts and the bar shows Reloading instead
-- **THEN** the spinner is on the dot's centre line and the Reloading text ends where the Update label did
+- **WHEN** the panel restarts and the bar shows Restarting instead
+- **THEN** the spinner is on the dot's centre line and the Restarting text ends where the Update label did
 
 ### Requirement: Controls wait while the panel is away
 
@@ -4539,11 +4538,11 @@ A plugin setup's byte count SHALL be logged once per whole percent, and the job 
 
 ### Requirement: Panel-initiated document reload retains the visible workspace
 
-When restart or idle development reload requires a fresh document, the outgoing page SHALL stay live while the browser loads the replacement out of sight, then switch to it once drawn, with no held frame or loading state. Where the browser cannot load it out of sight, the outgoing view SHALL stay with Reloading status until the replacement is ready, accepting no input. If the transition is skipped or the wait ends, the page SHALL show loading feedback without a modal.
+When restart or idle development reload requires a fresh document, the outgoing page SHALL stay live while the browser loads the replacement out of sight, then switch to it once drawn. Otherwise the outgoing view SHALL keep its `Restarting` (restart) or `Reloading` (development reload) status, accepting no input, until the replacement is ready. If the transition is skipped or the wait ends, the page SHALL show loading feedback without a modal.
 
 #### Scenario: The updated page loads out of sight
 - **WHEN** the panel replaces an initialized Apps, Plugins or Settings page on a browser that can load pages out of sight
-- **THEN** the outgoing page keeps answering scrolling and the pointer, and its Reloading status keeps moving, while the new page loads
+- **THEN** the outgoing page keeps answering scrolling and the pointer, and its Restarting or Reloading status keeps moving, while the new page loads
 - **AND** the new page appears with its startup reads finished and the saved view, on the same route, without adding history
 
 #### Scenario: A press delays the switch
@@ -4556,7 +4555,7 @@ When restart or idle development reload requires a fresh document, the outgoing 
 
 #### Scenario: Changed browser files require a new document
 - **WHEN** the panel replaces an initialized document that cannot load out of sight and the new document still needs its startup data
-- **THEN** the outgoing view and Reloading status remain visible on a supported browser until the new view is revealed
+- **THEN** the outgoing view and its Restarting or Reloading status remain visible on a supported browser until the new view is revealed
 - **AND** the replacement restores the saved view and takes over on the same route without adding history
 
 #### Scenario: The browser cannot hold the old frame
@@ -5636,62 +5635,51 @@ A native plugin SHALL count as current when the content fingerprint of its sourc
 
 ### Requirement: The AI tab stays drawn while it reads
 
-An app's AI tab SHALL keep its controls and last known values when the Apps page redraws its settings cards, and SHALL change only when a read answers differently. Before its first answer it SHALL show the same controls disabled, with Provider, Provider key and Model reading Refreshing, and never a placeholder line.
+An app's AI tab SHALL reuse known provider offers and settings across redraws. A temporary service reload SHALL NOT make a known route appear unconfigured. An older response SHALL NOT overwrite a newer accepted setting, selection or draft.
 
 #### Scenario: Apps page redraws
-
-- **WHEN** the Apps page redraws while an app's AI tab is shown and the AI settings and providers are unchanged
-- **THEN** the AI tab shows the same controls and values throughout, with no loading state
+- **WHEN** the Apps page redraws while AI is shown and the settings and provider offers are unchanged
+- **THEN** the same known values stay visible without an empty loading replacement
 
 #### Scenario: A provider stops being ready
-
-- **WHEN** the Apps page redraws after the last ready AI provider loses its key
-- **THEN** the AI tab shows the Not configured row above its disabled controls
+- **WHEN** fresh state confirms there are no usable provider offers
+- **THEN** the tab can show Configure without changing the app's saved route
 
 #### Scenario: Plugin services are away
-
-- **WHEN** the Apps page redraws while the panel reloads its plugin services or waits for a rebuild to load them
-- **THEN** the AI tab keeps the controls, values and providers it showed before, and does not show the Not configured row
+- **WHEN** the panel temporarily reloads plugin services
+- **THEN** known settings and offers are kept without marking the app unconfigured; if restart is required the tab offers recovery
 
 #### Scenario: First read
-
-- **WHEN** an app's AI tab opens before its first read answers
-- **THEN** Allow AI, Provider, Provider key, Model, Tokens per call and Calls per minute show disabled, with Provider, Provider key and Model reading Refreshing
+- **WHEN** an app's AI tab opens before its first confirmed read and no usable provider is known
+- **THEN** it does not guess settings, show a stale Configure link or write a route
 
 ### Requirement: AI tab layout and note
 
-Tokens per call and Calls per minute SHALL share one settings column as compact number fields. While an AI provider is ready the AI tab SHALL show no note under its fields. While none is ready it SHALL show a Not configured row above the disabled controls, with a small Configure button that opens the Plugins page with the Agents plugin selected. A problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
+Tokens per call and Calls per minute SHALL share one column when applicable. When no provider can be used, the tab can offer Configure instead of the full form. The Configure link and the settings gear SHALL reuse one same-origin tab, focus the AI plugin and select the app's key storage. Configured AI that is local-only for Build or Publish SHALL show a warning dot and a Local only badge with an explanation.
 
 #### Scenario: A provider is ready
-
-- **WHEN** an app's AI tab is shown and an AI provider is ready
-- **THEN** Tokens per call and Calls per minute sit side by side in one column and no note follows the fields
+- **WHEN** AI is on and the app has a usable provider key
+- **THEN** the compact limit fields sit together, and no packaging warning appears unless Build or Publish lacks an eligible relay route
 
 #### Scenario: No provider is ready
-
-- **WHEN** an app's AI tab is shown and no AI provider is ready
-- **THEN** the tab shows one row reading Not configured with a small Configure button
-- **AND** it leaves the unavailable Provider, Provider key and Model choices empty and keeps the app's saved AI settings
+- **WHEN** the app has no usable provider and its offers have settled
+- **THEN** Configure replaces the duplicate gear without filling in a different saved provider or key
 
 #### Scenario: Configure
-
-- **WHEN** a person presses Configure on the Not configured row
-- **THEN** the Plugins page opens with the Agents plugin selected
+- **WHEN** the person opens Configure or the AI gear
+- **THEN** the AI plugin opens in the same reusable settings tab without navigating away from Apps or saving a setting
 
 #### Scenario: A read is refused
-
 - **WHEN** the panel refuses to read an app's AI settings
-- **THEN** the AI tab keeps its controls, disabled, and shows the panel's reason under them, as wide as the fields
-- **AND** the next read that succeeds removes the reason and enables the controls
+- **THEN** the tab shows the available reason and does not commit edits based on the refused read
 
 ### Requirement: AI settings sit in the Application card
 
-The Application card SHALL hold the app's AI tab after its own and library sections, for every app and without waiting for the plugin list. Run presets SHALL neither keep nor apply AI settings: saving a preset, applying one and resetting the Run values SHALL leave the app's AI settings as they are.
+The Application card SHALL hold the app's AI tab independently of platform and without waiting for the plugin list. Run presets SHALL neither keep nor apply AI settings.
 
 #### Scenario: AI tab in the Application card
-- **WHEN** an app's settings cards are shown
-- **THEN** the Application card has an AI tab with Allow AI off, a Provider choice, a Provider key choice reading Provider default, a Model, Tokens per call and Calls per minute
-- **AND** changes are saved on this PC and apply to the app's next AI call
+- **WHEN** an app's Application card shows AI and the app is enabled with a usable offer
+- **THEN** its controls show key storage, provider, key, model and limits as applicable, and saves affect the app's later calls
 
 #### Scenario: Headset app before the plugin list answers
 - **WHEN** a Headset app's settings cards are shown before the plugin list has answered, and AI is the saved Application tab
@@ -5922,7 +5910,7 @@ A background job a person cancels in Jobs SHALL NOT start again until a watched 
 
 ### Requirement: Automatic rebuilds ask for nothing
 
-The control panel SHALL show no Rebuild item in the status bar and no Rebuild needed toast, and SHALL show no Rebuilding label for background jobs. Run SHALL show its preparation step as its header status caption instead of a dialog; the progress dialog SHALL open only for a failure or from Jobs. Rebuild all in the More menu, the app menu's Rebuild, Update, Restart and the desktop setup dialog SHALL stay as they are.
+The control panel SHALL show no Rebuild item in the status bar and no Rebuild needed toast, and SHALL show no Rebuilding label for background jobs. Run SHALL show its preparation step as its header status caption instead of a dialog; the progress dialog SHALL open only for a failure or from Jobs. Manual Rebuild and Restart SHALL remain in More; Update and the desktop setup dialog stay available.
 
 #### Scenario: A setting is saved
 - **WHEN** the person saves a setting after which an app's build is out of date
@@ -5934,16 +5922,24 @@ The control panel SHALL show no Rebuild item in the status bar and no Rebuild ne
 
 #### Scenario: Progress names the real step
 - **WHEN** a Rebuild job builds only apps
-- **THEN** its progress text names the app, such as `Build Ascendis…`, never `Build app-host…`
+- **THEN** its progress text names the app, such as `Build Sample…`, never `Build app-host…`
 
 ### Requirement: A failed background build shows one toast and one status bar item
 
-When a background job fails, the panel SHALL show one toast with a Show log action and one status bar item, such as `Build failed`, until the person clicks it or a later job rebuilds the piece. A click SHALL start the build again.
+A real background build failure SHALL remain in Jobs and show one dismissible toast with Open logs per distinct diagnostic until repaired. It SHALL NOT create a status bar item. A background job whose inputs change during preparation SHALL be treated as superseded and retried after changes settle, not shown as a build failure.
 
 #### Scenario: Background build fails
-- **WHEN** a background build fails
-- **THEN** one toast names the app with Show log, and the status bar shows `Build failed`
+- **WHEN** a background build reports a real failure
+- **THEN** a toast gives the short diagnostic and Open logs, and the status bar has no Build failed action
 
 #### Scenario: Retry
-- **WHEN** the person clicks `Build failed`
-- **THEN** the item hides and the panel tries the failed pieces again without waiting for a file change
+- **WHEN** watched inputs change after a failure or a background preparation is superseded by newer inputs
+- **THEN** the background keeper checks again after the quiet period, and a repeated identical failure is not announced again until repaired
+
+### Requirement: Run platform settings use admitted revisions
+
+The panel SHALL be able to paint a previously read settings block while switching platforms, but only the active platform's admitted current settings may start a Run, Build or Publish. Stale platform responses SHALL NOT reapply an earlier selection or write its settings into the newly selected platform.
+
+#### Scenario: Change platforms during a read
+- **WHEN** the person switches platforms while a settings response is pending
+- **THEN** the new platform keeps its own values and starts only with its current admitted revision

@@ -6,8 +6,8 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Alert, Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Segmented, SegmentedButton, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
-import { setHeadsetConnection, useHeadset } from './headset-link.ts';
+import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, Text, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { useStore } from '../../state/store.ts';
@@ -60,21 +60,25 @@ function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowAct
 function HeadsetStatus() {
   const { status } = useHeadset();
   const quest = status?.quest;
-  return (
+  return <Flex as="span" style={{ gap: 'var(--ds-space-chip)' }}>
     <Badge tone={quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
-      {quest ? 'Connected' : 'Disconnected'}
+      {!status ? 'Refreshing' : quest ? 'Connected' : 'Disconnected'}
     </Badge>
-  );
+    {status?.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
+      {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
+  </Flex>;
 }
 
-/**
- * How the Quest is reached: over Wi-Fi when checked, else over the cable. It comes before the other Run options, so Dev
- * server keeps its place at the row's end when the platform changes.
- */
-function HeadsetWifi() {
+const HEADSET_CONNECTION_LABELS = { cable: 'Cable', wifi: 'WiFi' };
+
+/** A browser-local choice, before Dev server so it keeps its place at the row's end. */
+function HeadsetConnectionSelect() {
   const { connection } = useHeadset();
   return (
-    <TogglePill compact id="act-wifi" tooltip="Reach the Quest over Wi-Fi. Uncheck to use the USB cable." checked={connection === 'wifi'} onChange={event => setHeadsetConnection(event.currentTarget.checked ? 'wifi' : 'cable')}>WiFi</TogglePill>
+    <Select pill fitOptions name="" attributes={{ id: 'act-wifi' }} title="How to reach the Quest"
+      buttonAttributes={{ 'aria-label': `Quest connection: ${HEADSET_CONNECTION_LABELS[connection]}` }}
+      value={connection} options={Object.keys(HEADSET_CONNECTION_LABELS)} labels={HEADSET_CONNECTION_LABELS}
+      onChange={choice => { if (choice === 'wifi' || choice === 'cable') setHeadsetConnection(choice); }} />
   );
 }
 
@@ -86,19 +90,27 @@ function HeadsetWifi() {
 function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
   const { status, installing } = useHeadset();
   if (!status?.problem || !status.reason) return null;
-  if (status.setup) return (
-    <div className="headset-problem headset-prerequisite settings-prerequisite" role="status" data-headset-problem="" data-headset-setup="">
-      <div className="settings-prerequisite-head">
-        <Button className="ds-setup-install" data-headset-install="" aria-busy={installing ? true : undefined} disabled={installing} onClick={() => actions.installHeadsetTools()}><span>Install</span></Button>
-        <Badge tone="warn">Prerequisite</Badge>
-      </div>
-      <Help as="p">{status.reason}</Help>
-    </div>
-  );
-  return <Alert className="headset-problem" role="status" data-headset-problem="">{status.reason}</Alert>;
+  return status.setup ? <HeadsetSetupNotice message={status.reason} installing={installing} onInstall={actions.installHeadsetTools} />
+    : <Notice data-headset-problem="" message={status.reason} />;
 }
 
-function PlatformField({ platform, actions, headset }: { platform: PlatformModel; actions: WorkflowActions; headset: boolean }) {
+function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
+  const { status, runtimeInstalling } = useHeadset();
+  if (!status?.runtime || status.runtime.installed) return null;
+  return <HeadsetSetupNotice tone="info" message="Install development runtime to run apps in immersive mode."
+    installing={runtimeInstalling} unavailable={!status.quest || !!status.runtime.reason} detail={status.runtime.reason}
+    onInstall={actions.installHeadsetRuntime} />;
+}
+
+function HeadsetSetupNotice({ message, installing, unavailable, detail, onInstall, tone = 'warn' }:
+  { message: string; installing: boolean; unavailable?: boolean; detail?: string; onInstall(): void; tone?: 'warn' | 'info' }) {
+  return <Notice tone={tone} data-headset-problem={tone === 'warn' ? '' : undefined} data-headset-setup={tone === 'warn' ? '' : undefined}
+    data-headset-runtime-offer={tone === 'info' ? '' : undefined} message={detail ? <>{message} <Text variant="help">{detail}</Text></> : message}
+    value={<Button size="sm" data-headset-install={tone === 'warn' ? '' : undefined} data-headset-runtime-install={tone === 'info' ? '' : undefined}
+      aria-busy={installing || undefined} disabled={installing || unavailable} onClick={onInstall}>Install</Button>} />;
+}
+
+function PlatformField({ platform, actions, showHeadsetStatus }: { platform: PlatformModel; actions: WorkflowActions; showHeadsetStatus: boolean }) {
   const wire = useCallback((group: HTMLDivElement | null) => (group ? actions.wirePlatform(group) : undefined), [actions]);
   return (
     <div className="platform-switch ds-field-label">
@@ -118,7 +130,7 @@ function PlatformField({ platform, actions, headset }: { platform: PlatformModel
           );
         })}
       </Segmented>
-      {headset ? <HeadsetStatus /> : null}
+      {showHeadsetStatus ? <HeadsetStatus /> : null}
       </div>
     </div>
   );
@@ -199,7 +211,7 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
           </div>
           <div className="package-extra-fields">{pkg.extra.map(field => <TextField key={field.name} {...field} />)}</div>
           {pkg.details.errors.map(message => <span key={message} className="field-error">{message}</span>)}
-          {pkg.hint && !pkg.details.publicationText ? <Help data-headset-publication-hint={pkg.hint.headset ? '' : undefined} data-app-publication-hint={pkg.hint.appSettings ? '' : undefined}>{pkg.hint.text}</Help> : null}
+          {pkg.hint ? <Help data-headset-publication-hint={pkg.hint.headset ? '' : undefined} data-app-publication-hint={pkg.hint.appSettings ? '' : undefined}>{pkg.hint.text}</Help> : null}
         </>
       ) : null}
       {form.publication ? <PublicationFields publication={form.publication} /> : null}
@@ -233,7 +245,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
         <ItemList ref={list} id="packages" hidden={collapsed}>
           {rows.map((row: BuildRowModel) => (
             <Item key={row.key} tone={row.tone} className={row.className} elapsed={row.animationElapsed} title={row.title} detail={row.detail}
-              value={<IconButton icon="trash" label="Delete package" className="package-delete" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
+              value={<IconButton icon="trash" tone="danger" label="Delete package" className="package-delete" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
                 onClick={() => model!.onDelete(row)} />} />
           ))}
         </ItemList>
@@ -253,7 +265,7 @@ function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: Workflo
               <a className="publication-live-link" href={row.url} target="_blank" rel="noopener" data-publisher={row.publisher} data-tooltip={row.linkTooltip}>{row.host}</a>
               {row.tail ? <span className="publication-live-tail"> · {row.tail}</span> : null}
             </>} value={<>
-              <IconButton icon="trash" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="package-delete publication-live-unpublish" data-publisher={row.publisher}
+              <IconButton icon="trash" tone="danger" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="package-delete publication-live-unpublish" data-publisher={row.publisher}
                 aria-busy={row.busy ? true : undefined} disabled={row.locked} onClick={() => actions.unpublish(row.publisher)} />
             </>} />
           ))}
@@ -279,7 +291,7 @@ function WorkflowTabs({ model, tools }: { model: WorkflowModel; tools: ReactNode
     <Tabs label="Project workflow" stripId={`project-workflow-${model.projectId}`} className="project-workflow-tabs" tabs={models} selected={surface}
       onSelect={key => { const tab = present.find(entry => entry.key === key); if (tab && !tab.disabled && tab.key !== surface) actions.selectSurface(tab.key); }}
       stripProps={{ 'data-panel-height-managed': '' }}>
-      <span className="spacer" /><div className="hero-actions">{tools}</div>
+      <span className="spacer" /><div className="hero-actions ds-card-edge-actions">{tools}</div>
     </Tabs>
   );
 }
@@ -305,7 +317,9 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
     if (duration) model!.actions.animating(duration);
   }, [heightFrom]);
   const actions = model?.actions;
-  const wireRun = useCallback((element: HTMLFormElement | null) => (element && actions ? actions.wireForm(element) : undefined), [actions]);
+  const headset = model?.surface === 'display' && !!model.platform?.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:';
+  const showControls = useHeadsetToolsAvailable(headset);
+  const wireRun = useCallback((element: HTMLElement | null) => (element && actions ? actions.wireForm(element as HTMLFormElement) : undefined), [actions]);
   if (!model || !actions) return null;
   const tools = (
     <IconButton icon="more-vertical" label="Project tools" tooltip="Project tools" id="project-tools" aria-haspopup="menu" aria-expanded="false"
@@ -323,28 +337,37 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
     );
   }
   const lockedByRun = model.lock === 'run';
-  const headset = model.surface === 'display' && !!model.platform?.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:';
-  const publicationText = model.build?.package?.details.publicationText;
+  const publicationText = model.buildPublicationText;
+  const publicationNotice = publicationText ? (
+    <Notice data-package-publication-text="" message={publicationText} value={model.tabs?.publish ? (
+      <Button size="sm" data-open-publish-tab="" {...tip('Open the Publish tab')} onClick={event => {
+        const tab = event.currentTarget.closest('.project-hero')?.querySelector<HTMLButtonElement>('[data-surface="publish"]');
+        tab?.focus({ preventScroll: true });
+        tab?.click();
+      }}>Publish</Button>
+    ) : null} />
+  ) : null;
   const body = (
     <>
       {model.settingsForm ? (
-        <form key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
+        <Flex as="form" direction="column" key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
           <Flex className="settings-toolbar">
-            {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={headset} /> : null}
-            {model.toggles.length || headset ? (
+            {model.platform ? <PlatformField platform={model.platform} actions={actions} showHeadsetStatus={headset && showControls} /> : null}
+            {showControls && (model.toggles.length || headset) ? (
               <div className="settings-tools"><span className="display-options">
-                {headset ? <HeadsetWifi /> : null}
+                {headset ? <HeadsetConnectionSelect /> : null}
                 {model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}
               </span></div>
             ) : null}
           </Flex>
-          {headset ? <HeadsetProblem actions={actions} /> : null}
-          <span className="field-error">{model.generalError}</span>
-        </form>
+          {headset ? <><HeadsetProblem actions={actions} /><HeadsetRuntimeOffer actions={actions} /></> : null}
+          {headset && model.headsetRuntimeMessage ? <Notice tone="info" data-headset-runtime-fallback="" message={model.headsetRuntimeMessage} /> : null}
+          {publicationNotice}
+          {publicationText ? null : <span className="field-error">{model.generalError}</span>}
+        </Flex>
       ) : null}
       {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
       {model.action ? <div className="project-actions"><ActionRow action={model.action} actions={actions} /></div> : null}
-      {publicationText ? <Item tone="warn" className="package-publication-needed" role="status" data-package-publication-text="" title={publicationText} /> : null}
       {model.showBuilds ? <BuildsSection actions={actions} /> : null}
       {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
     </>

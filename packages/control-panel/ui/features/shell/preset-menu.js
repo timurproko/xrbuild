@@ -1,14 +1,14 @@
 import { positionFloating, enhanceSelect } from '../../design-system/design-system.js';
 // Node unit tests load this script without a DOM and cannot read .tsx; the browser always has a document.
-const { drawPresetMenu, drawPresetSave } = typeof document === 'undefined' ? {} : await import('./preset-menu-view.tsx');
+const { bindPresetReorder, drawPresetMenu, drawPresetSave } = typeof document === 'undefined' ? {} : await import('./preset-menu-view.tsx');
 
 /**
  * Shared preset UI. Persistence, revisions, default protection and reset policy belong to the caller.
  * A `selected` id that is not in `presets` means custom values: no preset is checked, a Custom row heads the list and
  * the button shows a dot. Presets are overwritten only through Save preset, whose dialog calls `mutate('save', { id })`
  * for an existing preset or `mutate('save', { name })` for a new one.
- * `readOnlyIds` (a Set), and listed presets marked `readOnly: true`, cannot be renamed, deleted, dragged or overwritten by
- * Save preset; they can be chosen and duplicated. `protectedId` cannot be renamed, deleted or dragged. With
+ * `readOnlyIds` (a Set), and listed presets marked `readOnly: true`, cannot be renamed, deleted or overwritten by
+ * Save preset; they can be chosen and duplicated. `protectedId` cannot be renamed or deleted. Every listed preset can be reordered. With
  * `customValues: false` the menu only chooses and manages presets: no Custom row, Save preset… or Reset to defaults.
  * `confirmText(id)` words a preset's delete confirmation (default "Confirm delete").
  * With `bound`, an action acts on exactly what was shown when it was taken: a row on the list it was drawn from, the Save
@@ -16,9 +16,10 @@ const { drawPresetMenu, drawPresetSave } = typeof document === 'undefined' ? {} 
  * revision the caller sends, so a list changed elsewhere meanwhile is refused instead of edited.
  * `onChoose(id)` hears a row's click at once, before the wait for a list read still out and before `mutate('select')`;
  * the function it returns is called once that choice has ended, whether it was made or refused.
- * `readOnRefresh()` says whether `refresh()` without a list reads it again; opening the menu and Retry always read.
+ * `readOnRefresh()` says whether mounting or refreshing without a list reads it; opening the menu and Retry always read.
+ * `scope()` identifies the list currently shown. Changing it closes the list and invalidates reads, edits and dialogs.
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onChoose = () => () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null, waitForInitialLoad = false, readOnRefresh = () => true }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onChoose = () => () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null, waitForInitialLoad = false, readOnRefresh = () => true, scope = () => null }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   // `label` names the button and its menu (a function is read again on each sync: the Run menu names its platform).
   const name = () => (typeof label === 'function' ? label() : label);
@@ -29,7 +30,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   const view = () => {
     const edit = editing, pending = menu && edit ? menu.querySelector('[data-preset-id]') ?? menu : null;
     return { classPrefix, name: initialName, content: notice ?? (state ? 'rows' : 'none'), selected: state?.selected, custom: isCustom(), withActions: customValues,
-      presets: (state?.presets ?? []).map(p => ({ id: p.id, name: p.name, draggable: !readOnly(p.id) })), context: contextView,
+      presets: (state?.presets ?? []).map(p => ({ id: p.id, name: p.name })), context: contextView,
       editing: edit ? { id: edit.id, replacesRow: edit.mode === 'rename' && !!state?.presets.some(p => p.id === edit.id), value: edit.value, maxName, height: edit.height || 36, anchorLeft: pending.getBoundingClientRect().left,
         type: { fontSize: edit.font.fontSize, fontFamily: edit.font.fontFamily, lineHeight: edit.font.lineHeight, letterSpacing: edit.font.letterSpacing, fontWeight: '400' },
         onFinish: (save, value) => {
@@ -43,15 +44,16 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   const draw = () => drawMenu(view());
   drawMenu({ classPrefix, name: initialName, content: 'none', presets: [], selected: '', custom: false, withActions: customValues, editing: null, context: null });
   const button = slot.querySelector('[data-presets-button]'), menu = slot.querySelector('.ds-preset-menu'), context = slot.querySelector('.ds-preset-context');
-  let reading = null, readSequence = 0;
-  let state = null, shown = null, editing = null, contextId = null, busy = false, disposed = false, dragging = null, destination = null, suppressClick = false, origin = null, saveDialog = null;
+  let reading = null, readSequence = 0, scopedTo = scope(), scopeVersion = 0;
+  let state = null, shown = null, editing = null, contextId = null, busy = false, disposed = false, origin = null, saveDialog = null, closeSave = null;
+  const reorder = bindPresetReorder(menu, { ids: () => shown?.presets.map(preset => preset.id) ?? [], allowed: () => !busy && !editing && !menu.hidden,
+    begin: () => { context.hidden = true; }, commit: move => perform('reorder', move), signal });
   const isCustom = () => customValues && !!state && !state.presets.some(p => p.id === state.selected);
   const readOnly = id => readOnlyIds.has(id) || !!state?.presets.find(p => p.id === id)?.readOnly;
   const locked = id => id === protectedId || readOnly(id);
   /** The button's dot and label follow custom values; the last preset in use is where Save preset starts. */
   function sync() {
-    if (!state) return;
-    if (!isCustom()) origin = state.selected; else if (origin && !state.presets.some(p => p.id === origin)) origin = null;
+    if (state && !isCustom()) origin = state.selected; else if (origin && !state?.presets.some(p => p.id === origin)) origin = null;
     const custom = isCustom();
     button.classList.toggle('ds-presets-custom', custom);
     const text = typeof label === 'function' ? label() : label;
@@ -70,10 +72,18 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (reason) { button.dataset.tooltip = reason; button.setAttribute('aria-label', `${text}: ${reason}`); }
     else { button.dataset.tooltip = text; button.setAttribute('aria-label', text); sync(); }
   }
-  function clearDrag() { dragging = destination = null; for (const row of menu.querySelectorAll('[data-preset-id]')) { row.removeAttribute('data-drop'); row.removeAttribute('data-dragging'); } }
   const placement = () => ({ anchor: button, align: 'end' });
   const uniqueName = base => { let name = base.slice(0, maxName), n = 2; while (state.presets.some(p => p.name === name)) { const suffix = ` ${n++}`; name = base.slice(0, maxName - suffix.length) + suffix; } return name; };
-  function close() { clearDrag(); menu.hidden = context.hidden = true; editing = null; contextId = null; button.setAttribute('aria-expanded', 'false'); }
+  function close() { reorder.clear(); menu.hidden = context.hidden = true; editing = null; contextId = null; button.setAttribute('aria-expanded', 'false'); }
+  function syncScope() {
+    const next = scope();
+    if (next === scopedTo) return false;
+    scopedTo = next; scopeVersion++; readSequence++; reading = null;
+    close(); closeSave?.(false);
+    state = shown = origin = notice = contextView = null;
+    sync(); draw(); syncLock();
+    return true;
+  }
   function render() {
     if (!state || disposed) return;
     notice = null;
@@ -83,26 +93,30 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (!menu.hidden) positionFloating(menu, placement());
   }
   async function perform(operation, { context: opened, ...args } = {}) {
-    if (busy || disposed) return;
+    if (busy || disposed || syncScope() || lockedReason) return;
     // Reset stages every value before any read, so it stops here while the panel is away, not after the wait.
     if (operation === 'reset' && slot.ownerDocument.xrbPanelRestarting) return;
     // Captured before any wait: the list this action was taken on (the rows drawn, or the Save dialog's list).
-    const captured = bound ? (opened ?? shown ?? state) : null;
+    const captured = bound || operation === 'reorder' ? (opened ?? shown ?? state) : null, version = scopeVersion;
+    const current = () => !disposed && !syncScope() && version === scopeVersion;
     busy = true; button.disabled = true;
     const chosen = operation === 'select' ? onChoose(args.id) : null;
     try {
       await reading;
-      if(disposed)return;
-      if (operation === 'reset') { close(); await reset(); state = await load(); sync(); }
-      else {
-        const previous = state.selected;
-        state = await mutate(operation, args, captured ?? state); sync();
-        if (disposed) return;
-        if (operation === 'select' || previous !== state.selected) { close(); await onSelected(state.selected); } else render();
+      if (!current()) return;
+      if (operation === 'reset') {
+        close(); await reset(); const next = await load();
+        if (current()) { state = next; sync(); }
+      } else {
+        const previous = state.selected, next = await mutate(operation, args, captured ?? state);
+        if (!current()) return;
+        state = next; sync();
+        if (operation === 'select' || previous !== state?.selected) { close(); await onSelected(state?.selected); } else render();
       }
     } catch (error) {
-      if (disposed) return;
-      onError(error); state = await load().catch(() => state); sync(); render();
+      if (!current()) return;
+      onError(error); const next = await load().catch(() => state);
+      if (current()) { state = next; sync(); render(); }
     } finally { chosen?.(); busy = false; if (!disposed) button.disabled = !!lockedReason; }
   }
   function finishInitialLoad() {
@@ -112,14 +126,16 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   }
   function showReadError() { notice = 'error'; draw(); }
   function refreshRead() {
-    if(disposed||reading)return reading;
+    if (disposed) return;
+    syncScope();
+    if (reading) return reading;
     const sequence=++readSequence;
     const request=Promise.resolve().then(load).then(next=>{
-      if(disposed||sequence!==readSequence)return;
-      const changed=JSON.stringify(state)!==JSON.stringify(next);state=next;finishInitialLoad();sync();
-      if(!menu.hidden&&!editing&&!dragging&&!busy&&changed){const focused=doc.activeElement?.closest('[data-preset-id]')?.dataset.presetId;render();(focused?menu.querySelector(`[data-preset-id="${CSS.escape(focused)}"]`):menu.querySelector('[aria-checked="true"]'))?.focus();}
+      if(disposed||syncScope()||sequence!==readSequence)return;
+      const changed=JSON.stringify(state)!==JSON.stringify(next);state=next;finishInitialLoad();syncLock();sync();
+      if(!menu.hidden&&!editing&&!reorder.dragging&&!busy&&changed){const focused=doc.activeElement?.closest('[data-preset-id]')?.dataset.presetId;render();(focused?menu.querySelector(`[data-preset-id="${CSS.escape(focused)}"]`):menu.querySelector('[aria-checked="true"]'))?.focus();}
     }).catch(error=>{
-      if(disposed||sequence!==readSequence)return;
+      if(disposed||syncScope()||sequence!==readSequence)return;
       finishInitialLoad(); // After a failed first read the menu must be reachable to retry.
       if(menu.hidden)return;
       onError(error);if(!state)showReadError();
@@ -128,7 +144,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     reading=request;return request;
   }
   function open() {
-    if (button.disabled || disposed) return;
+    if (button.disabled || disposed || syncScope()) return;
     editing=null;menu.hidden=false;button.setAttribute('aria-expanded','true');
     if(state)render();else if(waitForInitialLoad)showReadError();else { notice='loading'; draw(); }
     positionFloating(menu,placement());(menu.querySelector('[aria-checked="true"]')??menu.querySelector('button'))?.focus();
@@ -146,40 +162,14 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   }
   button.addEventListener('click', () => { if (menu.hidden) void open(); else close(); }, { signal });
   menu.addEventListener('click', event => {
-    if (busy || suppressClick) { suppressClick = false; return; }
+    if (reorder.consumeClick() || busy) return;
     if(event.target.closest('[data-preset-retry]')){void refreshRead();return;}
     const item = event.target.closest('[data-preset-id]');
     if (item) { void perform('select', { id: item.dataset.presetId }); return; }
     if (event.target.closest('[data-preset-store]')) { close(); openSave(); }
     if (event.target.closest('[data-preset-reset]')) void perform('reset');
   }, { signal });
-  menu.addEventListener('keydown', event => {
-    const row = event.target.closest('[data-preset-id]');
-    if (row && !readOnly(row.dataset.presetId) && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !busy) {
-      event.preventDefault(); const from = state.presets.findIndex(p => p.id === row.dataset.presetId), index = Math.max(0,Math.min(state.presets.length-1,from+(event.key === 'ArrowUp' ? -1 : 1)));
-      if (index !== from) void perform('reorder',{ id:row.dataset.presetId,index }).then(()=>menu.querySelector(`[data-preset-id="${CSS.escape(row.dataset.presetId)}"]`)?.focus());
-    } else keys(event, menu);
-  }, { signal });
-  menu.addEventListener('dragstart', event => {
-    const row = event.target.closest('[data-preset-id]'); if (!row || busy || editing || readOnly(row.dataset.presetId)) { event.preventDefault(); return; }
-    context.hidden = true; dragging = row.dataset.presetId; row.dataset.dragging = '';
-    event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain',dragging);
-  }, { signal });
-  menu.addEventListener('dragover', event => {
-    if (!dragging || busy) return;
-    const row = event.target.closest('[data-preset-id]'); if (!row) return;
-    event.preventDefault(); event.dataTransfer.dropEffect = 'move';
-    for(const item of menu.querySelectorAll('[data-drop]'))item.removeAttribute('data-drop');
-    const after = event.clientY > row.getBoundingClientRect().top + row.getBoundingClientRect().height/2;
-    row.dataset.drop = after ? 'after' : 'before'; destination = { id:row.dataset.presetId, after };
-  }, { signal });
-  menu.addEventListener('drop', event => {
-    if (!dragging || !destination || busy) return;
-    event.preventDefault(); const id = dragging, remaining = state.presets.filter(p=>p.id!==id), index = destination.id === id ? state.presets.findIndex(p=>p.id===id) : remaining.findIndex(p=>p.id===destination.id)+(destination.after?1:0);
-    const previous = state.presets.findIndex(p=>p.id===id); clearDrag(); suppressClick = true; setTimeout(()=>{suppressClick=false},0);
-    if (index !== previous) void perform('reorder',{id,index});
-  }, { signal });
-  menu.addEventListener('dragend', clearDrag, { signal });
+  menu.addEventListener('keydown', event => { if (!reorder.key(event)) keys(event, menu); }, { signal });
   menu.addEventListener('contextmenu', event => {
     const item = event.target.closest('[data-preset-id]'); if (!item || busy) return;
     event.preventDefault(); contextId = item.dataset.presetId;
@@ -199,9 +189,9 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   /** Save preset: the current values replace a chosen preset, or become a new one. Nothing is written before Save. */
   function openSave() {
     if (busy || disposed || !state) return;
-    saveDialog?.remove();
+    closeSave?.(false);
     const dialog = saveDialog = doc.createElement('dialog');
-    dialog.className = `ds-dialog ds-preset-save ${classPrefix}-preset-save`;
+    dialog.className = `ds-dialog ds-dialog-small ds-preset-save ${classPrefix}-preset-save`;
     const title = 'Save preset', opened = state, targets = state.presets.filter(p => !readOnly(p.id)), start = isCustom() ? origin : state.selected;
     dialog.setAttribute('aria-label', title);
     const disposeForm = drawPresetSave(dialog, { title, targets: targets.map(p => ({ id: p.id, name: p.name })), start: targets.some(p => p.id === start) ? start : null, maxName });
@@ -209,7 +199,8 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     const target = dialog.querySelector('[data-preset-save-target]'), nameField = dialog.querySelector('[data-preset-save-name-field]'), name = dialog.querySelector('[data-preset-save-name]'), error = dialog.querySelector('[data-preset-save-error]'), save = dialog.querySelector('[data-preset-save-ok]');
     const disposeSelect = enhanceSelect(target);
     const showName = () => { nameField.hidden = !!target.value; save.disabled = !target.value && !name.value.trim(); };
-    const finish = () => { disposeSelect(); disposeForm(); dialog.close(); dialog.remove(); if (saveDialog === dialog) saveDialog = null; button.focus(); };
+    const finish = (focus = true) => { disposeSelect(); disposeForm(); dialog.close(); dialog.remove(); if (saveDialog === dialog) { saveDialog = null; closeSave = null; } if (focus) button.focus(); };
+    closeSave = finish;
     target.addEventListener('change', () => { if (!target.value) name.value = ''; error.hidden = true; showName(); if (!target.value) name.focus(); });
     name.addEventListener('input', () => { error.hidden = true; showName(); });
     dialog.querySelector('[data-preset-save-cancel]').addEventListener('click', finish);
@@ -231,7 +222,13 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   doc.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden && !event.defaultPrevented) { event.preventDefault(); close(); button.focus(); } }, { signal });
   doc.addEventListener('scroll', () => { if (!menu.hidden) positionFloating(menu, placement()); }, { capture: true, signal });
   doc.defaultView.addEventListener('resize', close, { signal });
-  void refreshRead();
+  if (readOnRefresh()) void refreshRead();
   syncLock();
-  return { close, refresh(next) { syncLock(); if (next) { readSequence++; state = next; finishInitialLoad(); sync(); if (!editing) render(); } else if (!editing && readOnRefresh()) void refreshRead(); }, dispose() { disposed = true; events.abort(); saveDialog?.remove(); drawMenu.dispose(); } };
+  return { close, refresh(next) {
+    syncScope(); syncLock();
+    if (next !== undefined) {
+      readSequence++; reading = null; state = next; finishInitialLoad(); sync();
+      if (!editing && !reorder.dragging) { if (state) render(); else { close(); draw(); } }
+    } else if (!editing && readOnRefresh()) void refreshRead();
+  }, dispose() { disposed = true; events.abort(); closeSave?.(false); drawMenu.dispose(); } };
 }

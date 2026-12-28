@@ -11,7 +11,7 @@ import { allProjects, loadHost, loadMonitors, loadPackages, loadPanelFreshness, 
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.js';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
-import { settleRunValues } from './run-params.js';
+import { redrawSettingsCard, settleRunValues } from './run-params.js';
 import { loadDebug, renderJobsSoon } from './debug.js';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
 
@@ -55,6 +55,7 @@ function connect() {
     renderRun();
     renderDetail(toggled);
     // Whatever the render kept, the saved-settings lock follows the run state.
+    if (toggled) redrawSettingsCard();
     lockSavedSettingsWhileRunning(selected());
   });
   on('rendering-baseline', ({ projectId, startedMs, baseline }) => {
@@ -120,11 +121,11 @@ function connect() {
  */
 export function syncPluginServicesToast(services) {
   const problem = services?.problem;
-  if (!problem || services.recovery !== 'restart' || maintenanceRunning() || document.xrbPanelRestarting) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
+  if (state.page === 'plugins' || !problem || services.recovery !== 'restart' || maintenanceRunning() || document.xrbPanelRestarting) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
   toast({ id: 'plugin-services', title: 'Restart needed', message: problem, tone: 'err',
-    actions: [{ label: 'Restart', onClick: () => void restartPanel().catch(report) }] });
+    action: { label: 'Restart', onClick: () => void restartPanel().catch(report) } });
 }
 
 export let navigationRequest;
@@ -147,6 +148,7 @@ activity.onRunLog((text) => {
 });
 
 activity.onJob((j, prev) => {
+  if ((j.kind === 'host-rebuild' || j.kind === 'update') && prev?.state !== j.state) redrawSettingsCard();
   // A Build or Publish that prepared quietly opens its dialog only now, with the failure and Retry.
   if (quietJobs.has(j.id) && j.state === 'failed' && !j.cancelled && prev?.state !== 'failed' && !$('#job-progress').open) {
     showProgressDialog(j.kind === 'package' ? 'package' : 'publish', j);

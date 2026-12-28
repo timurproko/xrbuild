@@ -1,9 +1,8 @@
 // Apps page script: host-run.
 import { restartReason } from '../console/status-bar.js';
-import { runStatusTone } from '../../design-system/design-system.js';
-import { appRunStatusLabel } from './app-run-header.js';
+import { appRunStatusLabel, runHasFrames } from './app-run-header.js';
 import { setRunControlTarget } from '../../shared/models/run-control-target.js';
-import { setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
+import { runStatusTone, setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
 import { $, state } from './core.js';
 import { action, activity, api, statusBar } from './api.js';
 import { renderProjects } from './projects-list.js';
@@ -64,10 +63,10 @@ export function renderRun() {
   // Shared lowercase lifecycle labels, worded like the Hands and Debug session chips.
   const runState = $('#run-state');
   // Keep the idle Ready caption and its reserved slot visible while state arrives.
-  setRunControlTarget(runState?.closest('[data-panel-run-control]'), r?.projectId ? JSON.stringify([r.projectId, r.startedMs]) : null, r?.phase === 'running');
+  setRunControlTarget(runState?.closest('[data-panel-run-control]'), r?.projectId ? JSON.stringify([r.projectId, r.startedMs]) : null, runHasFrames(r));
   if (runState) runState.hidden = false;
   if (runState) setRunStatus(runState, appRunStatusLabel(r, s));
-  renderStatsDock(running ? s : null);
+  renderStatsDock(running ? (r.headset && !r.headset.frameReady ? null : s) : null);
   syncRunDot();
   syncHandPresetBadges();
 }

@@ -12,7 +12,6 @@ import { GOVERNOR_TUNING } from '../../shared/models/frame-governor-tuning.js';
 import { fieldFocusSelector, refreshDropdown } from '../../design-system/design-system.js';
 import { appSettingTabs } from '../../shared/models/app-setting-sections.js';
 import { mountControllerIsland } from '../hands/controller-mapping.js';
-import { openAgentsPlugin } from '../plugins/plugin-manager.js';
 import { platformCapabilities } from '../../shared/models/platform-declarations.js';
 import { hideSettingsCard, showSettingsCard } from '../settings/settings-card.tsx';
 import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.js';
@@ -24,6 +23,7 @@ import { $, state } from './core.js';
 import { activity, api, busyFields, renderSettingsStatus, report, runSettingsRecovery, settingsOfShownTab, settingsWriter, shownSettings } from './api.js';
 import { animateDetailHeights, cursorScaleDraftBase, editedFields, renderDetail, settingsRefreshPending } from './workflow.js';
 import { renderRun } from './host-run.js';
+import { restartPanel } from './header.js';
 import { renderJobsSoon } from './debug.js';
 import { ANTIALIAS_CHOICES, antialiasOrder } from './run-params/rendering-model.js';
 import { presetsSlot, syncRunPresets } from './run-params/presets.js';
@@ -76,12 +76,12 @@ settingsActions = {
   // Its bindings are the Headset Run value `controllers`, so a binding edit is a Run edit the block's preset menu shows.
   mountControllers(island, hand) {
     const { p, rp } = settingsView, running = projectRunning(p), hands = hand ? [hand] : settingsView.hands;
-    const saved = () => shownSettings(rp.id).view(rp.id)?.values?.controllers ?? null;
+    const saved = () => settingsView.rp?.id === rp.id ? settingsView.rp.runSettingsView?.values?.controllers ?? null : null;
     const edit = (change) => saveRunChoice(rp.id, () => shownSettings(rp.id).edit(rp.id, (view) => runGroupValues(view.values, 'controllers', change(view.values.controllers ?? null))), { name: 'controllers' });
     return mountControllerIsland(island, rp, { hands, api, report, running, saved, edit, heading: !hand });
   },
   afterRender: (card) => watchStatusFields(card),
-  openAgentsPlugin: () => { void openAgentsPlugin().catch(report); },
+  restartPanel: () => { void restartPanel().catch(report); },
 };
 
 previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');

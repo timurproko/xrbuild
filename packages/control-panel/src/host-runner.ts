@@ -72,6 +72,7 @@ export interface ForeignHost {
 }
 
 export interface RunState {
+  headset?: import('./headset-startup.ts').HeadsetReadiness;
   handTimeline?: TimelineStatus;
   capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
   projectId: string | null;
@@ -106,6 +107,12 @@ export interface RunState {
 }
 
 export interface PreviewRequest {
+  /** Keep the preview in Stopping until the owned page and transport have had bounded cleanup. */
+  headsetCleanup?: () => Promise<void>;
+  headsetTiming?: import('./headset-run-timing.ts').HeadsetRunTiming;
+  /** Start optional read-only device checks while waiting for Vite. Fenced to this runner epoch. */
+  headsetPrepare?: (current: () => boolean) => void;
+  headsetDev?: import('./headset-dev-prewarm.ts').PreparedHeadsetDev;
   captureInputKinds?: string[];
   projectId: string;
   /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
@@ -521,7 +528,7 @@ export class HostRunner extends EventEmitter {
   }
   captureState(): InputCaptureTargetState | null {
     const s=this.s,c=s.capture;if(!c||!s.projectId||s.projectId===DEBUG_SESSION_ID)return null;
-    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running',paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
+    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running'&&(!s.headset||s.headset.frameReady),paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
   }
 
   /** A line from the panel in the run's log, for a run the runner does not itself watch (a headset). */
@@ -539,10 +546,11 @@ export class HostRunner extends EventEmitter {
   private set(patch: Partial<RunState>): void {
     // A new or ended run is never paused.
     if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
-    if (patch.phase === 'idle') patch = { ...patch, handPresetId: undefined };
+    if (patch.phase === 'idle') patch = { ...patch, handPresetId: undefined, headset: undefined };
     if(patch.capture&&patch.capture.epoch!==this.s.capture?.epoch)this.pauseWork=Promise.resolve();
     const capture=patch.capture??this.s.capture;
-    if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
+    if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)||
+      (patch.headset!==undefined&&patch.headset.frameReady!==this.s.headset?.frameReady)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
     this.s = { ...this.s, ...patch };
     if (typeof patch.paused === 'boolean') this.nativeInput?.setPaused(patch.paused);
     this.emit('state', this.state());
@@ -559,22 +567,37 @@ export class HostRunner extends EventEmitter {
     return this.projectId === projectId && this.s.devUrl && this.dev?.exitCode === null ? this.linkedFolders : [];
   }
 
-  private async startDev(req: PreviewRequest): Promise<string> {
+  private async startDev(req: PreviewRequest, current = () => true): Promise<string> {
+    const check = () => { if (!current()) throw new Error('The preview was stopped'); };
+    const warmed = req.headsetDev;
+    // Falls back to the ordinary dev script only while no app code has run; after that a failure is shown, not retried.
+    if (warmed && req.devHead && await warmed.use(req, req.devHead, current).catch(error => { if (error?.name === 'HeadsetDevActivationError') throw error; return false; })) {
+      if (!current()) { warmed.close(); check(); }
+      this.dev = warmed.child;
+      this.linkedFolders = warmed.linkedFolders;
+      this.watchDevOutput(warmed.child);
+      req.headsetTiming?.mark('prepared Dev worker activated');
+      return this.devReady(req, warmed.child, warmed.url);
+    }
+    warmed?.close();
+    check();
     if (!req.devScript) throw new Error('this project has no dev script');
     const port = await freePort();
     const devUrl = `http://127.0.0.1:${port}/`;
     const env = devProcessEnvironment(req.devEnv, req.devEnvIsolated);
     const core = !req.devEnvIsolated && req.devEnv?.XRB_CORE;
     const links = core ? await devCoreLinks(core, req.projectDir, req.devScript) : [];
+    check();
     this.linkedFolders = links.map(link => link.folder);
     if (links.length) {
       for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
     }
     if (req.devHead) {
-      // One run owns the runner at a time, so one fixed file in the panel's data folder is enough.
-      this.devHeadFile = path.join(dataDir(), 'dev-head.html');
-      await fs.writeFile(this.devHeadFile, req.devHead);
-      env.XRB_DEV_HEAD = this.devHeadFile;
+      const head = path.join(dataDir(), `dev-head-${randomUUID()}.html`);
+      await fs.writeFile(head, req.devHead);
+      if (!current()) { void fs.rm(head, { force: true }); check(); }
+      env.XRB_DEV_HEAD = this.devHeadFile = head;
+      if (req.headsetCleanup) env.XRB_HEADSET_DEV_BUNDLE = '1';
     }
     if (links.length || req.devHead) {
       env.XRB_DEV_LINKS = JSON.stringify(links);
@@ -586,21 +609,33 @@ export class HostRunner extends EventEmitter {
     this.dev = spawn('cmd.exe', ['/d', '/s', '/c', `"corepack pnpm run ${req.devScript} --host 127.0.0.1 --port ${port} --strictPort${config}"`], {
       cwd: req.projectDir, env, windowsVerbatimArguments: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const devOut = new LineSplitter((l) => this.addLog(`[dev] ${l}`));
-    this.dev.stdout!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
-    this.dev.stderr!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
+    const child = this.dev;
+    this.watchDevOutput(child);
     const until = Date.now() + 30_000;
     while (!(await httpReady(devUrl))) {
-      if (this.dev.exitCode !== null) throw new Error(`the dev server exited (code ${this.dev.exitCode})`);
+      check();
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the dev server exited (code ${child.exitCode})`);
       if (Date.now() > until) throw new Error('the dev server did not answer within 30 s');
       await sleep(300);
     }
+    check();
+    return this.devReady(req, child, devUrl);
+  }
+
+  private watchDevOutput(child: ChildProcess): void {
+    child.on('error', () => { if (this.dev === child) this.addLog('[panel] the dev server could not start'); });
+    const devOut = new LineSplitter(l => { if (this.dev === child) this.addLog(`[dev] ${l}`); });
+    child.stdout!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
+    child.stderr!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
+  }
+
+  private devReady(req: PreviewRequest, child: ChildProcess, devUrl: string): string {
     this.set({ devUrl });
     if (req.liveRuntime) {
       // Core runtime edits (UI kit, SDK) reach this dev server live; the mirror ends with the dev server.
       this.addLog(`[panel] live core runtime: ${req.liveRuntime.source} -> ${req.liveRuntime.target}`);
       const mirror = this.runtimeMirror = mirrorRuntime({ ...req.liveRuntime, log: (line) => this.addLog(line) });
-      this.dev!.once('close', () => { mirror.stop(); if (this.runtimeMirror === mirror) this.runtimeMirror = null; });
+      child.once('close', () => { mirror.stop(); if (this.runtimeMirror === mirror) this.runtimeMirror = null; });
     }
     return devUrl;
   }
@@ -620,13 +655,20 @@ export class HostRunner extends EventEmitter {
       this.preview = child;
       this.previewStopping = false;
       child.on('error', (error) => this.addLog(`[panel] preview browser error: ${error.message}`));
-      child.on('close', (code) => this.onPreviewExit(child, code));
+      child.on('close', (code) => {
+        req.headsetTiming?.finish?.(!current() || this.previewStopping || this.s.phase === 'stopping' ? 'stopped' : 'failed');
+        void this.onPreviewExit(child, code, req.headsetCleanup);
+      });
     };
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
-    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    req.headsetTiming?.attach(line => { if (current()) this.note(line); });
+    req.headsetTiming?.mark('runner reserved');
+    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
-      const devUrl = mode === 'dev' ? await this.startDev(req) : null;
+      req.headsetPrepare?.(current);
+      const dev = () => this.startDev(req, current);
+      const devUrl = mode === 'dev' ? await (req.headsetTiming ? req.headsetTiming.step('Dev server ready', dev) : dev()) : null;
       if (!current()) throw new Error('The preview was stopped');
       const child = await launch(devUrl, started, current);
       started(child);
@@ -640,11 +682,15 @@ export class HostRunner extends EventEmitter {
           if (child.pid && child.exitCode === null) void this.kill(child.pid, true);
         });
       }
-      this.set({ pid: child.pid, phase: 'running' });
+      this.set({ pid: child.pid, ...(req.headsetCleanup ? {} : { phase: 'running' }) });
     } catch (e) {
+      req.headsetTiming?.finish?.(current() ? 'failed' : 'stopped');
+      // Stop owns the already registered child. Clearing it here would prevent its close from finishing Stop.
+      if (!current()) throw e;
       const owned = browser as ChildProcess | null;
-      if (owned && this.preview === owned) { this.preview = null; this.previewStopping = false; }
+      if (owned && this.preview === owned && !req.headsetCleanup) { this.preview = null; this.previewStopping = false; }
       if (owned?.pid && owned.exitCode === null) await this.kill(owned.pid, true);
+      if (req.headsetCleanup && owned && this.preview === owned) await this.onPreviewExit(owned, owned.exitCode, req.headsetCleanup);
       // Stopped meanwhile: what runs now belongs to whoever stopped or replaced this preview.
       if (!current()) throw e;
       this.stopDev();
@@ -654,18 +700,24 @@ export class HostRunner extends EventEmitter {
     }
   }
 
-  previewReadiness(child: ChildProcess, ready: boolean): boolean {
-    if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return false;
-    this.set({ phase: ready ? 'running' : 'starting' });
-    return true;
+  headsetReadiness(child: ChildProcess, headset: NonNullable<RunState['headset']>): void {
+    if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return;
+    const before = this.s.headset;
+    if (before?.stage === headset.stage && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady && before.automatic === headset.automatic && before.frameDocument === headset.frameDocument) return;
+    this.set({ headset, phase: headset.pageLoaded ? 'running' : 'starting' });
   }
 
   previewFailure(child: ChildProcess, message: string): void {
     if (this.preview === child && this.s.phase !== 'stopping') this.set({ warning: message });
   }
 
-  private onPreviewExit(browser: ChildProcess, code: number | null): void {
+  private async onPreviewExit(browser: ChildProcess, code: number | null, cleanup?: () => Promise<void>): Promise<void> {
     if (this.preview !== browser) return;
+    if (cleanup) {
+      if (this.s.phase !== 'stopping') this.set({ phase: 'stopping' });
+      await cleanup();
+      if (this.preview !== browser) return;
+    }
     this.preview = null;
     this.stopDev();
     const projectId = this.s.projectId!;
@@ -696,7 +748,7 @@ export class HostRunner extends EventEmitter {
       }
       const args = [...req.hostArgs, ...hostLaunchArgs(req.hostLaunch), '--status=stdout', '--governor-control=stdin', ...(this.s.cameraAvailable ? ['--camera-view=on', `--camera-stream=${req.cameraView ? 'on' : 'off'}`] : [])];
       if (req.mode === 'dev') {
-        const devUrl = new URL(await this.startDev(req));
+        const devUrl = new URL(await this.startDev(req, () => this.startEpoch === epoch));
         if (req.panelUrl) {
           devUrl.searchParams.set('app-panel', req.panelUrl);
           devUrl.searchParams.set('app-project', req.projectId);
@@ -1103,7 +1155,7 @@ export class HostRunner extends EventEmitter {
 
   /** Pause holds the running app's frame loop; the last frame stays on screen until Resume. */
   async setPaused(paused: boolean, send = sendSetPause, exchange: AppliedPauseExchange = exchangeAppliedPause): Promise<void> {
-    if (this.s.phase !== 'running' || !this.s.channelUrl) throw new Error('no native app is running');
+    if (this.s.phase !== 'running' || !this.s.channelUrl || (this.s.headset && !this.s.headset.frameReady)) throw new Error('no native app is running');
     const epoch=this.startEpoch,url=this.s.channelUrl;
     // One Pause application at a time, as on the legacy path: a second call never interleaves its status query or command
     // with an edge still in flight, so the panel's paused state follows the host's applied order.

@@ -70,7 +70,7 @@ export function createConsoleDebug({ origin, elements }) {
   /** The app's Debug choice: its layout ids (undefined: never chosen) and whether the overlay shows in the app. */
   function choiceOf(p) {
     if (runChoice && runChoice.projectId === p.id && runChoice.startedMs === run?.startedMs) return runChoice;
-    const saved = settings().view(p.id);
+    const saved = Object.hasOwn(p, 'runSettingsView') ? p.runSettingsView : settings().view(p.id);
     if (!saved && !settings().problem(p.id)) void settings().ensure(p.id).catch(() => {});
     // A running app shows what it was started with, whatever is saved meanwhile; without the overlay only the widgets here follow.
     if (active() && run.projectId === p.id && Array.isArray(run.debugLayoutIds)) return { layoutIds: run.debugLayoutIds.length ? run.debugLayoutIds : saved?.values?.debug?.layoutIds, on: !!run.debugLayoutIds.length };
@@ -78,16 +78,17 @@ export function createConsoleDebug({ origin, elements }) {
   }
   /** Layouts composed as the overlay draws them: each card carries the items its layout leaves out (`hide`). */
   const composeShown = layouts => composeLayouts(layouts.map(layout => view.presetsModule.shownPreset(layout)));
-  /** The layouts an app's Debug tab shows, in library order: the chosen ones that still exist, else the library's first. */
+  const compositionOrder = doc => view.presetsModule.compositionPresets?.(doc) ?? doc.presets;
+  /** The layouts an app's Debug tab shows: the chosen ones that still exist, else the saved default. */
   function layoutsOf(p) {
-    const { layoutIds } = choiceOf(p), doc = view.presets, chosen = doc.presets.filter(x => layoutIds?.includes(x.id));
+    const { layoutIds } = choiceOf(p), doc = view.presets, chosen = compositionOrder(doc).filter(x => layoutIds?.includes(x.id));
     const first = chosen.length || layoutIds && !layoutIds.length ? null : view.presetsModule.resolveAppPreset(doc, '').preset;
     return { shown: first ? [first] : chosen, missing: !!layoutIds?.length && chosen.length < layoutIds.length };
   }
   /** The app's Debug on any platform, { id, preset } of what its overlay draws ('none': nothing); null without the module. */
   function profileOf(p) {
     if (!p || !view.status?.available || !view.presets || !view.presetsModule) return null;
-    const { on, layoutIds } = choiceOf(p), chosen = on ? view.presets.presets.filter(x => layoutIds?.includes(x.id)) : [];
+    const { on, layoutIds } = choiceOf(p), chosen = on ? compositionOrder(view.presets).filter(x => layoutIds?.includes(x.id)) : [];
     return chosen.length ? { id: chosen[0].id, preset: composeShown(chosen) } : { id: 'none', preset: null };
   }
   /** The Debug a run or package carries: none on Browser (WebXR), which has no host debug channel. */
@@ -171,17 +172,17 @@ export function createConsoleDebug({ origin, elements }) {
       toast({ id: 'debug-choice', title: 'Not saved', message: error.message, tone: 'err' });
     });
   }
-  /** The app's chosen layouts that still exist, in library order: a deleted one is silently not there. */
+  /** The app's chosen layouts that still exist, in composition order. */
   function selectionOf(p) {
     const { layoutIds } = choiceOf(p);
-    return (view.presets?.presets ?? []).filter(x => layoutIds?.includes(x.id)).map(x => x.id);
+    return (view.presets ? compositionOrder(view.presets) : []).filter(x => layoutIds?.includes(x.id)).map(x => x.id);
   }
 
   return {
     load, ensure, render, profileOf, resolved,
     /** The Debug library's layouts, in its order, once loaded. */
     layouts: () => (view.presets?.presets ?? []).map(x => ({ id: x.id, name: x.name })),
-    /** The app's chosen layouts that exist, in library order. */
+    /** The app's chosen layouts that exist, in composition order. */
     selection: selectionOf,
     /** Chooses the app's layouts (in a run: that run's only). Emptying them turns the saved overlay Off (the panel does). */
     setLayouts(p, ids) {

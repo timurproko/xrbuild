@@ -2,7 +2,7 @@
 // per edit. The service finds the app again in the current catalog for every call, so a moved or replaced folder is noticed.
 import { copyControllerSchemasToRunPresets } from './controller-presets-copy.ts';
 import type { DebugOperationState } from './debug-layouts.ts';
-import { discoverProjectCatalog } from './extension-catalog.ts';
+import { discoverProjectCatalog, scopedProjectFolder } from './extension-catalog.ts';
 import type { HandRegistry } from './hand-providers.ts';
 import { HttpError, type EventHub } from './http.ts';
 import type { Monitor } from './monitors.ts';
@@ -11,12 +11,18 @@ import { isRunPlatform } from './portable-run-plugins.ts';
 import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunAppScope, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
 import { liveId, type Manifest, type Project } from './projects.ts';
-import { readAppAiSettings, saveAppAiSettings } from './app-ai-settings.ts';
-import type { AiAvailability, AppAiSettings } from './agents-contract.ts';
+import { readAppAiSettings, resolveAppAiStorage, saveAppAiSettings, type AppAiSettingsView } from './app-ai-settings.ts';
+import { aiPackagingWarning } from './app-ai.ts';
+import type { AgentsServiceV1, AiAvailability, AppAiSettings } from './agents-contract.ts';
+import { firstRoute } from '../ui/shared/app-ai-choices.ts';
+import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
 import { readActiveRunSlot, readRunLocalSettings, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
 import { captureRunOperation, readRunIntentView, type RunSurface, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
+
+const effectiveAiSettings = (settings: AppAiSettings, offers: AiAvailability, storageChosen: boolean) =>
+  offers.storeOffers ? { ...settings, ...firstRoute(settings, offers.storeOffers, storageChosen) } : settings;
 
 /** How many chosen Debug layouts still exist; null while the Debug library is unavailable (nothing is known deleted then). */
 function debugLayoutCount(view: RunSettingsView): number | null {
@@ -65,27 +71,32 @@ export class RunSettings {
   private readonly handles = new MonitorHandles();
   /** Whether this app runs now: its saved overlay switch then stays as it is. */
   private readonly running: (projectId: string) => boolean;
-  private readonly aiAvailability: () => Promise<AiAvailability> | null;
-  /** Whether the panel's plugin services are away (a reload, or a rebuild they wait for): the Agents plugin then cannot be asked. */
-  private readonly servicesAbsent: () => boolean;
-  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; aiAvailability: () => Promise<AiAvailability> | null; servicesAbsent: () => boolean }) {
-    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, aiAvailability: this.aiAvailability, servicesAbsent: this.servicesAbsent } = options);
+  private readonly agents: () => AgentsServiceV1 | null;
+  /** Whether the panel's plugin services are away (a reload, or a rebuild they wait for): the AI plugin then cannot be asked. */
+  private readonly pluginServicesAvailability: () => PluginServicesAvailability;
+  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; agents: () => AgentsServiceV1 | null; pluginServicesAvailability: () => PluginServicesAvailability }) {
+    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, agents: this.agents, pluginServicesAvailability: this.pluginServicesAvailability } = options);
   }
-  private async app(id: string) {
-    const catalog = await discoverProjectCatalog(this.core, this.workspace, this.projects), selected = catalog.projects.find(entry => entry.key === id || entry.project.id === id);
+  private async app(id: string, scoped = false) {
+    const catalog = await discoverProjectCatalog(this.core, this.workspace, this.projects, scoped ? scopedProjectFolder(id) : undefined), selected = catalog.projects.find(entry => entry.key === id || entry.project.id === id);
     if (!selected) throw new HttpError(404, `no project ${id}`);
     return { scope: await checkPortableRunAppScope(this.core, this.projects, selected, catalog), key: liveId(selected.key), project: selected.project };
   }
-  private sources(p: Project): RunOperationSources {
-    return { core: this.core, workspace: this.workspace, app: () => this.app(p.key ?? p.id), ...this.machine };
+  private sources(p: Project, scoped = false): RunOperationSources {
+    return { core: this.core, workspace: this.workspace, app: () => this.app(p.key ?? p.id, scoped), ...this.machine };
   }
   private changed(p: Project) { this.hub.send('run-settings-changed', { projectId: p.id }); }
 
   view(p: Project, surface: RunSurface = 'run'): Promise<RunSettingsView> { return readRunIntentView(this.sources(p), surface); }
+  /** Paint a Run platform before it is selected. No preview authorizes an operation or changes the slot. */
+  async preview(p: Project, platform: RunPlatform): Promise<Omit<RunSettingsView, 'receipt'>> {
+    const { receipt: _receipt, ...shown } = await readRunIntentView(this.sources(p), 'run', platform);
+    return shown;
+  }
   /** The app with its saved Run choices, for a page opened without a launch. */
   savedManifest(p: Project): Promise<Manifest> { return readSavedRunManifest(this.sources(p)); }
   /** Admit one operation over exactly what `receipt` showed; callers inside the server have none. */
-  capture(p: Project, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> { return captureRunOperation(this.sources(p), operation, receipt); }
+  capture(p: Project, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> { return captureRunOperation(this.sources(p, operation === 'headset-run'), operation, receipt); }
   recheck(snapshot: AdmittedRunSettings): Promise<void> { return recheckRunCapabilities(snapshot, this.machine); }
 
   /** The app on the platform Build makes, with its own settings there. */
@@ -167,20 +178,38 @@ export class RunSettings {
     return this.view(p, surface);
   }
   /** The app's AI settings by project id; the app route reads them on every call, so a save applies to the run at once. */
-  async appAiSettings(id: string): Promise<AppAiSettings> { return (await readAppAiSettings(this.workspace, (await this.app(id)).scope)).settings; }
+  async appAiSettings(id: string, effective = false): Promise<AppAiSettings> {
+    const saved = await readAppAiSettings(this.workspace, (await this.app(id)).scope), service = this.agents();
+    const settings = await resolveAppAiStorage(saved.settings, service);
+    if (!effective || !settings.enabled || !service) return settings;
+    const offer = await service.availability(settings.storage ?? 'this-pc');
+    return effectiveAiSettings(settings, offer, saved.storageChosen);
+  }
   /**
-   * The settings and what the Agents plugin offers to fill their choices; unavailable carries the reason. `servicesAbsent`
+   * The settings and what the AI plugin offers to fill their choices; unavailable carries the reason. `servicesAbsent`
    * marks an answer without the plugin that says nothing about it: the page keeps what it knew of the providers.
    */
-  async aiView(p: Project, saved?: { settings: AppAiSettings; revision: string }) {
+  async aiView(p: Project, saved?: AppAiSettingsView) {
     const view = saved ?? await readAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope);
-    const offered = await this.aiAvailability();
-    if (!offered) return { ...view, providers: [], available: false, reason: 'The Agents plugin is off or unavailable.', ...(this.servicesAbsent() ? { servicesAbsent: true } : {}) };
-    return { ...view, providers: offered.providers, available: offered.available, ...(offered.reason ? { reason: offered.reason } : {}) };
+    const services = this.pluginServicesAvailability();
+    if (services.servicesAbsent) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...services };
+    const service = this.agents();
+    if (!service) return { ...view, providers: [], available: false, storeProviders: { 'this-pc': false, cloudflare: false }, reason: 'The AI plugin is off or unavailable.', ...this.pluginServicesAvailability() };
+    try {
+      const settings = await resolveAppAiStorage(view.settings, service);
+      await service.reconcileCloudflareOffers?.();
+      const offer = await service.availability(settings.storage ?? 'this-pc');
+      const effective = effectiveAiSettings(settings, offer, view.storageChosen);
+      return { ...view, settings, ...offer, packagingWarning: aiPackagingWarning(effective, () => !!service.relay?.address()) };
+    } catch (error) {
+      if ((error as Error).name !== 'Refusal' && !(error instanceof HttpError && error.status === 409)) throw error;
+      return { ...view, providers: [], available: false, reason: (error as Error).message,
+        storeProviders: { 'this-pc': null, cloudflare: null }, storeOffers: { 'this-pc': null, cloudflare: null } };
+    }
   }
   async saveAi(p: Project, body: unknown) {
-    const { settings, revision } = fields(body, ['settings', 'revision']);
-    const saved = await saveAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, settings, revision);
+    const { settings, revision, selectRoute } = fields(body, ['settings', 'revision', 'selectRoute']);
+    const saved = await saveAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, settings, revision, this.agents(), selectRoute === true);
     this.changed(p);
     return this.aiView(p, saved);
   }
@@ -222,6 +251,7 @@ export class RunSettings {
     if (route === 'PUT active-run-slot') return this.saveSlot(p, await body());
     if (route === 'GET portable-run') return this.view(p);
     if (route === 'GET portable-run/build') return this.view(p, 'build');
+    if (method === 'GET' && rest[0] === 'portable-run' && rest[1] === 'platform' && rest.length === 3) return this.preview(p, platformOf(rest[2]));
     if (route === 'PUT portable-run') return this.edit(p, await body());
     if (route === 'PUT portable-run/overlay') return this.saveOverlay(p, await body());
     if (route === 'GET ai') return this.aiView(p);

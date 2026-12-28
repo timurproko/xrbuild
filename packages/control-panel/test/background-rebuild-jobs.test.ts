@@ -1,7 +1,7 @@
 // Background jobs in the job queue (XR2-693 part 2): "A person's action is never refused or delayed by background work."
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { JobRefused, JobRunner, type JobContext } from '../src/jobs.ts';
+import { JobIssue, JobRefused, JobRunner, type JobContext } from '../src/jobs.ts';
 
 /** A body that runs until its job is cancelled. */
 const untilCancelled = (ctx: JobContext) => new Promise<never>((_, reject) => ctx.signal!.addEventListener('abort', () => reject(new Error('stopped')), { once: true }));
@@ -15,6 +15,20 @@ test('a background job carries the mark in the job list', async () => {
   await soon(runner.wait(job));
   assert.equal(runner.list()[0]!.background, true);
   assert.equal(runner.start('web-build', null, 'rebuild: Demo', async () => 'built').background, undefined);
+});
+
+test('only background input churn is superseded; manual Rebuild, Build and Publish still fail with the diagnostic', async () => {
+  const runner = new JobRunner(), message = 'Embedded inputs changed during operation; retry';
+  const changed = async () => { throw new JobIssue(message, 'inputs-changed'); };
+  const job = await soon(runner.wait(runner.start('host-rebuild', null, 'Background: application components', changed, null, null, null, background)));
+  assert.deepEqual([job.state, job.superseded, job.failureCode], ['cancelled', true, undefined]);
+  assert.ok(job.lines.includes(`SUPERSEDED: ${message}`));
+  for (const kind of ['host-rebuild', 'web-build', 'publication'] as const) {
+    const explicit = await soon(runner.wait(runner.start(kind, 'apps/demo', kind, changed)));
+    assert.deepEqual([explicit.state, explicit.superseded, explicit.failureCode, explicit.error], ['failed', undefined, 'inputs-changed', message]);
+  }
+  const real = await soon(runner.wait(runner.start('host-rebuild', null, 'Background: application components', async () => { throw new Error(message); }, null, null, null, background)));
+  assert.equal(real.state, 'failed', 'only the typed integrity refusal is superseded, never matching text');
 });
 
 test('a person\'s job stops a running background job and starts when it has ended, even one that refuses to queue', async () => {

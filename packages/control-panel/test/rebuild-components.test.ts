@@ -534,7 +534,7 @@ test('Rebuild all prepares components and compiles the host and plugins although
   const done = await rebuild(f, { all: true });
   assert.ok(f.counts().installs > before.installs, 'components are built again'); assert.equal(f.counts().nativeBuilds, 1);
   assert.ok(!done.lines.some(line => /: skipped\.$/.test(line)), 'Rebuild all skips nothing');
-  assert.equal(done.kind, 'host-rebuild'); assert.equal(done.title, 'rebuild all');
+  assert.equal(done.kind, 'host-rebuild'); assert.equal(done.title, 'rebuild');
   assert.notEqual((await embeddedServiceRuntime(f.core, f.user)).root, f.first.runtime, 'a new component generation');
   for (const body of [{ all: 'yes' }, { all: 1 }]) assert.equal((await f.request('/api/host/rebuild', 'POST', body)).status, 400);
   // Plain Rebuild after it has nothing left to do.

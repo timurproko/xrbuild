@@ -10,6 +10,32 @@ import { saveRunLocalSettings } from '../src/run-local-settings.ts';
 import { barrier, flag, runOperationFixture as fixture } from './run-operation.fixture.ts';
 import { storeDebugLayouts } from './run-settings.client.ts';
 
+test('an inactive Run platform can be read for paint without changing the slot or issuing a receipt', async t => {
+  const f = await fixture(t), id = 'desk', prefix = `/api/projects/${id}`;
+  const browserValues = { general: { inputs: ['mouse'], perspective: false } };
+  const headsetValues = { general: { inputs: ['hand'], handRay: false } };
+  const picked = await f.client.addPreset(id, 'browser', 'Browser room', browserValues);
+  await f.client.platform(id, 'browser'); await f.client.choose(id, browserValues);
+  await f.client.platform(id, 'headset'); await f.client.choose(id, headsetValues);
+  await f.client.platform(id, 'desktop');
+  const active = await f.client.view(id);
+  const [browser, headset, other] = await Promise.all([
+    f.client.request('GET', `${prefix}/portable-run/platform/browser`), f.client.request('GET', `${prefix}/portable-run/platform/headset`),
+    f.client.request('GET', '/api/projects/page/portable-run/platform/browser'),
+  ]);
+  assert.deepEqual([browser.status, headset.status, other.status], [200, 200, 200]);
+  assert.deepEqual(browser.json.values, browserValues);
+  assert.deepEqual(browser.json.choice, { kind: 'preset', id: picked, name: 'Browser room' });
+  assert.deepEqual(headset.json.values, headsetValues);
+  assert.deepEqual(headset.json.choice, { kind: 'custom' });
+  assert.deepEqual(other.json.values, {});
+  assert.equal('receipt' in browser.json || 'receipt' in headset.json, false);
+  assert.deepEqual((await f.client.view(id)).receipt, active.receipt);
+  assert.equal((await f.client.request('GET', `${prefix}/portable-run/platform/kiosk`)).status, 400);
+  assert.equal((await f.client.request('POST', `${prefix}/preview`, { mode: 'built', receipt: browser.json.receipt })).status, 400);
+  assert.deepEqual([f.started, f.opened], [[], []]);
+});
+
 test('a queued Run starts with what was shown when it was pressed, whatever is edited or deleted while it waits', async t => {
   const f = await fixture(t), hands = await f.tracker('Near', 'simulated', .8);
   const chosen = { general: { inputs: ['hand'], fullscreen: true, perspective: false }, hands: { presetId: hands }, mouse: { cursor: 'ring', cursorScale: 1.5 }, render: { renderScale: .5 } };

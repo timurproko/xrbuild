@@ -192,6 +192,7 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
     const h = o.headset as Record<string, unknown>;
     if (!h || typeof h !== 'object' || Array.isArray(h)) err('headset', 'headset must be an object');
     else for (const k of Object.keys(h)) {
+      if (k === 'browser' || k === 'runtime') continue; // Old launch preferences are ignored; there is no app-level browser choice.
       if (k === 'controllerModels') { if (!CONTROLLER_MODES.includes(h[k] as ControllerModelsMode)) err(`headset.${k}`, `headset.${k} must be one of ${CONTROLLER_MODES.join(', ')}`); }
       else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay or controllerModels`);
       else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);
@@ -333,12 +334,13 @@ export async function sectionFolders(ws: string): Promise<string[]> {
  * name, unique across sections, so it stays the same when the project moves between sections. A second project
  * with a name already taken is listed broken under "<name>@<section>".
  */
-export async function discoverProjects(ws: string): Promise<Project[]> {
+export async function discoverProjects(ws: string, folder?: string): Promise<Project[]> {
   const out: Project[] = [];
   const seen = new Map<string, string>();
   for (const section of await sectionFolders(ws)) {
     for (const name of (await subdirs(path.join(ws, PROJECTS, section))).sort()) {
       const key = name.toLowerCase();
+      if (folder && key !== folder) continue;
       const taken = seen.get(key);
       const p = await readProject(path.join(ws, PROJECTS, section, name), taken === undefined ? name : `${name}@${section}`, section);
       if (!p) continue;
@@ -353,9 +355,10 @@ export async function discoverProjects(ws: string): Promise<Project[]> {
 }
 
 /** Archived projects (projects/archive/<project>); their ids are "archive/<project>". */
-export async function discoverArchived(ws: string): Promise<Project[]> {
+export async function discoverArchived(ws: string, folder?: string): Promise<Project[]> {
   const out: Project[] = [];
   for (const name of (await subdirs(path.join(ws, PROJECTS, ARCHIVE))).sort()) {
+    if (folder && name.toLowerCase() !== folder) continue;
     const p = await readProject(path.join(ws, PROJECTS, ARCHIVE, name), `${ARCHIVE}/${name}`, null);
     if (p) out.push(p);
   }
@@ -363,8 +366,10 @@ export async function discoverArchived(ws: string): Promise<Project[]> {
 }
 
 /** Live and archived projects: everything that can be selected, run and built. */
-export async function discoverAll(ws: string): Promise<Project[]> {
-  return [...(await discoverProjects(ws)), ...(await discoverArchived(ws))];
+export async function discoverAll(ws: string, folder?: string): Promise<Project[]> {
+  if (!folder) return [...(await discoverProjects(ws)), ...(await discoverArchived(ws))];
+  const [live, archived] = await Promise.all([discoverProjects(ws, folder), discoverArchived(ws, folder)]);
+  return [...live, ...archived];
 }
 
 export const isArchivedId = (id: string) => /^(?:(?:bundled|workspace):)?archive\//.test(id);
