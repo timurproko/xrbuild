@@ -38,6 +38,7 @@ test('a check is picked by its name or by its menu number, with options after it
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
   assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\)\./);
+  assert.throws(() => parseCommand(['99']), /There is no check 99\..*16 \(headset-package\)/);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
   assert.equal(parseCommand(['17']).check, 'mode');
@@ -55,7 +56,7 @@ test('an unknown check or option is refused with the reason the menu shows', () 
 
 test('the requested embedded package check is available from the real command line', () => {
   const output = execFileSync(process.execPath, [script, '--list'], { encoding: 'utf8' });
-  assert.match(output, /headset-package/);
+  assert.match(output, /^16 headset-package:/m);
   assert.equal(parseCommand(['headset-package']).check, 'headset-package');
 });
 
