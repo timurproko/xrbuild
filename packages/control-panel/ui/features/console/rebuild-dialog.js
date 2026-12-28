@@ -38,7 +38,13 @@ export function updateTooltip(status, now = Date.now()) {
   const describe = (repo, label) => {
     if (!repo) return '';
     if (repo.sameAsCore) return 'Workspace: same checkout as core; updated once.';
-    if (repo.held?.length) return `${label}: the last Update left the branch as it was because origin's default conflicts with it in ${repo.held.join(', ')}. Resolve those files (merge it into the branch, or save or undo your edit of those lines), then update.`;
+    if (repo.held?.length) {
+      const files = repo.held.join(', ');
+      const why = repo.heldReason === 'unsaved' ? `moving it to origin's default clashes with your unsaved edits in ${files}. Save or undo that line in each file`
+        : repo.heldReason === 'commit' ? `one of your local commits clashes with origin's default in ${files}. Resolve that commit yourself`
+        : `origin's default conflicts with it in ${files}. Merge it into the branch yourself`;
+      return `${label}: the last Update left the branch as it was because ${why}, then update.`;
+    }
     if (!repo.available) return `${label}: ${repo.reason ?? 'needs attention.'}`;
     if (repo.ahead && repo.behind) return `${label}: local and cached upstream histories differ. Update moves past local commits a merged pull request already carries and names the ones it cannot place.`;
     if (repo.unfinished) return `${label}: the last update did not finish; run Update again.`;

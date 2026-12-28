@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fastForward, runUpdate, runUpdateCommand, WORKSPACE_MARKER, type GitRunner } from '../src/update.ts';
+import { fastForward, runUpdate, runUpdateCommand, workspaceUpdateStatus, WORKSPACE_MARKER, type GitRunner } from '../src/update.ts';
 import { checkoutFetchedCommit } from '../src/update-checkout.ts';
 import type { Reach } from '../src/update-adopt.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
-// Intent (XR2-811, part update-adopts-merged-prs): Update stops refusing when local commits were already squash-merged through
-// a pull request, the shape of .xrbuild pull request 127: local commits sit in the pull request head, main holds a squash of it.
-const topic = 'ascendis/live-2026-12-28';
+// Intent (the task asking Update to stop refusing after a squash-merged pull request): local commits sit in the pull request head,
+// the default branch holds one squash of it, and the pull request head carries later commits on lines the person also edited.
+const topic = 'crew/live-branch';
 const file = 'projects/app/edited.txt';
 const base = 'a\nb\nc\nd\ne\n';
 const backupOf = (before: string, branch = 'main') => `refs/xrb-update/backup/${branch}-${before.slice(0, 12)}`;
@@ -23,7 +23,9 @@ const commit = async (f: Fixture, name: string, text: string, message: string) =
   return git(f.workspace.checkout, 'rev-parse', 'HEAD');
 };
 const update = (f: Fixture) => runUpdate(f.workspace.checkout, f.ctx, { core: f.core.checkout, git: f.runner, rebuild: async () => [] });
-const forward = (f: Fixture, reach?: Reach, runner: GitRunner = f.runner) => fastForward(f.workspace.checkout, f.ctx, { role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, git: runner, reach });
+const forward = (f: Fixture, reach?: Reach, runner: GitRunner = f.runner, role: 'core' | 'workspace' = 'workspace') => fastForward(f.workspace.checkout, f.ctx,
+  { role, lfs: role === 'core' ? 'optional' : 'required', marker: role === 'core' ? 'xrb-core-update' : WORKSPACE_MARKER, git: runner, reach });
+const refs = (f: Fixture) => git(f.workspace.checkout, 'for-each-ref', 'refs/xrb-update');
 
 const seed = async (f: Fixture, branch?: string) => {
   const dir = f.workspace.publisher;
@@ -35,7 +37,7 @@ const seed = async (f: Fixture, branch?: string) => {
 };
 /** The pull request: its head holds `ahead` (what the person committed) plus optional later commits; main gets one squash of it. */
 const squash = async (f: Fixture, options: { later?: boolean; subject?: string; pull?: number; altered?: boolean } = {}) => {
-  const dir = f.workspace.checkout, pull = options.pull ?? 127, current = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
+  const dir = f.workspace.checkout, pull = options.pull ?? 41, current = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
   if (options.later) {
     git(dir, 'switch', '-qc', 'pr-later');
     await commit(f, file, (await read(f, file)).replace('e\n', 'E-later\n'), 'later commit on the pull request');
@@ -66,7 +68,7 @@ test('commits already squash-merged by a pull request move main to the fetched c
   assert.equal(await read(f, 'draft.txt'), 'untracked\n');
   assert.equal(git(dir, 'status', '--porcelain'), 'M projects/app/edited.txt\n?? draft.txt');
   assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine, 'the old main is kept');
-  assert.match(logs(f), new RegExp(`already in merged #127.*${backupOf(mine)}.*git reset --keep ${backupOf(mine)}`));
+  assert.match(logs(f), new RegExp(`already in merged #41.*${backupOf(mine)}.*git reset --keep ${backupOf(mine)}`));
   const outcome = result.repositories.find(repo => repo.role === 'workspace');
   assert.equal(outcome?.merged, undefined, 'no notice: a quiet Logs result');
   assert.equal(outcome?.held, undefined);
@@ -103,6 +105,10 @@ test('an unsaved edit on a line the pull request changed later holds the branch,
   const result = await update(f);
   const outcome = result.repositories.find(repo => repo.role === 'workspace');
   assert.deepEqual(outcome?.held, [file]);
+  assert.equal(outcome?.heldReason, 'unsaved');
+  assert.match(result.summary, /clashes with your unsaved edits in projects\/app\/edited\.txt; save or undo that line/);
+  assert.doesNotMatch(result.summary, /merge it into the branch/);
+  assert.equal((await workspaceUpdateStatus(f.workspace.checkout, f.runner)).heldReason, 'unsaved');
   assert.equal(f.workspace.head(), mine);
   assert.equal(await read(f, file), 'a\nLOCAL\nc\nd\nE-unsaved\n');
   assert.equal(git(dir, 'for-each-ref', 'refs/xrb-update'), '', 'no backup ref without a move');
@@ -118,7 +124,7 @@ test('a local commit outside the pull request: merged-only names it, carry and f
     const target = await squash(f);
     const extra = await commit(f, 'notes.txt', 'after the pull request\n', 'keep notes');
     if (reach === 'merged-only') {
-      await assert.rejects(forward(f, reach), (error: Error) => { assert.match(error.message, new RegExp(`1 local commit is not in merged #127: ${extra.slice(0, 7)} keep notes`)); return true; });
+      await assert.rejects(forward(f, reach), (error: Error) => { assert.match(error.message, new RegExp(`1 local commit is not in merged #41 and Update will not carry it: ${extra.slice(0, 7)} keep notes`)); return true; });
       assert.equal(f.workspace.head(), extra);
       assert.equal(git(dir, 'for-each-ref', 'refs/xrb-update'), '');
       return;
@@ -142,6 +148,7 @@ test('a replayed commit that clashes with the fetched commit holds the branch an
   const extra = await commit(f, file, 'a\nLOCAL\nc\nd\nE-mine\n', 'my own edit of the last line');
   const result = await forward(f, 'carry');
   assert.deepEqual(result.held, [file]);
+  assert.equal(result.heldReason, 'commit');
   assert.equal(f.workspace.head(), extra);
   assert.match(logs(f), new RegExp(`your commit ${extra.slice(0, 7)} \\(my own edit of the last line\\).*"projects/app/edited\\.txt"`));
   assert.equal(git(f.workspace.checkout, 'for-each-ref', 'refs/xrb-update'), '');
@@ -194,7 +201,7 @@ test('full adopts a squash that came after a merge commit on main', async t => {
   await forward(f, 'full');
   assert.equal(f.workspace.head(), target);
   assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine);
-  assert.ok(upstream);
+  assert.equal(git(dir, 'merge-base', '--is-ancestor', upstream, target) || 'ancestor', 'ancestor', 'the earlier upstream commit is still part of the adopted result');
 });
 
 test('a live branch with commits a pull request merged moves to the fetched commit instead of merging the same lines', async t => {
@@ -229,16 +236,17 @@ test('an interrupted adopted checkout resumes from its journal, writes the backu
   const target = await squash(f, { later: true });
   let dropped = false;
   const flaky: GitRunner = async (args, cwd, opts) => {
-    if (!dropped && args[0] === 'update-ref' && args.includes('refs/heads/main')) { dropped = true; throw new Error('simulated crash before the branch moved'); }
+    if (!dropped && args[0] === 'update-ref' && args.includes('--stdin')) { dropped = true; throw new Error('simulated crash before the branch moved'); }
     return f.runner(args, cwd, opts);
   };
   await assert.rejects(forward(f, 'full', flaky), /simulated crash|Update checkout/);
   assert.equal(f.workspace.head(), mine, 'the branch had not moved');
-  assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine, 'the backup was written before the move');
+  assert.equal(refs(f), '', 'the backup and the move are one transaction: neither exists yet');
   assert.ok(dropped);
   await forward(f, 'full');
   assert.equal(f.workspace.head(), target);
   assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine);
+  assert.match(logs(f), new RegExp(`already in merged #41.*kept at ${backupOf(mine)}.*git reset --keep ${backupOf(mine)}`), 'the resume names the pull request, backup and undo too');
   assert.equal(git(dir, 'status', '--porcelain'), '');
 });
 
@@ -250,4 +258,98 @@ test('a journal for a non-fast-forward move is refused unless it names a backup 
   git(dir, 'fetch', '-q', 'origin', 'main');
   await assert.rejects(checkoutFetchedCommit(dir, { git: f.runner, workspace: true, journaled: true, before: mine, target, branch: 'main', ensureUnchanged: async () => {}, line: () => {} }), /not a fast-forward/);
   assert.equal(f.workspace.head(), mine);
+});
+
+test('a journal naming anything but the backup its own branch and old tip derive is refused and moves nothing', async t => {
+  for (const [name, mutate] of [
+    ['an unknown field', (journal: Record<string, unknown>) => { journal.surprise = true; }],
+    ['a foreign backup ref', (journal: Record<string, unknown>) => { journal.adopted = 'refs/xrb-update/backup/other-000000000000'; }],
+    ['an older version', (journal: Record<string, unknown>) => { journal.version = 3; }],
+  ] as const) await t.test(name, async t => {
+    const f = await fixture(t), dir = f.workspace.checkout;
+    await seed(f);
+    const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+    await squash(f, { later: true });
+    const crash: GitRunner = async (args, cwd, opts) => { if (args[0] === 'update-ref' && args.includes('--stdin')) throw new Error('simulated crash'); return f.runner(args, cwd, opts); };
+    await assert.rejects(forward(f, 'full', crash), /simulated crash/);
+    const journal = path.join(dir, git(dir, 'rev-parse', '--git-path', 'xrb-update-checkout'), 'journal.json');
+    const value = JSON.parse(await fs.readFile(journal, 'utf8')) as Record<string, unknown>;
+    mutate(value);
+    await fs.writeFile(journal, JSON.stringify(value));
+    await assert.rejects(forward(f, 'full'), /Invalid Update checkout journal|not a fast-forward/);
+    assert.equal(f.workspace.head(), mine);
+    assert.equal(refs(f), '');
+  });
+});
+
+test('merged-only on a live branch stops and names the commits a pull request does not carry', async t => {
+  const f = await fixture(t);
+  await seed(f, topic);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await squash(f);
+  const extra = await commit(f, 'notes.txt', 'after the pull request\n', 'keep notes');
+  await assert.rejects(forward(f, 'merged-only'), new RegExp(`${extra.slice(0, 7)} keep notes`));
+  assert.equal(f.workspace.head(), extra);
+  assert.equal(refs(f), '');
+});
+
+test('a local merge made after the pull request head is never dropped: Update stops and names it', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seed(f);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await squash(f);
+  git(dir, 'switch', '-qc', 'side');
+  await commit(f, 'side.txt', 'side work\n', 'side work');
+  git(dir, 'switch', '-q', 'main');
+  await commit(f, 'main-only.txt', 'main work\n', 'main work');
+  git(dir, 'merge', '-q', '--no-ff', '-m', 'merge the side work by hand', 'side');
+  const mine = f.workspace.head();
+  for (const reach of ['carry', 'full'] as const) {
+    await assert.rejects(forward(f, reach), /merge the side work by hand/);
+    assert.equal(f.workspace.head(), mine);
+  }
+  assert.equal(refs(f), '');
+});
+
+test('the core adopts merged commits like the workspace, and an unsaved clash there is the existing core refusal naming the file, not a quiet success', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seed(f);
+  const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  const target = await squash(f, { later: true });
+  await write(f, file, 'a\nLOCAL\nc\nd\nE-unsaved\n');
+  await assert.rejects(forward(f, 'full', f.runner, 'core'), (error: Error & { blockingFiles?: string[] }) => {
+    assert.deepEqual(error.blockingFiles, [file]); assert.match(error.message, /would overwrite local work in "projects\/app\/edited\.txt"/); return true;
+  });
+  assert.equal(f.workspace.head(), mine);
+  await write(f, file, 'a\nLOCAL\nc\nd\ne\n');
+  const result = await forward(f, 'full', f.runner, 'core');
+  assert.equal(result.held, undefined);
+  assert.equal(f.workspace.head(), target);
+  assert.equal(git(dir, 'rev-parse', backupOf(mine)), mine);
+});
+
+test('squash commits more than forty commits back are still found', async t => {
+  const f = await fixture(t);
+  await seed(f);
+  const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await squash(f);
+  let target = '';
+  for (let n = 0; n < 41; n++) target = await f.workspace.publish('other.txt', `newer ${n}\n`);
+  await forward(f, 'carry');
+  assert.equal(f.workspace.head(), target);
+  assert.equal(git(f.workspace.checkout, 'rev-parse', backupOf(mine)), mine);
+});
+
+test('a merge conflict on the core default branch fails Update naming the files instead of holding it as a success', async t => {
+  const f = await fixture(t);
+  await seed(f);
+  const mine = await commit(f, 'shared.txt', 'mine\n', 'local edit');
+  await f.workspace.publish('shared.txt', 'theirs\n');
+  await assert.rejects(forward(f, 'full', f.runner, 'core'), (error: Error & { blockingFiles?: string[] }) => {
+    assert.deepEqual(error.blockingFiles, ['shared.txt']); assert.match(error.message, /conflicts with it in "shared\.txt"/); return true;
+  });
+  assert.equal(f.workspace.head(), mine);
+  const held = await forward(f, 'full');
+  assert.deepEqual(held.held, ['shared.txt'], 'the workspace role keeps holding quietly');
+  assert.equal(held.heldReason, 'merge');
 });

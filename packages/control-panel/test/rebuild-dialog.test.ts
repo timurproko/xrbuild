@@ -184,7 +184,13 @@ test('Update tooltip is quiet about ahead-only history and explains how divergen
 // XR2-445: a held workspace names its conflicting files in the Update item's tooltip, even without an upstream.
 test('Update tooltip names the files a conflicting merge held', () => {
   const workspace = { available: false, reason: 'The branch live has no upstream to update from.', held: ['projects/app/a.txt', 'shared.txt'] };
-  assert.match(updateTooltip({ workspace }), /conflicts with it in projects\/app\/a\.txt, shared\.txt\. Resolve those files \(merge it into the branch, or save or undo your edit of those lines\)/);
+  assert.match(updateTooltip({ workspace }), /conflicts with it in projects\/app\/a\.txt, shared\.txt\. Merge it into the branch yourself, then update/);
+  const reasons = { unsaved: /unsaved edits in .*Save or undo that line/, commit: /local commits clashes with origin's default in .*Resolve that commit yourself/ };
+  for (const [heldReason, expected] of Object.entries(reasons)) {
+    const text = updateTooltip({ workspace: { ...workspace, heldReason } });
+    assert.match(text, expected);
+    assert.doesNotMatch(text, /Merge it into the branch yourself/);
+  }
 });
 
 test('closing a finished Rebuild that needs a restart restarts the panel; other outcomes just close', async () => {

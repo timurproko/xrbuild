@@ -9,12 +9,13 @@ import { ownProcessBirth, recordedOwnerAlive } from './process-owner.ts';
 
 export const CHECKOUT_JOURNAL = 'xrb-update-checkout';
 export const BACKUP_PREFIX = 'refs/xrb-update/backup/';
+export const backupRef = (branch: string, before: string) => `${BACKUP_PREFIX}${branch}-${before.slice(0, 12)}`;
 export interface Entry { mode: string; oid: string; file: string }
 // `followed` lists workspace data files that take incoming changes; `merged` lists edited files that stay as they are during the checkout
 // and receive the incoming change just before the journal is retired, so a failed write is redone from this list. A resumed checkout must
 // protect exactly what the first attempt did.
-// `adopted` is the backup ref of a move past local commits that a merged pull request already carries: the one case where `before` is not an ancestor of `target`.
-interface Journal { version: 1 | 2 | 3 | 4; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[]; adopted?: string }
+// `adopted` is the backup ref of a move past local commits that a merged pull request already carries (`adoptedPrs` names them): the one case where `before` is not an ancestor of `target`.
+interface Journal { version: 1 | 2 | 3 | 4; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[]; adopted?: string; adoptedPrs?: string[] }
 export const records = (text: string) => text.split('\0').filter(Boolean);
 export const treeEntries = (text: string): Entry[] => records(text).map(record => {
   const match = /^(\d+) (?:blob|commit) ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
@@ -43,7 +44,7 @@ export class CheckoutRefusal extends Error {
   }
 }
 export interface CheckoutOptions {
-  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; followed?: string[]; merged?: string[]; adopted?: string; before: string; target: string; branch: string;
+  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; followed?: string[]; merged?: string[]; adopted?: { ref: string; prs: string[] }; before: string; target: string; branch: string;
   ensureUnchanged: () => Promise<void>; line: (line: string) => void;
 }
 export function commands(dir: string, git: GitRunner, index?: string) {
@@ -215,12 +216,17 @@ async function scavenge(root: string, index: string) {
     await removeRetired(path.join(path.dirname(root), name), index);
   }
 }
+const JOURNAL_FIELDS = new Set(['version', 'before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed', 'merged', 'adopted', 'adoptedPrs']);
 function parseJournal(text: string): Journal {
   const value = JSON.parse(text) as Journal;
   if (![1, 2, 3, 4].includes(value.version) || ![value.before, value.target, value.projected].every(sha => typeof sha === 'string' && /^[0-9a-f]{40,64}$/.test(sha))
     || typeof value.branch !== 'string' || value.adopted !== undefined && (typeof value.adopted !== 'string' || !value.adopted.startsWith(BACKUP_PREFIX) || /\.\.|\s/.test(value.adopted)) || value.workspaceLock !== undefined && typeof value.workspaceLock !== 'boolean'
     || value.workspaceData !== undefined && typeof value.workspaceData !== 'boolean'
-    || [value.followed, value.merged].some(list => list !== undefined && !(Array.isArray(list) && list.every(file => typeof file === 'string'))))
+    || [value.followed, value.merged].some(list => list !== undefined && !(Array.isArray(list) && list.every(file => typeof file === 'string')))
+    || Object.keys(value).some(field => !JOURNAL_FIELDS.has(field))
+    // Only the adoption journal may name a backup, and only the one its own branch and old tip derive: that is what permits a non-fast-forward.
+    || (value.version === 4) !== (value.adopted !== undefined) || value.adopted !== undefined && value.adopted !== backupRef(value.branch, value.before)
+    || value.adoptedPrs !== undefined && !(value.adopted !== undefined && Array.isArray(value.adoptedPrs) && value.adoptedPrs.every(pr => typeof pr === 'string' && /^#\d+$/.test(pr))))
     throw new Error('Invalid Update checkout journal; it was preserved');
   return value;
 }
@@ -235,7 +241,7 @@ async function readJournal(root: string): Promise<Journal | null> {
     if (next !== null) {
       // A partial old next write is disposable: the published immutable fields remain authoritative.
       let candidate: Journal | null = null; try { candidate = parseJournal(next); } catch { /* interrupted old write */ }
-      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed', 'merged', 'adopted'].some(field => JSON.stringify(candidate![field as keyof Journal]) !== JSON.stringify(journal[field as keyof Journal])))
+      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed', 'merged', 'adopted', 'adoptedPrs'].some(field => JSON.stringify(candidate![field as keyof Journal]) !== JSON.stringify(journal[field as keyof Journal])))
         throw new Error('Conflicting Update journal.next; both records were preserved');
     }
     return journal;
@@ -308,12 +314,20 @@ async function writeOwedMerges(dir: string, git: GitRunner, journal: Journal, li
   if (result.clashed.length) line(`Left ${result.clashed.map(file => JSON.stringify(file)).join(', ')} as you have it: your edit and the incoming change clash. The incoming version is in HEAD; reconcile the file yourself.`);
   return result.merged;
 }
+/** The quiet result of an adopted move: Logs name the pull requests, the backup and the undo, whichever Update completed the move. */
+function announceAdoption(journal: Journal, line: (line: string) => void) {
+  if (!journal.adopted) return;
+  const via = journal.adoptedPrs?.length ? `merged ${journal.adoptedPrs.join(', ')}` : 'origin';
+  line(`Your local commits are already in ${via}. ${journal.branch} moved to ${journal.target.slice(0, 7)}; the old ${journal.branch} is kept at ${journal.adopted}. To undo: git reset --keep ${journal.adopted}`);
+}
 async function finishTransaction(dir: string, git: GitRunner, index: string, root: string, journal: Journal, line: (line: string) => void): Promise<string[]> {
   const { checked, run } = commands(dir, git);
+  const head0 = (await checked(['rev-parse', 'HEAD'])).trim();
   if ((await run(['merge-base', '--is-ancestor', journal.before, journal.target])).code) {
     // Only an adopted move may leave `before` behind, and only while its backup ref is absent or already holds `before`.
     const saved = journal.adopted ? (await run(['rev-parse', '--verify', '-q', journal.adopted])).output.trim() : null;
     if (!journal.adopted || saved && saved !== journal.before) throw new Error('Checkout journal is not a fast-forward');
+    if (!saved && head0 !== journal.before) throw new Error('Checkout journal is not a fast-forward');
   }
   // Once the branch is at the journal's target (or past it, after the person committed) and the index was replaced, only owed merges remain;
   // the source-checkout guards below would otherwise fail every later Update on the person's next commit or `git add`.
@@ -322,6 +336,7 @@ async function finishTransaction(dir: string, git: GitRunner, index: string, roo
     && (await run(['merge-base', '--is-ancestor', journal.target, head])).code === 0 && !await exists(`${index}.lock`)
     && !(await fs.readFile(index)).equals(await fs.readFile(path.join(root, 'original.index')))) {
     const merged = await writeOwedMerges(dir, git, journal, line);
+    announceAdoption(journal, line);
     await retire(root, index);
     return merged;
   }
@@ -340,17 +355,18 @@ async function finishTransaction(dir: string, git: GitRunner, index: string, roo
     if (!bytes.equals(old) && !bytes.equals(next)) throw new Error('Index changed during Update; journal retained without replacing local work');
     if (head === journal.before) {
       await applyJournalCheckout(dir, git, root, journal, sources);
-      // Written only now that the move is certain, and again harmlessly when a resume repeats this step.
-      if (journal.adopted && (await run(['update-ref', '-m', 'XR Build Update: backup before moving past merged local commits', journal.adopted, journal.before, ''])).code
-        && (await run(['rev-parse', '--verify', '-q', journal.adopted])).output.trim() !== journal.before)
-        throw new Error('Could not write the backup ref; journal retained and the branch was not moved');
-      if ((await run(['update-ref', '-m', 'XR Build Update: protected-data fast-forward', `refs/heads/${journal.branch}`, journal.target, journal.before])).code)
-        throw new Error('Branch changed during Update; journal retained without forcing any ref');
+      // The backup and the branch move are one ref transaction: either both exist or neither does, so a resume never meets a backup without its move.
+      const moved = journal.adopted
+        ? await run(['update-ref', '-m', 'XR Build Update: move past commits already merged upstream', '--stdin'],
+          `start\nupdate refs/heads/${journal.branch} ${journal.target} ${journal.before}\nupdate ${journal.adopted} ${journal.before}\nprepare\ncommit\n`)
+        : await run(['update-ref', '-m', 'XR Build Update: protected-data fast-forward', `refs/heads/${journal.branch}`, journal.target, journal.before]);
+      if (moved.code) throw new Error('Branch changed during Update; journal retained without forcing any ref');
     }
     await fs.rename(`${index}.lock`, index);
   } finally { await releaseLock(index, lease.id); }
   // Owed merges are written before the journal is retired: a failed or interrupted write leaves the journal, and the next resume runs them again.
   const merged = await writeOwedMerges(dir, git, journal, line);
+  announceAdoption(journal, line);
   // Completion is another atomic directory publication; interrupted recursive cleanup is never an active journal.
   await retire(root, index);
   return merged;
@@ -453,7 +469,7 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
       ...oldEntries.filter(entry => staged.has(entry.file)).map(entry => rewritten.get(entry.file) ?? entry)], protect);
     const followed = options.followed?.length ? options.followed : undefined, merged = options.merged?.length ? options.merged : undefined;
     const journal: Journal = { version: options.adopted ? 4 : followed || merged ? 3 : 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace,
-      ...(followed ? { followed } : {}), ...(merged ? { merged } : {}), ...(options.adopted ? { adopted: options.adopted } : {}) };
+      ...(followed ? { followed } : {}), ...(merged ? { merged } : {}), ...(options.adopted ? { adopted: options.adopted.ref, ...(options.adopted.prs.length ? { adoptedPrs: options.adopted.prs } : {}) } : {}) };
     await options.ensureUnchanged();
     await durableWrite(path.join(prep, 'journal.json'), JSON.stringify(journal));
     await fs.rename(prep, root); // all recovery inputs become visible together, never a partially written journal

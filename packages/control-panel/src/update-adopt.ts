@@ -2,13 +2,11 @@
 // have commits on both sides although nothing of the local work is missing there: Update proves that with Git alone and moves
 // the branch to the fetched commit instead of refusing or merging the same lines twice. Nothing here writes a ref or the
 // working copy; the recoverable checkout in update-checkout.ts moves the branch and writes the backup ref.
-import { BACKUP_PREFIX, commands } from './update-checkout.ts';
+import { commands } from './update-checkout.ts';
 import type { GitRunner } from './update.ts';
 
 /** How far Update goes for local commits outside a merged pull request. */
 export type Reach = 'merged-only' | 'carry' | 'full';
-
-export const backupRef = (branch: string, before: string) => `${BACKUP_PREFIX}${branch}-${before.slice(0, 12)}`;
 
 export interface LocalCommit { sha: string; subject: string }
 export type Adoption =
@@ -20,8 +18,8 @@ export type Adoption =
 export interface AdoptInput { dir: string; git: GitRunner; before: string; target: string; reach: Reach; line: (text: string) => void }
 
 const SHA = /^[0-9a-f]{40,64}$/;
-/** Newest incoming squash commits examined, and newest merged-looking pull request heads fetched for subjects without `(#N)`. */
-const INCOMING_LIMIT = 40, UNNUMBERED_PULLS = 20;
+/** Newest merged-looking pull request heads fetched for squash subjects without `(#N)`; the incoming history itself is never cut short. */
+const UNNUMBERED_PULLS = 20;
 
 export async function adoptMergedWork(input: AdoptInput): Promise<Adoption> {
   const { dir, before, target, line } = input;
@@ -31,8 +29,9 @@ export async function adoptMergedWork(input: AdoptInput): Promise<Adoption> {
 
   const local = await list(['rev-list', '--no-merges', before, '--not', target]);
   if (!local.length) return { kind: 'none' };
-  const incoming = (await list(['log', '--first-parent', `-n${INCOMING_LIMIT}`, '--format=%H%x09%s', `${before}..${target}`]))
-    .map(entry => { const [sha = '', ...subject] = entry.split('\t'); return { sha, subject: subject.join('\t'), pull: /\(#(\d+)\)\s*$/.exec(subject.join('\t'))?.[1] }; });
+  // One pass reads each incoming squash's tree too: the proof below compares against it.
+  const incoming = (await list(['log', '--first-parent', '--format=%H%x09%T%x09%s', `${before}..${target}`]))
+    .map(entry => { const [sha = '', tree = '', ...subject] = entry.split('\t'); return { sha, tree, pull: /\(#(\d+)\)\s*$/.exec(subject.join('\t'))?.[1] }; });
 
   // Heads of pull requests that are open have a `/merge` ref; merged ones keep only their head.
   const heads = new Map<string, string>(), mergeRefs = new Set<string>();
@@ -53,14 +52,15 @@ export async function adoptMergedWork(input: AdoptInput): Promise<Adoption> {
   const proven: Array<{ number: string; head: string }> = [];
   for (const number of wanted) {
     const head = heads.get(number)!;
+    // The advertised head may have moved since it was listed and so not been fetched: such a candidate is skipped, not fatal.
+    if ((await run(['cat-file', '-e', `${head}^{commit}`])).code) continue;
     // A head that holds none of the local commits cannot be the pull request of this work.
-    const missing = await list(['rev-list', '--no-merges', before, '--not', target, head]);
-    if (missing.length === local.length) continue;
+    const missing = await run(['rev-list', '--no-merges', before, '--not', target, head]);
+    if (missing.code || lines(missing.output).length === local.length) continue;
     const squashes = incoming.filter(commit => commit.pull === number || !commit.pull && !numbered.has(number));
     for (const squash of squashes) {
       const rebuilt = await run(['merge-tree', '--write-tree', `${squash.sha}^1`, head]);
-      const tree = (await run(['rev-parse', `${squash.sha}^{tree}`])).output.trim();
-      if (rebuilt.code === 0 && lines(rebuilt.output)[0] === tree && SHA.test(tree)) { proven.push({ number, head }); break; }
+      if (rebuilt.code === 0 && SHA.test(squash.tree) && lines(rebuilt.output)[0] === squash.tree) { proven.push({ number, head }); break; }
     }
   }
   const prs = proven.map(item => `#${item.number}`);
@@ -73,8 +73,12 @@ export async function adoptMergedWork(input: AdoptInput): Promise<Adoption> {
       ? { kind: 'adopt', landing: target, prs: [], adopted: local.length, carried: 0 } : { kind: 'none' };
   }
 
-  const leftovers = await list(['rev-list', '--reverse', '--topo-order', '--no-merges', before, '--not', target, ...proven.map(item => item.head)]);
+  const tips = proven.map(item => item.head);
+  const leftovers = await list(['rev-list', '--reverse', '--topo-order', '--no-merges', before, '--not', target, ...tips]);
+  // A merge made after the pull request head can hold a manual resolution found nowhere else; it is never silently dropped.
+  const merges = await list(['rev-list', '--reverse', '--topo-order', '--merges', before, '--not', target, ...tips]);
   const describe = async (sha: string): Promise<LocalCommit> => ({ sha, subject: (await run(['log', '-1', '--format=%s', sha])).output.trim() });
+  if (merges.length) return { kind: 'refused', leftovers: await Promise.all([...merges, ...leftovers].map(describe)), prs };
   if (!leftovers.length) return { kind: 'adopt', landing: target, prs, adopted: local.length, carried: 0 };
   if (input.reach === 'merged-only') return { kind: 'refused', leftovers: await Promise.all(leftovers.map(describe)), prs };
 

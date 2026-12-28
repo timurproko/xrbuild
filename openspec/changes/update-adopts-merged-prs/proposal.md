@@ -1,6 +1,6 @@
 ## Why
 
-Update refuses a diverged default branch and merges a live branch with a Git merge, so local commits that a squash-merged pull request already carries collide with their own squash. The person edits apps directly, merges the pull request and then cannot update (`.xrbuild` pull request 127: 6 false conflicts).
+Update refuses a diverged default branch and merges a live branch with a Git merge, so local commits that a squash-merged pull request already carries collide with their own squash. The person edits apps directly, merges the pull request, and Update then reports conflicts between the person's commits and their own squash.
 
 ## What Changes
 

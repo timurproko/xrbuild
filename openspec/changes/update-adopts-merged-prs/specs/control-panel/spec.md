@@ -103,6 +103,22 @@ Update SHALL freshly fetch origin's advertised default and bring it into the cur
 - **WHEN** the workspace is not an independent clone, cannot safely recover unsuitable tracking or lacks required Git LFS for incoming content
 - **THEN** its reason is shown without preventing Update from attempting an eligible core checkout
 
+### Requirement: Update merges the fetched default into the workspace branch
+
+Update SHALL bring the freshly fetched default into the workspace's current branch when it has uncommitted work or commits missing from the default. A branch with no commits of its own SHALL fast-forward, keeping its name and tracking. A branch with its own commits that a merged pull request already carries SHALL instead move to the fetched commit (see Update adopts local commits that a merged pull request carries). Any other branch with its own commits SHALL receive a merge commit (first parent HEAD, second the fetched commit, message `Merge origin/<default> into <branch>`) built by `git merge-tree --write-tree` and advanced through the recoverable checkout.
+
+#### Scenario: Branch behind only
+- **WHEN** the workspace branch has uncommitted work and no commits outside the fetched default
+- **THEN** the branch moves to the fetched commit, keeps its name and tracking, and the work stays
+
+#### Scenario: Checkpoint commits and uncommitted work
+- **WHEN** the branch has its own commits plus staged, unstaged and untracked work and the default gained commits
+- **THEN** when no merged pull request carries those commits the branch gets a merge commit whose first parent is HEAD and second the fetched commit, and every piece of local work is unchanged
+
+#### Scenario: Committed merge conflicts
+- **WHEN** merging the fetched default into the branch conflicts
+- **THEN** HEAD, the index and the working files are unchanged, core updates as usual, Logs and the Update item's tooltip name the conflicting files and the advice that fits (merge, save or undo an unsaved line, or resolve a local commit), and no modal or toast opens; a conflict in the core instead fails Update naming the files
+
 ## ADDED Requirements
 
 ### Requirement: Update adopts local commits that a merged pull request carries
@@ -140,7 +156,7 @@ When every local commit is adopted, Update SHALL write `refs/xrb-update/backup/<
 
 ### Requirement: Commits outside a merged pull request follow the reach setting
 
-A local commit outside every proven pull request SHALL follow the reach setting. `merged-only` SHALL refuse naming the commits. `carry` SHALL replay them onto the fetched commit with `git merge-tree --merge-base` and `git commit-tree`, holding on a clash. `full`, the default, SHALL also let the default branch take a merge commit, as a live branch does, when none of its commits is merged yet.
+A local commit outside every proven pull request SHALL follow the reach setting. `merged-only` SHALL refuse naming the commits. `carry` SHALL replay them onto the fetched commit with `git merge-tree --merge-base` and `git commit-tree`, holding on a clash. `full`, the default, SHALL also let the default branch take a merge commit, as a live branch does, when none of its commits is merged yet. A local merge commit outside every proven pull request SHALL stop Update naming it, since its resolution may exist nowhere else. A hold SHALL say why: merge, save or undo an unsaved line, or resolve a local commit. In the core a conflict SHALL fail Update naming the files instead of holding.
 
 #### Scenario: Commit outside the pull request
 

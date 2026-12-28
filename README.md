@@ -292,8 +292,8 @@ and 3D, shows the input provider's camera view and renders app icons.
 in place. Workspace settings, untracked projects and deliberate deletions always stay local; skipped defaults are
 reported for explicit adoption, while tracked project files you have not changed take incoming changes and ones you
 edited are merged cleanly or held. A workspace on a live branch takes origin's default into that branch: it
-fast-forwards, or gets a merge commit when the branch has commits of its own, and uncommitted work stays. A conflicting
-merge leaves the workspace untouched and names the files in Logs and the Update tooltip. When local commits were already squash-merged through a pull request (found with Git alone), Update moves the
+fast-forwards, or gets a merge commit when the branch has commits of its own that no merged pull request carries, and uncommitted work stays. A conflicting
+merge leaves the workspace untouched and names the files in Logs and the Update tooltip, which says whether to merge, to save or undo an unsaved line, or to resolve a local commit; the core refuses instead. When local commits were already squash-merged through a pull request (found with Git alone), Update moves the
 branch to the merged commit, keeps your unsaved edits and leaves the old tip at a hidden backup ref named in Logs with
 the undo command; commits outside any pull request are replayed on top or merged, and a same-line clash with an unsaved
 edit holds the branch naming the file. A workspace with unsuitable
