@@ -237,15 +237,15 @@ test("Meta's helper is used only when it matches its pinned digest, whether down
  assert.equal(await fs.readFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'utf8'),'tampered','Setup leaves the corrupt file with its original bytes');
 });
 
-// Source: review finding that the normal panel Build refused every package: a tool read grant may not overlap the output
-// folder, which the helper cache lives in and the build may already read.
+// Source: the panel's tool sandbox refuses a read grant that overlaps the output folder, which holds the helper cache, so the
+// helper file is granted only when it lies outside that folder.
 test('the build capability grants no read inside the output folder that holds the helper cache',async t=>{
  const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>({file:path.join(f.options.out,'.headset-cache','meta-helper','androidbrowserhelper-2.5.0.aar'),sha256:'0'.repeat(64)}),buildApk:f.fake});
  const {inside}=await import('../src/ownership.mjs'),prepared=await p.prepare(f.options);
  for(const grant of prepared.packageHeadset.reads)assert.equal(inside(f.options.out,grant),false,grant);
 });
 
-// Source: review finding that Build could download Meta's helper without the license acknowledgment Setup collects.
+// Source: only Setup's acknowledged step may download Meta's helper; Build refuses instead.
 test('Build never reaches a download when Setup has not recorded the helper or the recorded copy is corrupt',async t=>{
  const real=globalThis.fetch;let fetches=0,downloads=0;
  globalThis.fetch=async()=>{fetches++;throw Error('no network in this test');};t.after(()=>{globalThis.fetch=real;});
@@ -258,7 +258,7 @@ test('Build never reaches a download when Setup has not recorded the helper or t
  assert.equal(downloads,0);assert.equal(fetches,0);
 });
 
-// Source: review finding that a hand-made toolchain showed Setup ready without a recorded helper, so a replacement could remove the old APK before Build refused.
+// Source: Setup reads ready, and Build proceeds, only when the helper is recorded, so a refusal happens before any earlier APK is replaced.
 test('a hand-made toolchain is not ready, and the build preflight refuses, until Meta\'s helper is recorded',async t=>{
  const f=await fixture(t);await configuredTools(f);await fs.rm(path.join(f.config,'installed.json'));
  await f.write(path.join(f.config,'installed.json'),JSON.stringify({}));
@@ -267,7 +267,7 @@ test('a hand-made toolchain is not ready, and the build preflight refuses, until
  await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand/);
 });
 
-// Source: review finding that a present but invalid helper let a confirmed rebuild remove the earlier APK before the digest check failed.
+// Source: Build checks the recorded helper's digest before replacing anything, so an invalid copy leaves the earlier APK in place.
 test('the build preflight verifies the recorded helper\'s digest, so an invalid copy refuses before any replacement, and Setup shows it missing',async t=>{
  const f=await fixture(t);
  const p=await createPackager(f.context,{loadToolchain:async()=>({}),ensureIdentity:async()=>{throw Error('preflight went past the helper check');}});
@@ -275,7 +275,7 @@ test('the build preflight verifies the recorded helper\'s digest, so an invalid 
  assert.equal((await p.setupStatus({identity:f.options.project.identity})).steps.find(s=>s.id==='meta-helper').state,'missing');
 });
 
-// Source: review finding that the installer must refuse a linked parent before it creates or writes anything (the project's ownership rule).
+// Source: the project's ownership rule: the installer refuses a linked parent before it creates or writes anything.
 test('Setup\'s helper installer refuses a linked parent folder before creating anything',async t=>{
  const f=await fixture(t),real=path.join(f.root,'real'),link=path.join(f.root,'link');
  await fs.mkdir(real);await fs.symlink(real,link,'junction');

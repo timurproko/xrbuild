@@ -119,7 +119,7 @@ test('an update keeps the package ID and raises the version code', { skip }, asy
 // From @bubblewrap/core 1.27.0 for this input, after the Meta launcher patch.
 const LAUNCHER_BASELINE = { manifest: '81727917413bf60add985ab7e68d3eb5360717dbb8a45e2a132f1ca87a97b435', launcher: '01ac3f2c54acdfce9bf699149f9e85388d11d44ebf4e535e0675c7513151ef62' };
 
-// Source: review finding on staging Meta's helper: Gradle must only ever compile the bytes that were verified.
+// Source: Gradle must only ever compile the helper bytes that were verified.
 test('Meta\'s helper is staged only when its bytes are the verified ones, and nothing is staged otherwise', async t => {
   const root = await temporaryDirectory(t, { prefix: 'launch-tampered' });
   await writeGeneratedProject(path.join(root, 'mobile'), 'com.example.app');
