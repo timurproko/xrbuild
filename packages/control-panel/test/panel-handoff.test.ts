@@ -8,17 +8,6 @@ import { waitForRestart } from '../ui/features/shell/restart-wait.js';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-// DIAGNOSTIC (temporary, remove before merge): log supervisor close timing and open handles.
-function traceClose(name: string, close: () => Promise<unknown>): Promise<void> {
-  const started = Date.now();
-  const stamp = (msg: string) => process.stderr.write(`[handoff-trace] ${new Date().toISOString()} ${name} ${msg}\n`);
-  stamp(`close start handles=${JSON.stringify(process.getActiveResourcesInfo())}`);
-  return Promise.resolve().then(close).then(
-    () => stamp(`close done in ${Date.now() - started} ms handles=${JSON.stringify(process.getActiveResourcesInfo())}`),
-    (error: unknown) => { stamp(`close threw after ${Date.now() - started} ms: ${String(error)}`); throw error; },
-  );
-}
-
 test('approved warm handoff preserves requests and transfers a single plugin service', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'panel-handoff' });
   const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
@@ -30,7 +19,7 @@ test('approved warm handoff preserves requests and transfers a single plugin ser
   await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { open, appendFile, unlink } from 'node:fs/promises'; export async function createPackager() { const file=await open(${JSON.stringify(lock)},'wx'); await file.close(); await appendFile(${JSON.stringify(lifecycle)},'start\\n'); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}), async close() { await appendFile(${JSON.stringify(lifecycle)},'stop\\n'); await unlink(${JSON.stringify(lock)}); } }; }`);
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
-  onTeardown(t, () => traceClose(t.name, () => supervisor.close()));
+  onTeardown(t, () => supervisor.close());
   await supervisor.start();
   const before = await fetch(`${origin}/api/ping`).then(response => response.json());
   const switched = once(supervisor.events, 'switched');
@@ -57,7 +46,7 @@ test('review choice closes the front for a full restart when its loaded file cha
   await fs.copyFile(new URL('../src/panel-front.ts', import.meta.url), frontFile);
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace: path.join(root, 'workspace') }, [frontFile]);
-  onTeardown(t, () => traceClose(t.name, () => supervisor.close()));
+  onTeardown(t, () => supervisor.close());
   await supervisor.start();
   const before = await fetch(`${origin}/api/ping`).then(response => response.json());
   const unrelated = path.join(root, 'panel-ui.js');
@@ -95,7 +84,7 @@ export async function createPackager() {
 }`);
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
-  onTeardown(t, () => traceClose(t.name, () => supervisor.close()));
+  onTeardown(t, () => supervisor.close());
   await supervisor.start();
   const before = await fetch(`${origin}/api/ping`).then(response => response.json());
   const outcome = Promise.race([once(supervisor.events, 'fatal').then(() => 'fatal'), once(supervisor.events, 'switched').then(() => 'switched'), once(supervisor.events, 'recovered').then(([reason]) => reason)]);
@@ -134,7 +123,7 @@ test('approved warm handoff preserves startup recovery when plugin discovery fai
   await fs.link(path.join(plugin, 'packager.mjs'), path.join(plugin, 'duplicate.mjs'));
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
-  onTeardown(t, () => traceClose(t.name, () => supervisor.close()));
+  onTeardown(t, () => supervisor.close());
   await supervisor.start();
   const ping = await fetch(`${origin}/api/ping`);
   assert.equal(ping.status, 200);
@@ -151,7 +140,7 @@ test('approved warm handoff reports preparation failure while the old panel stay
   await fs.writeFile(path.join(plugin, 'packager.mjs'), `export function createPackager() { return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
-  onTeardown(t, () => traceClose(t.name, () => supervisor.close()));
+  onTeardown(t, () => supervisor.close());
   await supervisor.start();
   const before = await fetch(`${origin}/api/ping`).then(response => response.json());
   await fs.link(path.join(plugin, 'packager.mjs'), path.join(plugin, 'duplicate.mjs'));

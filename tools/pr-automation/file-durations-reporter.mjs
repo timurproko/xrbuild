@@ -18,11 +18,6 @@ export function fileDurationsDocument(milliseconds, { cwd = process.cwd() } = {}
 export default async function* fileDurations(source) {
   const milliseconds = new Map();
   for await (const event of source) {
-    // DIAGNOSTIC (temporary, remove before merge): per-file timeline and child stderr in the job log.
-    if (event.data?.file && (event.type === 'test:stderr' || event.type === 'test:start' || event.type === 'test:pass' || event.type === 'test:fail') && (event.data.nesting === 0 || event.type === 'test:stderr')) {
-      const rel = event.data.file.replace(/^.*packages\/control-panel\/test\//, '');
-      process.stderr.write(`[timeline] ${new Date().toISOString()} ${event.type} ${rel} ${event.type === 'test:stderr' ? String(event.data.message).trimEnd() : `${event.data.name} ${event.data.details?.duration_ms ?? ''}`}\n`);
-    }
     if ((event.type !== 'test:pass' && event.type !== 'test:fail') || event.data.nesting !== 0 || !event.data.file) continue;
     milliseconds.set(event.data.file, (milliseconds.get(event.data.file) ?? 0) + (event.data.details?.duration_ms ?? 0));
   }
