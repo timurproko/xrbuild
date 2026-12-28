@@ -29,11 +29,15 @@ int main() {
     check(!a.issue(1, "main", url, nonce, token), "replayed registration");
     check(!a.request(1, "main", url, nonce, std::string(64, 'd'), 1, "/connect", "epoch-1"), "foreign token");
     check(a.request(1, "main", url, nonce, token, 1, "/connect", "epoch-1"), "one-use admission consumed");
+    // Published mesh capabilities retire with their document: only a fresh sequence can retry the bound epoch before streaming.
+    check(!a.request(1, "main", url, nonce, token, 1, "/connect", "epoch-1"), "duplicate connect sequence");
     check(!a.request(1, "main", url, nonce, token, 2, "/connect", "epoch-2"), "replayed token cannot replace consumer");
-    check(!a.request(1, "main", url, nonce, token, 2, "/frame", "epoch-2"), "foreign epoch");
-    check(a.request(1, "main", url, nonce, token, 2, "/frame", "epoch-1"), "current frame");
-    check(!a.request(1, "main", url, nonce, token, 2, "/frame", "epoch-1"), "duplicate sequence");
-    check(!a.request(1, "child", url, nonce, token, 3, "/frame", "epoch-1"), "borrowed token in child");
+    check(a.request(1, "main", url, nonce, token, 2, "/connect", "epoch-1"), "unfinished negotiation can retry the bound epoch");
+    check(!a.request(1, "main", url, nonce, token, 3, "/frame", "epoch-2"), "foreign epoch");
+    check(a.request(1, "main", url, nonce, token, 3, "/frame", "epoch-1"), "current frame");
+    check(!a.request(1, "main", url, nonce, token, 3, "/frame", "epoch-1"), "duplicate sequence");
+    check(!a.request(1, "main", url, nonce, token, 4, "/connect", "epoch-1"), "streaming consumer cannot reconnect");
+    check(!a.request(1, "child", url, nonce, token, 4, "/frame", "epoch-1"), "borrowed token in child");
     const auto generation = a.generation(); a.retire();
     check(a.generation() != generation && !a.accepts(1, "main", url, nonce, token), "navigation invalidates pending reply");
     check(!a.issue(1, "main", url, nonce, token), "return to route cannot revive context");

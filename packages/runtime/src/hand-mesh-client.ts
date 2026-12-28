@@ -19,10 +19,7 @@ export function meshRuntime(value: string | undefined): MeshRuntime | null {
     return { version: 1, url: u.origin, token: v.token };
   } catch { return null; }
 }
-/**
- * Pauses before each further connection attempt. The first follows at once: a gateway that handled the late request counts
- * a consumer silent for 2 s as gone (the packaged one for good), so a prompt attempt keeps that window.
- */
+/** A prompt retry gives loopback gateways time to hear from a consumer before its existing lease ends. */
 const CONNECT_RETRY_PAUSES_MS = [0, 1000, 2000, 4000, 5000];
 type JointFramesSource = (id: number) => readonly (readonly number[])[] | {
   rotations: readonly (readonly number[])[];
@@ -267,6 +264,8 @@ export class HandMeshClient {
               if (!runtime.active() || !Number.isInteger(value.status) || value.status < 200 || value.status > 599
                 || typeof value.state !== 'string' || value.state.length > 4096 || typeof value.statusText !== 'string' || value.statusText.length > 256
                 || value.body !== undefined && (!(value.body instanceof ArrayBuffer) || value.body.byteLength > MESH_MAX_BYTES)) throw new Error('Invalid mesh page response');
+              // This page-bridge status means no usable gateway reply; HTTP refusals still end negotiation.
+              if (route === '/connect' && value.status === 408) throw new DOMException('Mesh page connect timed out', 'TimeoutError');
               finish(undefined, new Response(value.status === 204 ? null : value.body ?? null, { status: value.status,
                 headers: { 'x-app-mesh-state': value.state, 'x-app-mesh-status': value.statusText } }));
             } catch (error) { finish(error); }

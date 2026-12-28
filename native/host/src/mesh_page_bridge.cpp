@@ -168,10 +168,14 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
     if (result.body.size() > channel::kPageBatchBytes) result = {};
     respond(frame, nonce, sequence, result); return true;
   }
-  { std::lock_guard lock(p->mutex); if (p->busy) { refuse(429); return true; } }
+  std::lock_guard lock(p->mutex);
+  if (p->busy && route != "/connect") { refuse(429); return true; }
   if (!p->admission.request(browser->GetIdentifier(), frameId(frame), frame->GetURL().ToString(), nonce, token, sequence, route, request["epoch"])) { refuse(403); return true; }
+  // An admitted retry can reach the browser before the timed-out connect releases the worker.
+  // Keep one exchange in flight and report a transport timeout, not a gateway refusal.
+  if (p->busy) { refuse(408); return true; }
   const auto generation = p->admission.generation(); auto active = p->current; auto state = p;
-  std::lock_guard lock(p->mutex); p->busy = true; const auto ticket = ++p->ticket;
+  p->busy = true; const auto ticket = ++p->ticket;
   p->work = [state, browser, frame, nonce, token, sequence, generation, route, request, active, ticket] {
     Reply result; try { if (*active && state->exchange) result = state->exchange(route, request, active); } catch (...) {}
     if (result.body.size() > 2 * 1024 * 1024 || result.state.size() > 4096 || result.statusText.size() > 256) result = {};
@@ -278,7 +282,7 @@ bool RendererBridge::Execute(const CefString& name, CefRefPtr<CefV8Value>, const
   if (!request.is_object() || !request.contains("epoch") || !request["epoch"].is_string()) { exception = "Mesh page request refused"; return true; }
   const auto epoch = request["epoch"].get<std::string>();
   if (epoch.empty() || epoch.size() > 80 || epoch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != std::string::npos
-    || !channel && (route == "/connect" ? !epoch_.empty() : epoch != epoch_)) { exception = "Mesh page request refused"; return true; }
+    || !channel && (route == "/connect" ? !epoch_.empty() && epoch != epoch_ : epoch != epoch_)) { exception = "Mesh page request refused"; return true; }
   const int sequence = ++sequence_; pending_[sequence] = {args[2], route, body, epoch}; send(sequence);
   CefRefPtr<RendererBridge> self(this);
   CefPostDelayedTask(TID_RENDERER, new Task([self, sequence] { self->finish(sequence, {408}); }), route == "/connect" || channel ? 2000 : 1000);

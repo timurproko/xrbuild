@@ -5,10 +5,12 @@ import fs from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import https from 'node:https';
 import http from 'node:http';
 import { build } from 'esbuild';
-import { handsMessage } from '@app/runtime/testing';
+import { handsMessage, readHandsRecording } from '@app/runtime/testing';
+import { recordingDataRoot } from '@xr-build/sdk/testing';
 import { handProfile } from '@app/runtime/core';
 import { createHash, X509Certificate } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -39,6 +41,8 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
   await exec(openssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1']);
   const certificate = await fs.readFile(cert), pin = createHash('sha256').update(new X509Certificate(certificate).raw).digest('hex');
   let origin = '', foreignOrigin = '', nativeMode = false, action = '', appMode = 'normal';
+  const proofDir = process.env.XRB_PROOF_DIR;
+  if (proofDir) await fs.mkdir(proofDir, { recursive: true });
   const policyRequests: string[] = [];
   const probe = http.createServer((req, res) => {
     const sender = req.headers.origin ?? '';
@@ -61,24 +65,39 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
       const timeout=setTimeout(()=>{channel.close();console.log('DONE FAILURE legacy channel');},8000);
       channel.onHands(m=>{if(m.hands.length){clearTimeout(timeout);channel.close();console.log('DONE legacy-skeleton');}});
     }else{
-    let app, frames=0, inputFrames=0;
+    let app, frames=0, inputFrames=0, meshDrawn=false;
     try {
-      const renderer = new THREE.WebGLRenderer({antialias:false}); document.body.append(renderer.domElement);
+      const late=mode==='late-connect';
+      const keepProof=late && ${!!proofDir};
+      const renderer = new THREE.WebGLRenderer({antialias:false,preserveDrawingBuffer:keepProof}); document.body.append(renderer.domElement);
       app=createApp(renderer,{runtime:{pointer:false,hands:{smoothing:false,prediction:false}}});
       const began=performance.now();
+      const finish=async text=>{
+        clearInterval(interval);
+        try {
+          if(keepProof){
+            const png=await new Promise(resolve=>renderer.domElement.toBlob(resolve));
+            if(!png || !(await fetch('/mesh-proof.png',{method:'POST',body:png})).ok)throw Error('capture failed');
+          }
+          console.log('DONE '+text);
+        } catch(e){console.log('DONE FAILURE '+e.message);}
+        finally {app.dispose();}
+      };
       const interval=setInterval(()=>{
         ++frames;
-        if(app.runtime.currentHands.length) {++inputFrames;if(Math.abs(app.runtime.currentHands[0].keypoints[0][0])>.9){clearInterval(interval);app.dispose();console.log('DONE FAILURE published profile overrode package');return;}}
-        const group=app.runtime.handsObject.getObjectByName('app-hand-mesh');
+        if(app.runtime.currentHands.length) {++inputFrames;if(Math.abs(app.runtime.currentHands[0].keypoints[0][0])>.9){void finish('FAILURE published profile overrode package');return;}}
+        const mesh=app.runtime.handsObject.getObjectByName('app-hand-mesh')?.children[0];
+        if(late && inputFrames===10 && !mesh)console.log('MESH skeleton before geometry frames='+inputFrames);
         if(mode==='missing'&&inputFrames>=10&&app.runtime.handMeshStatus.startsWith('Skeleton fallback')) {
-          clearInterval(interval);app.dispose();console.log('DONE skeleton-only frames='+inputFrames);return;
+          void finish('skeleton-only frames='+inputFrames);return;
         }
-        if(group?.children.length) {
-          const count=group.children[0].geometry.getAttribute('position').count;
-          clearInterval(interval); app.dispose(); console.log('DONE native-geometry vertices='+count+' skeletonFrames='+inputFrames+' frames='+frames);
-        } else if(performance.now()-began>25000) {clearInterval(interval);console.log('DONE FAILURE native mesh '+app.runtime.handMeshStatus+' '+JSON.stringify(app.runtime.handMeshState));app.dispose();}
+        if(mesh && late && !meshDrawn) mesh.onAfterRender=()=>{meshDrawn=true;};
+        if(mesh && (!late || meshDrawn)) {
+          const count=mesh.geometry.getAttribute('position').count;
+          void finish('native-geometry vertices='+count+' skeletonFrames='+inputFrames+' frames='+frames+' elapsed-ms='+Math.round(performance.now()-began));
+        } else if(performance.now()-began>25000) void finish('FAILURE native mesh '+app.runtime.handMeshStatus+' '+JSON.stringify(app.runtime.handMeshState));
       },16);
-      fetch(${JSON.stringify(probeUrl)},{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>console.log('POLICY https-loopback '+r.status)).catch(e=>console.log('POLICY https-loopback blocked '+e.name));
+      if(!late) fetch(${JSON.stringify(probeUrl)},{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>console.log('POLICY https-loopback '+r.status)).catch(e=>console.log('POLICY https-loopback blocked '+e.name));
     } catch(e) {console.log('DONE FAILURE '+e.message);app?.dispose();}
     }
   `, resolveDir: path.resolve('packages/runtime'), sourcefile: 'published-fixture.ts' }, bundle: true, write: false, format: 'esm', platform: 'browser' });
@@ -162,6 +181,12 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
     } else { (async()=>{if(host?.meshRequest)throw Error('Foreign mesh bridge');const skeleton=watchHands();await skeleton.advance('refused-document');skeleton.close();console.log('DONE foreign-denied');})().catch(e=>console.log('DONE FAILURE '+e.message)); }
   `;
   const server = https.createServer({ key: await fs.readFile(key), cert: certificate }, (req, res) => {
+    if (proofDir && appMode === 'late-connect' && req.method === 'POST' && req.url === '/mesh-proof.png') {
+      if (!(Number(req.headers['content-length']) > 0) || Number(req.headers['content-length']) > 2 * 1024 * 1024) { res.writeHead(413).end(); return; }
+      const png = path.join(proofDir, 'published-mesh.png');
+      void pipeline(req, createWriteStream(png)).then(() => res.writeHead(204).end(), () => res.writeHead(500).end());
+      return;
+    }
     if (req.url === '/channel-fixture.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(channelBundle.outputFiles[0].text); return; }
     if (action === 'canonical-redirect' && req.url === '/apps/surface/') { res.writeHead(302, { location: '/apps/surface/index.html' }); res.end(); return; }
     if (req.url === '/fixture.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(sdkScript.replaceAll('__APP_MODE__', appMode)); return; }
@@ -251,6 +276,21 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
   assert.ok(!stdout.includes('FAILURE'), stdout);
   assert.match(stdout, /DONE native-geometry vertices=3 skeletonFrames=[1-9]/);
   assert.match(stdout, /POLICY https-loopback (?:200|blocked)/);
+
+  // Published bridge reply arrives late: the package really handles the first connect before CEF holds the reply.
+  const pose = readHandsRecording(fileURLToPath(new URL('rig-2026-10-08.hands', recordingDataRoot))).find(frame => frame.seq === 3634)?.hands[0];
+  assert.ok(pose, 'recorded rig hand at sequence 3634');
+  await fs.writeFile(path.join(packageRoot, 'sample-hands.bin'), Buffer.from(handsMessage([{ id: 1, handedness: pose.handedness, keypoints: pose.keypoints }], 0)));
+  appMode = 'late-connect';
+  const retry = await exec(path.join(runtime!, 'mesh-page-tests.exe'), [policy.url, policyFile, pin, path.join(root, 'cache-retry'), packageRoot, 'late-connect'], { timeout: 50000, maxBuffer: 2 * 1024 * 1024 });
+  t.diagnostic(retry.stdout);
+  assert.match(retry.stdout, /MESH connect attempt=1 status=200/);
+  assert.match(retry.stdout, /MESH skeleton before geometry frames=10/);
+  assert.match(retry.stdout, /MESH connect attempt=2 status=200 elapsed-ms=\d+ same-epoch=1 new-sequence=1 same-run=1/);
+  const drawn = retry.stdout.match(/MESH held connect replies released[\s\S]*DONE native-geometry vertices=3 skeletonFrames=(\d+)/);
+  assert.ok(drawn, retry.stdout);
+  assert.ok(Number(drawn[1]) > 10, 'skeleton delivery continues through mesh recovery');
+  assert.doesNotMatch(retry.stdout, /FAILURE/);
   appMode = 'legacy';
   const legacy = await exec(path.join(runtime!, 'mesh-page-tests.exe'), [policy.url, policyFile, pin, path.join(root, 'cache-legacy'), packageRoot], { timeout: 35000, maxBuffer: 1024 * 1024 });
   t.diagnostic(legacy.stdout); assert.match(legacy.stdout, /DONE legacy-skeleton/); assert.match(legacy.stdout, /EXCHANGES 0/);
