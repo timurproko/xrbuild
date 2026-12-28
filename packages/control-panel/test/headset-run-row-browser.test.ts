@@ -142,7 +142,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('.project-hero').style.maxWidth = ''`);
     await until(`!!document.querySelector('[data-headset-runtime-offer]')`, 'optional runtime row becomes available');
-    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-offer]').textContent`), "Optional: install the development runtime to enter immersive mode automatically. Without it, press Enter in Meta's browser.Install");
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-offer]').textContent`), "Optional: install the development runtime to skip pressing Enter.Install");
     const runtimeLayout = `(() => {
       const line = document.querySelector('.platform-line'), status = line.querySelector('[data-headset-status]').getBoundingClientRect();
       const runtime = line.querySelector('[data-headset-runtime]').getBoundingClientRect();

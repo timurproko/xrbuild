@@ -97,7 +97,7 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
 function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
   const { status, runtimeInstalling } = useHeadset();
   if (!status?.quest || !status.runtime || status.runtime.installed) return null;
-  return <HeadsetSetupNotice tone="info" message="Optional: install the development runtime to enter immersive mode automatically. Without it, press Enter in Meta's browser."
+  return <HeadsetSetupNotice tone="info" message="Optional: install the development runtime to skip pressing Enter."
     installing={runtimeInstalling} unavailable={!!status.runtime.reason} detail={status.runtime.reason}
     onInstall={actions.installHeadsetRuntime} />;
 }
