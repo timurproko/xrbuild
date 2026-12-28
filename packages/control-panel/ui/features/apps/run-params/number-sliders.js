@@ -4,6 +4,7 @@ import { runProject, selected, runOverrides } from '../detail.js';
 import { refreshDropdown } from '../../../design-system/design-system.js';
 import { wiredSliders } from '../run-params.js';
 import { redrawSettingsCard } from './settings-card.js';
+import { POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.js';
 import { cursorScaleRange, showCursorPreviewScale } from './cursor.js';
 import { headsetRenderValues } from './rendering-model.js';
 
@@ -14,7 +15,7 @@ export function wireNumberSlider(slider) {
   slider.addEventListener('input', () => { number.value = slider.value; syncNumberSlider(number); });
   slider.addEventListener('change', () => number.dispatchEvent(new Event('change', { bubbles: true })));
   number.addEventListener('input', () => {
-    if (number.name === 'cursorScale' && !cursorScaleDraftBase.has(number)) cursorScaleDraftBase.set(number, Number(number.defaultValue));
+    if ((number.name === 'cursorScale' || number.name === 'pointerDotScale') && !cursorScaleDraftBase.has(number)) cursorScaleDraftBase.set(number, Number(number.defaultValue));
     editedFields.add(number);
     if (number.validity.valid) syncNumberSlider(number);
   });
@@ -38,6 +39,7 @@ export function currentNumberValue(number) {
   const live = runOverrides(p);
   if (number.name === 'cursorScale') return live?.cursor?.cursorScale ?? p.manifest.cursorScale ?? cursorScaleRange().default;
   if (number.name === 'rendering.foveation') return headsetRenderValues(p).foveation;
+  if (number.name === 'pointerDotScale') return live?.headset?.pointer?.dotScale ?? p.manifest.headset?.pointer?.dotScale ?? POINTER_DOT_SCALE.default;
   const id = number.name.slice('appSettings.'.length);
   return live?.appSettings?.[id] ?? p.manifest.appSettingValues?.[id] ?? p.manifest.appSettings?.find(s => s.id === id)?.default;
 }

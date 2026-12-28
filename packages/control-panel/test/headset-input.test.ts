@@ -19,10 +19,10 @@ const native: HandProvider = { owner: 'workspace:input-example', id: 'live', lab
 const registry = (providers: HandProvider[]): HandRegistry => ({ providers, revision: 'fixture', problems: [] });
 
 test('headset setting: both inputs on unless explicitly false, the hand ray off unless true, and only booleans', () => {
-  assert.deepEqual(headsetInputsOf({}), { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' });
-  assert.deepEqual(headsetInputsOf({ headset: { controllers: false } }), { hands: true, controllers: false, handRay: false, controllerModels: 'realistic' });
-  assert.deepEqual(headsetInputsOf({ headset: { hands: false, controllers: true } }), { hands: false, controllers: true, handRay: false, controllerModels: 'realistic' });
-  assert.deepEqual(headsetInputsOf({ headset: { handRay: true } }), { hands: true, controllers: true, handRay: true, controllerModels: 'realistic' });
+  assert.deepEqual(headsetInputsOf({}), { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } });
+  assert.deepEqual(headsetInputsOf({ headset: { controllers: false } }), { hands: true, controllers: false, handRay: false, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } });
+  assert.deepEqual(headsetInputsOf({ headset: { hands: false, controllers: true } }), { hands: false, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } });
+  assert.deepEqual(headsetInputsOf({ headset: { handRay: true } }), { hands: true, controllers: true, handRay: true, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } });
   assert.equal(headsetInputsOf({ headset: { controllerModels: 'simple' } }).controllerModels, 'simple');
   assert.equal(headsetInputsOf({ headset: { controllerModels: 'off' } }).controllerModels, 'off');
   const base = { name: 'App', kind: 'app' };
@@ -68,9 +68,9 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   const selected = await select(fresh);
   assert.equal(selected.handPolicy, 'webxr');
   assert.equal(selected.notices.length, 0);
-  assert.deepEqual(selected.headsetInputs, { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' });
-  assert.deepEqual((await select({ ...fresh, headset: { controllers: false } })).headsetInputs, { hands: true, controllers: false, handRay: false, controllerModels: 'realistic' });
-  assert.deepEqual((await select({ ...fresh, headset: { handRay: true } })).headsetInputs, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic' });
+  assert.deepEqual(selected.headsetInputs, { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } });
+  assert.deepEqual((await select({ ...fresh, headset: { controllers: false } })).headsetInputs, { hands: true, controllers: false, handRay: false, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } });
+  assert.deepEqual((await select({ ...fresh, headset: { handRay: true } })).headsetInputs, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } });
   assert.deepEqual(await readHandsState(core, workspace), before, 'a headset build never pins or writes the Hands choice');
 
   // The Hands preset names a desktop-only tracker: the headset still takes WebXR hands, without a skipped notice.
@@ -96,10 +96,11 @@ test('headset pages stamp their declared inputs next to the hand policy; other p
   const root = await temporaryDirectory(t, { prefix: 'headset-stamp' });
   const html = '<!doctype html><html><head><script type="module" src="main.js"></script></head><body></body></html>';
   const stamped = handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: false, handRay: false, controllerModels: 'off' });
-  assert.ok(stamped.includes('__APP_HAND_POLICY__="webxr";globalThis.__APP_XR_INPUTS__={"hands":true,"controllers":false,"handRay":false,"controllerModels":"off"};'));
+  const look = '"pointer":{"rayColor":"#ffffff","rayDot":true,"dotStyle":"dot","dotScale":1,"dotColor":"#7cc4ff"}';
+  assert.ok(stamped.includes(`__APP_HAND_POLICY__="webxr";globalThis.__APP_XR_INPUTS__={"hands":true,"controllers":false,"handRay":false,"controllerModels":"off",${look}};`));
   assert.ok(stamped.indexOf('__APP_XR_INPUTS__') < stamped.indexOf('type="module"'), 'declared before the app module runs');
   assert.equal(handPolicyDocument(stamped, 'webxr', undefined, true, true, { hands: true, controllers: false, handRay: false, controllerModels: 'off' }), stamped, 'restaging is idempotent');
-  assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic' }).includes('__APP_XR_INPUTS__={"hands":true,"controllers":true,"handRay":true,"controllerModels":"realistic"};'));
+  assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic' }).includes(`__APP_XR_INPUTS__={"hands":true,"controllers":true,"handRay":true,"controllerModels":"realistic",${look}};`));
   assert.equal(handPolicyDocument(stamped, 'webxr').includes('__APP_XR_INPUTS__'), false, 'restaging without it removes the declaration');
   assert.throws(() => handPolicyDocument(html, 'off', undefined, true, true, { hands: 'no' } as never), /Invalid headset inputs/);
   assert.throws(() => handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true } as never), /Invalid headset inputs/, 'the hand ray must be declared');
@@ -110,7 +111,7 @@ test('headset pages stamp their declared inputs next to the hand policy; other p
   const stage = (name: string, extra: object) => stagePackagerInputs({ app, runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: 'off',
     projectName: 'Example', identity: {}, out: path.join(root, name, 'out'), workDir: path.join(root, name, 'work'), log() {}, ...extra }, path.join(root, name, 'snapshot'));
   const headset = await stage('headset', { headsetInputs: { hands: false, controllers: true, handRay: false, controllerModels: 'simple' } });
-  assert.ok((await fs.readFile(path.join(headset.app, 'index.html'), 'utf8')).includes('__APP_XR_INPUTS__={"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple"}'));
+  assert.ok((await fs.readFile(path.join(headset.app, 'index.html'), 'utf8')).includes('__APP_XR_INPUTS__={"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple","pointer":{"rayColor":"#ffffff","rayDot":true,"dotStyle":"dot","dotScale":1,"dotColor":"#7cc4ff"}}'));
   assert.deepEqual(headset.headsetInputs, { hands: false, controllers: true, handRay: false, controllerModels: 'simple' });
   const host = await stage('host', {});
   assert.equal((await fs.readFile(path.join(host.app, 'index.html'), 'utf8')).includes('__APP_XR_INPUTS__'), false);

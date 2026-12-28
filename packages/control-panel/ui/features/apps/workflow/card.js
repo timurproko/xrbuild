@@ -214,7 +214,7 @@ export function wireComponentSettings(form) {
       if (run !== undefined && run !== appSettingRun(project)) { renderDetail(true); return; }
       if (run != null) return; // Live input already applied.
       // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
-      const scale = input.name === 'cursorScale';
+      const scale = input.name === 'cursorScale' || input.name === 'pointerDotScale';
       const scaleBase = cursorScaleDraftBase.get(input) ?? Number(input.defaultValue);
       cursorScaleDraftBase.delete(input);
       if (!input.validity.valid && (!scale || !input.value || scaleBase !== currentNumberValue(input))) {

@@ -44,6 +44,7 @@ import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client
 import { Interactor, type InteractorOptions } from './interaction/core/interactor.ts';
 import { MouseCursor } from './interaction/core/cursor.ts';
 import { watchAppCursor } from './app-cursor-client.ts';
+import { watchHeadsetPointer, type HeadsetPointerChoice } from './headset-pointer-client.ts';
 import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS, handSampleTarget } from './display-lead.ts';
 import { HandToDisplay, HandDrops } from './hand-display-timing.ts';
 import { EyePredictor } from './eye-prediction.ts';
@@ -100,6 +101,8 @@ export { iconRender, iconReady, iconServing, serveIconCapture, type IconRequest,
 export { fitIcon, iconControls, IconStage, loadAppIcon, updateIcon, type IconFactory } from './icon-object.ts';
 export { connectComponentSettings } from './component-settings-client.ts';
 export { appCursorEndpoint, watchAppCursor, type AppCursorChoice } from './app-cursor-client.ts';
+export { headsetPointerEndpoint, watchHeadsetPointer, type HeadsetPointerChoice } from './headset-pointer-client.ts';
+export { DEFAULT_POINTER_LOOK, POINTER_DOT_STYLES, isPointerColor, isPointerDotStyle, resolvePointerLook, type PointerDotStyle, type PointerLook } from './pointer-look.ts';
 export { appRenderingEndpoint, watchAppRendering, type AppRenderingChoice } from './app-rendering-client.ts';
 export { ai, createAi, AiError, AI_UNAVAILABLE_OUTSIDE_RUN, type AiAvailability, type AiChatOptions, type AiChatResult, type AiContentPart, type AiImageOptions, type AiImageResult, type AiMessage, type AiUsage } from './ai-client.ts';
 export { aiDocument, appAiConfig, createRelayChannel, webCryptoPass, deviceIdOf, signingString, toBase64Url, type AppAiConfig, type PassStore, type PublicPassKey, type RelayPlatform, type RelayRegistration } from './relay-client.ts';
@@ -240,6 +243,7 @@ export class Runtime {
   readonly cursorObject: MouseCursor;
   private _cursorStyle: CursorStyle;
   private stopLiveCursor: (() => void) | null = null;
+  private stopLivePointer: (() => void) | null = null;
   readonly mouseEnabled: boolean;
   private readonly restoreCursor: () => void;
   private readonly applyCursorStyle: () => void;
@@ -374,7 +378,7 @@ export class Runtime {
    * What the headset session takes as input: WebXR hands (asked for as the optional `hand-tracking` feature) and
    * controllers. A headset build declares both, on unless the app turned one off; other pages follow the hand policy.
    */
-  readonly xrInputs: HeadsetInputs;
+  xrInputs: HeadsetInputs;
   private correctionLoader: HandCorrectionLoader | null = null;
   private correctionConfiguration = '';
   private correctionReported = '';
@@ -448,6 +452,8 @@ export class Runtime {
     // A run from the panel follows the app's cursor choices while it runs; a package keeps the ones it started with.
     if (!this.icon) this.stopLiveCursor = watchAppCursor({ href: typeof location === 'undefined' ? '' : location.href,
       apply: ({ cursor, cursorScale }) => { if (!this.disposed) { this.setCursorStyle(cursor); this.setCursorScale(cursorScale); } } });
+    // Controller models, Hand ray and the pointer's look follow the panel's Pointer settings while the app runs from it.
+    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice) });
     this.xrOptions = options.xr ?? {};
     this.xrPanel = new VirtualPanel(this.xrOptions.panel);
     this.xrRig.matrixAutoUpdate = false;
@@ -472,7 +478,10 @@ export class Runtime {
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
-    this.controllerModelsObject = this.xrInputs.controllers && this.xrInputs.controllerModels === 'realistic' ? new ControllerModels() : null;
+    // Present whenever controllers are on, so Realistic can be chosen while the app runs; it asks for no file until then.
+    this.controllerModelsObject = this.xrInputs.controllers ? new ControllerModels() : null;
+    this.controllerModelsObject?.setEnabled(this.xrInputs.controllerModels === 'realistic');
+    this.controllersObject.setLook(this.xrInputs.pointer);
     if (this.controllerModelsObject) this.controllerOverlay.add(this.controllerModelsObject);
     this.interaction = new Interactor({ ...options.interaction, now: () => this.nativeHands?.active ? this.handIngress.inputClock() : options.interaction?.now?.() ?? performance.now() });
     this.handRays = new HandRays(this.interaction, () => this.xrControllers.allocateId());
@@ -935,6 +944,18 @@ export class Runtime {
 
   /** Changes the cursor scale at run time; an invalid value means the default, 1. */
   setCursorScale(scale: number): void { this.cursorObject.setScale(scale); }
+
+  /**
+   * Takes the panel's Controller models, Hand ray and pointer look at run time. A hand ray needs hands, which a session
+   * asks for when it starts, so it never turns on without them.
+   */
+  applyHeadsetPointer(choice: HeadsetPointerChoice): void {
+    if (this.disposed) return;
+    this.xrInputs = { ...this.xrInputs, controllerModels: choice.controllerModels, handRay: this.xrInputs.hands && choice.handRay, pointer: choice.pointer };
+    this.controllersObject.setLook(choice.pointer);
+    this.controllerModelsObject?.setEnabled(choice.controllerModels === 'realistic');
+    if (!this.xrInputs.handRay) { this.xrHandRayStates = []; this.handRays.reset(); }
+  }
 
   /** The cursor style shown now: `auto` resolved for this display and the current view. */
   get effectiveCursorStyle(): EffectiveCursorStyle {
@@ -1793,6 +1814,7 @@ export class Runtime {
     this.restoreContextMenu();
     this.componentPointer.clear();
     this.stopLiveCursor?.(); this.stopLiveCursor = null;
+    this.stopLivePointer?.(); this.stopLivePointer = null;
     this.stopLiveRendering?.(); this.stopLiveRendering = null;
     this.managedRendering?.reporter.dispose(); this.managedRendering = null; this.renderingListeners.clear();
     this.settings.dispose();

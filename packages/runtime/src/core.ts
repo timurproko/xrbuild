@@ -6,6 +6,8 @@ export * from './component-settings-client.ts';
 export * from './component-settings.ts';
 export * from './cursor-style.ts';
 export * from './cursor-style-labels.ts';
+export * from './pointer-look.ts';
+export * from './headset-pointer-client.ts';
 export * from './debug-frame.ts';
 export * from './debug-overlay-dom.ts';
 export * from './debug-overlay.ts';

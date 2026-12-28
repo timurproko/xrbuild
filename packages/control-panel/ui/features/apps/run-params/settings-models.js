@@ -14,6 +14,7 @@ import { selectModel, projectRunView, runParameterFields, runDropdownModel, runS
 import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
+import { POINTER_DOT_SCALE, POINTER_DOT_STYLES, pointerLook } from '../../../shared/models/headset-pointer.js';
 import { sharedRun } from './presets.js';
 
 /**
@@ -52,6 +53,39 @@ export function mouseModel(p) {
     preview: { shown, title: label(shown), image: image ? { src: image.src, ratio: image.ratio.toFixed(4) } : null },
     scale: { value: scale, min: range.min, max: range.max, step: range.step },
     dot: style === 'ring' ? { on: dotOn } : null,
+  };
+}
+
+/**
+ * The Pointer tab: the rays (Controller models, Hand ray, ray colour and its Dot) and the dot where a pointer meets a control.
+ * Controller models and Hand ray are the Run declaration's fields placed here; the look is `headset.pointer`. While the app runs,
+ * this run's temporary choices show over the saved ones. A group is null while nothing in it applies.
+ */
+export function pointerModel(p, rp) {
+  const view = projectRunView(rp);
+  if (!view) return null;
+  const live = runOverrides(p)?.headset ?? {};
+  const fields = runParameterFields(rp, view).filter(f => f.group === 'pointer');
+  const modelsField = fields.find(f => f.id === 'controllerModels'), handRayField = fields.find(f => f.id === 'handRay');
+  const models = modelsField && live.controllerModels !== undefined ? { ...modelsField, value: live.controllerModels } : modelsField;
+  const handRay = handRayField && live.handRay !== undefined ? { ...handRayField, value: live.handRay } : handRayField;
+  const look = pointerLook(rp.manifest?.headset?.pointer, live.pointer);
+  const mode = models?.value ?? 'off';
+  const beam = (!!models && mode !== 'off') || !!handRay?.value, dotShown = (!!models && mode === 'off') || (beam && look.rayDot);
+  const fixed = (name, label, value) => ({ name, label, value });
+  return {
+    ray: {
+      models: models ? runDropdownModel(models) : null,
+      colour: beam ? fixed('pointerRayColor', 'Colour', look.rayColor) : null,
+      handRay: handRay ? runSwitchModel(handRay, false) : null,
+      dot: beam ? { name: 'pointerRayDot', on: look.rayDot } : null,
+    },
+    dot: dotShown ? {
+      style: selectModel('pointerDotStyle', look.dotStyle, { options: POINTER_DOT_STYLES.map(style => style.value), optionLabels: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, style.label])), raw: true }),
+      colour: fixed('pointerDotColor', 'Colour', look.dotColor),
+      scale: { name: 'pointerDotScale', value: look.dotScale, min: POINTER_DOT_SCALE.min, max: POINTER_DOT_SCALE.max, step: POINTER_DOT_SCALE.step },
+    } : null,
+    preview: models || handRay ? { models: mode, beam, look } : null,
   };
 }
 
@@ -233,7 +267,7 @@ export function buildSettingsModel(p, rp) {
   const render = renderModel(rp);
   return {
     ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
-    general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, hands: handsPart,
+    general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, pointer: features.includes('pointer') ? pointerModel(p, rp) : null, hands: handsPart,
     debug: features.includes('debug') ? debugModel(rp) : null,
     // The App card's AI tab draws with the card's other sections, run entry or not. If it waited for the entry (a Headset app before
     // its plugin declaration arrives), another App tab would win the tab selection meanwhile and overwrite a saved AI tab.

@@ -25,6 +25,23 @@ export interface MouseModel {
   dot: { on: boolean } | null;
 }
 
+/** The Pointer tab: rays and the dot where they meet a control; each group is null while nothing in it applies. */
+export interface PointerModel {
+  ray: {
+    models: (SelectModel & { label: string }) | null;
+    colour: { name: string; label: string; value: string } | null;
+    handRay: RunSwitchModel | null;
+    dot: { name: string; on: boolean } | null;
+  };
+  dot: {
+    style: SelectModel;
+    colour: { name: string; label: string; value: string };
+    scale: { name: string; value: number; min: number; max: number; step: number };
+  } | null;
+  /** What the preview draws; null while there is no ray and no dot to show. */
+  preview: { models: 'off' | 'simple' | 'realistic'; beam: boolean; look: { rayColor: string; rayDot: boolean; dotStyle: string; dotScale: number; dotColor: string } } | null;
+}
+
 export interface HandsModel {
   select: SelectModel;
   presetId: string;
@@ -103,6 +120,7 @@ export interface SettingsModel {
   presetsMenu: boolean;
   general: GeneralModel | null;
   mouse: MouseModel | null;
+  pointer: PointerModel | null;
   hands: HandsModel | null;
   debug: DebugModel | null;
   /** The app whose AI settings the AI section loads and saves itself. */

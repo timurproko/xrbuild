@@ -1,7 +1,12 @@
 // The portable Run payload shared by the new preset library and app working copies: what a person chose, per Run platform.
 // Pure storage shape: nothing here reads a manifest, preference, device or library, fills a default or drops a hidden choice.
+<<<<<<< HEAD
 import { isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, schemaBindingsErrors, type CursorStyle, type QualityPreset, type RenderingChoice, type SchemaBindings } from '@app/runtime';
 import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
+=======
+import { isCursorScale, isCursorStyle, isPointerColor, isPointerDotStyle, isQualityPreset, renderingChoiceErrors, schemaBindingsErrors, type CursorStyle, type QualityPreset, type RenderingChoice, type SchemaBindings } from '@app/runtime';
+import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/shared/models/frame-governor-tuning.js';
+>>>>>>> 24c9bd3b0 (feat(headset): add a Pointer tab with a live preview and live controller options)
 import { validHandPresetId } from './hand-preset-id.ts';
 import { isRunPlatform, parsePluginBlocks, plainList, plainRecord, PortableRunValueError, type PluginBlock } from './portable-run-plugins.ts';
 
@@ -21,6 +26,8 @@ export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; f
 export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple' }
 /** Both controllers' bindings, whole: an input a hand does not name does nothing. Absent, the app's own mapping applies. */
 export type PortableControllers = SchemaBindings;
+/** The headset's ray colour and dot look (`headset.pointer`); an absent field is today's look. */
+export interface PortablePointer { rayColor?: string; rayDot?: boolean; dotStyle?: 'dot' | 'ring' | 'ring-dot'; dotScale?: number; dotColor?: string }
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }
 export interface PortableHands { presetId: string }
 export interface PortableDebug { layoutIds: string[] }
@@ -29,7 +36,7 @@ export interface PortableRender extends RenderingChoice { preset?: QualityPreset
 export interface PortableRunValuesByPlatform {
   browser: { general?: GeneralHost; mouse?: PortableMouse; hands?: PortableHands; render?: PortableRender; plugins?: PluginBlock[] };
   desktop: { general?: GeneralDesktop & { display?: DisplayChoice }; mouse?: PortableMouse; hands?: PortableHands; debug?: PortableDebug; render?: PortableRender; plugins?: PluginBlock[] };
-  headset: { general?: GeneralHeadset; hands?: PortableHands; controllers?: PortableControllers; render?: PortableRender; plugins?: PluginBlock[] };
+  headset: { general?: GeneralHeadset; pointer?: PortablePointer; hands?: PortableHands; controllers?: PortableControllers; render?: PortableRender; plugins?: PluginBlock[] };
 }
 export type PortableRunValues<P extends RunPlatform = RunPlatform> = PortableRunValuesByPlatform[P];
 
@@ -65,6 +72,7 @@ const rendering = (key: keyof RenderingChoice): Field => (value, field) => {
 
 const host = { monitor: matches(MONITOR), inputs: inputs('mouse', 'keyboard', 'hand'), fullscreen: bool, perspective: bool };
 const mouse = group({ cursor: when(isCursorStyle), cursorScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field) });
+const pointer = group({ rayColor: when(isPointerColor), rayDot: bool, dotStyle: when(isPointerDotStyle), dotScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field), dotColor: when(isPointerColor) });
 const hands = required('presetId', when(value => validHandPresetId(value) && value !== 'default'));
 const debug = required('layoutIds', (value, field) => {
   const ids = plainList(value, field, MAX_LAYOUTS);
@@ -84,7 +92,7 @@ const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
   desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
-  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
+  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), pointer, hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
 };
 
 /**

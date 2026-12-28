@@ -1,9 +1,9 @@
-import { handProfile, prependDocumentHead, type HandProfile } from '@app/runtime/core';
+import { handProfile, prependDocumentHead, resolvePointerLook, type HandProfile, type PointerLook } from '@app/runtime/core';
 export type HandPolicy = 'off' | 'native' | 'webxr';
 /** What a headset build declares as input (`__APP_XR_INPUTS__`); only headset pages carry it. */
 export type ControllerModelsMode = 'realistic' | 'simple' | 'off';
 const CONTROLLER_MODES: readonly ControllerModelsMode[] = ['realistic', 'simple', 'off'];
-export interface XrInputs { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode }
+export interface XrInputs { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode; pointer?: PointerLook }
 /**
  * Bounded deployment metadata, not executable plugin code or an ABI change. Only checked output copies are stamped.
  * `xr`, for a headset build, also declares its hands, controllers and hand ray inputs and how controllers are drawn.
@@ -14,7 +14,7 @@ export function handPolicyDocument(html: string, policy: HandPolicy, profile?: H
   const clean = html.replace(/<!--(?:xrb|app)-hand-policy--><script>[\s\S]*?<\/script><!--\/(?:xrb|app)-hand-policy-->/g, '');
   const prefix = neutral ? 'APP' : 'XRB', marker = neutral ? 'app' : 'xrb';
   const metadata = profile ? `globalThis.__${prefix}_HAND_PROFILE__=${JSON.stringify(handProfile(profile))};globalThis.__${prefix}_HAND_PROFILE_FROZEN__=${frozen};` : '';
-  const inputs = xr ? `globalThis.__${prefix}_XR_INPUTS__=${JSON.stringify({ hands: xr.hands, controllers: xr.controllers, handRay: xr.handRay, controllerModels: xr.controllerModels })};` : '';
+  const inputs = xr ? `globalThis.__${prefix}_XR_INPUTS__=${JSON.stringify({ hands: xr.hands, controllers: xr.controllers, handRay: xr.handRay, controllerModels: xr.controllerModels, pointer: resolvePointerLook(xr.pointer) })};` : '';
   const bootstrap = `<!--${marker}-hand-policy--><script>globalThis.__${prefix}_HAND_POLICY__=${JSON.stringify(policy)};${metadata}${inputs}</script><!--/${marker}-hand-policy-->`;
   return prependDocumentHead(clean, bootstrap);
 }

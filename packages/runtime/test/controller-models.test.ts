@@ -179,3 +179,20 @@ test('the loader names no remote host, no remote profile list and no model facto
   assert.doesNotMatch(source, /^import .*GLTFLoader/m, 'no static import of the glTF loader');
   assert.match(source, /await import\('three\/examples\/jsm\/loaders\/GLTFLoader\.js'\)/);
 });
+
+// Intent: Controller models can be switched at runtime. Off loads nothing and shows nothing; turning Realistic on loads the models then.
+test('models switched off load nothing and hide the shown model; switching them on loads on first use', async () => {
+  const h = harness(files(['maker-pad-3']));
+  const world = new THREE.Matrix4();
+  h.models.setEnabled(false);
+  h.models.update([input()], world); await settle(); await settle(); h.models.update([input()], world);
+  assert.deepEqual(h.fetched, [], 'Off: no request');
+  assert.equal(h.models.showing, false);
+  h.models.setEnabled(true);
+  h.models.update([input()], world); await settle(); await settle(); h.models.update([input()], world);
+  assert.deepEqual(h.loaded, ['https://app.local/xr-controllers/p/maker-pad-3/right.glb']);
+  assert.ok(h.models.showing);
+  h.models.setEnabled(false);
+  h.models.update([input()], world);
+  assert.equal(h.models.showing, false, 'turned off again while a model is loaded');
+});
