@@ -107,6 +107,9 @@ export function execAdb(exe: string, prefix: readonly string[] = []): AdbRun {
   });
 }
 
+/** Meta's capture service and the folder it writes to; both are Meta's, not a documented interface. */
+const QUEST_CAPTURE_SERVICE = 'com.oculus.metacam/.capture.CaptureService';
+const QUEST_SCREENSHOTS = '/sdcard/Oculus/Screenshots';
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const wifiUnreachable = () => 'Could not reach the Quest; check that the PC and the Quest are on the same network';
@@ -288,6 +291,43 @@ export class HeadsetLink {
   hold(serial: string): ChildProcess {
     if (!this.o.hold) throw new HeadsetError(NO_TOOLS);
     return this.o.hold(serial);
+  }
+
+  /**
+   * Has the Quest save what the wearer sees through its own capture service, pulls that file to `destination` and removes
+   * the headset's copy. Only the one new file is touched: the wearer's other captures stay on the headset.
+   */
+  async captureScreenshot(serial: string, destination: string, { timeoutMs = 12_000, pollMs = 400 } = {}): Promise<void> {
+    const list = async () => {
+      const reply = await this.run(['-s', serial, 'shell', 'ls', '-1', QUEST_SCREENSHOTS], { timeoutMs: 4_000 });
+      // A headset that never took a screenshot has no folder yet.
+      if (reply.code !== 0 && !/No such file/i.test(reply.stdout + reply.stderr)) throw new HeadsetError(`The Quest did not list its captures (${said(reply)})`);
+      return withoutDaemonNotices(reply.stdout).split(/\r?\n/).map(line => line.trim()).filter(name => /^[\w.+=-]+\.(?:jpg|jpeg|png)$/i.test(name));
+    };
+    const size = async (name: string) => {
+      const reply = await this.run(['-s', serial, 'shell', 'stat', '-c', '%s', shellQuote(`${QUEST_SCREENSHOTS}/${name}`)], { timeoutMs: 4_000 });
+      return reply.code === 0 ? Number(withoutDaemonNotices(reply.stdout)) : 0;
+    };
+    const before = new Set(await list());
+    const start = await this.run(['-s', serial, 'shell', 'am', 'startservice', '-n', QUEST_CAPTURE_SERVICE, '-a', 'TAKE_SCREENSHOT'], { timeoutMs: 6_000 });
+    if (start.code !== 0 || /Error:|Unable to|not found/i.test(start.stdout + start.stderr)) throw new HeadsetError('The Quest did not accept the screenshot request. Put the headset on and try again.');
+    const until = Date.now() + timeoutMs;
+    let seen = null as { name: string; size: number } | null;
+    while (Date.now() < until) {
+      await sleep(pollMs);
+      const fresh = (await list()).filter(name => !before.has(name)).sort().at(-1);
+      if (!fresh) { seen = null; continue; }
+      const now = await size(fresh);
+      // The file is finished once two readings agree: the service writes it in place.
+      if (now > 0 && seen?.name === fresh && seen.size === now) {
+        const pulled = await this.run(['-s', serial, 'pull', `${QUEST_SCREENSHOTS}/${fresh}`, destination], { timeoutMs: 15_000 });
+        if (pulled.code !== 0) throw new HeadsetError(`The Quest's screenshot could not be copied (${said(pulled)})`);
+        await this.run(['-s', serial, 'shell', 'rm', shellQuote(`${QUEST_SCREENSHOTS}/${fresh}`)], { timeoutMs: 4_000 }).catch(() => undefined);
+        return;
+      }
+      seen = { name: fresh, size: now };
+    }
+    throw new HeadsetError('The Quest did not save a screenshot in time. Put the headset on and try again.');
   }
 
   /** Makes the PC's ports the Quest's own `127.0.0.1` ports, so the page is a local, secure address there. */

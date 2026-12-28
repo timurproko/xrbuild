@@ -7,6 +7,9 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from './launch-aliases.ts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Readable, Writable } from 'node:stream';
+import { CdpPipe } from './cdp-pipe.ts';
+import type { ScreenshotPlatform } from './screenshots.ts';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
@@ -72,6 +75,8 @@ export interface ForeignHost {
 }
 
 export interface RunState {
+  /** The platform the run's screenshots belong to; set when the run starts. */
+  platform?: ScreenshotPlatform;
   headset?: import('./headset-startup.ts').HeadsetReadiness;
   handTimeline?: TimelineStatus;
   capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
@@ -107,6 +112,8 @@ export interface RunState {
 }
 
 export interface PreviewRequest {
+  /** Browser, or Headset when the preview runs on a headset. */
+  screenshotPlatform?: ScreenshotPlatform;
   /** Keep the preview in Stopping until the owned page and transport have had bounded cleanup. */
   headsetCleanup?: () => Promise<void>;
   headsetTiming?: import('./headset-run-timing.ts').HeadsetRunTiming;
@@ -195,9 +202,14 @@ export interface RunRequest {
   cameraView?: boolean;
   cameraAvailable?: boolean;
   hostArgs: string[];
+  /** Desktop, or Station when the run's platform is one. */
+  screenshotPlatform?: 'desktop' | 'station';
   /** A run on a chosen screen (named by its label): it counts as started only once the host has proven its window is there. */
   placement?: { label?: string };
 }
+
+/** How long the display host may take to save one screenshot of its page. */
+export const SCREENSHOT_TIMEOUT_MS = 8_000;
 
 /** How long a host may take to show its window on the chosen screen. Preparing and a dev server are over by then. */
 const PLACEMENT_TIMEOUT_MS = 10_000;
@@ -665,7 +677,7 @@ export class HostRunner extends EventEmitter {
     this.log = [];
     req.headsetTiming?.attach(line => { if (current()) this.note(line); });
     req.headsetTiming?.mark('runner reserved');
-    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ platform: req.screenshotPlatform, capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     // After the new run's state: the page empties its log when a run starts, so a notice sent before it would vanish.
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     try {
@@ -742,7 +754,7 @@ export class HostRunner extends EventEmitter {
     let timelineTicket: string | undefined;
     const placement = this.placement = req.placement ? new PlacementWait(req.placement.label) : null;
     this.log = [];
-    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ platform: req.screenshotPlatform, capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     // After the new run's state: the page empties its log when a run starts, so a notice sent before it would vanish.
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     try {
@@ -807,6 +819,12 @@ export class HostRunner extends EventEmitter {
           if (marker > 0) this.onHostLine(line.slice(0, marker));
           try { if (line.length - marker > 4096) throw new Error(); delivered?.attach(JSON.parse(line.slice(marker + 11))); if (delivered && this.deliveredObserver === delivered) this.adoptAppliedPause(delivered); }
           catch { delivered?.close('runtime-unsupported'); }
+          return;
+        }
+        const shotAt = line.indexOf('@screenshot ');
+        if (shotAt >= 0) {
+          if (shotAt > 0) this.onHostLine(line.slice(0, shotAt));
+          try { if (line.length - shotAt > 4096) throw new Error(); this.shotAnswered(JSON.parse(line.slice(shotAt + 12))); } catch { /* an unreadable answer ends in the capture's own timeout */ }
           return;
         }
         const inputAt = line.indexOf('@recorded-input ');
@@ -1013,6 +1031,49 @@ export class HostRunner extends EventEmitter {
   async closePreview(): Promise<void> {
     if (!this.preview || this.s.phase !== 'running') throw new Error('no browser preview is running');
     await this.stop();
+  }
+
+  private shots = new Map<string, { resolve(stereo: boolean): void; reject(error: Error): void }>();
+  private shotAnswered(answer: { id?: unknown; ok?: unknown; stereo?: unknown }): void {
+    const waiting = typeof answer.id === 'string' ? this.shots.get(answer.id) : undefined;
+    if (!waiting) return;
+    if (answer.ok === true) waiting.resolve(answer.stereo === true);
+    else waiting.reject(new Error('The display host could not save its page'));
+  }
+
+  /**
+   * Has the running display host save its page, as drawn, to `file` as a PNG. Resolves with whether the view was in 3D
+   * when it was saved, so a stereo capture keeps both eyes side by side. A host built before this command never answers.
+   */
+  captureHostPage(file: string, timeoutMs = SCREENSHOT_TIMEOUT_MS): Promise<{ stereo: boolean }> {
+    const child = this.host, pipe = child?.stdin;
+    if (!child || this.s.phase !== 'running' || !pipe?.writable || typeof this.s.status?.frameGovernor !== 'boolean') return Promise.reject(new Error('The display host is not running'));
+    // One line, `c<id>,<path>`: the id comes back in the host's answer, and the path may hold commas.
+    if (/[\r\n\0]/.test(file)) return Promise.reject(new Error('The screenshot path is not valid'));
+    const id = randomUUID().replaceAll('-', '').slice(0, 12);
+    return new Promise((resolve, reject) => {
+      const finish = (error?: Error, stereo = false) => {
+        clearTimeout(timer); this.shots.delete(id); this.off('state', ended);
+        if (error) reject(error); else resolve({ stereo });
+      };
+      const ended = () => { if (this.host !== child || this.s.phase !== 'running') finish(new Error('The run ended before the screenshot was saved')); };
+      const timer = setTimeout(() => finish(new Error('The display host did not answer the screenshot request')), timeoutMs);
+      this.shots.set(id, { resolve: stereo => finish(undefined, stereo), reject: error => finish(error) });
+      this.on('state', ended);
+      pipe.write(`c${id},${file}\n`, error => { if (error) finish(error); });
+    });
+  }
+
+  private cdp = new WeakMap<ChildProcess, CdpPipe>();
+  /** The running browser preview's page as a PNG, read through the debugging pipe the browser was started with. */
+  async capturePreviewPage(): Promise<Buffer> {
+    const child = this.preview;
+    if (!child || this.s.phase !== 'running' || this.s.platform !== 'browser') throw new Error('No browser preview is running');
+    const [, , , toBrowser, fromBrowser] = child.stdio;
+    if (!toBrowser || !fromBrowser) throw new Error('This browser was not started with a screenshot connection; Screenshots work in Chrome and Edge');
+    let pipe = this.cdp.get(child);
+    if (!pipe) this.cdp.set(child, pipe = new CdpPipe(toBrowser as Writable, fromBrowser as Readable));
+    return pipe.capturePage();
   }
 
   /** Publishes the accepted browser projection so the panel follows the live preview, not its launch preference. */

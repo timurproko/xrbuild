@@ -80,6 +80,7 @@ import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, 
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfigAtCommit, type UserPluginConfigState } from './plugin-config.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
+import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord } from './screenshots.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
@@ -820,7 +821,7 @@ export class Panel {
     this.runHands = live ? new HandsRunOverrides(live, this.activeHandSource, postprocessing, context ?? { projectId: '', projectName: 'Running app', presetId: this.activeHandPresetId, presetName: 'Default' }, correction) : null;
   }
   /** What a run was admitted with and every temporary change made in it go with the run. */
-  private endRun(): void { this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.runtime = null; }
+  private endRun(): void { this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.runtime = null; }
   private async deliverRunHands(live: LiveHands): Promise<void> {
     if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
     const expected = live.envelope;
@@ -3773,7 +3774,7 @@ ${target.identity.slug}`;
         current.release = address;
         return child;
       };
-      await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
+      await this.runner.startPreview({ screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => this.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
           headsetDev: warm?.dev,
@@ -4112,6 +4113,7 @@ ${target.identity.slug}`;
       const result = await transport;
       if (!current()) throw stopped();
       const { link, serial, browser, runtime, prepared } = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
+      this.headsetShot = { link, serial };
       const reserved = prepared && warm?.transport === prepared && !prepared.listener.closed ? prepared : undefined;
       if (warm?.transport && !reserved) this.releaseWarmHeadsetTransport(warm);
       if (!current()) throw stopped();
@@ -4452,6 +4454,7 @@ ${target.identity.slug}`;
     }
     try {
       await this.runner.start({
+        screenshotPlatform: selection.platform ? 'station' : 'desktop',
         projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
@@ -4884,9 +4887,85 @@ ${target.identity.slug}`;
     return false;
   }
 
+  /** Where this workspace keeps its screenshots. */
+  private screenshotStore?: ScreenshotStore;
+  get screenshots(): ScreenshotStore { return this.screenshotStore ??= new ScreenshotStore(this.workspace); }
+  /** The Quest of the running headset preview and the adb link that reaches it; set once the run found its device. */
+  private headsetShot: { link: HeadsetLink; serial: string } | null = null;
+  private shotBusy = false;
+
+  /** Takes one screenshot of the running app, by the way its platform allows, and records it. */
+  async captureScreenshot(): Promise<ScreenshotRecord> {
+    const run = this.runner.state();
+    if (run.phase !== 'running' || !run.projectId || !run.platform) throw new HttpError(409, 'Start an app first: there is nothing to capture');
+    if (this.shotBusy) throw new HttpError(409, 'A screenshot is being taken');
+    this.shotBusy = true;
+    const { platform } = run, app = run.projectId.replaceAll('/', '-');
+    let target = '';
+    try {
+      const { id, target: file } = await this.screenshots.begin(app, platform, platform === 'headset' ? 'jpg' : 'png');
+      target = file;
+      let layout: ScreenshotLayout = 'single';
+      if (platform === 'browser') await fs.writeFile(file, await this.runner.capturePreviewPage());
+      else if (platform === 'headset') {
+        const quest = this.headsetShot;
+        if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
+        await quest.link.captureScreenshot(quest.serial, file);
+      } else {
+        const saved = await this.runner.captureHostPage(file);
+        if (platform === 'station' && saved.stereo) layout = 'sbs';
+      }
+      return await this.screenshots.commit({ id, target: file, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now() });
+    } catch (error) {
+      if (target) await fs.rm(target, { force: true }).catch(() => {});
+      throw error instanceof HttpError ? error : new HttpError(error instanceof HeadsetError ? 409 : 500, (error as Error).message);
+    } finally { this.shotBusy = false; }
+  }
+
+  /** /api/screenshots/...: the list, one image, a capture, a deletion and the folder. */
+  private async screenshotRoute(method: string, rest: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const named = async () => {
+      const id = method === 'GET' ? url.searchParams.get('id') : (await readJson<{ id?: unknown }>(req)).id;
+      const record = typeof id === 'string' ? await this.screenshots.find(id) : null;
+      if (!record) throw new HttpError(404, 'That screenshot is no longer there');
+      return record;
+    };
+    const key = `${method} ${rest.join('/')}`;
+    if (key === 'GET list') {
+      const run = this.runner.state();
+      sendJson(res, 200, { screenshots: await this.screenshots.list(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.shotBusy } });
+      return true;
+    }
+    if (key === 'GET image') {
+      const record = await named(), bytes = await fs.readFile(this.screenshots.imagePath(record));
+      res.writeHead(200, { 'content-type': record.file.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'content-length': bytes.length, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+      res.end(bytes);
+      return true;
+    }
+    if (key === 'POST capture') { sendJson(res, 200, await this.captureScreenshot()); return true; }
+    if (key === 'POST delete') {
+      const record = await named();
+      await this.screenshots.remove(record.id);
+      sendJson(res, 200, { deleted: record.id });
+      return true;
+    }
+    if (key === 'POST open-folder') {
+      const body = await readJson<{ id?: unknown }>(req);
+      const record = typeof body.id === 'string' ? await this.screenshots.find(body.id) : null;
+      // Explorer selects the file when one is named, else opens the folder.
+      if (record) spawn('explorer.exe', [`/select,${this.screenshots.imagePath(record)}`], { detached: true, stdio: 'ignore' }).unref();
+      else { await fs.mkdir(this.screenshots.root, { recursive: true }); this.openInShell(this.screenshots.root); }
+      sendJson(res, 200, { opened: true });
+      return true;
+    }
+    throw new HttpError(404, 'not found');
+  }
+
   /** Other /api routes; true when handled. */
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
+    if (api[0] === 'screenshots') return this.screenshotRoute(method, api.slice(1), req, res);
     if (method === 'POST' && api.length === 3 && api[0] === 'jobs' && api[2] === 'cancel' && /^[1-9]\d*$/.test(api[1]!)) {
       try {
         const job = this.jobs.cancel(Number(api[1]));

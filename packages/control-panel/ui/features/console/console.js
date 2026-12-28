@@ -197,6 +197,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
   let runLines = [], activity = [], run = null, cleared = Number(read(CONSOLE_KEYS.cleared)) || 0;
   let openJob = null, jobsScroll = 0, jobsAtEnd = true, logAlert = false, hooks = {};
   const hiddenTabs = readSet(CONSOLE_KEYS.hidden);
+  /** Contributed tabs hear when their Panels checkbox changes, so what hangs on a panel (a run bar button) follows it. */
   const cancelPending = new Set();
   const jobListeners = new Set(), runLogListeners = new Set();
   let jobsPart = null, logsPart = null;
@@ -632,7 +633,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
       publish();
       const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), center = $(`#activity-${id}-center`), strip = $(`[data-console-strip="${id}"]`);
       if (preferredTab === id) displayTab(id); else syncItems();
-      return { body: panel, toolbar: actions, center, strip, show: () => show(id), get inBar() { return !hiddenTabs.has(id); }, dispose() {
+      return { body: panel, toolbar: actions, center, strip, show: () => show(id),
+        get inBar() { return !hiddenTabs.has(id); },
+        dispose() {
         if (!contributions.has(id)) return;
         if (tab === id) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
         tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id);

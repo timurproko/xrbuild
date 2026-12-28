@@ -56,7 +56,7 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
   }
   stage('source scan');
   const roots: string[] = [];
-  const omit = new Set(['.git', '.xrbuild', '.artifacts', 'node_modules', 'bin', 'build', 'builds', 'third_party', 'logs', 'recordings']);
+  const omit = new Set(['.git', '.xrbuild', '.artifacts', 'node_modules', 'bin', 'build', 'builds', 'third_party', 'logs', 'recordings', 'screenshots']);
   for (const plugin of catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs))) {
     const root = plugin.origin === 'bundled' && runtime ? path.join(runtime, path.relative(plugin.workspaceRoot, plugin.sourceRoot)) : plugin.sourceRoot;
     roots.push(root);

@@ -20,6 +20,7 @@
 #include <shlobj.h>
 
 #include <atomic>
+#include <cctype>
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -1135,7 +1136,7 @@ int main() {
           else if (available && ReadFile(governorPipe, bytes, (std::min)(available, DWORD(sizeof(bytes))), &read, nullptr) && read > 0) {
             governorCommands.append(bytes, read);
             // '0' and '1' switch the governor; "t<floor fps>,<target fps>,<step fps>\n" tunes it; "k<shortcut>\n" changes the
-            // Debug overlay shortcut registered at launch. Anything else is skipped.
+            // Debug overlay shortcut registered at launch; "c<id>,<path>\n" saves a screenshot. Anything else is skipped.
             for (bool applied = false;; applied = false) {
               if (governorCommands.empty()) break;
               const char command = governorCommands.front();
@@ -1167,6 +1168,25 @@ int main() {
                   nextStatusMs = GetTickCount64();
                 }
                 governorCommands.erase(0, end + 1);
+              } else if (command == 'c') {
+                // "c<id>,<utf-8 path>\n" saves the page as drawn to a PNG and answers "@screenshot {json}" on stdout. In 3D the
+                // image holds both eyes side by side, the left eye in its left half.
+                const size_t end = governorCommands.find('\n');
+                if (end == std::string::npos) {
+                  if (governorCommands.size() > 1100) governorCommands.clear();
+                  break;
+                }
+                const std::string line = governorCommands.substr(1, end - 1);
+                governorCommands.erase(0, end + 1);
+                const size_t comma = line.find(',');
+                bool plainId = comma != std::string::npos && comma > 0 && comma <= 32;
+                for (size_t i = 0; plainId && i < comma; i++) plainId = std::isalnum(static_cast<unsigned char>(line[i])) != 0;
+                if (plainId && comma + 1 < line.size()) {
+                  const bool saved = presenter.savePagePng(widen(line.substr(comma + 1)));
+                  LOGI("[host] screenshot %s", saved ? "saved" : "FAILED");
+                  printf("@screenshot %s\n", nlohmann::json{{"id", line.substr(0, comma)}, {"ok", saved}, {"stereo", stereo}}.dump().c_str());
+                  fflush(stdout);
+                }
               } else {
                 governorCommands.erase(0, 1);
               }
