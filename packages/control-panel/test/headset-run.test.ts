@@ -1391,7 +1391,7 @@ test('two panels recovering the same abandoned Quest lock leave exactly one owne
   const results = await Promise.allSettled(Array.from({ length: 4 }, () => panel.lockHeadsetWake(DEVICE)));
   const owners = results.filter(result => result.status === 'fulfilled') as PromiseFulfilledResult<() => Promise<void>>[];
   assert.equal(owners.length, 1, 'one panel owns the Quest');
-  for (const refused of results.filter(result => result.status === 'rejected')) assert.ok((refused as PromiseRejectedResult).reason instanceof Error, 'a loser is refused, whatever moment it met the winner');
+  for (const refused of results.filter(result => result.status === 'rejected')) assert.match(String((refused as PromiseRejectedResult).reason), /Headset wake is (in use by process|being locked by another writer)/, 'a loser is refused by the lock');
   assert.equal(JSON.parse(await readFile(lock, 'utf8')).pid, process.pid);
   await owners[0].value();
   await assert.rejects(readFile(lock, 'utf8'), { code: 'ENOENT' }, 'the owner releases its own lock');
@@ -1444,7 +1444,8 @@ test('acceptance run-waits-then-launches: Run stays starting while the Quest sle
   adb.refuseProximity = true;
   const starting = startHeadset(fixture);
   await until(async () => adb.calls.some(call => call.includes(PROX_CLOSE)), 'the put-on was attempted and refused');
-  await sleep(500);
+  const reads = () => adb.calls.filter(call => call.includes('dumpsys')).length, readsAfterRefusal = reads();
+  await until(async () => reads() > readsAfterRefusal, 'the headset is read as asleep again after the refused put-on');
   assert.deepEqual(adb.proximity, [], 'the refused put-on never reached the headset');
   assert.equal(launches(adb).length, 0, 'nothing opens on a sleeping headset');
   assert.equal((await state(fixture)).phase, 'starting', 'Run keeps waiting; it did not fail or stop');
@@ -1454,6 +1455,8 @@ test('acceptance run-waits-then-launches: Run stays starting while the Quest sle
   assert.equal((await starting).status, 200);
   assert.equal(launches(adb).length, 1, 'launched once, without a rerun');
   await stop(fixture);
+});
+
 // Asked for: "headset gets hands tab with presets that other platforms get ... so i can apply presets for headset apps for hands".
 // The page a headset opens carries the profile of the Hands preset the app chose, in Built and in Dev.
 async function chooseBigPreset(fixture: Fixture) {
