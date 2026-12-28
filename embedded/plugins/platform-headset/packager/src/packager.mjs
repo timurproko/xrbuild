@@ -13,7 +13,9 @@ import {buildApk} from './mobile-build.mjs';
 import {ensureIdentity} from './identity-lifecycle.mjs';
 import {signingHelper} from './apk-signing.mjs';
 import {verifyApkAssets} from './apk-assets.mjs';
-import {developmentRuntime} from './dev-runtime.mjs';
+import {developmentRuntime,META_HELPER} from './dev-runtime.mjs';
+import {createHash} from 'node:crypto';
+import {download} from './install.mjs';
 export function launcherRoute(value){
  if(typeof value!=='string'||!value)throw Error('Publish the WebXR app or select a publisher before building its headset package');
  if(/[%\\\s]/.test(value))throw Error('The WebXR launch URL must be a clean HTTPS route');
@@ -24,6 +26,20 @@ export async function serveIcon(icon){
  const server=http.createServer((req,res)=>{if(req.method!=='GET'||req.url!=='/icon.png'){res.writeHead(404).end();return;}res.writeHead(200,{'content-type':'image/png','cache-control':'no-store'}).end(icon);});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  return{url:`http://127.0.0.1:${server.address().port}/icon.png`,close:()=>new Promise((resolve,reject)=>{server.close(e=>e?reject(e):resolve());/* a keep-alive client would otherwise hold close() open forever */server.closeAllConnections();})};
+}
+/**
+ * Meta's browser helper (Meta Platform Technologies SDK License) is fetched at build time from its pinned address and
+ * checked against the pinned digest; it is never stored in this repository. Packaged apps carry it, as XR Build Dev does.
+ */
+export async function metaHelper(dir,{log,signal,fetchImpl=globalThis.fetch}){
+ const file=path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),digest=async f=>createHash('sha256').update(await read(f,META_HELPER.size)).digest('hex');
+ const present=await fs.lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
+ if(!present){
+  await fs.mkdir(dir,{recursive:true});const staging=path.join(dir,'.helper-'+randomUUID());
+  try{log(`Downloading Meta's Android Browser Helper ${META_HELPER.version} for the packaged app`);await download(META_HELPER.url,staging,{expected:META_HELPER.sha256,size:META_HELPER.size,log:()=>{},fetchImpl,signal});await fs.rename(staging,file);}finally{await fs.rm(staging,{force:true});}
+ }
+ if(await digest(file)!==META_HELPER.sha256)throw Error("Meta's Android Browser Helper does not match its pin");
+ return file;
 }
 export async function createPackager(context,dependencies={}){
  const paths=await contextPaths(context),load=dependencies.loadToolchain??loadToolchain,build=dependencies.buildApk??buildApk;
@@ -59,13 +75,14 @@ export async function createPackager(context,dependencies={}){
    const launch=launcherRoute(launchUrl),toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
    const out=await writable(paths,o.out);
    for(const tree of[o.built,o.source])if(inside(tree.root,out)||inside(out,tree.root))throw Error('Headset output aliases a verified input');
+   const helperFile=await (dependencies.metaHelper??metaHelper)(path.join(out,'.headset-cache','meta-helper'),{log:o.log,signal:o.signal});
    const key=await signingKey(paths,id),keyBefore=await read(key.keystore,8*1024*1024),secretFile=path.join(signingDir(paths,id),'secret.json'),secretBefore=await read(secretFile);
    const lock=path.join(signingDir(paths,id),'operation.lock');
    // Only the reviewed native operation sees these resources. Build receives no key, password,
    // toolchain paths, source options, command, or callback accepting caller-controlled arguments.
    const defaultIcon=o.built.files['app-icon.png']?null:(await import(pathToFileURL(context.pluginApi??process.env.XRB_PLUGIN_API??path.join(paths.core,'packages/plugin-api/index.ts')).href)).defaultIcon(512,iconColor);
    const work=path.join(out,'.headset-work',id,'g-'+randomUUID());
-   return{packageHeadset:{reads:[signingHelper,toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,toolchain.gradleReadOnlyCache,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
+   return{packageHeadset:{reads:[helperFile,signingHelper,toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,toolchain.gradleReadOnlyCache,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
     async run(){return redacting(key.password,()=>locked(lock,async()=>{
      if(!(await read(key.keystore,8*1024*1024)).equals(keyBefore)||!(await read(secretFile)).equals(secretBefore))throw Error('Headset signing identity changed before build');
      await fs.mkdir(path.dirname(work),{recursive:true});await fs.mkdir(work);
@@ -74,7 +91,7 @@ export async function createPackager(context,dependencies={}){
       const icon=defaultIcon??await read(path.join(o.built.root,'app-icon.png'),8*1024*1024);
       if(icon.length<24||icon.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Headset icon must be PNG');
       const local=await serveIcon(icon);let apk;
-      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,version,versionCode:versionCode(version),assets,...key,signal:o.signal,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
+      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,metaHelper:helperFile,version,versionCode:versionCode(version),assets,...key,signal:o.signal,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
       if(!inside(work,path.resolve(apk)))throw Error('Headset toolchain output escaped its generation');
       const bytes=await read(apk,256*1024*1024);if(!bytes.length)throw Error('Headset toolchain produced an empty package');
       verifyApkAssets(bytes,assets);

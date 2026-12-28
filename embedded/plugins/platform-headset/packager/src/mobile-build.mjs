@@ -31,6 +31,41 @@ export async function embedAssets(projectDir,assets){
   const target=path.join(root,relative);await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,bytes,{flag:'wx'});
  }
 }
+
+const META_HELPER_FILE='androidbrowserhelper-meta.aar';
+// Meta's helper needs these beside it (as XR Build Dev's runtime does); an aar given as a file brings no dependencies of its own.
+const META_HELPER_DEPENDENCIES=[
+ "org.jetbrains.kotlin:kotlin-bom:1.8.22","org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.7.3","androidx.annotation:annotation:1.9.1",
+ "androidx.core:core:1.17.0","androidx.appcompat:appcompat:1.7.0","com.google.guava:guava:33.4.8-android","androidx.browser:browser:1.10.0",
+];
+async function patchOnce(file,pattern,replacement){
+ const text=await fs.readFile(file,'utf8'),matches=text.match(new RegExp(pattern.source,pattern.flags.replace('g','')+'g'))??[];
+ if(matches.length!==1)throw Error(`Headset generated project changed shape: ${path.basename(file)} needs exactly one ${pattern}`);
+ await fs.writeFile(file,text.replace(pattern,()=>replacement));
+}
+/**
+ * Meta's browser opens a packaged app in its immersive WebXR tab only for apps built on Meta's fork of the Android
+ * Browser Helper, marked horizonos.pwa.APP_MODE=immersive and listed under the VR launcher category. The generator
+ * writes Google's helper, so the generated project is switched to Meta's before Gradle runs. Each edit must match
+ * exactly once so a generator update fails the build instead of silently producing a flat app.
+ */
+export async function useMetaLauncher(projectDir,helper,packageId){
+ if(!helper)throw Error('Headset packages need Meta\'s browser helper');
+ const app=path.join(projectDir,'app'),main=path.join(app,'src/main'),manifest=path.join(main,'AndroidManifest.xml');
+ await fs.mkdir(path.join(app,'libs'),{recursive:true});
+ await fs.copyFile(helper,path.join(app,'libs',META_HELPER_FILE));
+ await patchOnce(path.join(app,'build.gradle'),/^[ \t]*implementation 'com\.google\.androidbrowserhelper:androidbrowserhelper:[^']+'[ \t]*$/m,
+  [`implementation files('libs/${META_HELPER_FILE}')`,...META_HELPER_DEPENDENCIES.map(d=>`implementation '${d}'`)].join('\n    '));
+ await patchOnce(manifest,/<meta-data android:name="android\.support\.customtabs\.trusted\.DEFAULT_URL"/,
+  '<meta-data android:name="horizonos.pwa.APP_MODE" android:value="immersive" />\n            <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL"');
+ await patchOnce(manifest,/<category android:name="android\.intent\.category\.LAUNCHER" \/>/,
+  '<category android:name="android.intent.category.LAUNCHER" />\n                <category android:name="com.oculus.intent.category.VR" />');
+ for(const file of [manifest,...['LauncherActivity','DelegationService'].map(name=>path.join(main,'java',...packageId.split('.'),name+'.java'))]){
+  const text=await fs.readFile(file,'utf8');
+  if(!text.includes('com.google.androidbrowserhelper.'))throw Error(`Headset generated project changed shape: ${path.basename(file)} names no browser helper class`);
+  await fs.writeFile(file,text.replaceAll('com.google.androidbrowserhelper.','com.meta.androidbrowserhelper.'));
+ }
+}
 export function jobLog(log,secret){const scrub=m=>String(m).split(secret).join('***');return{verbose:false,debug(){},info:m=>log(scrub(m)),warn:m=>log('warning: '+scrub(m)),error:m=>log('error: '+scrub(m)),setVerbose(){}};}
 export function twaManifestData(o,options={}){return{
  ...options,packageId:o.packageId,host:o.host,name:o.title,launcherName:o.title.slice(0,12).trim(),display:'standalone',themeColor:'#000000',navigationColor:'#000000',backgroundColor:'#000000',enableNotifications:false,
@@ -63,6 +98,7 @@ export async function buildApk(o,toolchain,runGradle=gradle,runSigner=signApk){
   const manifest=new c.TwaManifest(twaManifestData(o,toolchain.manifestOptions));
   await fs.writeFile(path.join(o.projectDir,'twa-manifest.json'),JSON.stringify(manifest.toJson(),null,2)+'\n',{flag:'wx'});
   await new c.TwaGenerator().createTwaProject(o.projectDir,manifest,log);
+  await useMetaLauncher(o.projectDir,o.metaHelper,o.packageId);
   await embedAssets(o.projectDir,o.assets);
   await configureAssetPackaging(o.projectDir);
   await runGradle(toolchain.gradleCommand,o.projectDir,env,m=>log.info(m),o.signal);
