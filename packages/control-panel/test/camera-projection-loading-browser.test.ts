@@ -20,6 +20,9 @@ test('Camera Projection agrees with both mode labels while the selected app’s 
           window.viewerRunSettingsStatus = response.status;
           await new Promise(resolve => { window.releaseViewerRunSettings = resolve; });
         }
+        if (url === '/api/projects/plain/portable-run/platform/desktop') {
+          await new Promise(resolve => { window.releaseViewerPreview = resolve; });
+        }
         return response;
       };
     ` });
@@ -33,6 +36,11 @@ test('Camera Projection agrees with both mode labels while the selected app’s 
     assert.equal(await evaluate('window.viewerRunSettingsStatus'), 200);
     assert.deepEqual(await evaluate(`${camera}.click(); ${mode}`), [true, 'Perspective', 'Perspective'], 'an attempted loading-time click leaves the displayed mode consistent');
     assert.equal(await evaluate(`${camera}.disabled`), true, 'the switch cannot edit the still-unloaded settings');
+
+    await until(`!!window.releaseViewerPreview`, 'the desktop preview is ready to paint');
+    await evaluate('window.releaseViewerPreview()');
+    await until(`${mode}[1] === 'Orthographic'`, 'the desktop preview paints the saved mode before the active read returns');
+    assert.deepEqual(await evaluate(`${camera}.click(); [...${mode}, ${camera}.disabled]`), [false, 'Orthographic', 'Orthographic', true], 'a painted preview is still locked and cannot change the switch or either label');
 
     await evaluate('window.releaseViewerRunSettings()');
     await until(`${camera}?.disabled === false`, 'Viewer’s loaded Camera Projection is editable');

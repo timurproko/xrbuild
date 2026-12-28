@@ -178,7 +178,12 @@ test('the Publish tab lists every publisher where the app is live, in place of t
       await evaluate(`document.querySelector('#ask-ok').click()`);
       await until(`${alphaButton}?.getAttribute('aria-busy') === 'true' && ${alphaButton}.disabled && !${alphaButton}.parentElement.querySelector('.ds-busy-after') && document.querySelector('[data-status-working]:not([hidden])')?.textContent.trim() === 'Publishing'`, 'the row is busy: its button disabled, and the status bar shows Publishing');
       assert.equal(await evaluate(`!!document.querySelector('.project-actions .ds-busy-after')`), false, 'the form and the row show no inline spinner for an unpublish');
-      await until(`[...document.querySelectorAll('.ds-toast')].some(t => t.textContent.includes('The host refused to unpublish'))`, 'the reason is shown');
+      const failedToast = `document.querySelector('[data-toast-id="publication-failure-sample"]')`;
+      await until(`${failedToast}?.textContent.includes('Not unpublished') && ${failedToast}.textContent.includes('Something went wrong while unpublishing.')`, 'the toast names the failed action');
+      assert.equal(await evaluate(`${failedToast}.querySelector('.ds-toast-action').textContent.trim()`), 'Show log');
+      await evaluate(`${failedToast}.querySelector('.ds-toast-action').click()`);
+      await until(`document.querySelector('#ds-console:not([hidden]) details[data-job][open]')?.textContent.includes('The host refused to unpublish')`, 'Show log opens the failed job with the publisher’s reason');
+      await evaluate(`document.querySelector('.ds-console-close').click()`);
       await until(`!!${alphaButton} && !${alphaButton}.disabled && !${alphaButton}.hasAttribute('aria-busy')`, 'the refused row stays, pressable again');
       assert.deepEqual(unpublished, []);
       // Unpublishing the publisher the form does not select (beta is selected) removes only that row.
