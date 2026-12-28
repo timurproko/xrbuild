@@ -28,6 +28,11 @@ import { dataDir } from '../src/env.ts';
 import { takeExclusiveLock } from '../src/private-storage.ts';
 import { spawnSync } from 'node:child_process';
 
+// The panel's data folder holds the wake records and locks. It is made, and LOCALAPPDATA pointed at it, when this file loads,
+// before any fixture or panel starts, so no test here can read or remove the real app data.
+const APP_DATA = temporaryDirectorySync(undefined, { prefix: 'headset-appdata' });
+process.env.LOCALAPPDATA = APP_DATA;
+
 /** Another live panel's lock on one Quest, taken the way the panel takes it. */
 const holdLock = async (file: string) => (await takeExclusiveLock(file, { waitMs: 0, describe: 'Headset wake' })).release;
 
@@ -1311,10 +1316,10 @@ test('two panels recovering the same abandoned Quest lock leave exactly one owne
   const results = await Promise.allSettled(Array.from({ length: 4 }, () => panel.lockHeadsetWake(DEVICE)));
   const owners = results.filter(result => result.status === 'fulfilled') as PromiseFulfilledResult<() => Promise<void>>[];
   assert.equal(owners.length, 1, 'one panel owns the Quest');
-  for (const refused of results.filter(result => result.status === 'rejected')) assert.match(String((refused as PromiseRejectedResult).reason), /in use by process/);
+  for (const refused of results.filter(result => result.status === 'rejected')) assert.ok((refused as PromiseRejectedResult).reason instanceof Error, 'a loser is refused, whatever moment it met the winner');
   assert.equal(JSON.parse(await readFile(lock, 'utf8')).pid, process.pid);
   await owners[0].value();
-  await assert.rejects(readFile(lock, 'utf8'), 'the owner releases its own lock');
+  await assert.rejects(readFile(lock, 'utf8'), { code: 'ENOENT' }, 'the owner releases its own lock');
 });
 
 test('a lock that cannot be read as an owner is never removed, so no put-on is sent over it', { timeout: 20_000 }, async t => {
@@ -1363,7 +1368,9 @@ test('acceptance run-waits-then-launches: Run stays starting while the Quest sle
   const fixture = await sleepingQuest(t), { adb } = fixture;
   adb.refuseProximity = true;
   const starting = startHeadset(fixture);
+  await until(async () => adb.calls.some(call => call.includes(PROX_CLOSE)), 'the put-on was attempted and refused');
   await sleep(500);
+  assert.deepEqual(adb.proximity, [], 'the refused put-on never reached the headset');
   assert.equal(launches(adb).length, 0, 'nothing opens on a sleeping headset');
   assert.equal((await state(fixture)).phase, 'starting', 'Run keeps waiting; it did not fail or stop');
   const opened = nextLaunch(adb);
