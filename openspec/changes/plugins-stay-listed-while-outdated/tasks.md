@@ -1,6 +1,6 @@
 ## 1. Last good copy
 
-- [x] 1.1 Keep naming the last complete generation when a rebuild fails, and find it on disk when a receipt does not
+- [x] 1.1 Keep naming the last complete generation when a rebuild fails,
 - [x] 1.2 List and load plugins from that copy while components are out of date, rebuilding, failed or cancelled
 - [x] 1.3 Show a new copy in one step, with no empty list during the swap
 

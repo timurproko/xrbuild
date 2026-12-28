@@ -275,8 +275,9 @@ async function embeddedFacts(facts: RootFacts, names: string[], journal: Set<str
   facts.receipts[`services/${SERVICE_RECEIPT}`] = services?.text ?? null;
   if (services) {
     if (s?.version !== 1 || !same(s.core ?? '', target.core) || !same(s.source ?? '', embedded) || !statusOf(s.status)) facts.refusal ??= { reason: 'unknown-service-receipt', unique: true };
-    else if (s.status === 'complete') {
-      const match = /^build\/embedded\/(e-[a-f0-9]{20})\/(w-[a-zA-Z0-9]{6})\/workspace$/.exec(String(s.runtime));
+    else if (s.status === 'complete' || s.status === 'failed' && s.lastGood) {
+      // A failed rebuild still lists and loads the generation it names in lastGood, so retention must keep that one current.
+      const match = /^build\/embedded\/(e-[a-f0-9]{20})\/(w-[a-zA-Z0-9]{6})\/workspace$/.exec(String(s.status === 'complete' ? s.runtime : s.lastGood?.runtime));
       if (!match) facts.refusal ??= { reason: 'unknown-service-receipt', unique: true };
       else if (match[1] === path.basename(root)) facts.current.set(match[2], 'current-service-runtime');
     }

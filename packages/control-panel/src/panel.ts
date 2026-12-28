@@ -567,7 +567,7 @@ export class Panel {
   get packagers(): PackagerDiscovery { return this.packagerState; }
   set packagers(value: PackagerDiscovery) {
     this.packagerState = value;
-    this.headsetStatusRead = null;
+    if (!this.swapView) this.headsetStatusRead = null;
     this.retainServices('packager', value.found.map(f => ({ name: f.packager?.name, owner: f.plugin?.meta?.title ?? f.plugin?.key ?? f.dir, loaded: f.loaded, service: f.packager, entry: f })));
   }
   /**
@@ -1209,6 +1209,13 @@ export class Panel {
     this.warmRestartFailure = message;
     this.warmRestartFailureCode = code === 'rebuild-required' ? code : null;
     this.hub.send('update-activation', this.updateActivation());
+    if (code === 'rebuild-required') void this.rebuildThenRestart();
+  }
+
+  /** A replacement panel found no usable component copy: the existing rebuild of the components runs here, then the restart is tried again. */
+  private async rebuildThenRestart(): Promise<void> {
+    const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }).catch(() => null);
+    if (outcome?.state === 'done' && !this.disposing) this.beginRestart(true);
   }
 
   private async withPluginMutation<T>(work: (check: () => void) => Promise<T>): Promise<T> {
@@ -1246,7 +1253,7 @@ export class Panel {
   private servicesWaiting(): boolean { return this.servicesPending && !this.servicesProblem && !this.servicesOutdated; }
 
   /** True while the packager and publisher lists are empty for a reload, or for a problem only a rebuild or restart clears. */
-  pluginServicesAbsent(): boolean { return this.reloadingServices && !this.swapView || this.servicesProblem !== null; }
+  pluginServicesAbsent(): boolean { return this.reloadingServices && !this.swapView || this.servicesProblem !== null && !this.packagerState.found.length && !this.publisherState.found.length; }
   private reloadingServices = false;
 
   pluginServicesAvailability(): PluginServicesAvailability {
@@ -1382,6 +1389,7 @@ export class Panel {
         }
         if (snapshot.revision === this.servicesRevision && !snapshot.problem) {
           // Sources back to what the loaded copy was built from end the wait by themselves.
+          if (this.servicesProblem && !this.servicesNeedRestart) this.servicesProblem = null;
           if (this.servicesOutdated && !snapshot.outdated) { this.servicesOutdated = null; this.servicesPending = false; }
           else this.noteOutdated(snapshot);
           return;
@@ -1447,10 +1455,13 @@ export class Panel {
   }
 
   /** A swap that cannot be done safely: the refresh stops and only a restart loads the new generation. */
-  private swapFallback(reason: string): HttpError {
+  private swapFallback(reason: string, keepLoaded = false): HttpError {
     this.reloadFallback = reason;
     this.servicesPending = true; this.servicesNeedRestart = true; this.servicesProblem = `Plugin services could not be swapped in place (${reason}); restart the panel to load them`;
-    this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
+    // Services that did load from the new generation stay listed beside the one that failed; the restart gate still holds every action.
+    if (!keepLoaded) { this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] }; this.publicationStatuses.clear(); }
+    else { this.packagers = { ...this.packagerState, problems: [...this.packagerState.problems, this.servicesProblem] }; this.publishers = { ...this.publisherState, problems: [...this.publisherState.problems, this.servicesProblem] }; }
+    this.swapView = null;
     return this.servicesRefusal();
   }
 
@@ -1481,7 +1492,9 @@ export class Panel {
     if (!swap) this.swapView = null;
     this.packagers = { found: [], problems: ['Plugin services are refreshing'] };
     this.publishers = { found: [], problems: ['Plugin services are refreshing'] };
-    this.publicationStatuses.clear(); this.freshness = null; clearProviderCache();
+    // A swap keeps the cached statuses read by the previous generation until the new one commits.
+    if (!swap) this.publicationStatuses.clear();
+    this.freshness = null; clearProviderCache();
     if (swap) {
       // A status read already started still runs on an old publisher: let it end before that publisher closes.
       try { await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read'); }
@@ -1500,7 +1513,9 @@ export class Panel {
       throw this.servicesRefusal();
     }
     this.rememberPluginCode(snapshot);
-    const [packagers, publishers] = await Promise.all([discoverPackagersWithCatalog(this.repo, this.workspace, prepared?.catalog), discoverPublishersWithCatalog(this.workspace, this.repo, prepared?.catalog)]);
+    // Listing from a copy that is out of date offers only the plugins that copy contains, never ones added to the sources since.
+    const catalog = prepared?.catalog ?? (snapshot.outdated ? snapshot.catalog : undefined);
+    const [packagers, publishers] = await Promise.all([discoverPackagersWithCatalog(this.repo, this.workspace, catalog), discoverPublishersWithCatalog(this.workspace, this.repo, catalog)]);
     if (!prepared && before !== await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true))) throw new HttpError(409, 'Plugin sources changed during refresh; reload and select the source again');
     const after = prepared ?? await this.discoverPluginServices(this.repo, this.workspace);
     if (after.revision !== snapshot.revision) {
@@ -1517,10 +1532,11 @@ export class Panel {
       if (lost.length) {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
-        throw this.swapFallback(`${[...new Set(lost.map(entry => `${entry.kind} ${entry.name}`))].sort().join(', ')} did not load from the new generation${problems.length ? `: ${problems.join('; ')}` : ''}`);
+        throw this.swapFallback(`${[...new Set(lost.map(entry => `${entry.kind} ${entry.name}`))].sort().join(', ')} did not load from the new generation${problems.length ? `: ${problems.join('; ')}` : ''}`, true);
       }
     }
     this.packagers = packagers; this.publishers = publishers;
+    this.publicationStatuses.clear(); this.headsetStatusRead = null;
     this.servicesRevision = after.revision; this.servicesPending = !!after.outdated; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null; this.servicesNeedRestart = false; this.servicesProblem = null;
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
     await this.extensions.refresh(prepared?.catalog);
@@ -2469,7 +2485,10 @@ export class Panel {
     if (done.state === 'done' && (done.result as { deferred?: string[] } | null)?.deferred?.length) return { state: 'refused' };
     if (done.state === 'failed') this.activity.append({ source: 'panel', level: 'warn', text: `Background rebuild of ${piece.label} failed: ${done.error ?? 'unknown error'}. It is tried again when its inputs change, or by Rebuild.` });
     else if (done.state === 'done') this.activity.append({ source: 'panel', text: `Background rebuild finished: ${piece.label}.` });
-    if (done.state === 'done' && (done.result as { restartRequired?: boolean } | null)?.restartRequired) { this.restartOwed = true; await this.startOwedRestart(); }
+    // An in-place rebuild reports no restart; new panel server code is only visible by comparing sources with this process's start.
+    // A swap of plugin services alone leaves the freshness current, so it never restarts the panel.
+    if (done.state === 'done') this.freshness = null;
+    if (done.state === 'done' && ((done.result as { restartRequired?: boolean } | null)?.restartRequired || this.panelFreshness().outdated)) { this.restartOwed = true; await this.startOwedRestart(); }
     return { state: done.state === 'done' ? 'done' : done.state === 'failed' ? 'failed' : 'cancelled', ...(done.cancelledByPerson ? { held: true } : {}) };
   }
 
@@ -2710,7 +2729,9 @@ export class Panel {
         this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
         return result;
       } catch (error) {
-        if (!ctx.signal?.aborted) { this.servicesPending = true; this.servicesProblem = (error as Error).message; }
+        // The failure stays in this job's result. List health comes from the next verified discovery, which still lists the
+        // intact copy and reports a missing one itself; a global problem here would hide a copy that works.
+        if (!ctx.signal?.aborted) { this.servicesPending = true; this.servicesOutdated ??= OUTDATED_COMPONENTS; this.servicesCheckedMs = 0; }
         throw error;
       } finally { this.changingPlugins = false; }
     });
@@ -2787,12 +2808,12 @@ export class Panel {
     });
     if (m && !publicationTargetOf(m)) return { available: false, publishers: list, status: null, releases: null, reason: 'publication is available only for app projects' };
     if (!m?.publication) return { available: false, publishers: list, status: null, releases: null, reason: 'publication is not configured' };
-    const found = publisherFor(this.publishers, m.publication.publisher);
+    const found = publisherFor(this.shownPublishers, m.publication.publisher);
     if (!found) return { available: false, publishers: list, status: null, releases: null, reason: `publisher "${m.publication.publisher}" is unavailable` };
     const unconfigured = publisherUnconfigured(found.publisher);
     if (unconfigured) return { available: false, publishers: list, status: null, releases: null, reason: unconfigured };
     const identity = publicationIdentity(m.publication);
-    const status = await this.cachedStatus(found.publisher, identity, cachedOnly);
+    const status = await this.cachedStatus(found.publisher, identity, cachedOnly || !!this.swapView);
     return { available: true, publishers: list, status, releases: this.releasesOf(found.publisher, identity, m.publication), reason: null };
   }
 
@@ -2813,9 +2834,10 @@ export class Panel {
     if (!m?.publication || !publicationTargetOf(m)) return {};
     const publication = m.publication;
     // An unconfigured destination has no real route to check or show.
-    return Object.fromEntries(await Promise.all(this.publishers.found.filter(({ publisher }) => !publisherUnconfigured(publisher)).map(async ({ publisher }) => {
+    return Object.fromEntries(await Promise.all(this.shownPublishers.found.filter(({ publisher }) => !publisherUnconfigured(publisher)).map(async ({ publisher }) => {
       const slug = publication.routes?.[publisher.name] ?? publication.slug;
-      const status = await this.cachedStatus(publisher, { id: publication.id, slug }, cachedOnly);
+      // Retiring publishers are only read from the cache: none of their callbacks run once the swap has begun.
+      const status = await this.cachedStatus(publisher, { id: publication.id, slug }, cachedOnly || !!this.swapView);
       // The version live there, from the release list read with that status; null when the publisher keeps no versions,
       // the live deployment is a legacy one, or the list has not been read: never a guess.
       const catalog = this.publicationStatuses.get(`${publisher.name}
@@ -3312,8 +3334,12 @@ ${target.identity.slug}`;
     const prepare = () => this.withPluginServices(async () => this.preparePackageBuild(await this.prepareProject(p), body, admission));
     if (waiting) return this.startJob('package', p.id, `Build package: ${manifest.name}`, async ctx => (await prepare()).work(ctx));
     const platform = this.packagingOf(manifest).platform, native = settings.target.startsWith('host:');
-    try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
-    catch (error) { throw new HttpError(409, (error as Error).message); }
+    // Outdated components may still be listed from the last good build, but their publisher must not be called to judge a Build
+    // that will wait for the rebuild; the same probe runs again inside preparePackageBuild once services are fresh.
+    if (!this.servicesPending) {
+      try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
+      catch (error) { throw new HttpError(409, (error as Error).message); }
+    }
     if (await this.preparationNeeded({ action: 'package', native })) {
       p = await this.prepareProject(p);
       return this.startJob('package', p.id, `Build package: ${p.manifest?.name ?? p.id}`, async ctx => {
@@ -3906,7 +3932,7 @@ ${target.identity.slug}`;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
     const services = this.pluginServicesAvailability(), availability = JSON.stringify(services), read = this.headsetStatusRead;
-    if (read && read.connection === connection && read.availability === availability && Date.now() - read.at < 1_000) return read.status;
+    if (read && (this.swapView || read.connection === connection && read.availability === availability && Date.now() - read.at < 1_000)) return read.status;
     const runtime = this.headsetRuntime();
     const status = this.headsetAdb().then(link => link.status(connection, runtime ? async serial => {
       const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);

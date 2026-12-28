@@ -56,10 +56,13 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     }
   }
   stage('source scan');
-  const roots: string[] = [];
+  const roots: string[] = [], notBuilt = new Set<string>();
   const omit = new Set(['.git', '.xrbuild', '.artifacts', 'node_modules', 'bin', 'build', 'builds', 'third_party', 'logs', 'recordings', 'screenshots']);
   for (const plugin of catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs))) {
     const root = plugin.origin === 'bundled' && runtime ? path.join(runtime, path.relative(plugin.workspaceRoot, plugin.sourceRoot)) : plugin.sourceRoot;
+    // A bundled plugin added to the sources after the copy was built does not exist in it yet: it joins the list with the next
+    // copy, and its absence never fails the walk of the others.
+    if (outdated && plugin.origin === 'bundled' && !await fs.lstat(root).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; })) { notBuilt.add(plugin.key); continue; }
     roots.push(root);
     const visit = async (dir: string) => {
       for (const entry of (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -92,5 +95,5 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     const stamp = await fs.lstat(file).then(stat => `${stat.ino}:${stat.size}:${stat.mtimeMs}`, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return 'absent'; throw error; });
     hash.update(`config\0${plugin.key}\0${stamp}\0`);
   }
-  return { revision: hash.digest('hex'), code, roots, problem, problemCode, outdated, catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
+  return { revision: hash.digest('hex'), code, roots, problem, problemCode, outdated, catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs) && !notBuilt.has(plugin.key)) } };
 }

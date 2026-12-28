@@ -87,7 +87,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
     return { runtime, packages: built.packages };
   } catch (error) {
     // A failed rebuild keeps naming the last complete generation: it is still the copy the panel lists and loads.
-    if (started && !ctx.signal?.aborted) await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'failed', ...await previousGeneration(path.join(root, SERVICE_RECEIPT)) }, core, workspace, () => throwIfJobCancelled(ctx));
+    if (started && !ctx.signal?.aborted) await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'failed', ...await previousGeneration(root, core) }, core, workspace, () => throwIfJobCancelled(ctx));
     throw error;
   } finally {
     await lock.close(); await fs.unlink(lockFile);
@@ -107,16 +107,20 @@ export class ServiceRebuildRequired extends Error {
 
 const GENERATION_PATH = /^build\/embedded\/e-[a-f0-9]{20}\/w-[a-zA-Z0-9]{6}\/workspace$/;
 const OUTPUT_HASH = /^[a-f0-9]{64}$/;
+/** A receipt of this source and layout; anything else is another owner's or damaged state and is never followed. */
+function ownedReceipt(saved: any, core: string): any {
+  return saved?.version === 1 && saved.core === canonicalFuturePath(core) && saved.source === canonicalFuturePath(path.join(core, 'embedded'))
+    && typeof saved.inputs === 'string' && /^[a-f0-9]{64}$/.test(saved.inputs) ? saved : null;
+}
 /** What a failed receipt carries forward: the complete generation of the receipt it replaces, or the one that receipt carried. */
-async function previousGeneration(receipt: string): Promise<{ lastGood?: { runtime: string; output: string } }> {
-  const saved = await buildJson(receipt).catch(() => null);
+async function previousGeneration(root: string, core: string): Promise<{ lastGood?: { runtime: string; output: string } }> {
+  const saved = ownedReceipt(await containedPath(root, SERVICE_RECEIPT).then(buildJson).catch(() => null), core);
   const named = saved?.status === 'complete' ? saved : saved?.status === 'failed' ? saved.lastGood : null;
   return named && GENERATION_PATH.test(String(named.runtime)) && OUTPUT_HASH.test(String(named.output)) ? { lastGood: { runtime: named.runtime, output: named.output } } : {};
 }
 /**
  * The generation that may be loaded while the current one is not ready, or null. It must be a complete generation of this
- * source whose files still hash to what its build recorded; anything else is never used. A receipt that names none (one
- * written before failures kept it) falls back to the newest complete generation on disk.
+ * source whose files still hash to what its build recorded, named by a valid receipt; anything else is never used.
  */
 async function lastGoodGeneration(core: string, workspace: string, state: string, named: { runtime?: unknown; output?: unknown } | null | undefined): Promise<string | null> {
   const expected = canonicalFuturePath(path.join(workspace, 'build', 'embedded', path.basename(state)));
@@ -126,16 +130,7 @@ async function lastGoodGeneration(core: string, workspace: string, state: string
     return await installedFingerprint(runtime).then(value => value === output, () => false) ? runtime : null;
   };
   if (named && GENERATION_PATH.test(String(named.runtime)) && OUTPUT_HASH.test(String(named.output))) return verified(String(named.runtime), String(named.output));
-  const candidates: Array<{ relative: string; output: string; at: number }> = [];
-  for (const name of await fs.readdir(expected).catch(() => [] as string[])) {
-    if (!/^w-[a-zA-Z0-9]{6}$/.test(name)) continue;
-    const marker = path.join(expected, name, '.xrb-service-runtime.json');
-    const [value, stat] = await Promise.all([buildJson(marker).catch(() => null), fs.lstat(marker).catch(() => null)]);
-    if (value?.version !== 1 || value.status !== 'complete' || value.runtime !== 'workspace' || !OUTPUT_HASH.test(String(value.output)) || !stat?.isFile()
-      || value.core !== canonicalFuturePath(core) || value.source !== canonicalFuturePath(path.join(core, 'embedded'))) continue;
-    candidates.push({ relative: `build/embedded/${path.basename(state)}/${name}/workspace`, output: value.output, at: stat.mtimeMs });
-  }
-  for (const candidate of candidates.sort((a, b) => b.at - a.at)) { const runtime = await verified(candidate.relative, candidate.output); if (runtime) return runtime; }
+  // Without a pointer in the receipt no generation is trusted: a marker alone is written before the receipt commits.
   return null;
 }
 
@@ -149,7 +144,7 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
   const outdated = async (saved: any): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true,
-    usable: await lastGoodGeneration(core, workspace, state, saved?.core === canonicalFuturePath(core) ? saved?.status === 'complete' ? saved : saved?.lastGood : null).catch(() => null) });
+    usable: await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.lastGood : null).catch(() => null) });
   if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK)))
     return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null));
   const receipt = await containedPath(state, SERVICE_RECEIPT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });

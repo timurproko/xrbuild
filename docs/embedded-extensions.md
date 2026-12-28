@@ -713,8 +713,8 @@ tools do not run ordinary user-package preparation as a side effect.
 stamps, with an exclusive PID/time lock. Dependencies and supported internal links must remain inside that snapshot.
 Foreign, linked or modified state never silently falls back after local activation exists. Stale, building, failed or
 cancelled state is not a fault: the panel keeps listing and loading the last complete generation (the failed record names
-it; a record that does not is read from the generations on disk, each checked against its recorded output) until a new one
-completes and replaces it in one step. Build, Publish and Run still refuse it and wait for a rebuild. Old reserved or
+it, from a receipt of this source, and the generation is checked against its recorded output; with no such record none is
+trusted) until a new one completes and replaces it in one step. Build, Publish and Run still refuse it and wait for a rebuild. Old reserved or
 published service generations are retained; operation locking reserves a generation before service publication can race
 working-cache cleanup. The panel remains available for explicit setup/recovery if service state is invalid. Existing
 consumers retain prior snapshots; a request never executes a source other than the loaded generation.

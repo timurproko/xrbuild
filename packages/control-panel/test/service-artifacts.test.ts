@@ -250,6 +250,7 @@ const changeSource = (f: Fixture, n: number) => f.write('core/embedded/plugins/l
 
 test('changed sources keep the last good copy listed and loaded while Build, Publish and Run still need a rebuild', { timeout: 60000 }, async t => {
   const f = await fixture(t), first = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const before = await pluginDiscoverySnapshot(f.core, f.user);
   await changeSource(f, 1);
   const readiness = await embeddedServiceReadiness(f.core, f.user);
   assert.deepEqual([readiness.needsBuild, readiness.usable], [true, first.runtime]);
@@ -259,6 +260,15 @@ test('changed sources keep the last good copy listed and loaded while Build, Pub
   const snapshot = await pluginDiscoverySnapshot(f.core, f.user);
   assert.equal(snapshot.problem, null);
   assert.equal((await pluginDiscoverySnapshot(f.core, f.user)).revision, snapshot.revision, 'the revision holds until a new copy is complete');
+  assert.equal(snapshot.outdated, true);
+  assert.equal(before.outdated, undefined);
+  assert.equal(snapshot.revision, before.revision, 'an edit of the sources moves no listing revision: the list is judged by the copy until a new one is complete');
+  // A plugin added to the sources after the copy was built is not in the copy: it must not fail the others.
+  await f.write('core/embedded/plugins/added/xrb-plugin.json', { title: 'Added', type: 'publisher', version: '1.0.0' });
+  const withAdded = await pluginDiscoverySnapshot(f.core, f.user);
+  assert.equal(withAdded.problem, null, 'a plugin missing from the copy is not a discovery problem');
+  assert.deepEqual(withAdded.catalog!.selected.map(plugin => plugin.id).includes('added'), false);
+  assert.deepEqual(await listed(f), { labels: [GOOD], problems: [], loadedFrom: [first.runtime] });
 });
 
 test('a rebuild that is running, failed or cancelled leaves the last good copy listed, and a failure keeps naming it', { timeout: 120000 }, async t => {
@@ -282,7 +292,14 @@ test('a rebuild that is running, failed or cancelled leaves the last good copy l
   assert.equal(path.join(f.user, failed.lastGood.runtime), first.runtime, 'a second failure still names the generation that works');
   assert.deepEqual(await listed(f), expected);
   delete failed.lastGood; await fs.writeFile(path.join(state, SERVICE_RECEIPT), JSON.stringify(failed));
-  assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable, first.runtime, 'a failed receipt without the pointer finds the newest complete copy on disk');
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable, null, 'a failed receipt without the pointer trusts no generation, not even a complete marker');
+  await fs.writeFile(path.join(state, SERVICE_RECEIPT), JSON.stringify({ ...failed, lastGood: { runtime: path.relative(f.user, first.runtime).split(path.sep).join('/'), output: failed.inputs }, core: path.join(f.user, 'elsewhere') }));
+  await assert.rejects(embeddedServiceReadiness(f.core, f.user), /belongs to another source/, 'a receipt of another source is not followed');
+  const held = path.join(state, SERVICE_LOCK);
+  await fs.writeFile(held, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
+  assert.equal((await embeddedServiceReadiness(f.core, f.user)).usable, null, 'a foreign receipt is not followed while a rebuild holds the lock either');
+  await fs.unlink(held);
+  await fs.writeFile(path.join(state, SERVICE_RECEIPT), JSON.stringify(failed));
   await assert.rejects(embeddedServiceRuntime(f.core, f.user), /failed/, 'the strict reader behind Build and Publish still refuses');
 });
 
@@ -361,6 +378,9 @@ test('a panel that starts after a failed rebuild uses the old copy; with none it
     assert.equal(none.panel.publishers.found.length, 0);
     const pending = await (none.panel as any).preparations.pending({ action: 'rebuild', native: false });
     assert.ok(pending.some((item: { entry: { id: string } }) => item.entry.id === 'services'), 'the background keeper sees components to build');
+    none.panel.failWarmPreparation('The replacement panel could not prepare', 'rebuild-required');
+    for (let i = 0; i < 50 && !none.panel.jobs.list().some(job => job.kind === 'host-rebuild'); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(none.panel.jobs.list().some(job => job.kind === 'host-rebuild'), 'a refused warm restart starts the components rebuild');
   } finally { await none.close(); }
 });
 
