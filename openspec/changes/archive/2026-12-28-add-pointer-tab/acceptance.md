@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "A saved pointer look appears in Run values, presets, the Build and the published page."
   ],
   "archiveDigest": "20ab1937aa8a4abb9238ba8094311413432b98f5bbc590271fff5fa446478436",
-  "specDigest": "d3ed779ee22522cfed165512855d8e7a9cb0e1b44f718cd2ae3d6ff7c2a8c523",
+  "specDigest": "28f97b24670da1eb60d857c9e93d7d59ecd707632e3d7befd643085d080286ea",
   "tasksDigest": "788226a3c3cba2546998d454000dfe622cd65a6936fa06a169f70ababb25f553",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
