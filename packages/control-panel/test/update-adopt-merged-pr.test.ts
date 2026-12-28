@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fastForward, runUpdate, runUpdateCommand, workspaceUpdateStatus, WORKSPACE_MARKER, type GitRunner } from '../src/update.ts';
-import { checkoutFetchedCommit } from '../src/update-checkout.ts';
+import { checkoutFetchedCommit, resumeProtectedCheckout } from '../src/update-checkout.ts';
 import type { Reach } from '../src/update-adopt.ts';
 import { heldWorkspaceEntry, updateDetails } from '../ui/features/console/update-notice.js';
 import { fixture, git } from './helpers/update-fixture.ts';
@@ -470,4 +470,23 @@ test('a local commit whose change the fetched commit already holds is skipped, n
   await forward(f, 'full');
   assert.doesNotMatch(logs(f), /replayed on top/);
   assert.match(logs(f), /already in merged #41\./);
+});
+
+// Intent (review of this change): a published checkout journal from before the adoption version still resumes, including its legacy phase field.
+test('a plain fast-forward journal written with the legacy phase field still resumes', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seed(f);
+  const target = await f.workspace.publish('other.txt', 'two\n');
+  const before = f.workspace.head();
+  git(dir, 'fetch', '-q', 'origin', 'main');
+  const options = (runner: GitRunner) => ({ git: runner, workspace: true, journaled: true, before, target, branch: 'main', ensureUnchanged: async () => {}, line: () => {} });
+  const crash: GitRunner = async (args, cwd, opts) => { if (args[0] === 'update-ref' && args.includes('refs/heads/main')) throw new Error('simulated crash'); return f.runner(args, cwd, opts); };
+  await assert.rejects(checkoutFetchedCommit(dir, options(crash)), /simulated crash/);
+  assert.equal(f.workspace.head(), before);
+  const journal = path.join(dir, git(dir, 'rev-parse', '--git-path', 'xrb-update-checkout'), 'journal.json');
+  const value = JSON.parse(await fs.readFile(journal, 'utf8')) as Record<string, unknown>;
+  await fs.writeFile(journal, JSON.stringify({ ...value, version: 1, phase: 'checkout' }));
+  await resumeProtectedCheckout(dir, f.runner, () => {});
+  assert.equal(f.workspace.head(), target);
+  assert.equal(git(dir, 'status', '--porcelain'), '');
 });
