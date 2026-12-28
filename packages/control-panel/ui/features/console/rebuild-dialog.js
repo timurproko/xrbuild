@@ -38,9 +38,9 @@ export function updateTooltip(status, now = Date.now()) {
   const describe = (repo, label) => {
     if (!repo) return '';
     if (repo.sameAsCore) return 'Workspace: same checkout as core; updated once.';
-    if (repo.held?.length) return `${label}: the last Update left the branch as it was because origin's default conflicts with it in ${repo.held.join(', ')}. Merge it into the branch yourself, then update.`;
+    if (repo.held?.length) return `${label}: the last Update left the branch as it was because origin's default conflicts with it in ${repo.held.join(', ')}. Resolve those files (merge it into the branch, or save or undo your edit of those lines), then update.`;
     if (!repo.available) return `${label}: ${repo.reason ?? 'needs attention.'}`;
-    if (repo.ahead && repo.behind) return `${label}: local and cached upstream histories have diverged; reconcile them manually before updating.`;
+    if (repo.ahead && repo.behind) return `${label}: local and cached upstream histories differ. Update moves past local commits a merged pull request already carries and names the ones it cannot place.`;
     if (repo.unfinished) return `${label}: the last update did not finish; run Update again.`;
     const checked = repo.checkedMs ? `, checked ${agoText(repo.checkedMs, now)}` : ', not fetched yet';
     return `${label}: ${repo.behind ? `${commitCount(repo.behind)} behind` : 'no missing commits in'} cached ${repo.upstream || 'upstream'}${checked}.`;

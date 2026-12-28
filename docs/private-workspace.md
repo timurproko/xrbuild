@@ -104,9 +104,29 @@ work stays where it is. If that merge conflicts, nothing in the workspace is wri
 the Update item's tooltip name the files; merge `origin/<default>` into the branch yourself, then Update again. If
 recovery would change protected data, overwrite an ignored file or disturb another Git operation, it refuses; the
 attention dialog explains what to resolve. The running core still requires a correctly tracked default branch. Update
-never stashes, resets, rebases, forces refs or reconciles a diverged default branch, and never moves a branch that has
+never stashes, resets, rebases or forces refs, and never moves a branch that has
 uncommitted work or its own commits to another branch (only a clean branch already inside the default returns to it).
 A workspace branch whose local default has unmerged commits still stays in place, with a quiet notice.
+
+### Local commits that a pull request already merged
+
+After you edit apps directly and a squash-merged pull request lands them, your branch and origin's default each hold
+commits the other lacks. Update proves the overlap with Git alone, no GitHub sign-in: it takes the pull request number
+from `(#N)` in an incoming squash subject, otherwise the newest 20 `refs/pull/*/head` refs of origin that have no
+`/merge` ref, and fetches them together. A pull request counts only when `git merge-tree --write-tree <squash>^1 <head>`
+equals the squash commit's tree. Your non-merge commits inside such a head are adopted: with no pull request found, they
+are adopted too when merging them into the fetched commit changes nothing. When all are adopted, the branch (the default
+branch or a live branch, in the core or the workspace) moves to the fetched commit through the journaled recoverable
+checkout, from the command line too, and an interrupted move resumes on the next Update. Unsaved files are planned as in
+a fast-forward: other lines merge, and a same-line clash holds the branch without writing anything, names the file and
+asks you to save or undo that line.
+
+The old branch tip stays at the hidden ref `refs/xrb-update/backup/<branch>-<first 12 characters of the old commit>`,
+written only when the move happens and never pruned. Logs name the pull request, that ref and the undo command
+(`git reset --keep <ref>`); nothing else appears. Commits outside every merged pull request follow the reach setting of
+Update (`full` by default): `merged-only` stops and names those commits, `carry` replays them on top of the fetched commit
+(holding the branch when one clashes), and `full` also lets the default branch take a merge commit, as a live branch does,
+when none of its commits is merged yet.
 
 This cleanliness check is only for branch recovery. On a correctly tracked default branch, non-overlapping tracked,
 staged, untracked and deleted source files survive a safe fast-forward; collisions name the first few paths. A matching

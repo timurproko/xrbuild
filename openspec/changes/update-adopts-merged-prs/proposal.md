@@ -1,0 +1,13 @@
+## Why
+
+Update refuses a diverged default branch and merges a live branch with a Git merge, so local commits that a squash-merged pull request already carries collide with their own squash. The person edits apps directly, merges the pull request and then cannot update (`.xrbuild` pull request 127: 6 false conflicts).
+
+## What Changes
+
+- Before the diverged refusal and before a live-branch merge, Update proves with Git alone that local commits are already merged by a pull request and moves the branch to the fetched commit, keeping a hidden backup ref and the person's unsaved edits.
+- Local commits outside any merged pull request follow a reach setting, default `full`: carried over by replay, or merged into the default branch as a live branch does.
+- The Update tooltip explains histories that differ.
+
+## Impact
+
+`packages/control-panel/src/update.ts`, `update-adopt.ts`, `update-checkout.ts`, the Update tooltip, the control-panel spec, `docs/private-workspace.md` and `README.md`.

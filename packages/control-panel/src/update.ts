@@ -8,6 +8,7 @@ import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, 
 import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, updatedSourceOutputsReady } from './update-runtime.ts';
 import { checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
+import { adoptMergedWork, backupRef, type Adoption, type Reach } from './update-adopt.ts';
 import { mergeFetched, planWorkingCopy, type ProjectPlan } from './update-live.ts';
 import { compactUpdateResult, keptOnBranch, unfinishedSteps } from './update-result.ts';
 import type { RemoteTip } from './remote-updates.ts';
@@ -323,6 +324,8 @@ export interface FastForwardOptions {
   marker: string;
   /** The core can also be the selected user workspace; protect data for either workspace role. */
   workspaceData?: boolean;
+  /** What Update does with local commits that no merged pull request carries; defaults to `full`. */
+  reach?: Reach;
 }
 
 export interface FastForwardResult {
@@ -460,20 +463,40 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   };
 
   let landing = target, plan: ProjectPlan | null = null, held: string[] | null = null, createdMerge = false, mergedInto: string | null = null;
+  const taken: { adopted: Extract<Adoption, { kind: 'adopt' }> | null } = { adopted: null };
+  const reach = options.reach ?? 'full';
+  // Local commits that a squash-merged pull request already carries move aside instead of colliding with their own squash.
+  const adoptFirst = async (): Promise<Adoption & { held?: { landing: string; plan: null; held: string[]; merge: false } }> => {
+    const found = await adoptMergedWork({ dir, git, before, target, reach, line: out }).catch(mergeFailure);
+    if (found.kind === 'adopt') taken.adopted = found;
+    if (found.kind !== 'hold') return found;
+    const files = found.files.map(file => JSON.stringify(file)).join(', ');
+    ctx.line(`${prefix}branch ${branch} was left as it is: your commit ${found.commit.sha.slice(0, 7)} (${found.commit.subject}) is not in merged ${found.prs.join(', ')} and clashes with origin/${defaultBranch} in ${files}. Resolve that commit yourself, then run Update again.`);
+    return { ...found, held: { landing: before, plan: null, held: found.files, merge: false } };
+  };
+  const holdUnsaved = (files: string[]) => {
+    ctx.line(`${prefix}branch ${branch} was left as it is: moving it to origin/${defaultBranch} clashes with your unsaved edits in ${files.map(file => JSON.stringify(file)).join(', ')}. Save or undo that line in each file, then run Update again.`);
+    return { landing: before, plan: null, held: files, merge: false };
+  };
   const bringIntoBranch = async (): Promise<{ landing: string; plan: ProjectPlan | null; held: string[] | null; merge: boolean }> => {
     const [mine, theirs] = (await checked(['rev-list', '--left-right', '--count', `${before}...${target}`], 'fetch')).split(/\s+/).map(Number);
     if (!theirs) return { landing: before, plan: null, held: null, merge: false };
     // Nothing of its own: the branch simply moves up, keeping its name and tracking.
     let commit = target;
     if (mine) {
-      const message = `Merge origin/${defaultBranch} into ${branch}`;
-      const merged = await mergeFetched(dir, git, before, target, message);
-      if ('conflicts' in merged) return holdWorkspace(merged.conflicts);
-      commit = merged.commit;
+      const found = await adoptFirst();
+      if (found.kind === 'hold') return found.held!;
+      if (found.kind === 'adopt') commit = found.landing;
+      else {
+        const message = `Merge origin/${defaultBranch} into ${branch}`;
+        const merged = await mergeFetched(dir, git, before, target, message);
+        if ('conflicts' in merged) return holdWorkspace(merged.conflicts);
+        commit = merged.commit;
+      }
     } else ctx.line(`${prefix}${branch} has no commits of its own; moving it to origin/${defaultBranch}.`);
     const projects = await planWorkingCopy(dir, git, before, commit);
-    if (projects.conflicts.length) return holdWorkspace(projects.conflicts);
-    return { landing: commit, plan: projects, held: null, merge: commit !== target };
+    if (projects.conflicts.length) return taken.adopted ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts);
+    return { landing: commit, plan: projects, held: null, merge: commit !== target && !taken.adopted };
   };
   const holdWorkspace = (files: string[]) => {
     ctx.line(`${prefix}branch ${branch} was left as it is: origin/${defaultBranch} conflicts with it in ${files.map(file => JSON.stringify(file)).join(', ')}. Merge origin/${defaultBranch} into ${branch} yourself, then run Update again.`);
@@ -557,13 +580,27 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const counts = await checked(['rev-list', '--left-right', '--count', `${before}...${landing}`], 'fetch');
   if (!/^\d+\s+\d+$/.test(counts)) throw fail('fetch', 'Cannot compare local and fetched history; inspect Git history before retrying Update.');
   let [ahead = 0, behind = 0] = counts.split(/\s+/).map(Number);
+  // A live branch was already moved past its merged commits above; they are no longer ahead of anything.
+  if (taken.adopted) ahead = 0;
+  if (ahead > 0 && behind > 0 && !plan && !held && !taken.adopted && landing === target) {
+    const found = await adoptFirst();
+    if (found.kind === 'adopt') { landing = found.landing; ahead = 0; }
+    else if (found.kind === 'hold') { ({ landing, held } = found.held!); ahead = 0; behind = 0; }
+    else if (found.kind === 'refused') throw fail('fetch', `${found.leftovers.length} local commit${found.leftovers.length === 1 ? ' is' : 's are'} not in merged ${found.prs.join(', ')}: ${found.leftovers.map(commit => `${commit.sha.slice(0, 7)} ${commit.subject}`).join('; ')}. Push or move them off ${defaultBranch}, then retry Update.`);
+    else if (reach === 'full') {
+      // Nothing local is merged yet: the default branch takes a merge commit, as a live branch does.
+      const merged = await mergeFetched(dir, git, before, target, `Merge origin/${defaultBranch} into ${branch}`).catch(mergeFailure);
+      if ('conflicts' in merged) { ({ landing, held } = holdWorkspace(merged.conflicts)); ahead = 0; behind = 0; }
+      else { landing = merged.commit; createdMerge = true; ahead = 0; }
+    }
+  }
   if (ahead > 0 && behind > 0) throw fail('fetch', `Local and remote branches have diverged; reconcile ${defaultBranch} with origin/${defaultBranch} manually before retrying Update.`);
   if (ahead > 0) ctx.line(`${prefix}${ahead} local commit${ahead === 1 ? '' : 's'} not on the remote; nothing to pull.`);
   // Only a fast-forward is planned: with local commits of its own the default branch is never moved, and planning would read them as incoming changes.
   if (!plan && !held && ahead === 0 && behind > 0 && (options.workspaceData ?? options.role === 'workspace')) {
     // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
     const projects = await planWorkingCopy(dir, git, before, landing, true).catch(mergeFailure);
-    if (projects.conflicts.length) { ({ landing, held } = holdWorkspace(projects.conflicts)); behind = 0; } else plan = projects;
+    if (projects.conflicts.length) { ({ landing, held } = taken.adopted ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts)); behind = 0; } else plan = projects;
   }
 
   if (behind > 0) {
@@ -573,8 +610,12 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     await markSourceChange();
     try {
       const kept = await checkoutFetchedCommit(dir, { git, before, target: landing, branch, followed: plan?.followed, merged: plan?.merges,
-        workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', journaled: !!ctx.signal, ensureUnchanged, line: out });
+        workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', journaled: !!ctx.signal || !!taken.adopted, adopted: taken.adopted ? backupRef(branch, before) : undefined, ensureUnchanged, line: out });
       retained = [...new Set([...retained, ...kept])];
+      if (taken.adopted) {
+        const saved = backupRef(branch, before), via = taken.adopted.prs.length ? `merged ${taken.adopted.prs.join(', ')}` : `origin/${defaultBranch}`;
+        ctx.line(`${prefix}your ${taken.adopted.adopted} local commit${taken.adopted.adopted === 1 ? ' is' : 's are'} already in ${via}${taken.adopted.carried ? `; ${taken.adopted.carried} more ${taken.adopted.carried === 1 ? 'was' : 'were'} replayed on top` : ''}. ${branch} moved to ${landing.slice(0, 7)}; the old ${branch} is kept at ${saved}. To undo: git reset --keep ${saved}`);
+      }
       if (createdMerge) {
         mergedInto = branch;
         ctx.line(`${prefix}merged origin/${defaultBranch} into ${branch} (${landing.slice(0, 7)}).`);

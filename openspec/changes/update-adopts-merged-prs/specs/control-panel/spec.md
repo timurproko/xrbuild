@@ -1,0 +1,148 @@
+# Control-panel spec delta
+
+## MODIFIED Requirements
+
+### Requirement: Update a Git workspace
+
+Update SHALL freshly fetch origin's advertised default and bring it into the current branch, preserving local work and downloading required LFS content first. Unsuitable tracking MAY be recovered only in a clean independent workspace with no commits outside that history. Dirty state alone SHALL NOT block Update. Detached checkouts SHALL remain refused. A diverged checkout SHALL be refused unless its local commits are proven merged by a pull request or the default branch takes a merge commit as a live branch does (see Update adopts local commits that a merged pull request carries). Update SHALL NOT stash, reset, force or rebase. Rebuild SHALL remain independent of Git advancement.
+
+#### Scenario: Workspace behind its upstream
+
+- **WHEN** the workspace is on origin's default branch with no local-only commits and the person runs Update
+- **THEN** the panel freshly fetches that branch, downloads the required LFS content, safely fast-forwards and reports the old and new commits and completed follow-up
+
+#### Scenario: Remote moves during the update
+
+- **WHEN** the default branch gets another commit after the panel fetched and before it fast-forwards
+- **THEN** the workspace ends at the captured fetched commit without a second fetch, and the next Update can bring the newer commit
+
+#### Scenario: Already up to date
+
+- **WHEN** a fresh successful fetch proves HEAD equals the remote default branch and no preparation or rebuild is unfinished
+- **THEN** the panel succeeds and reports already up to date regardless of modified, staged, deleted or untracked local files, without unnecessary LFS downloads or native builds
+
+#### Scenario: Ordinary panel-written workspace state
+
+- **WHEN** local state contains modified pnpm-lock.yaml and xrb-plugins.json, and untracked projects/.gitkeep and projects/Unsorted/, and the remote matches HEAD or advances unrelated source paths
+- **THEN** Update succeeds, preserves that local state and every project, and completes any required safe follow-up
+
+#### Scenario: Non-conflicting local changes
+
+- **WHEN** the repository has an uncommitted or staged source edit or an untracked source file that Git can preserve during the incoming fast-forward
+- **THEN** Update advances to the fetched commit without changing that edit, its staging or the untracked file
+
+#### Scenario: Conflicting local changes
+
+- **WHEN** in the core, or in a workspace on its tracked default branch, incoming source changes outside `projects/` conflict with a locally modified or staged tracked source file, or would overwrite an untracked source file outside protected user data
+- **THEN** Update refuses that repository, preserves its HEAD, index and files, and names the first few blocking files in one actionable sentence
+
+#### Scenario: Diverged branch
+
+- **WHEN** the core, or a workspace on its default branch, has local-only commits and the remote default branch has new commits
+- **THEN** Update first tries to adopt the local commits as merged by a pull request, then lets the default branch take a merge commit, and holds or refuses without writing anything when neither works, naming the commits or files
+
+#### Scenario: Local-ahead branch
+
+- **WHEN** a fresh fetch proves a matching local default branch has unpublished commits but already contains every remote commit
+- **THEN** Update succeeds for that repository without changing its local branch, index or files, and eligible follow-up remains enabled
+- **AND** Update does not push, ask for a push or show warning or error styling for that state; any mention of unpublished commits stays in the detailed job log, not the Update tooltip
+- **AND** the tooltip says cached histories differ when both sides have commits the other lacks, and that Update moves past local commits a merged pull request already carries
+
+#### Scenario: Detached checkout
+
+- **WHEN** the workspace has a detached HEAD
+- **THEN** Update leaves it untouched and asks the person to switch safely to the remote default branch before retrying
+
+#### Scenario: Removed or unsuitable upstream
+
+- **WHEN** the workspace tracks a deleted upstream, another branch or another remote instead of origin's current default branch
+- **THEN** if the workspace is clean and current history belongs to the freshly fetched default, Update safely selects or repairs tracking for the default and completes the ordinary update without rewriting the prior branch
+- **AND** if the local default contains commits absent from the fetched history, Update keeps the workspace on its branch, unchanged, and reports it as a notice rather than a failure
+- **AND** if the active branch has uncommitted work or commits absent from the fetched history, Update brings the fetched default into that branch instead of switching
+- **AND** if switching would overwrite local files, a Git operation is in progress, or the target branch is in use elsewhere, Update refuses without discarding local work
+
+#### Scenario: Unsuitable upstream with uncommitted work
+
+- **WHEN** the workspace branch has staged, unstaged, or untracked work and tracking is missing or unsuitable
+- **THEN** Update keeps the branch, its tracking configuration and its local work, moves it to or merges it with the fetched default as the following requirement says, and shows no notice
+
+#### Scenario: Remote unreachable
+
+- **WHEN** remote discovery or fetching fails
+- **THEN** Update reports that this repository was not updated, gives a recovery instruction and does not use cached references as proof of currentness
+
+#### Scenario: LFS content fails to download
+
+- **WHEN** downloading required incoming LFS content fails
+- **THEN** Update leaves HEAD unchanged, does not rebuild that repository and asks the person to retry the download
+
+#### Scenario: Local LFS deletions and fetch exclusions
+
+- **WHEN** an incoming source change conflicts with a locally deleted LFS source file
+- **THEN** Update refuses that source collision and preserves the deletion, while an unrelated deletion alone does not block Update
+- **WHEN** a clone excludes some LFS files from fetching
+- **THEN** Update honors those exclusions and leaves excluded content as pointers
+
+#### Scenario: Running Update again finishes an unfinished update
+
+- **WHEN** an earlier Update advanced the workspace but its preparation or rebuild failed
+- **THEN** the next Update retries only unfinished work despite an unchanged commit and reports the commits already advanced
+
+#### Scenario: Status leaves the Git index alone
+
+- **WHEN** the panel reads repository status for the menu or behind hint
+- **THEN** it takes no Git lock, does not rewrite the index and runs no Git beside an active Update
+
+#### Scenario: Behind hint without fetching
+
+- **WHEN** the last fetch found new commits that the workspace does not have
+- **THEN** the panel qualifies the behind hint with that repository's last check time, never fetches on its own and does not describe local changes alone as blocking Update
+
+#### Scenario: Workspace cannot be updated
+
+- **WHEN** the workspace is not an independent clone, cannot safely recover unsuitable tracking or lacks required Git LFS for incoming content
+- **THEN** its reason is shown without preventing Update from attempting an eligible core checkout
+
+## ADDED Requirements
+
+### Requirement: Update adopts local commits that a merged pull request carries
+
+When local commits and the fetched default each have commits the other lacks, Update SHALL, before refusing and before merging a live branch, find merged pull request heads with Git alone: the `(#N)` in an incoming first-parent squash subject, otherwise the newest 20 `refs/pull/*/head` refs of origin without a `/merge` ref, all fetched together. A pull request SHALL count only when an incoming commit S has `git merge-tree --write-tree S^1 <head>` equal to S's tree. Local non-merge commits inside such a head SHALL be adopted. With no pull request found, Update SHALL also adopt when merging HEAD into the fetched commit changes nothing.
+
+#### Scenario: Squash tree differs from the pull request head
+
+- **WHEN** no incoming commit's tree equals the merge of its parent with the pull request head
+- **THEN** that pull request is not used, and the branch is refused (carry, merged-only) or takes a merge commit (full) without a backup ref
+
+#### Scenario: Live branch
+
+- **WHEN** a live branch has commits that a merged pull request carries
+- **THEN** it moves to the fetched commit instead of receiving a merge commit that repeats the same lines
+
+### Requirement: An adopted move is backed up, journaled and quiet
+
+When every local commit is adopted, Update SHALL write `refs/xrb-update/backup/<branch>-<sha12>` at the old HEAD only when the move happens, and move the branch to the fetched commit through the journaled recoverable checkout, from the command line too. The journal SHALL carry the backup ref so the fast-forward assertion and a resume accept this move and no other non-fast-forward. Unsaved files SHALL be planned as for a fast-forward: a same-line clash holds the branch without writing, names the file and asks the person to save or undo that line. Logs SHALL name the pull request, the backup ref and the undo command, and no notice appears.
+
+#### Scenario: Squash-merged commits with unsaved edits
+
+- **WHEN** main has local commits that a squash-merged pull request carries and the person has unsaved edits on other lines
+- **THEN** main moves to the fetched commit, the unsaved edits stay merged with the pull request's later lines, the backup ref holds the old HEAD and Logs name the pull request, the ref and the undo command
+
+#### Scenario: Unsaved edit on a line the pull request changed later
+
+- **WHEN** an unsaved edit touches a line that a later pull request commit changed
+- **THEN** the branch stays as it was, no ref is written, and Logs name the file and say to save or undo that line
+
+#### Scenario: Interrupted adopted checkout
+
+- **WHEN** an adopted move is interrupted after its journal is published
+- **THEN** the next Update resumes it, writes the backup ref once and ends on the fetched commit
+
+### Requirement: Commits outside a merged pull request follow the reach setting
+
+A local commit outside every proven pull request SHALL follow the reach setting. `merged-only` SHALL refuse naming the commits. `carry` SHALL replay them onto the fetched commit with `git merge-tree --merge-base` and `git commit-tree`, holding on a clash. `full`, the default, SHALL also let the default branch take a merge commit, as a live branch does, when none of its commits is merged yet.
+
+#### Scenario: Commit outside the pull request
+
+- **WHEN** a local commit is not in any merged pull request
+- **THEN** `merged-only` refuses naming it, and `carry` and `full` replay it onto the fetched commit or hold naming the files when it clashes
