@@ -12,6 +12,7 @@ import { readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertAppRuntime, copyAppRuntime, RUNTIME_PACKAGE } from './app-runtime.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
+import { inFileBatches } from './file-batches.ts';
 
 const OMIT = new Set(['.app-runtime', '.git', '.gitmodules', '.xrbuild', '.artifacts', '.xrb', 'node_modules', 'dist', 'build', 'builds', 'coverage', '.cache', '.vite', 'recordings', 'logs', 'third_party']);
 const omit = (name: string) => OMIT.has(name.toLowerCase()) || isCoreCopyBackup(name) || /^\.xrb-manifest-.*\.tmp$/i.test(name) || /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(name);
@@ -62,30 +63,63 @@ export async function buildInventory(root: string, filtered = false, excluded: s
   const rootStat = await fs.lstat(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Build tree root must be a plain directory');
   const files: string[] = [], directories: string[] = [], hashes: Record<string, string> = Object.create(null), digest = createHash('sha256');
+  const locate = async (next: string) => {
+    const file = await containedPath(root, next), stat = await fs.lstat(file);
+    if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink !== 1 && !validateLinkedFile) || (!stat.isFile() && !stat.isDirectory())) throw new Error('Build tree contains a link or unsupported entry');
+    return { next, file, stat };
+  };
+  type Entry = Awaited<ReturnType<typeof locate>>;
+  const header = ({ next, stat }: Entry) => digest.update(`${next}\0${stat.isDirectory() ? 'd' : 'f'}\0${stat.isFile() ? stat.size : 0}\0`);
+  const read = async ({ file, stat }: Entry, output: (bytes: Buffer) => void) => {
+    if (stat.nlink !== 1) await validateLinkedFile!(file);
+    const handle = await fs.open(file, 'r');
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== stat.nlink || opened.size !== stat.size) throw new JobIssue('Build input changed while opening', 'inputs-changed');
+      let size = 0; const content = createHash('sha256');
+      for await (const bytes of handle.createReadStream({ autoClose: false })) {
+        size += bytes.length;
+        if (size > stat.size) throw new JobIssue('Build input changed while reading', 'inputs-changed');
+        output(bytes); content.update(bytes);
+      }
+      const after = await handle.stat();
+      if (size !== stat.size || after.ino !== stat.ino || after.dev !== stat.dev || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.nlink !== stat.nlink) throw new JobIssue('Build input changed while reading', 'inputs-changed');
+      if (after.nlink !== 1) await validateLinkedFile!(file);
+      return content.digest('hex');
+    } finally { await handle.close(); }
+  };
   const visit = async (relative = '') => {
-    const dir = await containedPath(root, relative || '.');
+    const dir = await containedPath(root, relative || '.'), names: string[] = [];
     for (const name of (await fs.readdir(dir)).sort()) {
       const next = relative ? `${relative}/${name}` : name;
       if (filtered && ((includePath ? !includePath(next) : omit(name)) || exclusions.some(value => value && (next === value || next.startsWith(`${value}/`))))) continue;
       if (filtered && ['.npmrc', '.pnpmfile.cjs', 'pnpmfile.cjs'].includes(name.toLowerCase())) throw new Error('Custom package-manager configuration requires an editable copy');
-      const file = await containedPath(root, next), stat = await fs.lstat(file);
-      if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink !== 1 && !validateLinkedFile) || (!stat.isFile() && !stat.isDirectory())) throw new Error('Build tree contains a link or unsupported entry');
-      if (stat.isFile() && stat.nlink !== 1) await validateLinkedFile!(file);
-      digest.update(`${next}\0${stat.isDirectory() ? 'd' : 'f'}\0${stat.isFile() ? stat.size : 0}\0`);
-      if (stat.isDirectory()) { hashes[next] = 'directory'; directories.push(next); await visit(next); }
-      else {
-        files.push(next);
-        const handle = await fs.open(file, 'r');
-        try {
-          const opened = await handle.stat();
-          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== stat.nlink || opened.size !== stat.size) throw new JobIssue('Build input changed while opening', 'inputs-changed');
-          let size = 0; const content = createHash('sha256');
-          for await (const bytes of handle.createReadStream({ autoClose: false })) { digest.update(bytes); content.update(bytes); size += bytes.length; }
-          const after = await handle.stat();
-          if (size !== stat.size || after.ino !== stat.ino || after.dev !== stat.dev || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.nlink !== stat.nlink) throw new JobIssue('Build input changed while reading', 'inputs-changed');
-          if (after.nlink !== 1) await validateLinkedFile!(file);
-          hashes[next] = content.digest('hex');
-        } finally { await handle.close(); }
+      names.push(next);
+    }
+    const one = async (entry: Entry) => {
+      header(entry);
+      if (entry.stat.isDirectory()) { hashes[entry.next] = 'directory'; directories.push(entry.next); await visit(entry.next); }
+      else { files.push(entry.next); hashes[entry.next] = await read(entry, bytes => digest.update(bytes)); }
+    };
+    // External hardlink auditing keeps its original serial ordering. Other walks preflight sibling paths in batches,
+    // then read at most 4 MiB of adjacent small files at once; commit raw bytes in the original depth-first order.
+    if (validateLinkedFile) { for (const next of names) await one(await locate(next)); return; }
+    const entries = await inFileBatches(names, locate);
+    for (let at = 0; at < entries.length;) {
+      const entry = entries[at], small = (value: Entry) => value.stat.isFile() && value.stat.size <= 256 * 1024;
+      if (!small(entry)) { await one(entry); at++; continue; }
+      const batch = [entry]; at++;
+      while (at < entries.length && batch.length < 16 && small(entries[at])) batch.push(entries[at++]);
+      const buffered = await Promise.allSettled(batch.map(async value => {
+        const chunks: Buffer[] = [];
+        const content = await read(value, bytes => chunks.push(bytes));
+        return { value, chunks, content };
+      }));
+      for (const result of buffered) {
+        if (result.status === 'rejected') throw result.reason;
+        const { value, chunks, content } = result.value;
+        header(value); for (const bytes of chunks) digest.update(bytes);
+        files.push(value.next); hashes[value.next] = content;
       }
     }
   };
@@ -97,7 +131,7 @@ export async function buildInventory(root: string, filtered = false, excluded: s
  * raise COMPONENT_RECIPE when built output could differ, otherwise record the new hash.
  */
 export const COMPONENT_RECIPE = 1;
-export const COMPONENT_RECIPE_FILES: readonly string[] = ['packages/control-panel/src/browser-build.ts', 'packages/control-panel/src/project-build.ts', 'packages/control-panel/src/embedded-inputs.ts', 'packages/control-panel/src/embedded-workspace.ts', 'packages/control-panel/src/embedded-project-state.ts', 'packages/control-panel/src/embedded-source-refresh.ts', 'packages/control-panel/src/embedded-project-output.ts', 'packages/control-panel/src/service-artifacts.ts', 'packages/control-panel/src/component-resolver.ts', 'packages/control-panel/src/plugin-manager.ts'];
+export const COMPONENT_RECIPE_FILES: readonly string[] = ['packages/control-panel/src/browser-build.ts', 'packages/control-panel/src/project-build.ts', 'packages/control-panel/src/embedded-inputs.ts', 'packages/control-panel/src/embedded-workspace.ts', 'packages/control-panel/src/embedded-project-state.ts', 'packages/control-panel/src/embedded-source-refresh.ts', 'packages/control-panel/src/embedded-project-output.ts', 'packages/control-panel/src/service-artifacts.ts', 'packages/control-panel/src/file-batches.ts', 'packages/control-panel/src/component-resolver.ts', 'packages/control-panel/src/plugin-manager.ts'];
 /** Core inputs that belong to the managed runtime package (`.app-runtime`) rather than to the shared part. */
 const RUNTIME_INPUTS = new Set(['packages/runtime/src', 'packages/runtime/package.json', 'packages/control-panel/src/app-runtime.ts']);
 const CORE_TREES = ['packages/runtime/src', 'packages/sdk/src', 'packages/ui-kit/src', 'packages/app-icon/src', 'packages/react/src'];

@@ -32,7 +32,8 @@ import { rebuildSummaryLine, timed, type StepDuration } from './step-timing.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
 import { buildDelivery } from './build-pipeline.ts';
 import { exportSource } from './source-export.ts';
-import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness, ServiceRebuildRequired } from './service-artifacts.ts';
+import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness, ServiceRebuildRequired, type ServiceReadiness } from './service-artifacts.ts';
+import { inFileBatches, walkFileBatches } from './file-batches.ts';
 import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
@@ -77,7 +78,7 @@ import type { ManagedInputRoute } from './managed-recorded-input.ts';
 import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfigAtCommit, type UserPluginConfigState } from './plugin-config.ts';
-import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
+import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
@@ -89,7 +90,7 @@ import { resolveRun } from '../ui/shared/models/run-resolver.js';
 import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.js';
 import { selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.js';
 import { PackageList, packageOutput } from './packages.ts';
-import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
+import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, webxrHandProvider, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
@@ -239,21 +240,25 @@ const PACKAGE_GRAPH_STAMP = path.join('node_modules', '.xrb-package-graph');
 const PACKAGE_GRAPH_IGNORED = new Set(['.git', 'node_modules', 'dist', 'build', 'builds', 'third_party']);
 async function packageGraphFiles(root: string): Promise<string[]> {
   const files: string[] = [];
-  const walk = async (dir: string, rel = ''): Promise<void> => {
-    for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; })) {
+  await walkFileBatches('', async rel => {
+    const children: string[] = [];
+    for (const entry of await fs.readdir(path.join(root, rel), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; })) {
       if (PACKAGE_GRAPH_IGNORED.has(entry.name) || isCoreCopyBackup(entry.name) || entry.isSymbolicLink()) continue;
       const next = path.join(rel, entry.name);
-      if (entry.isDirectory()) await walk(path.join(dir, entry.name), next);
+      if (entry.isDirectory()) children.push(next);
       else if (entry.name === 'package.json' || (!rel && entry.name === 'pnpm-workspace.yaml')) files.push(next);
     }
-  };
-  await walk(root);
+    return children;
+  });
   return files.sort();
 }
-async function packageGraphFingerprint(root: string, files?: string[]): Promise<string> {
-  files ??= await packageGraphFiles(root);
+async function readPackageGraph(root: string) {
+  const files = await packageGraphFiles(root);
+  return inFileBatches(files, async file => ({ file, bytes: await fs.readFile(path.join(root, file)) }));
+}
+function packageGraphFingerprint(entries: Awaited<ReturnType<typeof readPackageGraph>>): string {
   const hash = createHash('sha256');
-  for (const file of files) hash.update(file.split(path.sep).join('/')).update('\0').update(await fs.readFile(path.join(root, file))).update('\0');
+  for (const { file, bytes } of entries) hash.update(file.split(path.sep).join('/')).update('\0').update(bytes).update('\0');
   return hash.digest('hex');
 }
 /** The package folders a pnpm lockfile installs (its importers), as relative paths with forward slashes. */
@@ -268,20 +273,20 @@ export function lockImporters(lock: string): Set<string> {
   return importers;
 }
 /** Installed package folders keep their dependency links; with a lockfile only the folders it installs are checked. */
-async function packageLinksReady(root: string, files: string[], importers?: Set<string>): Promise<boolean> {
-  for (const file of files) {
-    if (path.basename(file) !== 'package.json' || path.dirname(file) === '.') continue;
-    if (importers && !importers.has(path.dirname(file).split(path.sep).join('/'))) continue;
-    const manifest = JSON.parse(await fs.readFile(path.join(root, file), 'utf8')) as Record<string, unknown>;
+async function packageLinksReady(root: string, entries: Awaited<ReturnType<typeof readPackageGraph>>, importers?: Set<string>): Promise<boolean> {
+  const checked = await inFileBatches(entries, async ({ file, bytes }) => {
+    const folder = path.dirname(file);
+    if (path.basename(file) !== 'package.json' || folder === '.' || importers && !importers.has(folder.split(path.sep).join('/'))) return true;
+    const manifest = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
     const needsLinks = ['dependencies', 'devDependencies', 'optionalDependencies'].some((key) => Object.keys(manifest[key] as Record<string, unknown> ?? {}).length > 0);
-    if (needsLinks && !await fs.access(path.join(root, path.dirname(file), 'node_modules')).then(() => true, () => false)) return false;
-  }
-  return true;
+    return !needsLinks || await fs.access(path.join(root, folder, 'node_modules')).then(() => true, () => false);
+  });
+  return checked.every(Boolean);
 }
 async function writePackageGraphStamp(root: string): Promise<void> {
   const file = path.join(root, PACKAGE_GRAPH_STAMP);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, `${await packageGraphFingerprint(root)}\n`, 'utf8');
+  await fs.writeFile(file, `${packageGraphFingerprint(await readPackageGraph(root))}\n`, 'utf8');
 }
 export async function packageGraphReady(root: string): Promise<boolean> {
   if (!await fs.access(path.join(root, 'node_modules')).then(() => true, () => false)) return false;
@@ -291,8 +296,9 @@ export async function packageGraphReady(root: string): Promise<boolean> {
     if (installed === null || normalizedLock(lock) !== normalizedLock(installed)) return false;
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-  const files = await packageGraphFiles(root);
-  return stamp?.trim() === await packageGraphFingerprint(root, files) && await packageLinksReady(root, files, lock === null ? undefined : lockImporters(lock));
+  if (stamp === null) return false;
+  const graph = await readPackageGraph(root);
+  return stamp.trim() === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
@@ -852,9 +858,10 @@ export class Panel {
   private workingCopyRefreshDeferred = false;
 
   /** Whether the action must prepare entries in its own job first; it refuses with the reason of one it cannot prepare. */
-  private async preparationNeeded(request: PanelPreparationRequest): Promise<boolean> {
-    const pending = await this.preparations.pending(request);
-    const refused = this.preparations.refusal(pending, request);
+  private async preparationNeeded(request: PanelPreparationRequest, readiness?: Promise<ServiceReadiness>): Promise<boolean> {
+    const preparations = readiness ? this.preparationsFor(readiness) : this.preparations;
+    const pending = await preparations.pending(request);
+    const refused = preparations.refusal(pending, request);
     if (refused) throw new HttpError(409, refused.reason, { needsRebuild: true, preparation: refused.entry.id });
     return pending.length > 0;
   }
@@ -875,7 +882,9 @@ export class Panel {
    * Run, browser actions and Build use only this list. Steps go through `rebuildDeps`, the test seam. Built per read,
    * so its entries see the panel that asks (its core, workspace and seams), never one captured at construction.
    */
-  get preparations(): PreparationList<JobContext, DeliveryNeeds> {
+  get preparations(): PreparationList<JobContext, DeliveryNeeds> { return this.preparationsFor(); }
+
+  private preparationsFor(readiness?: Promise<ServiceReadiness>): PreparationList<JobContext, DeliveryNeeds> {
     return new PreparationList<JobContext, DeliveryNeeds>([
       {
         id: 'workspace-packages', label: 'workspace packages', exclusive: true,
@@ -895,7 +904,7 @@ export class Panel {
         id: 'services', label: 'application components', exclusive: true, current: 'Application components are current: skipped.',
         check: async request => {
           // Unsafe state is diagnosed in a logged job, never silently repaired.
-          const services = await embeddedServiceReadiness(this.repo, this.workspace).catch((error: Error) => error);
+          const services = await (readiness ?? embeddedServiceReadiness(this.repo, this.workspace)).catch((error: Error) => error);
           if (services instanceof Error) return { ready: false, reason: `Application components need Rebuild: ${services.message}` };
           if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
           if ((request.action === 'rebuild' || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
@@ -1295,8 +1304,8 @@ export class Panel {
   }
 
   /** Mutations must never proceed on a stale scan, even if a read has already rendered from it. */
-  async synchronizePluginServices(force = false): Promise<void> {
-    const scan = this.checkPluginServices(force);
+  async synchronizePluginServices(force = false, readiness?: Promise<ServiceReadiness>, timing?: HeadsetRunTiming): Promise<void> {
+    const scan = this.checkPluginServices(force, readiness, timing);
     if (!scan) return;
     const remaining = scan.deadline - performance.now();
     const refuse = () => {
@@ -1307,7 +1316,7 @@ export class Panel {
     await within(scan.work, remaining, 'Plugin discovery').catch(refuse);
   }
 
-  private checkPluginServices(force: boolean): Panel['servicesSync'] {
+  private checkPluginServices(force: boolean, readiness?: Promise<ServiceReadiness>, timing?: HeadsetRunTiming): Panel['servicesSync'] {
     if (this.disposing) return null;
     if (this.servicesSync) return this.servicesSync;
     if (this.captureOwner || this.handSessions.busy) return null;
@@ -1321,6 +1330,8 @@ export class Panel {
       if (next === stage) return;
       const now = performance.now();
       timings.push(`${stage}=${Math.round(now - stageStarted)} ms`);
+      if (timing && ['catalog', 'declarations', 'runtime lookup', 'source scan', 'configuration', 'revision check', 'extension invalidation', 'tool metadata', 'service refresh'].includes(stage))
+        timing.mark(`plugin discovery: ${stage}`, stageStarted, now);
       stage = next; stageStarted = now;
     };
     const warn = (result: string) => {
@@ -1331,7 +1342,7 @@ export class Panel {
     slow.unref();
     const work = Promise.resolve().then(async () => {
       try {
-        const snapshot = await this.discoverPluginServices(this.repo, this.workspace, markStage);
+        const snapshot = await this.discoverPluginServices(this.repo, this.workspace, markStage, readiness);
         if (this.disposing) return;
         markStage('revision check');
         if (this.changingPlugins) return;
@@ -1952,15 +1963,29 @@ export class Panel {
     return args;
   }
 
-  private async finalizeBrowserOutput(p: Project, m: Manifest): Promise<boolean> {
+  private async finalizeBrowserOutput(p: Project, m: Manifest, checkOnly = false): Promise<boolean> {
     this.editableManifest(p);
     for (const name of ['index.html', APP_FAVICON_FILE]) assertWritablePath(this.repo, this.writableRoot(p), path.join(this.entryOf(p, m), name));
-    return (await trackSourceFinalization(this.repo, this.projects, p, () => finalizeBrowserBuild(this.entryOf(p, m), {
+    const finalize = () => finalizeBrowserBuild(this.entryOf(p, m), {
       file: m.icon ? path.resolve(p.dir, m.icon) : undefined,
       color: m.iconColor,
       shape: m.iconShape,
       description: m.description,
-    }))).changed;
+    }, { checkOnly });
+    return (await (checkOnly ? finalize() : trackSourceFinalization(this.repo, this.projects, p, finalize))).changed;
+  }
+
+  /** A current workspace Built run does not need a build job solely to rediscover the service generation. */
+  private async currentHeadsetBuilt(p: Project, timing?: HeadsetRunTiming): Promise<boolean> {
+    if (p.origin === 'bundled' || p.readOnly || p.workingRoot) return false;
+    try {
+      const m = this.editableManifest(p), entry = this.entryOf(p, m);
+      const inputs = await headsetStep(timing, 'scan build inputs', () => this.buildInputsOf(p, m));
+      await headsetStep(timing, 'verify build receipt', () => verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, entry, undefined, inputs));
+      if (await headsetStep(timing, 'verify Built document finalization', () => this.finalizeBrowserOutput(p, m, true))) return false;
+      timing?.mark('current Built output reused');
+      return true;
+    } catch { return false; } // Cold or changed inputs must go through the full ordinary Build job.
   }
 
   /** The app's assets/ folder ships in its build: copies what a Vite config without `appAssets()` left out (app-assets.ts). */
@@ -3194,7 +3219,7 @@ ${target.identity.slug}`;
   private async deliverySelection(m: Manifest, settings: AdmittedRunSettings): Promise<ReturnType<typeof admittedSelection> & { headsetInputs?: XrInputs }> {
     const selection = admittedSelection(settings);
     if (settings.platform !== 'headset') return selection;
-    const headsetInputs = headsetInputsOf(m), hands = resolveHeadsetInput(selectionOf(m).inputs ?? [], headsetInputs.hands, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders));
+    const headsetInputs = headsetInputsOf(m), hands = resolveHeadsetInput(selectionOf(m).inputs ?? [], headsetInputs.hands, { providers: [webxrHandProvider()] });
     return { ...selection, input: hands.input, inputs: hands.inputs, platform: selectionOf(m).platform, handPolicy: hands.policy, headsetInputs };
   }
   /** The admitted Debug overlay with the files it needs offline; nothing when it is off or empty of layouts. */
@@ -3587,14 +3612,14 @@ ${target.identity.slug}`;
   }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
-  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
+  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
     // A headset run is a preview whose page opens in Quest Browser instead of a window on this PC.
     const { connection, timing } = options, settings = await this.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options), launch = { clientPort: options.clientPort, settings, connection, timing };
     if (!prepared && !options.preflightChecked && await headsetStep(timing, 'preview prerequisites', () => this.preparationNeeded({ action: 'browser' })))
       return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, token, launch, ctx) })));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
     await headsetStep(timing, 'wait for plugin changes', () => this.waitForPluginChange());
-    await headsetStep(timing, 'synchronize plugin services', () => this.synchronizePluginServices(true));
+    if (!options.servicesChecked) await headsetStep(timing, 'synchronize plugin services', () => this.synchronizePluginServices(true, undefined, timing));
     this.refuseIfLaunchBlocked(p, this.launchState(p));
     this.refuseDuringUpdate();
     if (p.readOnly && !prepared) this.refuseIfBusy(p.id);
@@ -3850,23 +3875,52 @@ ${target.identity.slug}`;
   private headsetRuntime() { return packagerFor(this.packagers, 'headset')?.packager.developmentRuntime; }
   private headsetRuntimeRoot() { return path.join(dataDir(), 'headset-development-runtime'); }
   private headsetRuntimeSigners = new Map<string, { remote: string; fingerprint: string }>();
-  private async headsetRuntimeOn(link: HeadsetLink, serial: string, runtime: HeadsetDevelopmentRuntime): Promise<{ remote: string | null; identity?: HeadsetRuntimeIdentity; foreign?: boolean }> {
-    const remote = await link.runtimePackage(serial);
+  private headsetRuntimeApks = new Map<string, string>();
+  private headsetSignerReads = new Map<string, Promise<string>>();
+  private async headsetRuntimeOn(link: HeadsetLink, serial: string, runtime: HeadsetDevelopmentRuntime, timing?: HeadsetRunTiming): Promise<{ remote: string | null; identity?: HeadsetRuntimeIdentity; foreign?: boolean }> {
+    const remote = await headsetStep(timing, 'Android runtime package lookup', () => link.runtimePackage(serial));
     if (!remote) return { remote };
-    const identity = await runtime.identity(this.headsetRuntimeRoot());
+    const identity = await headsetStep(timing, 'local runtime identity read', () => runtime.identity(this.headsetRuntimeRoot()));
     if (!headsetRuntimeIdentity(identity)) return { remote, foreign: true };
-    let cached = this.headsetRuntimeSigners.get(serial);
-    if (cached?.remote !== remote) {
-      const temporary = await fs.mkdtemp(path.join(this.headsetRuntimeRoot(), '.inspect-'));
-      try {
-        const apk = path.join(temporary, 'installed.apk');
-        await link.runtimeSigner(serial, remote, apk);
-        cached = { remote, fingerprint: await runtime.inspect(apk) };
-        if (this.headsetRuntimeSigners.size >= 8) this.headsetRuntimeSigners.clear();
-        this.headsetRuntimeSigners.set(serial, cached);
-      } finally { await fs.rm(temporary, { recursive: true, force: true }); }
+    const cached = this.headsetRuntimeSigners.get(serial);
+    let fingerprint: string;
+    if (cached?.remote === remote) fingerprint = cached.fingerprint;
+    else {
+      const key = `${serial}\0${remote}`, inFlight = this.headsetSignerReads.get(key);
+      const verify = inFlight ?? this.inspectHeadsetRuntime(link, serial, remote, runtime, timing).finally(() => this.headsetSignerReads.delete(key));
+      if (!inFlight) this.headsetSignerReads.set(key, verify);
+      fingerprint = await (inFlight ? headsetStep(timing, 'join runtime verification', () => verify) : verify);
+      if (this.headsetRuntimeSigners.size >= 8) this.headsetRuntimeSigners.clear();
+      this.headsetRuntimeSigners.set(serial, { remote, fingerprint });
     }
-    return cached.fingerprint === identity.fingerprint ? { remote, identity } : { remote, foreign: true };
+    return fingerprint === identity.fingerprint ? { remote, identity } : { remote, foreign: true };
+  }
+  private async inspectHeadsetRuntime(link: HeadsetLink, serial: string, remote: string, runtime: HeadsetDevelopmentRuntime, timing?: HeadsetRunTiming): Promise<string> {
+    if (this.headsetRuntimeApks.size) {
+      const bytes = await headsetStep(timing, 'installed APK digest', () => link.runtimeDigest(serial, remote).catch(() => null));
+      const fingerprint = bytes && this.headsetRuntimeApks.get(bytes);
+      if (fingerprint && await headsetStep(timing, 'recheck digested APK identity', () => link.runtimePackage(serial)) === remote) {
+        timing?.mark('verified APK bytes reused');
+        return fingerprint;
+      }
+    }
+    const temporary = await fs.mkdtemp(path.join(this.headsetRuntimeRoot(), '.inspect-'));
+    try {
+      const apk = path.join(temporary, 'installed.apk');
+      await headsetStep(timing, 'pull installed APK for verification', () => link.runtimeSigner(serial, remote, apk));
+      const digest = async () => {
+        const stat = await fs.stat(apk);
+        return stat.isFile() && stat.size <= 16 * 1024 * 1024 ? createHash('sha256').update(await fs.readFile(apk)).digest('hex') : null;
+      };
+      const before = await digest();
+      const fingerprint = await headsetStep(timing, 'inspect installed APK signature', () => runtime.inspect(apk));
+      if (before) {
+        if (before !== await digest()) throw new HeadsetError('The installed XR Build Dev changed during verification');
+        if (this.headsetRuntimeApks.size >= 8) this.headsetRuntimeApks.clear();
+        this.headsetRuntimeApks.set(before, fingerprint);
+      }
+      return fingerprint;
+    } finally { await fs.rm(temporary, { recursive: true, force: true }); }
   }
   async headsetRuntimeSetup(connection: HeadsetConnection, acceptTerms: boolean) {
     if (!acceptTerms) throw new HttpError(400, 'Accept the Meta Platform Technologies SDK license before installing XR Build Dev');
@@ -3962,7 +4016,7 @@ ${target.identity.slug}`;
     this.headsetWarm = warm;
     const current = () => this.headsetWarm === warm && !abort.signal.aborted && idle();
     void (async () => {
-      const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
+      const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects, scopedProjectFolder(project));
       const p = catalog.projects.find(({ project: app }) => app.id === project)?.project;
       if (!p?.manifest || p.manifest.kind !== 'app' || p.stateProblem || isArchivedId(p.id) || !current() || (await this.runSettings.slot(p)).platform !== 'headset' || !current()) return;
       if (mode === 'dev' && !p.readOnly && p.manifest.scripts?.dev) void prepareHeadsetDev({ projectDir: p.dir, devScript: p.manifest.scripts.dev,
@@ -4016,7 +4070,7 @@ ${target.identity.slug}`;
         await Promise.all([
           link.existingTransport(connection).then(attached => requireMatch(attached?.serial === device.serial && attached.id === device.id)),
           link.holdsRuntimeReverse(device.serial, listener.port).then(requireMatch),
-          this.headsetRuntimeOn(link, device.serial, capability).then(identity => requireMatch(identity.remote === runtime.remote
+          this.headsetRuntimeOn(link, device.serial, capability, timing).then(identity => requireMatch(identity.remote === runtime.remote
             && identity.identity?.fingerprint === runtime.identity.fingerprint)),
         ]);
         return true;
@@ -4030,11 +4084,11 @@ ${target.identity.slug}`;
     }
     // Do not change Wi-Fi ADB mode until the normal Play path takes over.
     if (connection === 'wifi' && !allowConnect) return null;
-    const serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }));
+    const serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing));
     check();
     const [browser, runtime] = await Promise.all([
       headsetStep(timing, 'fallback browser check', () => link.selectLaunch(serial)),
-      capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, serial, capability).catch(() => null)) : null,
+      capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, serial, capability, timing).catch(() => null)) : null,
     ]);
     check();
     return { link, serial, browser, runtime, prepared: undefined };
@@ -4608,7 +4662,7 @@ ${target.identity.slug}`;
   }
 
   /** Routes under /api/projects/<id>/... ; true when handled. */
-  async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; projectResolved: number }): Promise<boolean> {
+  async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
     if (rest.length === 1 && rest[0] === 'cache' && p.origin === 'bundled') {
       if (method === 'GET') { sendJson(res, 200, await reviewWorkingCache({ core: this.repo, workspace: this.workspace, project: p })); return true; }
       if (method === 'DELETE') { sendJson(res, 202, jobSummary(this.cleanupWorkingCache(p, await readJson(req)))); return true; }
@@ -4704,11 +4758,22 @@ ${target.identity.slug}`;
         if (timing) {
           timing.finish = timing.history(Number(new URL(this.panelUrl!).port), runMode, connection as HeadsetConnection);
           if (trace) {
-            timing.mark('resolve saved app', trace.received, trace.projectResolved);
+            timing.mark('yield background preparation', trace.received, trace.backgroundThrough);
+            timing.mark('resolve saved app', trace.projectLookup, trace.projectResolved);
             timing.mark('read launch request', trace.projectResolved);
           }
         }
         try {
+          let headsetPending: boolean | undefined;
+          if (timing) {
+            // Both decisions inspect the same freshly read generation during this one Play, not a TTL or a previous run.
+            // A queued launch or work that actually builds output takes its normal fresh service check afterwards.
+            const readiness = embeddedServiceReadiness(this.repo, this.workspace, (label, work) => timing.step(label, work));
+            [headsetPending] = await Promise.all([
+              timing.step('panel prerequisites and queue check', () => this.preparationNeeded({ action: 'browser' }, readiness)),
+              timing.step('synchronize plugin services', () => this.synchronizePluginServices(true, readiness, timing)),
+            ]);
+          }
           const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt })), clientPort: req.socket.remotePort ?? 0,
             ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
           const launch = (ctx?: JobContext) => {
@@ -4717,7 +4782,8 @@ ${target.identity.slug}`;
               timing?.mark('launch project lock', lockedAt);
               const warmed = headsetRun ? this.takeHeadsetWarm(p.id, runMode, connection as HeadsetConnection) : undefined;
               try {
-                const build = runMode === 'built' && (p.origin === 'bundled' ? !p.readOnly || !(await headsetStep(timing, 'check shipped output', () => requireProjectOutput(this.repo, this.workspace, p).catch(() => null))) : headsetRun);
+                const build = runMode === 'built' && (p.origin === 'bundled' ? !p.readOnly || !(await headsetStep(timing, 'check shipped output', () => requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))
+                  : headsetRun && !await this.currentHeadsetBuilt(p, timing));
                 if (build) {
                   await headsetStep(timing, 'Built job (queue and work)', async () => {
                     if (ctx) {
@@ -4730,12 +4796,12 @@ ${target.identity.slug}`;
                   });
                   if (p.origin === 'bundled') p = await headsetStep(timing, 'reload prepared project', () => this.reloadPreparedProject(p));
                 }
-                return await this.preview(p, runMode, previewToken, { ...admitted, warmed }, ctx);
+                return await this.preview(p, runMode, previewToken, { ...admitted, warmed, servicesChecked: headsetRun && !ctx && !build }, ctx);
               } finally { if (warmed) this.retireHeadsetWarm(warmed); }
             });
           };
           // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
-          if (await headsetStep(timing, 'panel prerequisites and queue check', () => this.preparationNeeded({ action: 'browser' })) || this.jobs.conflict('preview-run', p.id)) {
+          if ((headsetPending ?? await this.preparationNeeded({ action: 'browser' })) || this.jobs.conflict('preview-run', p.id)) {
             const waiting = performance.now();
             const job = this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
               timing?.mark('Run job (queue and prerequisites)', waiting);

@@ -3,6 +3,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { HEADSET_RUNTIME_ID } from '../../src/headset-runtime-gateway.ts';
 import type { AdbResult, AdbRun } from '../../src/headset-adb.ts';
 
@@ -30,6 +31,7 @@ export class StandInAdb {
   metaInstalled = true;
   runtimeInstalled = false;
   runtimeSigner = 'local';
+  runtimeDigestSupported = true;
   rejectRuntimeLaunch = false;
   launchGate?: Promise<void>;
   holder?: ChildProcess;
@@ -116,6 +118,10 @@ export class StandInAdb {
       const [program, ...flags] = tail;
       if (program === 'pm' && flags[0] === 'path' && flags[1] === 'com.oculus.browser') return this.metaInstalled ? ok('package:/system/app/Browser/Browser.apk\r\n') : fail('');
       if (program === 'pm' && flags[0] === 'path' && flags[1] === HEADSET_RUNTIME_ID) return this.runtimeInstalled ? ok('package:' + this.runtimePath + '\r\n') : fail('');
+      if (program === 'toybox' && flags[0] === 'sha256sum') {
+        if (!this.runtimeDigestSupported || !this.runtimeInstalled || flags[1] !== `'${this.runtimePath}'`) return fail('digest unavailable');
+        return ok(`${createHash('sha256').update(this.runtimeSigner).digest('hex')}  ${this.runtimePath}\r\n`);
+      }
       if (program === 'am' && flags[0] === 'force-stop' && flags[1] === HEADSET_RUNTIME_ID) {
         if (this.activity?.hostname === 'localhost') this.activity = null;
         return ok();

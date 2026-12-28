@@ -101,7 +101,7 @@ export function resolveHandInput(inputs: string[], state: HandsState, registry: 
  * A headset build: WebXR hands are the headset's own input, so Hand resolves to the core WebXR source whatever the
  * Input list and the Hands preset say, unless the app turns hands off for the headset. Never reads or writes Hands state.
  */
-export function resolveHeadsetInput(inputs: string[], hands: boolean, registry: HandRegistry): HandResolution {
+export function resolveHeadsetInput(inputs: string[], hands: boolean, registry: Pick<HandRegistry, 'providers'>): HandResolution {
   const browser = inputs.filter(n => n === 'mouse' || n === 'keyboard');
   const source = hands ? registry.providers.find(p => p.owner === 'core' && p.id === 'webxr' && p.transport === 'webxr') ?? null : null;
   return source ? { inputs: browser, input: source.runtimeName ?? 'none', source, policy: 'webxr' } : { inputs: browser, input: 'none', source: null, policy: 'off' };

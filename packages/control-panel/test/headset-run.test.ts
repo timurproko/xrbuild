@@ -141,6 +141,30 @@ test('owned XR Build Dev uses a fresh immersive VIEW and exact association over 
   assert.equal(launches(adb).length, 1);
 });
 
+test('Wi-Fi reuses verified APK bytes, not a cable serial, package path, or a foreign signer', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb } = f;
+  await withRuntime(f);
+  assert.equal((await device(f)).runtime.installed,true);
+  assert.equal(adb.calls.filter(c=>c[2]==='pull').length,1);
+  adb.quest.listening = true; adb.wifiLink = '192.168.1.42:5555';
+  const opened = nextLaunch(adb), starting = startHeadset(f,'built','wifi'), page = await opened;
+  const active = await admitRuntime(adb,page);
+  assert.equal((await active.report('session')).status,204);
+  assert.equal((await active.report('frame')).status,204);
+  assert.equal((await starting).status,200);
+  assert.equal(adb.calls.filter(c=>c[2]==='pull').length,1,'no second pull/inspection for byte-identical APK');
+  assert.ok(adb.calls.some(c=>c[1]===adb.wifiLink && c.includes('sha256sum')));
+  const stopping = stop(f);
+  await until(async () => (await active.report('lease')).status === 404,'Stop revokes the lease');
+  await active.report('left'); await stopping;
+  adb.runtimeSigner = 'foreign';
+  const later = nextLaunch(adb), second = startHeadset(f,'built','wifi');
+  assert.equal((await later).searchParams.get('app-headset-entry'),'manual');
+  assert.equal((await second).status,200);
+  assert.equal(adb.calls.filter(c=>c[2]==='pull').length,2,'unrecognized bytes must go through signature verification');
+  await stop(f);
+});
+
 test('rejected immersive entry resets only XR Build Dev and falls back without reusing its page', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb } = f;
   await withRuntime(f);
@@ -294,6 +318,46 @@ test('Built headset document reuses the admitted app output instead of starting 
   }
   assert.deepEqual(buildJobs, [1, 0]);
   console.log({ builtDocumentAndAdmissionMs: documentTimes, extraBuildJobsAfterView: buildJobs });
+});
+
+test('Built Headset checks the saved receipt again after source changes and does not repeat a fresh discovery', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const original = await f.f.get(), dist = path.join(f.f.local,'dist');
+  await mkdir(dist); await writeFile(path.join(dist,'index.html'), '<html><body>fixture</body></html>');
+  assert.equal((await f.f.request('PUT','/api/projects/launcher/manifest',{manifest:{...original.manifest,entry:'dist'},mtimeMs:original.manifestMtimeMs,revision:original.manifestRevision})).status,200);
+  const { receipt } = await f.client.view('launcher');
+  let scans = 0;
+  const revision = panel.servicesRevision ?? 'stable';
+  panel.discoverPluginServices = async (_a: string, _b: string, _mark: unknown, readiness: Promise<unknown>) => {
+    scans++; await readiness;
+    return {revision,problem:null,code:new Map(),roots:[]};
+  };
+  for (const phase of ['seed','current','changed']) {
+    if (phase === 'changed') await writeFile(path.join(dist,'index.html'), '<html><body>updated source</body></html>');
+    const before = scans, opened = nextLaunch(adb);
+    const starting = f.f.request('POST','/api/projects/launcher/headset-run',{receipt,mode:'built',connection:'cable',clickedAt:Date.now()});
+    const page = await Promise.race([opened, starting.then(result => { throw new Error(`Headset Play answered ${result.status} without opening the test page`); })]);
+    const active = await admitRuntime(adb,page);
+    if (phase === 'changed') assert.match(active.html,/updated source/);
+    assert.equal((await active.report('session')).status,204);
+    assert.equal((await active.report('frame')).status,204);
+    assert.equal((await starting).status,200);
+    const lines = (await f.f.request('GET','/api/run')).json.log.join('\n');
+    if (phase === 'current') {
+      assert.equal(scans-before,1);
+      assert.match(lines,/current Built output reused/);
+      assert.doesNotMatch(lines,/Built job entered/);
+    } else assert.match(lines,/Built job entered/);
+    const stopping = stop(f);
+    await until(async () => (await active.report('lease')).status === 404,'Stop revokes the lease');
+    await active.report('left'); await stopping;
+  }
+  await f.client.choose('launcher', { general: { inputs: ['hand'], handRay: true } });
+  const stale = await f.f.request('POST','/api/projects/launcher/headset-run',{receipt,mode:'built',connection:'cable'});
+  assert.equal(stale.status,409);
+  assert.equal(stale.json.details.stale,'run-settings');
+  assert.equal(launches(adb).length,3,'changed Run settings do not reuse an old admission');
 });
 
 test('a replaced Quest transport discards the dormant mapping and launches normally', { timeout: 25_000 }, async t => {

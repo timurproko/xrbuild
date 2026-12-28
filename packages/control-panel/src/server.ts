@@ -53,7 +53,7 @@ import { publisherUnconfigured } from './publishers.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
-import { discoverProjectCatalog, resolvePluginCatalog } from './extension-catalog.ts';
+import { discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder } from './extension-catalog.ts';
 import { readAppAiBody } from './app-ai.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
@@ -83,7 +83,7 @@ import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, Pr
 export const APP_NAME = 'ds-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 /** Writes that are page or app reports, not a person's action: they do not stop background rebuilds. */
-const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame']);
+const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame', '/api/headset/prepare']);
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
  * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
@@ -242,8 +242,8 @@ function sendAutoRouteError(res: ServerResponse, message: string): void {
 }
 
 /** Project for an id ("x", or "archive/x" when archived), or a 404. */
-async function resolveProject(core: string, workspace: string, projects: string, id: string): Promise<Project> {
-  const catalog = await discoverProjectCatalog(core, workspace, projects);
+async function resolveProject(core: string, workspace: string, projects: string, id: string, scoped = false): Promise<Project> {
+  const catalog = await discoverProjectCatalog(core, workspace, projects, scoped ? scopedProjectFolder(id) : undefined);
   const p = catalog.projects.find(record => record.key === id || record.project.id === id)?.project;
   if (!p) throw new HttpError(404, `no project ${id}`);
   return p;
@@ -394,7 +394,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const projects = opts.projects ?? opts.panel?.projects ?? workspace;
   assertUserRoot(core, workspace);
   assertUserRoot(core, projects);
-  const findProject = (id: string) => resolveProject(core, workspace, projects, id);
+  const findProject = (id: string, scoped = false) => resolveProject(core, workspace, projects, id, scoped);
   const port = opts.port ?? DEFAULT_PORT;
   const url = `http://127.0.0.1:${port}/`;
   const workspaceKind = opts.workspaceKind ?? 'explicit';
@@ -578,6 +578,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!/^\/api\/jobs\/[1-9]\d*\/cancel$/.test(url.pathname)) await panel.yieldBackground();
     }
 
+    const backgroundThrough = performance.now();
     if (headsetReport) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
@@ -903,8 +904,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // must not wait for a scan or be refused by one: the page that pressed it shows Stopping while the others show the run.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
     const stopsRun = is('POST', 'run', 'stop');
+    // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
+    const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
+      (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
     let discoveryPending = false;
-    if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun) {
+    if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun && !headsetPlay) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
@@ -1103,8 +1107,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const n = /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) ? 2 : 1;
       const id = api.slice(1, 1 + n).join('/');
       const rest = api.slice(1 + n);
-      let p = await findProject(id);
-      const trace = method === 'POST' && rest[0] === 'headset-run' ? { received, wall: receivedWall, projectResolved: performance.now() } : undefined;
+      const projectLookup = performance.now();
+      let p = await findProject(id, headsetPlay);
+      const trace = headsetPlay ? { received, wall: receivedWall, backgroundThrough, projectLookup, projectResolved: performance.now() } : undefined;
       let writeRevision = p.manifestMtimeMs;
       let writeManifestRevision = embeddedManifestRevision(p);
       const runSettings = await panel.runSettings.projectRoute(method, p, rest, () => readJson(req));

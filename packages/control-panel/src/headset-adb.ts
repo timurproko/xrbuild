@@ -9,6 +9,7 @@ import path from 'node:path';
 import { HEADSET_ANDROID_TOOLS_SETUP as NO_TOOLS, HEADSET_CABLE_FIRST as PLUG_IN, HEADSET_WIFI_FIRST as WIFI_FIRST,
   HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, headsetDebugging } from '../ui/shared/headset-notices.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from './headset-runtime-gateway.ts';
+import { headsetStep, type HeadsetRunTiming } from './headset-run-timing.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
 export const isHeadsetConnection = (value: unknown): value is HeadsetConnection => value === 'cable' || value === 'wifi';
@@ -204,8 +205,8 @@ export class HeadsetLink {
   /**
    * The serial to run on. Prefer the already active or listening Wi-Fi transport before restarting adbd through USB.
    */
-  async connect(connection: HeadsetConnection, log: (line: string) => void): Promise<string> {
-    const quests = await this.devices(), ready = quests.filter(device => device.state === 'device');
+  async connect(connection: HeadsetConnection, log: (line: string) => void, timing?: HeadsetRunTiming): Promise<string> {
+    const quests = await headsetStep(timing, 'Android device inventory', () => this.devices()), ready = quests.filter(device => device.state === 'device');
     if (connection === 'cable') {
       const usb = ready.filter(device => device.transport === 'usb');
       if (usb.length > 1) throw new HeadsetError('More than one Quest is connected by cable; unplug the ones you do not want to run on');
@@ -220,26 +221,31 @@ export class HeadsetLink {
       return device.serial;
     };
     if (wifi) return finish(wifi);
-    if (remembered && await this.tryWifi(remembered, 3_000)) return finish(await this.confirmedWifi(remembered));
+    if (remembered && await headsetStep(timing, 'reconnect remembered Wi-Fi', () => this.tryWifi(remembered, 3_000)))
+      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(remembered)));
     const usb = ready.filter(device => device.transport === 'usb');
     if (usb.length > 1) throw new HeadsetError(HEADSET_MULTIPLE);
     if (!usb.length) throw new HeadsetError(remembered ? wifiUnreachable() : WIFI_FIRST);
     const serial = usb[0].serial;
     // Read wlan0 while USB is still available. tcpip restarts adbd and briefly removes the USB transport.
-    const address = await this.wifiAddress(serial);
+    const address = await headsetStep(timing, 'read wireless interface over USB', () => this.wifiAddress(serial));
     if (!address) throw new HeadsetError('The Quest has no Wi-Fi address; join it to the same network as this PC');
     const target = `${address}:${WIFI_PORT}`;
-    if (await this.tryWifi(target, 3_000)) return finish(await this.confirmedWifi(target));
+    // A saved address just failed above. Only try again before switching adbd if USB found a different target.
+    if (target !== remembered && await headsetStep(timing, 'connect to USB-discovered Wi-Fi', () => this.tryWifi(target, 3_000)))
+      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(target)));
     log('Turning on ADB over Wi-Fi through the cable');
-    const tcpip = await this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]);
+    const tcpip = await headsetStep(timing, 'enable Wi-Fi ADB over USB', () => this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]));
     if (tcpip.code !== 0) throw new HeadsetError(`The Quest did not switch to ADB over Wi-Fi: ${said(tcpip)}`);
     // Let adbd return before retrying. If USB stays gone, the known address still allows the Wi-Fi attempt.
-    await this.run(['-s', serial, 'wait-for-device'], { timeoutMs: 3_000 }).catch(() => undefined);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      if (attempt) await sleep(1_000);
-      if (await this.tryWifi(target, 8_000)) return finish(await this.confirmedWifi(target));
-    }
-    throw new HeadsetError(wifiUnreachable());
+    await headsetStep(timing, 'wait for Android after switching ADB', () => this.run(['-s', serial, 'wait-for-device'], { timeoutMs: 3_000 }).catch(() => undefined));
+    return headsetStep(timing, 'connect after switching ADB', async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt) await sleep(1_000);
+        if (await this.tryWifi(target, 8_000)) return finish(await this.confirmedWifi(target));
+      }
+      throw new HeadsetError(wifiUnreachable());
+    });
   }
 
   private async wifiAddress(serial: string): Promise<string | null> {
@@ -310,6 +316,14 @@ export class HeadsetLink {
       if (reply.code === 0 && !diagnostics && /^package:\/data\/app\/[\w./=~+-]+\/base\.apk$/.test(output) && !output.includes('/../')) return output.slice('package:'.length);
       throw new RuntimePackageLookupError(`Android did not return a valid XR Build Dev package path (exit ${reply.code}). Check the Quest and try again.`);
     }
+  }
+
+  /** The existing Android tooling can compare exact APK bytes without transferring them to the PC. */
+  async runtimeDigest(serial: string, remote: string): Promise<string | null> {
+    if (!/^\/data\/app\/[\w./=~+-]+\/base\.apk$/.test(remote) || remote.includes('/../')) return null;
+    const reply = await this.run(['-s', serial, 'shell', 'toybox', 'sha256sum', shellQuote(remote)], { timeoutMs: 850 });
+    const found = /^([a-f0-9]{64})\s+(\S+)$/.exec(withoutDaemonNotices(reply.stdout));
+    return reply.code === 0 && !withoutDaemonNotices(reply.stderr) && found?.[2] === remote ? found[1] : null;
   }
 
   async runtimeSigner(serial: string, remote: string, destination: string): Promise<void> {

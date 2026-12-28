@@ -145,6 +145,12 @@ test('already listening on a saved or freshly read address reconnects first with
   }
 });
 
+test('first Wi-Fi switch retries the same saved target only after adbd changes', async () => {
+  const adb = new StandInAdb(), saved = { value: '192.168.1.42:5555' };
+  assert.equal(await link(adb, saved).connect('wifi', () => {}), saved.value);
+  assert.deepEqual(adb.calls.filter(call => call[0] === 'connect' || call.includes('tcpip')).map(call => call[0] === 'connect' ? 'connect' : 'tcpip'), ['connect', 'tcpip', 'connect']);
+});
+
 test('Wi-Fi distinguishes a successful empty wlan0 read from a failed read and switches neither', async () => {
   const adb = new StandInAdb(), headset = link(adb);
   adb.quest.wifiIp = null;

@@ -2,7 +2,7 @@
 // per edit. The service finds the app again in the current catalog for every call, so a moved or replaced folder is noticed.
 import { copyControllerSchemasToRunPresets } from './controller-presets-copy.ts';
 import type { DebugOperationState } from './debug-layouts.ts';
-import { discoverProjectCatalog } from './extension-catalog.ts';
+import { discoverProjectCatalog, scopedProjectFolder } from './extension-catalog.ts';
 import type { HandRegistry } from './hand-providers.ts';
 import { HttpError, type EventHub } from './http.ts';
 import type { Monitor } from './monitors.ts';
@@ -77,13 +77,13 @@ export class RunSettings {
   constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; agents: () => AgentsServiceV1 | null; pluginServicesAvailability: () => PluginServicesAvailability }) {
     ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, agents: this.agents, pluginServicesAvailability: this.pluginServicesAvailability } = options);
   }
-  private async app(id: string) {
-    const catalog = await discoverProjectCatalog(this.core, this.workspace, this.projects), selected = catalog.projects.find(entry => entry.key === id || entry.project.id === id);
+  private async app(id: string, scoped = false) {
+    const catalog = await discoverProjectCatalog(this.core, this.workspace, this.projects, scoped ? scopedProjectFolder(id) : undefined), selected = catalog.projects.find(entry => entry.key === id || entry.project.id === id);
     if (!selected) throw new HttpError(404, `no project ${id}`);
     return { scope: await checkPortableRunAppScope(this.core, this.projects, selected, catalog), key: liveId(selected.key), project: selected.project };
   }
-  private sources(p: Project): RunOperationSources {
-    return { core: this.core, workspace: this.workspace, app: () => this.app(p.key ?? p.id), ...this.machine };
+  private sources(p: Project, scoped = false): RunOperationSources {
+    return { core: this.core, workspace: this.workspace, app: () => this.app(p.key ?? p.id, scoped), ...this.machine };
   }
   private changed(p: Project) { this.hub.send('run-settings-changed', { projectId: p.id }); }
 
@@ -96,7 +96,7 @@ export class RunSettings {
   /** The app with its saved Run choices, for a page opened without a launch. */
   savedManifest(p: Project): Promise<Manifest> { return readSavedRunManifest(this.sources(p)); }
   /** Admit one operation over exactly what `receipt` showed; callers inside the server have none. */
-  capture(p: Project, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> { return captureRunOperation(this.sources(p), operation, receipt); }
+  capture(p: Project, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> { return captureRunOperation(this.sources(p, operation === 'headset-run'), operation, receipt); }
   recheck(snapshot: AdmittedRunSettings): Promise<void> { return recheckRunCapabilities(snapshot, this.machine); }
 
   /** The app on the platform Build makes, with its own settings there. */
