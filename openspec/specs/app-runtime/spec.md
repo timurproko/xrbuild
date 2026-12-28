@@ -196,7 +196,7 @@ The runtime SHALL apply anti-aliasing, render scale, quality and ambient occlusi
 
 ### Requirement: Apps choose how large their 3D scene is drawn
 
-The runtime SHALL expose Upscale (Off, 75%, 67%, 50%, 40%, 33% or 25% of each eye's output, default Off) and Upscaler (Linear) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size.
+The runtime SHALL expose Upscale (Off, 75%, 67%, 50%, 40%, 33% or 25% of each eye's output, default Off) and Upscaler (Linear or FSR1, default FSR1) as `runtime.rendering.upscale` and `.upscaler`, and the per-eye scene size, which is the per-eye output times Render scale times Upscale. It SHALL report to a managed panel whether the runtime, the app or nothing applies Upscale, and log each change of scene size.
 
 #### Scenario: Apps read the scene size
 
@@ -225,10 +225,10 @@ The runtime SHALL expose Upscale (Off, 75%, 67%, 50%, 40%, 33% or 25% of each ey
 
 - **GIVEN** an app that declares neither `rendering: { upscale: 'app' }` nor `passes: false`, in a desktop or 3D display run
 - **WHEN** Upscale is 75%, 67%, 50%, 40%, 33% or 25%
-- **THEN** each eye draws its scene through the selected anti-aliasing and ambient occlusion into a colour and depth target of the Upscale size, enlarges it into the eye viewport with linear filtering and writes the reduced depth, then draws only the overlays at full output with the scene's lights and environment
+- **THEN** each eye draws its scene through the selected anti-aliasing and ambient occlusion into a colour and depth target of the Upscale size, enlarges it into the eye viewport with the Upscaler type, Linear filtering or FSR1, and writes the reduced depth, then draws only the overlays at full output with the scene's lights and environment
 - **AND** the overlays are the registered Kit UI roots and UI layers, hands, scene cursor, controller rays, return control and debug close, so their edges and Kit glass frost use the finished eye
 - **AND** ambient occlusion runs at the reduced size
-- **AND** the run reports `runtime` and Linear
+- **AND** the run reports `runtime` and the types Linear and FSR1
 
 #### Scenario: Upscale Off and other views draw directly
 
@@ -250,6 +250,25 @@ The runtime SHALL expose Upscale (Off, 75%, 67%, 50%, 40%, 33% or 25% of each ey
 - **GIVEN** a 3840x2160 eye with Render scale 100%
 - **WHEN** Upscale is 40%, 33% or 25%
 - **THEN** the scene size is 1536x864, 1267x713 or 960x540
+
+#### Scenario: FSR1 enlarges each eye
+
+- **GIVEN** the runtime applies Upscale 50% with the Upscaler FSR1, in stereo, with Eye width Full or Panel
+- **WHEN** each eye is drawn
+- **THEN** EASU enlarges the reduced colour to the eye's output size, RCAS sharpens it, and the edges are sharper than Linear's
+- **AND** the reduced depth is written as with Linear, so the overlays drawn next are occluded by the scene
+- **AND** it works at every Upscale level
+
+#### Scenario: Grain is added after sharpening
+
+- **GIVEN** a dark flat scene at Upscale 50% FSR1 with `setGrain(0.017)`
+- **WHEN** the eye is drawn
+- **THEN** the grain is added after RCAS and varies about 4 levels of 255 between neighbouring pixels, as with Linear
+
+#### Scenario: FSR1 is the default Type
+
+- **WHEN** no source chooses an Upscaler
+- **THEN** `runtime.rendering.upscaler` is FSR1, and a source that chooses Linear keeps Linear
 
 ### Requirement: Hands are drawn over the scene
 

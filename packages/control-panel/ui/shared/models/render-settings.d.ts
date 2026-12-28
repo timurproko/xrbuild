@@ -6,7 +6,7 @@ export interface RenderManifest { rendering?: RenderingChoice; renderingPreset?:
 export interface RenderBaseline { authored: RenderingChoice; legacyScale?: number; upscale?: UpscaleReport; eyeWidth?: EyeWidthReport; foveation?: FoveationReport }
 export const RENDER_FIELDS: readonly (keyof RenderingChoice)[];
 export const UPSCALE_FIELDS: readonly ('upscale' | 'upscaler' | 'foveation')[];
-export const UPSCALE_DEFAULTS: Readonly<{ upscale: 'off'; upscaler: 'linear'; eyeWidth: 'full'; foveation: 0.5 }>;
+export const UPSCALE_DEFAULTS: Readonly<{ upscale: 'off'; upscaler: 'fsr1'; eyeWidth: 'full'; foveation: 0.5 }>;
 export const RENDER_RECIPES: Readonly<Record<QualityPreset, Readonly<Required<Omit<RenderingChoice, 'upscale' | 'upscaler' | 'foveation'>>>>>;
 export function renderIntent(manifest?: RenderManifest): RenderIntent;
 export function withRenderIntent<T extends RenderManifest>(manifest: T, intent: RenderIntent): T;
