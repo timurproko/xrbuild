@@ -22,8 +22,10 @@ test('all shared preset kinds use Save preset, an empty new name and guarded sub
       assert.deepEqual(await evaluate(`window.__saved[0]`),{op:'save',args:{name:`Profile ${index}`}});
       await evaluate(`document.querySelector('#save-probe [data-presets-button]').click();document.querySelector('#save-probe [data-preset-store]').click()`);
       assert.equal(await evaluate(`document.querySelector('[data-preset-save-name-field]').hidden&&!document.querySelector('[data-preset-save-ok]').disabled`),true,'existing target remains directly savable');
+      assert.equal(await evaluate(`document.activeElement.matches('[data-preset-save-ok]')`),true,'Save keeps initial focus for an existing target');
       await evaluate(`(()=>{const t=document.querySelector('[data-preset-save-target]');t.value='';t.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       assert.equal(await evaluate(`document.querySelector('[data-preset-save-name]').value`),'');assert.equal(await evaluate(`document.querySelector('[data-preset-save-ok]').disabled`),true);
+      assert.equal(await evaluate(`document.activeElement.matches('[data-preset-save-name]')`),true,'choosing a new target focuses the name');
       await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Existing';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
       assert.equal(await evaluate(`document.querySelector('[data-preset-save-error]').textContent`),'A preset with this name already exists.');assert.equal(await evaluate(`window.__saved.length`),1);
       await evaluate(`document.querySelector('[data-preset-save-cancel]').click();window.__probe.dispose();document.querySelector('#save-probe').remove()`);

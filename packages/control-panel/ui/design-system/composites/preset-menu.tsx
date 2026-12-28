@@ -151,7 +151,7 @@ export interface PresetSaveProps {
 /** The Save preset form: choose a preset to overwrite or name a new one. The page script wires its fields and buttons. */
 export function PresetSave({ title, targets, start, maxName }: PresetSaveProps) {
   return (
-    <Dialog title={title} close={{ attributes: { 'data-preset-save-close': '' } }} form={{ method: 'dialog' }}>
+    <Dialog title={title} close={{ attributes: { 'data-preset-save-close': '' } }} form={{ method: 'dialog' }} autoFocusField={false}>
       <label><span>Save to</span>
         <select data-preset-save-target="" defaultValue={start ?? ''}>
           <option value="">New preset…</option>

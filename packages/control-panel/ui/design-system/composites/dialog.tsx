@@ -39,15 +39,17 @@ export interface DialogProps {
   customLayout?: boolean;
   /** Wraps the dialog's content in a form (a `method="dialog"` form closes the dialog on submit). */
   form?: FormHTMLAttributes<HTMLFormElement>;
+  /** Turn off first-field focus when the caller sets initial focus itself. */
+  autoFocusField?: boolean;
   children?: ReactNode;
 }
 
 /** The shared small dialog frame. The caller owns the native `<dialog class="ds-dialog ds-dialog-small">`. */
-export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3', headerClassName, close, description, descriptionAttributes, error, busyAnnouncement, actions, customLayout, form, children }: DialogProps) {
+export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3', headerClassName, close, description, descriptionAttributes, error, busyAnnouncement, actions, customLayout, form, autoFocusField = true, children }: DialogProps) {
   const formRef = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     const element = formRef.current, dialog = element?.closest('dialog');
-    if (!element || !dialog || customLayout) return;
+    if (!element || !dialog || customLayout || !autoFocusField) return;
     const focusField = () => {
       if (!dialog.open) return;
       const editable = [...element.querySelectorAll<HTMLElement>('input:not([type=hidden]), select, textarea, [contenteditable=true], .dropdown-btn')]
@@ -59,7 +61,7 @@ export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3'
     observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
     focusField();
     return () => observer.disconnect();
-  }, [!!form, customLayout]);
+  }, [!!form, customLayout, autoFocusField]);
   const content = <>
     <DialogHeader className={headerClassName} close={close}><Title {...titleAttributes} id={titleId ?? titleAttributes?.id}>{title}</Title></DialogHeader>
     {description == null ? null : <DialogDescription {...descriptionAttributes}>{description}</DialogDescription>}

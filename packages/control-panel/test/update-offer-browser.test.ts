@@ -89,7 +89,7 @@ test('Start does not bring back the applied Update offer when discovery is offli
       ${start}.click();
       window.releaseOffer();
     }`);
-    await until(`window.oldOfferSettled && document.querySelector('#run-state')?.textContent.includes('Starting')`, 'Start and the delayed status read both reached the page');
+    await until(`window.oldOfferSettled && document.querySelector('#run-state .ds-run-status-text')?.textContent === 'Launching'`, 'the Run header shows Launching after the delayed offer read settles');
     if (process.env.XRB_PROOF_DIR) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });

@@ -37,9 +37,13 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
       };
       window.__start=async()=>{const {updateInPlace}=await import('/features/console/rebuild-dialog.js');return updateInPlace(location.origin);};`);
     await evaluate('__start()');
-    const sized = `document.querySelector('${dialog}').getBoundingClientRect().width === Math.min(540, innerWidth - 32)`;
-    for (let i = 0; i < 50 && !await evaluate(sized); i++) await sleep(20);
-    assert.equal(await evaluate(sized), true, 'the panel-only stylesheet bounds the dialog');
+    const width = `document.querySelector('${dialog}').getBoundingClientRect().width`;
+    assert.equal(await evaluate(`document.querySelector('${dialog}').matches('.ds-dialog-small')`), true, 'Update uses the shared small dialog frame');
+    for (const viewport of [900, 380]) {
+      await send('Emulation.setDeviceMetricsOverride', { width: viewport, height: 800, deviceScaleFactor: 1, mobile: false });
+      assert.equal(await evaluate(width), Math.min(420, viewport - 32), `the shared stylesheet bounds the dialog at ${viewport}px`);
+    }
+    await send('Emulation.clearDeviceMetricsOverride');
     const details = await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`);
     const state = await evaluate(`(()=>{const d=document.querySelector('${dialog}'),p=d.querySelector('[data-error-message]'),log=d.querySelector('pre');return {
       title:d.querySelector('h3').textContent, message:p.textContent, tooltip:!!p.closest('[title],[data-tooltip],[data-ds-tooltip-title]'),
