@@ -3,11 +3,11 @@ import { isHeadset, runOverrides, projectRunning } from '../detail.js';
 import { renderIntent, renderValues, matchingQuality } from '../../../shared/models/render-settings.js';
 import { report } from '../api.js';
 import { state } from '../core.js';
-import { selectModel } from './run-fields.js';
+import { projectRunView, selectModel } from './run-fields.js';
 import { ANTIALIAS_MENU_CHOICES } from '../run-params.js';
 
-/** The full set follows the runtime; the list puts Off and Auto ahead of the mode-specific choices. */
-export const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['off', 'Off'], ['msaa-2', 'MSAA 2x'], ['msaa-4', 'MSAA 4x'], ['msaa-8', 'MSAA 8x'], ['fxaa', 'FXAA'], ['smaa', 'SMAA']];
+/** The full set follows the runtime; the list puts Off and Auto ahead of the mode-specific choices. On is a headset's choice, left out of the other platforms' menu. */
+export const ANTIALIAS_CHOICES = [['auto', 'Auto'], ['on', 'On'], ['off', 'Off'], ['msaa-2', 'MSAA 2x'], ['msaa-4', 'MSAA 4x'], ['msaa-8', 'MSAA 8x'], ['fxaa', 'FXAA'], ['smaa', 'SMAA']];
 
 export const antialiasOrder = mode => mode === 'off' ? 0 : mode === 'auto' ? 1 : 2;
 
@@ -25,6 +25,19 @@ export const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
 
 // Pixels drawn per frame, both eyes, on a 3840 x 2160 3D display: Panel eyes draw 3840 x 2160 in all, Full eyes 7680 x 2160.
 export const QUALITY_TOOLTIP = 'Apply a complete rendering preset: Low draws 4.7 million pixels per frame, Medium 8.3 million, High 16.6 million (on a 3840 x 2160 3D display).';
+
+/** The Anti-aliasing choices a headset session has: the context's multisampling is on or off, and Auto leaves it to the runtime. */
+export const HEADSET_ANTIALIAS_CHOICES = ANTIALIAS_CHOICES.filter(([id]) => ['auto', 'on', 'off'].includes(id));
+
+/** Defaults a headset app shows when it has no saved choice; the runtime's own (FOVEATION.default) for Foveation. */
+export const HEADSET_RENDER_DEFAULTS = Object.freeze({ antialias: 'auto', renderScale: 1, foveation: 0.5 });
+
+export const FOVEATION_RANGE = Object.freeze({ min: 0, max: 1, step: 0.1 });
+
+const HEADSET_LOCKED = 'Stop the app to change its Run values.';
+
+/** Whether the Run platform this app shows is a headset (not a WebXR app in a browser, which has no headset session). */
+export const headsetRender = p => isHeadset(p?.manifest) && projectRunView(p)?.entry.declaration.platform === 'headset';
 
 export const FOLLOW_RENDERING = '~follow';
 
@@ -46,7 +59,8 @@ export const scaleLabel = (value) => `${Number((value * 100).toFixed(4))}%`;
 /** Saved Render choices; while running the same controls apply to that run only. Null where the app has none (a headset app). */
 export function renderModel(p) {
   const m = p.manifest;
-  if (m?.kind !== 'app' || isHeadset(m)) return null;
+  if (m?.kind !== 'app' || isHeadset(m) && !headsetRender(p)) return null;
+  if (isHeadset(m)) return headsetRenderModel(p);
   noticePresetRetuned(p);
   const live = runOverrides(p);
   const intent = live?.rendering ?? renderIntent(m);
@@ -94,6 +108,38 @@ export function renderModel(p) {
     'Full draws each eye at the page\'s whole width. Panel draws it at the width the display shows, which costs less GPU; edges lose the smoothing the display\'s squeeze gave.')
     : choose('Eye width', 'eyeWidth', 'full', EYE_WIDTH_CHOICES.slice(0, 1), 'This display shows each eye at the width the page draws it, so there is one value.', [], true);
   return { selects: [quality, occlusion, aa, scale, eyeWidths], upscaler: [upscaling, upscaleType] };
+}
+
+/** What a headset app shows and runs with: this run's choice while it runs, else the saved one. */
+export function headsetRenderValues(p) {
+  const m = p.manifest, live = runOverrides(p);
+  const intent = live?.rendering ?? renderIntent(m);
+  const { antialias, renderScale, foveation } = renderValues(m, intent, live?.renderingBaseline);
+  return { antialias: antialias ?? HEADSET_RENDER_DEFAULTS.antialias, renderScale: renderScale ?? HEADSET_RENDER_DEFAULTS.renderScale, foveation: foveation ?? HEADSET_RENDER_DEFAULTS.foveation };
+}
+
+/**
+ * A headset's Render choices: only what a headset session takes. Anti-aliasing and Render scale are read when the page
+ * creates its context and session, so they are locked while the app runs; Foveation changes the running session at once.
+ */
+function headsetRenderModel(p) {
+  const running = projectRunning(p), live = runOverrides(p);
+  const values = headsetRenderValues(p);
+  const locked = running ? HEADSET_LOCKED : undefined;
+  const choose = (label, key, value, choices, tooltip) => ({ label, ...selectModel(`rendering.${key}`, value, {
+    options: choices.map(([id]) => id), optionLabels: Object.fromEntries(choices), raw: true, disabled: running, title: locked ?? tooltip }) });
+  const aa = choose('Anti-aliasing', 'antialias', values.antialias, HEADSET_ANTIALIAS_CHOICES,
+    'Auto and On smooth edges with 4 samples per pixel; Off draws jagged edges and costs less. Takes effect on the next Run.');
+  const scales = (RENDER_SCALE_CHOICES.includes(values.renderScale) ? RENDER_SCALE_CHOICES : [...RENDER_SCALE_CHOICES, values.renderScale].sort((a, b) => a - b))
+    .map(value => [String(value), scaleLabel(value)]);
+  const scale = choose('Render scale', 'renderScale', String(values.renderScale), scales,
+    'Pixels drawn per pixel of each eye: above 100% is sharper and slower, below saves GPU. Takes effect on the next Run.');
+  // A run says whether the headset's browser takes Foveation; before that, and without a run, it is offered.
+  const unsupported = live?.renderingBaseline?.foveation?.supported === false;
+  const foveation = { kind: 'range', label: 'Foveation', name: 'rendering.foveation', value: values.foveation, ...FOVEATION_RANGE, unit: '', error: null,
+    disabled: unsupported, title: unsupported ? 'This headset browser cannot change foveation.'
+      : 'How much the edges of the view are drawn with less detail to save power: 0 is sharp everywhere, 1 is coarsest. Changes the running app at once.' };
+  return { selects: [aa, scale], foveation };
 }
 
 export const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
