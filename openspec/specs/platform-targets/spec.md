@@ -788,7 +788,7 @@ A Headset package SHALL open the app's published page through Meta's Android Bro
 
 #### Scenario: Helper not installed
 - **WHEN** Setup has not recorded Meta's helper or the recorded copy fails its digest, including on a hand-made toolchain
-- **THEN** Setup shows the helper step as not ready and Build refuses before removing any earlier package
+- **THEN** Setup shows the helper step as not ready, Setup replaces a corrupt copy when the license is acknowledged, and Build refuses before removing any earlier package, using only a cache-only digest check
 
 #### Scenario: Helper differs from its pin
 - **WHEN** the cached helper does not match the pinned digest
