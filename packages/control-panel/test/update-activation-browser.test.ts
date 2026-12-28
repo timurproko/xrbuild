@@ -496,7 +496,8 @@ test('a timed-out Update offers a durable Restart that acts on the reachable ori
     await until(async () => attempts === 1 && await evaluate(labelShown), 'initial restart in progress');
     await evaluate('window.__restartClockOffset = 31_000');
     await until(() => evaluate(`${notice}?.textContent.includes('Choose Restart to try again.')`), 'reachable recovery guidance');
-    assert.equal(await evaluate(`!!${notice}.querySelector('[aria-label="Dismiss"]')`), false, 'the only working recovery action cannot be dismissed');
+    // Every toast has the shared Dismiss X now; the recovery stays the notice's one primary action and never times out.
+    assert.deepEqual(await evaluate(`[...${notice}.querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-label')])`), [['Restart', null], ['', 'Dismiss']], 'the only working recovery action is the primary Restart');
     await sleep(5200);
     assert.equal(await evaluate(`Array.from(${notice}.querySelectorAll('button')).some(button => button.textContent === 'Restart')`), true);
     await evaluate(click('Restart'));

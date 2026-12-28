@@ -112,6 +112,9 @@ test('New project and Duplicate show progress on the dialog button and no longer
     assert.doesNotMatch(body, /await loadProjects\(\)/, fn);
   }
   const askStart = app.indexOf('function askIn('), ask = app.slice(askStart, app.indexOf('\n}\n', askStart));
-  assert.match(ask, /if \(busyLabel\) \{ okBtn\.textContent = busyLabel; okBtn\.setAttribute\('aria-busy', 'true'\); \}/);
-  assert.match(ask, /okBtn\.textContent = ok; okBtn\.removeAttribute\('aria-busy'\);/);
+  // askIn hands the busy label to the shared runAsk, which shows it while the request is pending and restores OK after.
+  assert.match(ask, /onBusy: \(\) => \{ if \(busyLabel\) okBtn\.textContent = busyLabel; okBtn\.setAttribute\('aria-busy', 'true'\); \}/);
+  assert.match(ask, /onIdle: \(\) => \{ okBtn\.textContent = ok; okBtn\.removeAttribute\('aria-busy'\); \}/);
+  const runStart = app.indexOf('function runAsk('), run = app.slice(runStart, app.indexOf('\n}\n', runStart));
+  assert.match(run, /onBusy\(\);\s*try \{\s*const error = await validate\(value\);[\s\S]*\} finally \{[^}]*onIdle\(\);/);
 });
