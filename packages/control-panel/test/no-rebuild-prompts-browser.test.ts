@@ -1,21 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { fixture as updateFixture } from './helpers/update-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-/*
- * XR2-693 part 3: the captain asked not to be bothered with labels and modals while XR Build rebuilds by itself.
- * Real panel and page; only the job a Run starts is stood in for, because a real preparation needs a desktop toolchain.
- */
-async function pendingPanel(t: Parameters<typeof temporaryDirectory>[0]) {
-  const repo = path.resolve(import.meta.dirname, '../../..');
-  const workspace = await temporaryDirectory(t, { prefix: 'no-rebuild-prompts' });
+async function pendingPanel(t: Parameters<typeof temporaryDirectory>[0], repos?: { repo: string; workspace: string }) {
+  const repo = repos?.repo ?? path.resolve(import.meta.dirname, '../../..');
+  const workspace = repos?.workspace ?? await temporaryDirectory(t, { prefix: 'no-rebuild-prompts' });
   const project = path.join(workspace, 'projects/Apps/pending');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Pending', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
@@ -29,24 +25,34 @@ async function pendingPanel(t: Parameters<typeof temporaryDirectory>[0]) {
   return server;
 }
 
-test('pending plugin services show no Rebuild item, no Rebuild needed toast and no locked Build', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
-  const server = await pendingPanel(t);
+// Automatic rebuilds ask for nothing (XR2-693), but an independently available Update can still appear.
+test('pending plugin services show no Rebuild prompts while Update is available', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const { core, workspace } = await updateFixture(t);
+  await core.publish();
+  const server = await pendingPanel(t, { repo: core.checkout, workspace: workspace.checkout });
   const panel = server.panel as unknown as { servicesPending: boolean; servicesProblem: string | null };
   Object.assign(panel, { servicesPending: true, servicesProblem: 'Plugin discovery unavailable: plugins/sample-input/xrb-plugin.json is not valid JSON' });
   const host = await fetch(new URL('/api/host', server.url)).then(r => r.json());
   assert.equal(host.componentsNeedRebuild, true, 'the panel still reports that components are out of date');
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+    const build = `document.querySelector('[data-surface="build"]')`;
+    const buildSelected = `${build}?.getAttribute('aria-selected') === 'true'`;
+    const update = `document.querySelector('.ds-status-bar [data-status-item="update"]:not([hidden])')`;
+    await navigate(server.url, `!!${build} && !!${update}`);
     await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Pending').click()`);
-    await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-    await sleep(1500);
-    assert.deepEqual(await evaluate(`({
-      item: !!document.querySelector('[data-status-item="rebuild"]'),
-      toast: !!document.querySelector('[data-toast-id="components-rebuild"]'),
-      wait: /rebuild/i.test(document.querySelector('[data-services-wait]')?.dataset.tooltip ?? ''),
-      dialog: !!document.querySelector('dialog[open]'),
-      visible: [...document.querySelectorAll('.ds-status-bar [data-status-item]')].filter(b => !b.hidden).map(b => b.dataset.statusItem),
-    })`), { item: false, toast: false, wait: false, dialog: false, visible: [] });
+    await evaluate(`${build}.click()`);
+    for (let i = 0; i < 100 && !await evaluate(buildSelected); i++) await sleep(100);
+    const shown = await evaluate(`({
+      buildSelected: ${buildSelected},
+      update: ${update}?.textContent.trim(),
+      rebuildItem: !!document.querySelector('[data-status-item="rebuild"]'),
+      rebuildToast: !!document.querySelector('[data-toast-id="components-rebuild"]'),
+      rebuildLock: /rebuild/i.test(document.querySelector('[data-services-wait]')?.dataset.tooltip ?? '') ||
+        /Locked until rebuild/i.test(document.querySelector('#detail').innerText),
+      openDialog: !!document.querySelector('dialog[open]'),
+    })`);
+    assert.deepEqual(shown, { buildSelected: true, update: 'Update', rebuildItem: false, rebuildToast: false, rebuildLock: false, openDialog: false });
+    t.diagnostic(`Components need a rebuild; Apps > Pending > Build shows ${JSON.stringify(shown)}`);
   });
 });
 
