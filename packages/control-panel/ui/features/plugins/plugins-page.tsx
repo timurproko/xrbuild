@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { pendingSwitch } from './pending-switch.js';
-import type { Plugin } from '../../shared/models/plugin-model.js';
+import type { Plugin } from '../../shared/models/plugin-model.ts';
 import { pluginDetailView, pluginHeroView, pluginRowView, pluginSectionsView } from './plugin-view.ts';
 import { Badge, Glyph, Help, IconButton, SelectField, Switch, tip } from '../../design-system/components/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';

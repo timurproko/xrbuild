@@ -2,8 +2,8 @@ import { showSettingsCard, hideSettingsCard } from '../../settings/settings-card
 import { fieldFocusSelector } from '../../../design-system/design-system.js';
 import { $ } from '../core.js';
 import { selected, runProject } from '../detail.js';
-import { runSettingsFeatures } from '../../../shared/models/run-page-model.js';
-import { platformCapabilities } from '../../../shared/models/platform-declarations.js';
+import { runSettingsFeatures } from '../../../shared/models/run-page-model.ts';
+import { platformCapabilities } from '../../../shared/models/platform-declarations.ts';
 import { pluginsView } from '../loading.js';
 import { buildSettingsModel, handsModel } from './settings-models.js';
 import { runPresetMenu } from './presets.js';

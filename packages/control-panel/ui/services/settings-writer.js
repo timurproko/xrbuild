@@ -1,4 +1,4 @@
-import { acknowledge, emptySaveState, enqueueEdits, failure, overlayManifest, prepareWrite, retryBase, shouldRetry, withBase, withError, writeBatch } from '../shared/models/settings-save-state.js';
+import { acknowledge, emptySaveState, enqueueEdits, failure, overlayManifest, prepareWrite, retryBase, shouldRetry, withBase, withError, writeBatch } from '../shared/models/settings-save-state.ts';
 
 /** One queue per logical project. Only explicit field intent is replayed, never a stale whole form. */
 // The decisions live in settings-save-state.js; this adapter reads, writes, keeps one running writer per project and

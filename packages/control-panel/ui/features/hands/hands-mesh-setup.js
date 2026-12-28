@@ -2,7 +2,7 @@
 import { openSetupView } from './mesh-setup-view.js';
 import { stepProgress } from '../../design-system/design-system.js';
 import { displayJobLines, failureSummary } from '../../shared/job-lines.js';
-import { handMeshDisplayName } from '../../shared/hand-mesh-name.js';
+import { handMeshDisplayName } from '../../shared/models/hand-mesh-name.ts';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 function upload(owner, file, onProgress) {
   return new Promise((resolve, reject) => {

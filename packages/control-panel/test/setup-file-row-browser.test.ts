@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { withBrowser } from './browser-fixture.ts';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
+import { isUiModule, serveUiModule } from '../src/ui-modules.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 
 const helpLink = { text: 'Download here', url: 'https://example.org/models' };
@@ -27,6 +28,7 @@ test('both real adapters align file actions and open only declared help without 
     if (route === '/api/hands/postprocessing/setup/cancel') { state = 'failed'; return json({ cancelled: true }); }
     if (route === '/api/jobs') return json({ jobs: [{ id: 'one', state, lines: ['installing'] }] });
     if (route === '/api/jobs/one') return json({ id: 'one', state, lines: ['installing'] });
+    if (isUiModule(route)) return serveUiModule(res, ui, route);
     try {
       const name = route.replace(/^\/bundle\//, '');
       const text = route.startsWith('/bundle/') ? resources.files[name] : await fs.readFile(path.join(ui, route.slice(1)), 'utf8');

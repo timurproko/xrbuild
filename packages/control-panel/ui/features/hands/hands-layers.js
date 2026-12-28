@@ -6,7 +6,7 @@ import { drawLayersFrame, publishLayerPicker } from './layers.tsx';
 import { projectSlot, keyOf, slotOf, SLOT_DEFAULT, LAYER_COLORS, layerColorKey } from './hands-layer-slots.js';
 import { isPanelUnavailable } from '../shell/navigation.js';
 import { toast } from '../../design-system/enhancers/toast.js';
-import { handMeshDisplayName } from '../../shared/hand-mesh-name.js';
+import { handMeshDisplayName } from '../../shared/models/hand-mesh-name.ts';
 export { projectSlot, LAYER_COLORS, layerColorKey };
 
 /** The layer keys of collapsed cards, shared by the Hands page and every app's Hands dialog. */

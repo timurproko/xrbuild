@@ -1,4 +1,4 @@
-import type { Plugin } from '../../shared/models/plugin-model.js';
+import type { Plugin } from '../../shared/models/plugin-model.ts';
 
 /** An author's image or glyph always wins over a panel fallback. Use capability facts, not display names. */
 export function pluginIconKind(plugin: Plugin) {

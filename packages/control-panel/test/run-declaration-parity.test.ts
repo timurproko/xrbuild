@@ -5,8 +5,8 @@
 // run-effective-inputs- and settings-sections-locked-browser tests (design inventory U rows).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { displayChipLabel, effectiveValues, runChipObservations, runEntryFor, runFeatureTabs, runFields, runSnapshot, writeParameter } from '../ui/shared/models/run-model.js';
-import { runParameterTags } from '../ui/shared/models/run-parameter-summary.js';
+import { displayChipLabel, effectiveValues, runChipObservations, runEntryFor, runFeatureTabs, runFields, runSnapshot, writeParameter } from '../ui/shared/models/run-model.ts';
+import { runParameterTags } from '../ui/shared/models/run-parameter-summary.ts';
 import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
 
 const registry = headsetRegistry();
@@ -84,8 +84,8 @@ test('an undeclared host platform keeps the target capability: the host Debug ov
 // Review CP3-F1: main's per-consumer answer for a disabled display provider is kept as it is (a known inconsistency):
 // `displayUnavailable` is a fact of the fields only; the snapshot behind chips, presets and Custom never receives it.
 import { BASELINE_DISABLED_PROVIDER as DP } from './fixtures/run-model-baseline.ts';
-import { settingsTabSelection } from '../ui/shared/models/run-model.js';
-import { enqueueEdits, failure, overlayManifest } from '../ui/shared/models/settings-save-state.js';
+import { settingsTabSelection } from '../ui/shared/models/run-model.ts';
+import { enqueueEdits, failure, overlayManifest } from '../ui/shared/models/settings-save-state.ts';
 test('a disabled display provider: the switch shows the saved Fullscreen, chips and Custom count it fullscreen, as main', () => {
   const d = entryOf('desktop').declaration;
   const snap = runSnapshot(d, { manifest: DP.manifest, preferences: DP.preferences });

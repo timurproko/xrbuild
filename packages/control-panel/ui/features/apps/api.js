@@ -2,9 +2,9 @@
 import { mountStatusBar } from '../console/status-bar.js';
 import { SettingsWriter } from '../../services/settings-writer.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
-import { createRunSettings, discardRetiredRunChoices } from '../../shared/models/run-settings-state.js';
+import { createRunSettings, discardRetiredRunChoices } from '../../shared/models/run-settings-state.ts';
 import { ApiError } from '../../shared/panel-api-error.js';
-import { isPanelNetworkError, isPluginDiscoveryPending, PanelNetworkError } from '../../shared/panel-availability.js';
+import { isPanelNetworkError, isPluginDiscoveryPending, PanelNetworkError } from '../../shared/models/panel-availability.ts';
 import { isRestartingResponse } from '../shell/navigation.js';
 import { showErrorDialog } from '../../design-system/enhancers/error-dialog.js';
 import { askIn } from './ask-dialog-controller.js';
@@ -309,7 +309,7 @@ settingsWriter = new SettingsWriter({
  */
 shownRunSettings = state.shownRunSettings;
 
-discardRetiredRunChoices();
+discardRetiredRunChoices(globalThis.localStorage);
 
 const settingsChanged = (id) => {
   if (selected()?.id === id) runSettings.prefetch(id);

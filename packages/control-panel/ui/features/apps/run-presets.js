@@ -1,5 +1,5 @@
 import { mountPresetMenu } from '../shell/preset-menu.js';
-import { CUSTOM_RUN } from '../../shared/models/run-preset-model.js';
+import { CUSTOM_RUN } from '../../shared/models/run-preset-model.ts';
 
 const PLATFORM_NAMES = { desktop: 'Desktop', browser: 'Browser', headset: 'Headset' };
 /** The panel's rule for a new Run preset name: whitespace, format characters and marks alone show nothing. */

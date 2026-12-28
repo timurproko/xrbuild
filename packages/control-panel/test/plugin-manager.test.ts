@@ -11,7 +11,7 @@ import { createServer } from '../src/server.ts';
 import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting } from '../src/plugin-manager.ts';
 import { hostSelection } from './host-selection.ts';
 import { appSource, pluginPagesSourceSync } from './app-source.ts';
-import { managerName, sortPlugins } from '../ui/shared/models/plugin-model.js';
+import { managerName, sortPlugins } from '../ui/shared/models/plugin-model.ts';
 
 test('workspace plugins: preferences, metadata, safe icons and settings', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'xrb-plugin-manager' });

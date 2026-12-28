@@ -3,7 +3,7 @@
 // order are remembered in this browser, each card under its own keys.
 import { useLayoutEffect, useReducer, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { settingsTabSelection } from '../../shared/models/run-model.js';
+import { settingsTabSelection } from '../../shared/models/run-model.ts';
 import { readStored, useStoredFlag, useStoredValue, writeStored } from '../../shared/storage.ts';
 
 export interface FoldingTabsOptions {

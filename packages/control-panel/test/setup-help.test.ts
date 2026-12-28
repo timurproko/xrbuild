@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import { setupHelpLink } from '../ui/shared/models/setup-help.js';
+import { setupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { userPrerequisite } from '../src/user-prerequisite.ts';
 import { meshSetupPlan } from '../src/hand-mesh-setup.ts';
 import { Panel } from '../src/panel.ts';

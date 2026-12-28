@@ -1,5 +1,5 @@
 // Apps page script: run-dock.
-import { platformChoiceOf } from '../../shared/models/platform-choice.js';
+import { platformChoiceOf } from '../../shared/models/platform-choice.ts';
 import { $, state } from './core.js';
 import { renderStatsDock } from './debug.js';
 import { choicesForSurface, headsetChoice, isHeadset, isPackagedHeadset, platformFlow, projectRunning, projectSurface, selected, slotChoice, startProjectRun } from './detail.js';

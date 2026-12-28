@@ -91,7 +91,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
       assert.equal(await evaluate('document.xrbConsole.open'), false);
     }
     await evaluate(`(async()=>{
-      const {setRunControlTarget}=await import('/shared/models/run-control-target.js');
+      const {setRunControlTarget}=await import('/design-system/run-control-target.ts');
       const {setRunStatus}=await import('/design-system/design-system.js');
       window.__setTarget=setRunControlTarget;window.__setStatus=setRunStatus;
       const host=document.createElement('div');host.dataset.panelRunControl='';

@@ -1,12 +1,12 @@
 import { state, projectUrl } from '../core.js';
-import { nextPublicationVersion, bumpPackageVersion } from '../../../shared/models/package-version.js';
-import { defaultProjectSlug } from '../../../shared/models/project-workflow.js';
+import { nextPublicationVersion, bumpPackageVersion } from '../../../shared/models/package-version.ts';
+import { defaultProjectSlug } from '../../../shared/models/project-workflow.ts';
 import { ago } from '../../../shared/panel-format.js';
 import { action, api, report } from '../api.js';
 import { renderDetail } from '../workflow.js';
 import { servicesWait, quietJobs } from '../loading.js';
 import { preparationStepText } from '../../../shared/job-lines.js';
-import { handBuildReason } from '../../../shared/models/hand-package-support.js';
+import { handBuildReason } from '../../../shared/models/hand-package-support.ts';
 import { packageEmbedded, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.js';
 import { publisherDisplayName, effectivePublicationStatus, activePublicationJob, releasesOf, effectiveReleases, ACTION_LABELS, releaseLabel, publicationKey } from './publication.js';
 import { dropdownModel, textModel } from './platform-slots.js';

@@ -1,5 +1,5 @@
 import { menuKeyboard } from './navigation.js';
-import { bumpPackageVersion } from '../../shared/models/package-version.js';
+import { bumpPackageVersion } from '../../shared/models/package-version.ts';
 import { mountVersionMenu, updateVersionMenu } from '../apps/page-menus.tsx';
 
 export function createVersionMenu(menu, { closeMenu, placeMenu, selectedId }) {

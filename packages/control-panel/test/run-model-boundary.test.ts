@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ui = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ui');
-const ROOTS = ['shared/models/run-model.js', 'shared/models/run-resolver.js', 'shared/models/run-preset-model.js', 'shared/models/platform-state.js', 'shared/models/settings-save-state.js', 'shared/models/run-parameter-summary.js', 'shared/models/platform-order.js'];
+const ROOTS = ['shared/models/run-model.ts', 'shared/models/run-resolver.ts', 'shared/models/run-preset-model.ts', 'shared/models/platform-state.ts', 'shared/models/settings-save-state.ts', 'shared/models/run-parameter-summary.ts', 'shared/models/platform-order.ts'];
 const FORBIDDEN = /\b(document|window|localStorage|sessionStorage|navigator|fetch|XMLHttpRequest|EventSource|BroadcastChannel|setTimeout|setInterval|requestAnimationFrame|Date\.now|Math\.random|crypto|process|require)\b/;
 const stripComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1').replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, "''");
 
@@ -20,7 +20,7 @@ test('the pure model graph imports only browser-safe siblings and touches no pag
     seen.add(file);
     const source = await readFile(path.join(ui, file), 'utf8');
     for (const [, spec] of source.matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]/gm)) {
-      assert.match(spec, /^\.\.?\/(?:[a-z0-9-]+\/)?[a-z0-9-]+\.js$/, `${file} imports ${spec}: only sibling ui modules or the shared folder above`);
+      assert.match(spec, /^\.\.?\/(?:[a-z0-9-]+\/)?[a-z0-9-]+\.(?:ts|js)$/, `${file} imports ${spec}: only sibling ui modules or the shared folder above`);
       queue.push(path.posix.join(path.posix.dirname(file), spec));
     }
     assert.doesNotMatch(source, /\bimport\s*\(/, `${file} has no dynamic import`);

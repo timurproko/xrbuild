@@ -1,12 +1,12 @@
 import { state, projectUrl, $ } from '../core.js';
-import { LiveComponentEdits } from '../../../shared/models/live-component-edits.js';
+import { LiveComponentEdits } from '../../../shared/models/live-component-edits.ts';
 import { api, runSettings, withRunReceipt, shownSettings } from '../api.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail } from '../workflow.js';
 import { restoreNumberSlider, renderSettingsRollback, flatMode, devMode, startManagedRun, previewTokenKey, saveRunChoice } from '../run-params.js';
 import { renderIntent, patchRenderIntent } from '../../../shared/models/render-settings.js';
-import { GOVERNOR_TUNING } from '../../../shared/models/frame-governor-tuning.js';
-import { runGroupValues } from '../../../shared/models/run-settings-state.js';
+import { GOVERNOR_TUNING } from '../../../shared/models/frame-governor-tuning.ts';
+import { runGroupValues } from '../../../shared/models/run-settings-state.ts';
 import { liveEdits, runOverrideSeq, runRenderWrites, hydratingRuns, platformFlow, chipFitting, chipChanges } from '../detail.js';
 import { selected } from './project-basics.js';
 import { presentProject, runPin } from './surface.js';

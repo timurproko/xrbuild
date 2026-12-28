@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runParameterTags } from '../ui/shared/models/run-parameter-summary.js';
-import { displayChipLabel } from '../ui/shared/models/run-model.js';
+import { runParameterTags } from '../ui/shared/models/run-parameter-summary.ts';
+import { displayChipLabel } from '../ui/shared/models/run-model.ts';
 
 test('display chips ignore inherited cache names, including the default empty cache', () => {
   const value = { display: 'constructor', monitor: 0 };

@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react';
-import type { Plugin } from '../../shared/models/plugin-model.js';
+import type { Plugin } from '../../shared/models/plugin-model.ts';
 import type { PluginContext } from './plugin-view-models.ts';
 
 export type SettingsRow = { id: string; name: string; meta: string; icon: { symbol: string; detailed?: boolean } | { plugin: Plugin }; enabled?: boolean; custom?: boolean };

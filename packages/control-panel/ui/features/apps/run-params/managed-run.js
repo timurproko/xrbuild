@@ -6,7 +6,7 @@ import { renderRun } from '../host-run.js';
 import { renderJobsSoon } from '../debug.js';
 import { loadRun } from '../loading.js';
 import { isRestartingResponse } from '../../shell/navigation.js';
-import { isPanelNetworkError } from '../../../shared/panel-availability.js';
+import { isPanelNetworkError } from '../../../shared/models/panel-availability.ts';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { preparationStepText } from '../../../shared/job-lines.js';
 import { previewProjectionChannel, legacyPreviewProjectionChannel } from '../run-params.js';

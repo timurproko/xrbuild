@@ -4,9 +4,9 @@ import { validateRunDeclaration, type CheckedRunDeclarationV1, type RunDeclarati
 
 export type { PlatformRunDeclarationV1, CheckedRunDeclarationV1, RunDeclarationAdmission } from '../ui/shared/models/run-declaration.js';
 export { RUN_DECLARATION_VERSION, RUN_DECLARATION_LIMITS, validateRunDeclaration } from '../ui/shared/models/run-declaration.js';
-import { BUILTIN_RUN_DECLARATIONS, BUILTIN_RUN_ENTRIES, RESERVED_RUN_MARKERS as PANEL_RESERVED_MARKERS, TARGET_CAPABILITIES } from '../ui/shared/models/platform-declarations.js';
-import { runRegistry, type RunRegistry } from '../ui/shared/models/run-model.js';
-export type { RunRegistry } from '../ui/shared/models/run-model.js';
+import { BUILTIN_RUN_DECLARATIONS, BUILTIN_RUN_ENTRIES, RESERVED_RUN_MARKERS as PANEL_RESERVED_MARKERS, TARGET_CAPABILITIES } from '../ui/shared/models/platform-declarations.ts';
+import { runRegistry, type RunRegistry } from '../ui/shared/models/run-model.ts';
+export type { RunRegistry } from '../ui/shared/models/run-model.ts';
 
 /**
  * Reviewed compatibility owners keep their existing stored formats. Keyed by catalog key and platform name together, so

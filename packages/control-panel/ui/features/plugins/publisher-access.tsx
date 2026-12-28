@@ -1,7 +1,7 @@
 // A publisher's sign-in and prerequisite on its plugin's Settings, and in the design gallery. The panel binds the actions by their data
 // attributes (data-publisher-action, data-publisher).
 import type { ReactNode } from 'react';
-import { publisherAccessShown } from '../../shared/models/publisher-account.js';
+import { publisherAccessShown } from '../../shared/models/publisher-account.ts';
 import { Badge, Help } from '../../design-system/components/index.ts';
 
 type Status = Record<string, any>;
