@@ -161,8 +161,11 @@ export function openDropdown(owner){
  else{list.role='listbox';if(a.multiple)list.setAttribute('aria-multiselectable','true');}
  open=state;owner.querySelector('.dropdown-btn').setAttribute('aria-expanded','true');renderList(state);
  list.addEventListener('click',e=>{const button=e.target.closest('[data-i]');if(button)choose(state,button);});
- if(open===state){state.search?.input.focus({preventScroll:true});focusOption(state);followDropdown(state);}
+ if(open===state){state.search?.input.focus({preventScroll:true});focusOption(state);state.scrolls=scrollOffsets(owner);followDropdown(state);}
 }
+
+/** Taken after the list focuses its option, so a scroll that focus makes counts as part of opening. */
+function scrollOffsets(owner){const offsets=new Map();for(let element=owner.parentElement;element;element=element.parentElement)offsets.set(element,[element.scrollTop,element.scrollLeft]);return offsets;}
 
 export function labelOf(select){return select.getAttribute('aria-label')||select.closest('label')?.childNodes[0]?.textContent?.trim()||select.name||select.id||'Options';}
 
@@ -195,6 +198,10 @@ export function installDropdowns(root=document){
   if(!open||open.list.contains(e.target))return;
   // Replacing a form can scroll the page before the position update finds its replacement anchor.
   if(!open.owner.isConnected&&liveDropdownOwner(open.owner,open.identity))return;
+  // The browser reports a scroll at its next frame. One made before or while the list opened (a pick's focus returning to
+  // a partly hidden dropdown, then a quick reopen) arrives after it opened and finds its container where the list found it.
+  const scroller=e.target.nodeType===Node.DOCUMENT_NODE?e.target.scrollingElement:e.target,offset=open.scrolls.get(scroller);
+  if(offset&&offset[0]===scroller.scrollTop&&offset[1]===scroller.scrollLeft)return;
   closeDropdown();
  },resize=()=>closeDropdown();root.addEventListener('click',click);root.addEventListener('pointerdown',pointer,true);root.addEventListener('keydown',key);addEventListener('scroll',scroll,true);addEventListener('resize',resize);return()=>{closeDropdown();root.removeEventListener('click',click);root.removeEventListener('pointerdown',pointer,true);root.removeEventListener('keydown',key);removeEventListener('scroll',scroll,true);removeEventListener('resize',resize);};
 }
