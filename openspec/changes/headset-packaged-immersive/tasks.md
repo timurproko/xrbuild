@@ -1,0 +1,8 @@
+# Tasks
+
+## 1. Immersive packaged apps
+
+- [ ] 1.1 Switch the generated project to Meta's helper, immersive app mode and the VR launcher category; fail the build when the generator output changes shape.
+- [ ] 1.2 Fetch the pinned helper on a cache miss, verify its digest on every use and share the fetch and dependency list with XR Build Dev.
+- [ ] 1.3 Warm the offline Gradle cache with the helper's dependencies during Packaging library Setup.
+- [ ] 1.4 Cover the generated manifest, the staged helper bytes, the update path and the build capability's read grants in tests.

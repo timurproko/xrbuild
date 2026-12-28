@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { metaHelper } from '../src/meta-helper.mjs';
 
 /** The parts of @bubblewrap/core 1.27.0's generated Android project that the Meta launcher patch edits, cut from its real output. */
 export async function writeGeneratedProject(dir, packageId) {
@@ -21,9 +22,7 @@ export async function writeGeneratedProject(dir, packageId) {
   await write(path.join(java, 'DelegationService.java'), 'public class DelegationService extends\n        com.google.androidbrowserhelper.trusted.DelegationService {}\n');
 }
 
-/** A stand-in file for Meta's helper archive: the build only copies it, so its bytes never reach a Java compiler here. */
-export async function writeHelperStub(root) {
-  const file = path.join(root, 'meta-helper-stub.aar');
-  await fs.writeFile(file, 'stub aar');
-  return file;
+/** Meta's pinned helper, fetched as a real build does: the build refuses any other bytes, so a stand-in file cannot be used. */
+export async function fetchHelper(root) {
+  return metaHelper(path.join(root, 'meta-helper'), { log() {} });
 }

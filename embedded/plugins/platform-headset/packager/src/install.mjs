@@ -437,7 +437,7 @@ export async function installedLibrary(context) {
  * Installs the packaging library, warms an offline Gradle dependency cache, writes toolchain.json and turns on
  * `toolchainConfigured` (not shown in Settings). Needs the JDK, Android SDK and Gradle rows ready.
  */
-export async function installLibrary(context, {log, buildApk, serveIcon, npm = runNode, gradle = runGradleOnline, saveConfig, signal}) {
+export async function installLibrary(context, {log, buildApk, serveIcon, metaHelper, npm = runNode, gradle = runGradleOnline, saveConfig, signal}) {
   const jdk = await installedJdk(context), sdk = await installedAndroidSdk(context), gradleTool = await installedGradle(context);
   if (!jdk || !sdk || !gradleTool) throw Error('Install Java JDK, Android SDK and Gradle first');
   const {config} = await contextPaths(context);
@@ -476,12 +476,14 @@ export async function installLibrary(context, {log, buildApk, serveIcon, npm = r
   for (const name of (await fs.readdir(tools)).filter(name => name.startsWith('.warmup-'))) await removeBestEffort(path.join(tools, name), log);
   const warm = path.join(tools, `.warmup-${randomUUID()}`), userHome = gradlePath.userHome;
   const icon = await serveIcon(WARMUP_ICON);
+  // Real builds add Meta's helper and its dependencies, so the warm-up project must resolve the same set for the offline cache to hold them.
+  const helper = await metaHelper(path.join(tools, 'meta-helper'));
   try {
     const toolchain = {library, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
     // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.
     const WARMED = 'headset warm-up build complete', stop = Error(WARMED);
     await buildApk({projectDir: path.join(warm, 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
-      iconUrl: icon.url, version: '0.1.0', versionCode: 1, assets: {source: {root: warm, files: {}}},
+      iconUrl: icon.url, metaHelper: helper, version: '0.1.0', versionCode: 1, assets: {source: {root: warm, files: {}}},
       keystore: path.join(warm, 'unused.keystore'), alias: 'unused', password: 'unused-warmup', log}, toolchain,
       async (command, dir, env) => { await gradle(command, dir, env, log, signal); throw stop; }).catch(error => { if (error?.message !== WARMED) throw error; });
   } finally {

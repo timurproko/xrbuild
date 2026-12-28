@@ -9,17 +9,13 @@ import { privateProcess, toolEnvironment } from './private-process.mjs';
 import { privateStorage } from './private-storage.mjs';
 import { verifyIdentity } from './identity-lifecycle.mjs';
 import { signingHelper, signApk } from './apk-signing.mjs';
-import { ANDROID_SDK, download } from './install.mjs';
+import { ANDROID_SDK } from './install.mjs';
+import { META_HELPER, META_HELPER_DEPENDENCIES, metaHelper } from './meta-helper.mjs';
 
 export const PACKAGE_ID = 'dev.xrbuild.devlauncher';
 const VERSION = 1;
 const ORIGIN = 'http://localhost:8444';
-export const META_HELPER = Object.freeze({
-  version: '2.5.0', size: 74909,
-  url: 'https://repo.maven.apache.org/maven2/com/meta/androidbrowserhelper/androidbrowserhelper/2.5.0/androidbrowserhelper-2.5.0.aar',
-  sha256: 'a0e883795b12f079241c1db52226f47cd6bd27fc74e849454f4eff4d80380cac',
-  license: 'https://developer.oculus.com/licenses/oculussdk/',
-});
+export { META_HELPER };
 const hash = data => createHash('sha256').update(data).digest('hex');
 const exec = promisify(execFile);
 const receiptName = 'runtime.json';
@@ -85,13 +81,7 @@ android {
 }
 dependencies {
   implementation files('libs/androidbrowserhelper.aar')
-  implementation 'org.jetbrains.kotlin:kotlin-bom:1.8.22'
-  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.7.3'
-  implementation 'androidx.annotation:annotation:1.9.1'
-  implementation 'androidx.core:core:1.17.0'
-  implementation 'androidx.appcompat:appcompat:1.7.0'
-  implementation 'com.google.guava:guava:33.4.8-android'
-  implementation 'androidx.browser:browser:1.10.0'
+${META_HELPER_DEPENDENCIES.map(dependency => `  implementation '${dependency}'`).join('\n')}
 }
 `,
     'app/src/main/res/xml/network_security_config.xml': '<network-security-config><base-config cleartextTrafficPermitted="false"/><domain-config cleartextTrafficPermitted="true"><domain>localhost</domain></domain-config></network-security-config>',
@@ -200,16 +190,7 @@ export function developmentRuntime(load, { fetchImpl = globalThis.fetch, build =
           if (hash(await read(existing.apk, 16 * 1024 * 1024)) !== existing.sha256 || await inspect(existing.apk, toolchain, signal) !== existing.fingerprint) throw Error('XR Build Dev cached APK changed; preserve its signing key');
           return existing;
         }
-        const helper = path.join(root, 'androidbrowserhelper-' + META_HELPER.version + '.aar');
-        const staging = path.join(root, '.helper-' + randomUUID());
-        if (!await exists(helper)) {
-          try {
-            log('Downloading the approved Meta Android Browser Helper 2.5.0');
-            await download(META_HELPER.url, staging, { expected: META_HELPER.sha256, size: META_HELPER.size, log: () => {}, fetchImpl, signal });
-            await fs.rename(staging, helper);
-          } finally { await fs.rm(staging, { force: true }); }
-        }
-        if (hash(await read(helper, META_HELPER.size)) !== META_HELPER.sha256) throw Error('The Meta Android Browser Helper pin does not match');
+        const helper = await metaHelper(root, { log, signal, fetchImpl });
         const work = path.join(root, '.apk-' + randomUUID()); await directory(work);
         try {
           if (await exists(fileAt(root)) && !await exists(path.join(root, PACKAGE_ID))) throw Error('XR Build Dev signing key is missing; restore its private backup before installing');

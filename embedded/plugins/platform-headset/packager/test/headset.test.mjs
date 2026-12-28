@@ -5,7 +5,8 @@ import {createHash} from 'node:crypto';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
-import {createPackager,launcherRoute,metaHelper,serveIcon} from '../src/packager.mjs';
+import {createPackager,launcherRoute,serveIcon} from '../src/packager.mjs';
+import {metaHelper} from '../src/meta-helper.mjs';
 import {contextPaths,read} from '../src/ownership.mjs';
 import {signingStep} from '../src/signing.mjs';
 import {identityErrors,versionCode} from '../src/identity.mjs';
@@ -13,8 +14,8 @@ import {buildApk,twaManifestData,embedAssets} from '../src/mobile-build.mjs';
 import {toolchainDescriptor} from '../src/toolchain.mjs';
 import {verifyApkAssets} from '../src/apk-assets.mjs';
 import {apkFixture,unzipFixture} from './zip-fixture.mjs';
-import {META_HELPER} from '../src/dev-runtime.mjs';
-import {writeGeneratedProject,writeHelperStub} from './generated-project.mjs';
+import {META_HELPER} from '../src/meta-helper.mjs';
+import {writeGeneratedProject,fetchHelper} from './generated-project.mjs';
 const STUB_HELPER=path.resolve('meta-helper-stub.aar');
 if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
 const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
@@ -205,7 +206,7 @@ test('asset embedding refuses changed source bytes and escaping destinations',as
 
 test('the library build uses offline child configuration, no global PATH changes or implicit installation',async t=>{
  const f=await fixture(t),before=process.env.PATH,calls=[];const library={JdkHelper:class{constructor(proc){assert.notEqual(proc.env,process.env);assert.ok(proc.env.PATH.includes('bin'));}},AndroidSdkTools:{async create(){return{checkBuildTools:async()=>true,zipalign:async()=>{},apksigner:async(a,b,c,d,e,out)=>{await fs.writeFile(out,await apkFixture({source:f.options.source}));calls.push('signed');}};}},TwaManifest:class{constructor(data){this.data=data;}toJson(){return this.data;}},TwaGenerator:class{async createTwaProject(dir){await writeGeneratedProject(dir,'com.example.app');await f.write(path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk'),'unsigned');}}};
- const work=path.join(f.workspace,'mobile');const result=await buildApk({projectDir:work,metaHelper:await writeHelperStub(f.root),packageId:'com.example.app',title:'Test',host:'example.test',scopePath:'/apps/test/',iconUrl:'http://127.0.0.1:1/icon.png',version:'0.1.0',versionCode:100,assets:{source:f.options.source},keystore:'existing',alias:'mobile',password:'secret',log(){}},{library,jdkPath:f.root,sdkPath:f.root,paths:{workspace:f.workspace},gradleCommand:'configured',manifestOptions:{}},async(command,dir,env)=>{assert.equal(command,'configured');assert.equal(dir,work);assert.equal(env.GRADLE_USER_HOME,path.join(f.workspace,'gradle'));assert.equal(env.TEMP,path.join(f.workspace,'temp'));assert.equal(env.TMP,env.TEMP);assert.equal(env.ANDROID_AAPT_IGNORE,'!.');assert.match(await fs.readFile(path.join(dir,'app/build.gradle'),'utf8'),/ignoreAssetsPattern = "!\."/);assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/source/src/main.js'),'utf8'),'export const value=42;');await assert.rejects(fs.access(path.join(dir,'app/src/main/assets/app')),'no local app copy');calls.push('offline');},async o=>(await library.AndroidSdkTools.create()).apksigner(o.keystore,o.password,o.alias,o.password,o.aligned,o.signed));
+ const work=path.join(f.workspace,'mobile');const result=await buildApk({projectDir:work,metaHelper:await fetchHelper(f.root),packageId:'com.example.app',title:'Test',host:'example.test',scopePath:'/apps/test/',iconUrl:'http://127.0.0.1:1/icon.png',version:'0.1.0',versionCode:100,assets:{source:f.options.source},keystore:'existing',alias:'mobile',password:'secret',log(){}},{library,jdkPath:f.root,sdkPath:f.root,paths:{workspace:f.workspace},gradleCommand:'configured',manifestOptions:{}},async(command,dir,env)=>{assert.equal(command,'configured');assert.equal(dir,work);assert.equal(env.GRADLE_USER_HOME,path.join(f.workspace,'gradle'));assert.equal(env.TEMP,path.join(f.workspace,'temp'));assert.equal(env.TMP,env.TEMP);assert.equal(env.ANDROID_AAPT_IGNORE,'!.');assert.match(await fs.readFile(path.join(dir,'app/build.gradle'),'utf8'),/ignoreAssetsPattern = "!\."/);assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/source/src/main.js'),'utf8'),'export const value=42;');await assert.rejects(fs.access(path.join(dir,'app/src/main/assets/app')),'no local app copy');calls.push('offline');},async o=>(await library.AndroidSdkTools.create()).apksigner(o.keystore,o.password,o.alias,o.password,o.aligned,o.signed));
  assert.equal(verifyApkAssets(await fs.readFile(result),{source:f.options.source}),true);assert.deepEqual(calls,['offline','signed']);assert.equal(process.env.PATH,before);
  const m=twaManifestData({packageId:'com.example.app',host:'example.test',scopePath:'/apps/test/',title:'Test',version:'0.1.0',versionCode:100,keystore:'existing',alias:'mobile',iconUrl:'http://127.0.0.1:1/icon.png'},{immersive:true});assert.equal(m.fullScopeUrl,'https://example.test/apps/test/');assert.equal(m.immersive,true);assert.equal(m.startUrl,'/apps/test/?app-xr=enter');
 });
@@ -231,4 +232,12 @@ test("Meta's helper is used only when it matches its pinned digest, whether down
  await assert.rejects(fs.access(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`)),'a mismatching download is never kept');
  await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'tampered');
  await assert.rejects(metaHelper(dir,{log(){},fetchImpl:()=>assert.fail('a cached file is not downloaded again')}),/does not match its pin/);
+});
+
+// Source: review finding that the normal panel Build refused every package: a tool read grant may not overlap the output
+// folder, which the helper cache lives in and the build may already read.
+test('the build capability grants no read inside the output folder that holds the helper cache',async t=>{
+ const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>path.join(f.options.out,'.headset-cache','meta-helper','androidbrowserhelper-2.5.0.aar'),buildApk:f.fake});
+ const {inside}=await import('../src/ownership.mjs'),prepared=await p.prepare(f.options);
+ for(const grant of prepared.packageHeadset.reads)assert.equal(inside(f.options.out,grant),false,grant);
 });

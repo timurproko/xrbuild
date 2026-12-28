@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import {sourceAssets,verifyApkAssets} from './apk-assets.mjs';
 import {signApk} from './apk-signing.mjs';
 import {stopChild} from './private-process.mjs';
+import {META_HELPER,META_HELPER_DEPENDENCIES,metaHelperDigest} from './meta-helper.mjs';
 
 // Nonempty so the Gradle asset merger does not restore its default dot/underscore filters.
 // This pattern matches only '.', which cannot be an inventoried filename.
@@ -33,11 +34,6 @@ export async function embedAssets(projectDir,assets){
 }
 
 const META_HELPER_FILE='androidbrowserhelper-meta.aar';
-// Meta's helper needs these beside it (as XR Build Dev's runtime does); an aar given as a file brings no dependencies of its own.
-const META_HELPER_DEPENDENCIES=[
- "org.jetbrains.kotlin:kotlin-bom:1.8.22","org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.7.3","androidx.annotation:annotation:1.9.1",
- "androidx.core:core:1.17.0","androidx.appcompat:appcompat:1.7.0","com.google.guava:guava:33.4.8-android","androidx.browser:browser:1.10.0",
-];
 async function patchOnce(file,pattern,replacement){
  const text=await fs.readFile(file,'utf8'),matches=text.match(new RegExp(pattern.source,pattern.flags.replace('g','')+'g'))??[];
  if(matches.length!==1)throw Error(`Headset generated project changed shape: ${path.basename(file)} needs exactly one ${pattern}`);
@@ -53,7 +49,10 @@ export async function useMetaLauncher(projectDir,helper,packageId){
  if(!helper)throw Error('Headset packages need Meta\'s browser helper');
  const app=path.join(projectDir,'app'),main=path.join(app,'src/main'),manifest=path.join(main,'AndroidManifest.xml');
  await fs.mkdir(path.join(app,'libs'),{recursive:true});
- await fs.copyFile(helper,path.join(app,'libs',META_HELPER_FILE));
+ // The bytes verified are the bytes Gradle compiles: read once, checked, then written, never a second read of the cached file.
+ const bytes=await read(helper,META_HELPER.size);
+ if(metaHelperDigest(bytes)!==META_HELPER.sha256)throw Error("Meta's Android Browser Helper does not match its pin");
+ await fs.writeFile(path.join(app,'libs',META_HELPER_FILE),bytes,{flag:'wx'});
  await patchOnce(path.join(app,'build.gradle'),/^[ \t]*implementation 'com\.google\.androidbrowserhelper:androidbrowserhelper:[^']+'[ \t]*$/m,
   [`implementation files('libs/${META_HELPER_FILE}')`,...META_HELPER_DEPENDENCIES.map(d=>`implementation '${d}'`)].join('\n    '));
  await patchOnce(manifest,/<meta-data android:name="android\.support\.customtabs\.trusted\.DEFAULT_URL"/,
