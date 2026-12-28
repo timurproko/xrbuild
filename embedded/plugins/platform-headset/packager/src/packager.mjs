@@ -60,7 +60,7 @@ export async function createPackager(context,dependencies={}){
    const launch=launcherRoute(launchUrl),toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
    const out=await writable(paths,o.out);
    for(const tree of[o.built,o.source])if(inside(tree.root,out)||inside(out,tree.root))throw Error('Headset output aliases a verified input');
-   const recordedHelper=await installedMetaHelper(context),helper=await (dependencies.metaHelper??metaHelper)(recordedHelper?.path??path.join(out,'.headset-cache','meta-helper'),{log:o.log,signal:o.signal});
+   const recordedHelper=await installedMetaHelper(context);if(!recordedHelper)throw Error("Install Meta's Android Browser Helper in Setup first");const helper=await (dependencies.metaHelper??metaHelper)(recordedHelper.path,{log:o.log,signal:o.signal});
    const key=await signingKey(paths,id),keyBefore=await read(key.keystore,8*1024*1024),secretFile=path.join(signingDir(paths,id),'secret.json'),secretBefore=await read(secretFile);
    const lock=path.join(signingDir(paths,id),'operation.lock');
    // Only the reviewed native operation sees these resources. Build receives no key, password,

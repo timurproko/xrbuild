@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { createPackager } from '../src/packager.mjs';
 import { buildApk } from '../src/mobile-build.mjs';
+import { writeGeneratedProject, writeHelper } from './generated-project.mjs';
+import { META_HELPER } from '../src/meta-helper.mjs';
 import { platformSource } from './platform-source.ts';
 import { apkFixture, assetEntries, zipFixture, unzipFixture } from './zip-fixture.mjs';
 const { buildDelivery } = await import(pathToFileURL(process.env.XRB_PLUGIN_API ?? path.join(process.env.XRB_CORE!, 'packages/plugin-api/index.ts')).href);
@@ -38,6 +40,9 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   const icon = path.join(root, 'icon.png'), png = Buffer.alloc(24); Buffer.from('89504e470d0a1a0a', 'hex').copy(png); await fs.writeFile(icon, png);
   let signed = false;
   const context = { core, workspace, plugin: { id: 'platform-headset', sourceRoot }, config: { file: path.join(config, 'config.json'), values: {} } };
+  await fs.writeFile(path.join(config, 'installed.json'), JSON.stringify({ metaHelper: { version: META_HELPER.version, path: path.join(config, 'tools/meta-helper') } }));
+  await fs.mkdir(path.join(config, 'tools/meta-helper'), { recursive: true }); await fs.writeFile(path.join(config, 'tools/meta-helper', `androidbrowserhelper-${META_HELPER.version}.aar`), 'fixture');
+  const helper = await writeHelper(root);
   const library = {
     JdkHelper: class {},
     AndroidSdkTools: { async create() { return { checkBuildTools: async () => true, zipalign: async (from: string, to: string) => { await fs.copyFile(from.slice(1, -1), to.slice(1, -1)); },
@@ -45,10 +50,10 @@ test('headset pipeline embeds the source-export bytes before signing, through it
         signed = true; await fs.copyFile(aligned, file);
       } }; } },
     TwaManifest: class { data: unknown; constructor(data: unknown) { this.data = data; } toJson() { return this.data; } },
-    TwaGenerator: class { async createTwaProject(dir: string) { await fs.mkdir(path.join(dir, 'app/src/main'), { recursive: true }); await fs.writeFile(path.join(dir, 'app/build.gradle'), '// fixture'); } },
+    TwaGenerator: class { async createTwaProject(dir: string) { await writeGeneratedProject(dir, 'com.example.app'); } },
   };
   const beforeEnv = JSON.stringify(process.env);
-  const packager = await createPackager(context, { loadToolchain: async () => ({ library, jdkPath: path.join(root, 'jdk'), sdkPath: path.join(root, 'sdk'), manifestOptions: {}, gradleCommand: process.execPath }),
+  const packager = await createPackager(context, { metaHelper: async () => helper, loadToolchain: async () => ({ library, jdkPath: path.join(root, 'jdk'), sdkPath: path.join(root, 'sdk'), manifestOptions: {}, gradleCommand: process.execPath }),
     buildApk: async (o: any, toolchain: any) => buildApk(o, toolchain, async (_command: string, dir: string, env: NodeJS.ProcessEnv) => {
       assert.equal(signed, false, 'embedding must precede signing');
       for (const [name, expected] of Object.entries(exported.files)) assert.equal(hash(await fs.readFile(path.join(dir, 'app/src/main/assets/source', name))), expected, name);
@@ -91,7 +96,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   assert.doesNotMatch(page, /receipt|presetId|slot:/);
   assert.deepEqual(unzipFixture(await fs.readFile(result.file)).filter(([entry]: [string, Buffer]) => entry.startsWith('assets/app/')), [], 'no executable built-app assets in the APK');
   for (const mode of ['missing', 'changed']) {
-    const badPackager = await createPackager(context, { loadToolchain: async () => ({}), buildApk: async (o: any) => {
+    const badPackager = await createPackager(context, { metaHelper: async () => helper, loadToolchain: async () => ({}), buildApk: async (o: any) => {
       await fs.mkdir(o.projectDir); const file = path.join(o.projectDir, 'bad.apk'), entries = await assetEntries(o.assets);
       const output = mode === 'missing' ? entries.filter(([name]: [string, Buffer]) => !name.includes('/.hidden/'))
         : entries.map(([name, bytes]: [string, Buffer]) => [name, name.includes('/.hidden/') ? Buffer.from('corrupt source') : bytes]);

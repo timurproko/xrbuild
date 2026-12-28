@@ -27,6 +27,7 @@ async function fixture(t){
  const context={core,workspace,plugin:{id:'platform-headset',origin:'bundled',sourceRoot},config:{file:path.join(config,'config.json'),values:{toolchainConfigured:false,toolchainFile:'toolchain.json'}}};
  await fs.writeFile(context.config.file,JSON.stringify({unknown:'preserve',...context.config.values}));
  const write=async(file,bytes)=>{await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,bytes);return file;};
+ await write(path.join(config,'installed.json'),JSON.stringify({metaHelper:{version:META_HELPER.version,path:path.join(config,'tools/meta-helper')}}));await write(path.join(config,'tools/meta-helper',`androidbrowserhelper-${META_HELPER.version}.aar`),'fixture');
  const keyDir=path.join(config,'signing/com.example.app'),secret=Buffer.from(JSON.stringify({alias:'mobile',password:'private-test-password'})),key=Buffer.from('synthetic-key-not-real');
  await write(path.join(keyDir,'secret.json'),secret);await write(path.join(keyDir,'android.keystore'),key);
  const app=path.join(workspace,'input'),out=path.join(workspace,'packages'),icon=Buffer.alloc(24);Buffer.from('89504e470d0a1a0a','hex').copy(icon);await write(path.join(app,'index.html'),'<title>test</title>');const iconFile=await write(path.join(workspace,'icon.png'),icon);
@@ -67,7 +68,7 @@ async function configuredTools(f){
  const gradle=await f.write(path.join(f.root,'gradle'),'synthetic-tool-not-executable');
  await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
  f.context.config.values.toolchainConfigured=true;
- for(const name of ['adb.exe','adb'])await f.write(path.join(f.config,'tools/platform-tools-test',name),'');await f.write(path.join(f.config,'installed.json'),JSON.stringify({platformTools:{version:'test',path:path.join(f.config,'tools/platform-tools-test')}}));
+ for(const name of ['adb.exe','adb'])await f.write(path.join(f.config,'tools/platform-tools-test',name),'');await f.write(path.join(f.config,'installed.json'),JSON.stringify({platformTools:{version:'test',path:path.join(f.config,'tools/platform-tools-test')},metaHelper:{version:META_HELPER.version,path:path.join(f.config,'tools/meta-helper')}}));await f.write(path.join(f.config,'tools/meta-helper',`androidbrowserhelper-${META_HELPER.version}.aar`),'fixture');
 }
 for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight classifies missing ${missing} without mutation or replacing identity`,async t=>{
  const f=await fixture(t);await configuredTools(f);
@@ -240,4 +241,12 @@ test('the build capability grants no read inside the output folder that holds th
  const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>({file:path.join(f.options.out,'.headset-cache','meta-helper','androidbrowserhelper-2.5.0.aar'),sha256:'0'.repeat(64)}),buildApk:f.fake});
  const {inside}=await import('../src/ownership.mjs'),prepared=await p.prepare(f.options);
  for(const grant of prepared.packageHeadset.reads)assert.equal(inside(f.options.out,grant),false,grant);
+});
+
+// Source: review finding that Build could download Meta's helper without the license acknowledgment Setup collects.
+test('Build refuses to fetch Meta\'s helper when Setup has not recorded it',async t=>{
+ const f=await fixture(t);let fetched=0;await fs.rm(path.join(f.config,'installed.json'));
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>{fetched++;return STUB_HELPER;}});
+ await assert.rejects(p.prepare(f.options),/Install Meta's Android Browser Helper in Setup first/);
+ assert.equal(fetched,0);
 });

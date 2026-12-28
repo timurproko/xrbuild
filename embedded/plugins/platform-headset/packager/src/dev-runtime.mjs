@@ -135,14 +135,14 @@ public final class LauncherActivity extends com.meta.androidbrowserhelper.truste
   };
 }
 
-async function buildRuntime({ root, work, helper, toolchain, key, signal }) {
+export async function buildRuntime({ root, work, helper, toolchain, key, signal }) {
   for (const [name, content] of Object.entries(runtimeProject())) {
     const file = path.join(work, name);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, content, { flag: 'wx' });
   }
   const libs = path.join(work, 'app/libs'); await fs.mkdir(libs);
-  await fs.copyFile(helper, path.join(libs, 'androidbrowserhelper.aar'));
+  await fs.copyFile(helper.file, path.join(libs, 'androidbrowserhelper.aar'));
   const cache = path.join(root, 'gradle');
   for (const dir of [cache, path.join(work, 'android-user'), path.join(work, 'temp')]) await directory(dir);
   const env = toolEnvironment({
