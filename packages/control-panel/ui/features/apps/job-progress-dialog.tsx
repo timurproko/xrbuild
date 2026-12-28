@@ -1,4 +1,4 @@
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { ProgressDialog, type ProgressParts } from '../../design-system/composites/index.ts';
 
 const PARTS: ProgressParts = {

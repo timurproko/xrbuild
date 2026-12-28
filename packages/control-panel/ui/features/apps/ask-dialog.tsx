@@ -1,4 +1,4 @@
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { Dialog, DialogActions, DialogDescription, DialogError } from '../../design-system/composites/index.ts';
 
 export function mountAskDialog(dialog: HTMLElement) {

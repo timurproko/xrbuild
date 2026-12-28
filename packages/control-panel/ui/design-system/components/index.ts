@@ -35,3 +35,4 @@ export { Text, Help, type TextTone, type TextVariant } from './text.tsx';
 export { Tooltip, tip } from './tooltip.tsx';
 export { join } from './types.ts';
 export type { Attrs, Size, Tone, XrbIconName } from './types.ts';
+export { SearchField, type SearchFieldProps } from './search-field.tsx';

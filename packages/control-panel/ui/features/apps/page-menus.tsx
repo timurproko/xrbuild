@@ -1,6 +1,6 @@
 import { flushSync } from 'react-dom';
 import { createRootMount } from '../../shared/mount.tsx';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { MenuItem, MenuLink } from '../../design-system/composites/index.ts';
 import { panelStore } from '../../state/panel-store.ts';
 import { useStore } from '../../state/store.ts';

@@ -1,4 +1,4 @@
-import { SearchField, type SearchFieldProps } from '../components/search-field.tsx';
+import { SearchField, type SearchFieldProps } from '../components/index.ts';
 export { SearchField, type SearchFieldProps };
 
 /** A sidebar's search bar: the field in the strip that holds the sidebar's tabs while no search is open. */

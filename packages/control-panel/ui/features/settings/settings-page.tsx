@@ -4,7 +4,7 @@ import { Fragment, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Plugin } from '../../shared/models/plugin-model.js';
 import { Glyph, SelectField } from '../../design-system/components/index.ts';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { panelStore } from '../../state/panel-store.ts';
 import { PluginIcon } from '../plugins/plugins-page.tsx';
 import { OwnerHeading, PluginSettingsSection } from '../plugins/plugin-settings.tsx';

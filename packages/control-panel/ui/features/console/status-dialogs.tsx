@@ -5,7 +5,7 @@ import { IconButton } from '../../design-system/components/index.ts';
 import { Dependencies, DialogClose, DialogCornerActions, ProgressStatus, type DependenciesProps } from '../../design-system/composites/index.ts';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 
 type SetupHeaderProps = { title: string; titleId: string; message: string; messageId: string; refresh: Record<string, string>; close: Record<string, string> };
 

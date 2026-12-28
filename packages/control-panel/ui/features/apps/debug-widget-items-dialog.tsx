@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { Checkbox } from '../../design-system/components/index.ts';
 import { Dialog } from '../../design-system/composites/index.ts';
 

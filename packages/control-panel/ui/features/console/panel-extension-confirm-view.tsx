@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button } from '../../design-system/components/index.ts';
 import { Dialog, DialogActions } from '../../design-system/composites/dialog.tsx';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 
 export function mountConfirmation(dialog: HTMLDialogElement, { id, title, message, extraContent, ok, cancel, danger }: {
   id: string; title: string; message: string; extraContent?: ReactNode; ok: string; cancel: string; danger: boolean;

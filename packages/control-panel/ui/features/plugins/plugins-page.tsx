@@ -7,7 +7,7 @@ import { pendingSwitch } from './pending-switch.js';
 import type { Plugin } from '../../shared/models/plugin-model.js';
 import { pluginDetailView, pluginHeroView, pluginRowView, pluginSectionsView } from './plugin-view.ts';
 import { Badge, Glyph, Help, IconButton, SelectField, Switch, tip } from '../../design-system/components/index.ts';
-import { drawInto } from '../../shared/draw.tsx';
+import { drawInto } from '../../design-system/components/draw.tsx';
 import { panelStore } from '../../state/panel-store.ts';
 import { OwnerHeading, PluginSettingsCard, UnsavedLabel } from './plugin-settings.tsx';
 import { SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection, SidebarStatusDot } from '../../design-system/composites/sidebar-list.tsx';
