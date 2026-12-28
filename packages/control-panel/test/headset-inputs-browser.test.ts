@@ -40,16 +40,16 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       assert.equal(await evaluate(`!!document.querySelector('[data-headset-input], [name="headsetInputs"], [name="headsetControllerModels"]')`), false, 'the Desktop target has no headset inputs or controller models');
       await until(`!!document.querySelector('[data-choice="webxr:headset"]')`);
       await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
-      // Headset's inputs are General's: Hands and Controllers by default, Hand ray off, Realistic controller models.
+      // Input is General's, Hand ray and Controller models the Pointer section's: Hands and Controllers by default, Hand ray off, Realistic controller models.
       await until(`${idle('#component-settings [data-settings-key="general"] [name="headsetInputs"]')} && ${idle('#component-settings [data-headset-input="handRay"]')}`);
-      const general = () => evaluate(`(()=>{const g=document.querySelector('#component-settings [data-settings-key="general"]'),models=g.querySelector('[name="headsetControllerModels"]');return {
-        inputs:JSON.parse(g.querySelector('[name="headsetInputs"]').value), ray:g.querySelector('[data-headset-input="handRay"]')?.checked ?? null, models:models ? models.closest('.dropdown').querySelector('.dropdown-btn').textContent.trim() : null,
+      const general = () => evaluate(`(()=>{const g=document.querySelector('#component-settings [data-settings-key="general"]'),pointer=document.querySelector('#component-settings [data-settings-key="pointer"]'),models=pointer?.querySelector('[name="headsetControllerModels"]');return {
+        inputs:JSON.parse(g.querySelector('[name="headsetInputs"]').value), ray:pointer?.querySelector('[data-headset-input="handRay"]')?.checked ?? null, models:models ? models.closest('.dropdown').querySelector('.dropdown-btn').textContent.trim() : null,
         top:['headsetInputs','headsetControllerModels'].filter(n=>document.querySelector('#settings [name="'+n+'"]')).concat(document.querySelector('#settings [data-headset-input]') ? ['handRay'] : [])};})()`);
       assert.deepEqual(await general(), { inputs: ['hand', 'controller'], ray: false, models: 'Realistic', top: [] });
       // The same General on Run; Build keeps its own Build-only fields in its top card.
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true' && ${idle('#component-settings [name="headsetInputs"]')}`);
-      assert.deepEqual(await general(), { inputs: ['hand', 'controller'], ray: false, models: 'Realistic', top: [] }, 'Run shows the same General');
+      assert.deepEqual(await general(), { inputs: ['hand', 'controller'], ray: false, models: 'Realistic', top: [] }, 'Run shows the same General and Pointer section');
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true' && ${idle('#component-settings [name="headsetInputs"]')}`);
       // Hand ray: saved as true in the working copy, never in app.json.
