@@ -95,16 +95,18 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
 }
 
 /**
- * Under the Headset row when a Quest is connected: the optional development runtime. Installed here, it offers Remove; signed
- * by another PC, its second line says why and Remove clears it so this PC can install its own; otherwise Install.
+ * Under the Headset row when a Quest is connected: the optional development runtime. A current copy shows nothing; an outdated
+ * copy, or one signed by another PC, offers Remove. Another PC's copy also needs a second line, in normal text.
  */
 function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
   const { status, runtimeInstalling } = useHeadset();
   if (!status?.quest || !status.runtime) return null;
-  const { installed, reason } = status.runtime;
-  if (installed || reason) return <Notice tone="info" data-headset-runtime-installed=""
-    message={installed ? 'XR Build Dev is installed on this Quest.' : <>XR Build Dev from another PC is installed on this Quest. <Text variant="help">{reason}</Text></>}
+  const { installed, reason, outdated } = status.runtime;
+  if (reason) return <Notice tone="info" data-headset-runtime-installed=""
+    message={<>XR Build Dev from another PC is installed on this Quest. <span style={{ display: 'block' }}>Remove it to install here.</span></>}
     value={<Button size="sm" data-headset-runtime-remove="" onClick={actions.removeHeadsetRuntime}>Remove</Button>} />;
+  if (installed) return outdated ? <Notice tone="info" data-headset-runtime-installed="" message="An older XR Build Dev is installed on this Quest."
+    value={<Button size="sm" data-headset-runtime-remove="" onClick={actions.removeHeadsetRuntime}>Remove</Button>} /> : null;
   return <HeadsetSetupNotice tone="info" message="Optional: install the development runtime to skip pressing Enter."
     installing={runtimeInstalling} onInstall={actions.installHeadsetRuntime} />;
 }

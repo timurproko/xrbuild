@@ -3831,7 +3831,10 @@ ${target.identity.slug}`;
     const runtime = this.headsetRuntime();
     const status = this.headsetAdb().then(link => link.status(connection, runtime ? async serial => {
       const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);
-      return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}) };
+      // Only a copy whose build number differs from this PC's runtime is outdated; an unreadable build number is not.
+      const build = state?.identity && state.remote ? await link.runtimeVersion(serial, state.remote).catch(() => null) : null;
+      const outdated = !!state?.identity && build !== null && build !== state.identity.version;
+      return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
     } : undefined)).then(async found => {
       if (runtime && !found.runtime) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
       if (found.tools) return found;

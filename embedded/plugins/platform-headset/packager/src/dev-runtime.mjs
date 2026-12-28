@@ -172,12 +172,12 @@ export function developmentRuntime(load, { fetchImpl = globalThis.fetch, build =
     try {
       const metadata = JSON.parse(await read(path.join(root, receiptName)));
       if (metadata.packageId !== PACKAGE_ID || metadata.version !== VERSION || !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(metadata.fingerprint)) return null;
-      return { packageId: PACKAGE_ID, fingerprint: metadata.fingerprint, apk: fileAt(root), sha256: metadata.sha256 };
+      return { packageId: PACKAGE_ID, fingerprint: metadata.fingerprint, apk: fileAt(root), sha256: metadata.sha256, version: metadata.version };
     } catch (error) { if (error.code === 'ENOENT') return null; throw Error('XR Build Dev local state is unreadable; preserve the signing key'); }
   }
   return {
     termsUrl: META_HELPER.license,
-    async identity(root) { const result = await installed(root); return result && { packageId: PACKAGE_ID, fingerprint: result.fingerprint }; },
+    async identity(root) { const result = await installed(root); return result && { packageId: PACKAGE_ID, fingerprint: result.fingerprint, version: result.version }; },
     async inspect(file, signal) { return inspect(file, await load(), signal); },
     async prepare(root, { acceptTerms, log, signal }) {
       if (acceptTerms !== true) throw Error('Accept the Meta Platform Technologies SDK license before installing XR Build Dev');

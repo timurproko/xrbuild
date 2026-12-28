@@ -129,8 +129,8 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
 
     const received: unknown[] = [];
     const termsUrl = 'https://developer.oculus.com/licenses/oculussdk/';
-    let installed = false, foreign = false;
-    panel.headsetStatus = async (connection: string) => ({ ...await readStatus(connection), runtime: { installed, termsUrl, ...(foreign ? { reason: FOREIGN_RUNTIME } : {}) } });
+    let installed = false, foreign = false, outdated = false;
+    panel.headsetStatus = async (connection: string) => ({ ...await readStatus(connection), runtime: { installed, termsUrl, ...(foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) } });
     panel.headsetRuntimeSetup = async (connection: string, acceptTerms: boolean) => {
       received.push({ connection, acceptTerms });
       if (received.length === 1) return { id: 501, instance: 'new-panel-install', kind: 'headset-runtime', title: 'Install XR Build Dev', state: 'failed', error: 'The Quest disconnected.', lines: ['[Quest] The Quest disconnected.'] };
@@ -202,8 +202,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await until(`document.querySelector('#ask').open`);
     await evaluate(`document.querySelector('#ask-ok').click()`);
     await until(`document.querySelector('[data-headset-runtime]').classList.contains('ok') && !document.querySelector('[data-headset-runtime-offer]')`, 'installed tag is green and the offer disappears');
-    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-installed]').textContent`), 'XR Build Dev is installed on this Quest.Remove');
-    assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime-install]')`), false, 'Install is gone once the copy is here');
+    assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime-installed], [data-headset-runtime-install]')`), false, 'a current copy shows no runtime row');
     assert.deepEqual(received, Array(3).fill({ connection: 'cable', acceptTerms: true }));
     assert.equal(await evaluate(badgeGap), 16);
     assert.deepEqual(await evaluate(runtimeLayout), grouped);
@@ -211,7 +210,11 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
 
     // Installed here: Remove replaces Install, and after Remove the page offers Install again.
     const removed: string[] = [];
-    panel.headsetRuntimeRemove = async (connection: string) => { removed.push(connection); installed = false; return { removed: true }; };
+    panel.headsetRuntimeRemove = async (connection: string) => { removed.push(connection); installed = false; outdated = false; return { removed: true }; };
+    outdated = true;
+    await until(`!!document.querySelector('[data-headset-runtime-remove]')`, 'an outdated copy offers Remove');
+    await save('runtime-outdated');
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-installed]').textContent`), 'An older XR Build Dev is installed on this Quest.Remove');
     await evaluate(`document.querySelector('[data-headset-runtime-remove]').click()`);
     await until(`document.querySelector('#ask').open`);
     assert.equal(await evaluate(`document.querySelector('#ask-ok').textContent`), 'Remove');
@@ -222,7 +225,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     // Signed by another PC: the second line says why, Remove replaces the disabled Install, and no Install is offered.
     foreign = true;
     await until(`!!document.querySelector('[data-headset-runtime-installed]')`, 'the other PC copy is named');
-    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-installed]').textContent`), `XR Build Dev from another PC is installed on this Quest. ${FOREIGN_RUNTIME}Remove`);
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-installed]').textContent`), `XR Build Dev from another PC is installed on this Quest. Remove it to install here.Remove`);
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime-install], [data-headset-runtime-offer]')`), false);
     await save('runtime-foreign');
   });

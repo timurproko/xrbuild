@@ -30,3 +30,5 @@ dialog.shot-viewer[open] { display: flex; }
 /* The empty note fills the tab and centers in it, as Debug's does. */
 .shots:has(> .empty-note:only-child) { display: flex; flex-direction: column; }
 .shots > .empty-note:only-child { flex: 1 1 auto; margin: 0; }
+/* The platform dropdown sits in the middle of the tab's header, between its label and its end. */
+#activity-screenshots-center { justify-content: center; }
