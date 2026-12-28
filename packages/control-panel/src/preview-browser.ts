@@ -41,45 +41,6 @@ export async function browserEngine(executable: string): Promise<BrowserEngine> 
   try { await fs.access(path.join(path.dirname(executable), 'xul.dll')); return 'gecko'; } catch { return 'chromium'; }
 }
 
-type WindowBox = { left: number; top: number; width: number; height: number };
-interface PreviewEngine {
-  args(profile: string, url: string, box: WindowBox, fullscreen: boolean): string[];
-  stdio: StdioOptions;
-  /** Opens the way Screenshots reads the page of `child`, which has just started with `profile`. */
-  capture(child: ChildProcess, profile: string): () => Promise<Buffer>;
-}
-
-const ENGINES: Record<BrowserEngine, PreviewEngine> = {
-  chromium: {
-    args: (profile, url, { left, top, width, height }, fullscreen) =>
-      [`--user-data-dir=${profile}`, '--no-first-run', '--remote-debugging-pipe', '--new-window', `--window-position=${left},${top}`, `--window-size=${width},${height}`, ...(fullscreen ? ['--kiosk'] : []), url],
-    // The two pipe handles Screenshots reads the page through (stdio 3 and 4); closing them ends the browser.
-    stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
-    capture(child) {
-      let pipe: CdpPipe | undefined;
-      return () => {
-        const [, , , toBrowser, fromBrowser] = child.stdio;
-        if (!toBrowser || !fromBrowser) return Promise.reject(new Error('This browser was not started with a screenshot connection'));
-        return (pipe ??= new CdpPipe(toBrowser as Writable, fromBrowser as Readable)).capturePage();
-      };
-    },
-  },
-  gecko: {
-    // The launcher process hands the window to a child and exits at once unless told to wait for the browser; the panel
-    // would then count the preview as ended while its window stays open out of Stop's reach.
-    args: (profile, url, { left, top, width, height }, fullscreen) =>
-      ['--new-instance', '--wait-for-browser', '--profile', profile, '--remote-debugging-port', '0', '--left', String(left), '--top', String(top), '--width', String(width), '--height', String(height), fullscreen ? '--kiosk' : '--new-window', url],
-    stdio: 'ignore',
-    capture(child, profile) {
-      const session = openBidiSession(profile, { ended: () => child.exitCode !== null || child.signalCode !== null });
-      // A failed session is reported by the capture that needs it, not when nobody asked for a picture.
-      session.catch(() => {});
-      child.once('exit', () => void session.then(open => open.close(), () => {}));
-      return async () => (await session).capturePage();
-    },
-  },
-};
-
 export function previewWindowPlace(pid: number, execute: typeof execFile = execFile): Promise<PreviewWindowPlace> {
   return new Promise(resolve => {
     execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(PANEL_DIR, 'src/preview-window.ps1'), String(pid), String(WINDOW_DEADLINE_MS)],
@@ -161,3 +122,42 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
     });
   });
 }
+
+type WindowBox = { left: number; top: number; width: number; height: number };
+interface PreviewEngine {
+  args(profile: string, url: string, box: WindowBox, fullscreen: boolean): string[];
+  stdio: StdioOptions;
+  /** Opens the way Screenshots reads the page of `child`, which has just started with `profile`. */
+  capture(child: ChildProcess, profile: string): () => Promise<Buffer>;
+}
+
+const ENGINES: Record<BrowserEngine, PreviewEngine> = {
+  chromium: {
+    args: (profile, url, { left, top, width, height }, fullscreen) =>
+      [`--user-data-dir=${profile}`, '--no-first-run', '--remote-debugging-pipe', '--new-window', `--window-position=${left},${top}`, `--window-size=${width},${height}`, ...(fullscreen ? ['--kiosk'] : []), url],
+    // The two pipe handles Screenshots reads the page through (stdio 3 and 4); closing them ends the browser.
+    stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+    capture(child) {
+      let pipe: CdpPipe | undefined;
+      return () => {
+        const [, , , toBrowser, fromBrowser] = child.stdio;
+        if (!toBrowser || !fromBrowser) return Promise.reject(new Error('This browser was not started with a screenshot connection'));
+        return (pipe ??= new CdpPipe(toBrowser as Writable, fromBrowser as Readable)).capturePage();
+      };
+    },
+  },
+  gecko: {
+    // The launcher process hands the window to a child and exits at once unless told to wait for the browser; the panel
+    // would then count the preview as ended while its window stays open out of Stop's reach.
+    args: (profile, url, { left, top, width, height }, fullscreen) =>
+      ['--new-instance', '--wait-for-browser', '--profile', profile, '--remote-debugging-port', '0', '--left', String(left), '--top', String(top), '--width', String(width), '--height', String(height), fullscreen ? '--kiosk' : '--new-window', url],
+    stdio: 'ignore',
+    capture(child, profile) {
+      const session = openBidiSession(profile, { ended: () => child.exitCode !== null || child.signalCode !== null });
+      // A failed session is reported by the capture that needs it, not when nobody asked for a picture.
+      session.catch(() => {});
+      child.once('exit', () => void session.then(open => open.close(), () => {}));
+      return async () => (await session).capturePage();
+    },
+  },
+};
