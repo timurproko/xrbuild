@@ -249,7 +249,7 @@ export function displayJobLines(lines = []) {
 export function jobFailureMessage(job) {
   const operation = { publish: 'publishing', update: 'updating', activate: 'activating the release', 'delete-release': 'deleting the release', unpublish: 'unpublishing' };
   const kind = { run: 'preparing the app', 'preview-run': 'preparing the app', 'source-export': 'exporting source', package: 'building the package',
-    'packager-setup': 'installing support', 'tool-setup': 'installing tools', publication: 'publishing', 'icon-render': 'rendering the icon',
+    'packager-setup': 'installing support', 'tool-setup': 'installing tools', 'headset-runtime': 'installing XR Build Dev', publication: 'publishing', 'icon-render': 'rendering the icon',
     'cache-cleanup': 'cleaning the cache', 'desktop-setup': 'setting up Desktop', 'mesh-setup': 'installing hand mesh support', update: 'updating',
     'project-refresh': 'refreshing the app', 'publisher-account': 'signing in', 'publisher-setup': 'setting up the publisher' };
   const work = (job.kind === 'publication' && Object.hasOwn(operation, job.operation) ? operation[job.operation] : undefined)

@@ -15,7 +15,7 @@ type Host = any;
 const PLATFORMS = ['browser', 'desktop', 'station', 'headset'];
 const LABELS: Record<string, string> = { all: 'All platforms', browser: 'Browser', desktop: 'Desktop', station: 'Station', headset: 'Headset' };
 const EYE_KEY = 'panel.screenshotEye';
-const EMPTY = 'No screenshots yet. Press the camera while an app runs.';
+const EMPTY = 'No screenshots yet.';
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const stamp = (at: number) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -93,7 +93,7 @@ function Panel({ host, shots, filter, setFilter, center, src }: { host: Host; sh
     {createPortal(<Select compact name="screenshots-filter" value={filter} options={['all', ...PLATFORMS]} labels={LABELS} onChange={setFilter} />, center)}
     <div className="shots">
       {shown.length === 0
-        ? <EmptyState>{EMPTY}</EmptyState>
+        ? <EmptyState variant="plain">{EMPTY}</EmptyState>
         : <Grid columns="fill" minWidth={200}>{shown.map(shot =>
           <button type="button" key={shot.id} className="shot-tile" onClick={() => setOpen(shot.id)} onContextMenu={event => choose(event, shot)}>
             <Frame shot={shot} src={src(shot)} eye="left" />

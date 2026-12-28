@@ -9,7 +9,7 @@ import type { HeadsetGatewayActivity } from './headset-runtime-progress.ts';
 export const HEADSET_RUNTIME_PORT = 8444;
 export const HEADSET_RUNTIME_ORIGIN = `http://localhost:${HEADSET_RUNTIME_PORT}`;
 export const HEADSET_RUNTIME_ID = 'dev.xrbuild.devlauncher';
-export interface HeadsetRuntimeIdentity { packageId: typeof HEADSET_RUNTIME_ID; fingerprint: string }
+export interface HeadsetRuntimeIdentity { packageId: typeof HEADSET_RUNTIME_ID; fingerprint: string; version?: number }
 const cookie = 'xrb-headset-run';
 const SESSION_ROUTE = '/__xrb-headset/reload';
 const FRAME_ROUTE = '/api/headset/frame';

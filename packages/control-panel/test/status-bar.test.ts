@@ -16,7 +16,7 @@ test('Restart stays available before Update starts, but waits for an active Upda
   assert.deepEqual(maintenanceBlockers(['update']), { restart: 'Update in progress', rebuild: 'Update in progress', update: '' });
   assert.equal(maintenanceBlockers(['host-rebuild']).restart, 'Rebuild in progress');
   assert.equal(maintenanceBlockers(['desktop-setup']).restart, 'Desktop setup in progress');
-  for (const kind of ['packager-setup', 'tool-setup', 'mesh-setup']) assert.equal(maintenanceBlockers([kind]).restart, 'Install in progress');
+  for (const kind of ['packager-setup', 'tool-setup', 'headset-runtime', 'mesh-setup']) assert.equal(maintenanceBlockers([kind]).restart, 'Install in progress');
   assert.equal(maintenanceBlockers(['publication']).restart, 'Publication in progress');
 });
 
@@ -64,4 +64,10 @@ test('a background rebuild is no active job: no Rebuilding label, no blockers, w
   assert.deepEqual(activeJobKinds([background]), []);
   assert.deepEqual(activeJobKinds([background, person, { kind: 'run', state: 'done' }]), ['web-build']);
   assert.equal(workingLabel(activeJobKinds([background])), '');
+});
+
+// Asked for: when the runtime installs, the bar says Installing, not Setting up. The runtime install is its own job kind.
+test('A headset runtime install reads Installing on the bar, while the tools setup still reads Setting up', () => {
+  assert.equal(workingLabel(['headset-runtime']), 'Installing');
+  assert.equal(workingLabel(['tool-setup']), 'Setting up');
 });

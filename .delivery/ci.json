@@ -2,7 +2,7 @@
   "main_push": "reached",
   "fix_scope": "failed-plus-reach",
   "max_test_jobs": {
-    "pull_request": 4,
+    "pull_request": 8,
     "night": 6
   },
   "global_inputs": [
