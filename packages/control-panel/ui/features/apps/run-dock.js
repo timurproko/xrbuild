@@ -5,7 +5,7 @@ import { renderStatsDock } from './debug.js';
 import { choicesForSurface, headsetChoice, isHeadset, isPackagedHeadset, platformFlow, projectRunning, projectSurface, selected, slotChoice, startProjectRun } from './detail.js';
 import { devMode, runBlocker, stopManagedRun } from './run-params.js';
 import { api, updateRunDock } from './api.js';
-import { headsetBlocker, watchHeadset } from './headset-link.ts';
+import { headsetBlocker, headsetConnection, watchHeadset } from './headset-link.ts';
 import { runHasFrames } from './app-run-header.js';
 
 // Polls the Quest only while a Headset Run is the choice.
@@ -19,9 +19,28 @@ import { renderRun } from './host-run.js';
 // run can be stopped (or started) from anywhere on the page. It mirrors the button and clicks it.
 
 
+let warmKey = '', warmTimer, warmRequest = Promise.resolve(), warmBusy = false;
+function steerHeadsetWarm(p, busy) {
+  clearTimeout(warmTimer);
+  // The pending UI state is painted before Play sends its request. Do not discard what Play is about to take.
+  if (p && busy) { warmBusy = true; return; }
+  if (p && warmBusy) warmKey = '';
+  warmBusy = false;
+  const body = p ? { projectId: p.id, connection: headsetConnection(), mode: p.canDev && (!p.entryExists || devMode(p)) ? 'dev' : 'built' } : { projectId: null };
+  const key = JSON.stringify(body);
+  if (key === warmKey || (!warmKey && !p)) return;
+  const send = () => {
+    warmKey = key;
+    warmRequest = warmRequest.then(() => api('POST', '/api/headset/prepare', body)).catch(() => {});
+  };
+  if (p) warmTimer = setTimeout(send, 120); else send();
+}
+
 export function syncRunDock(p) {
   const dock = $('#run-dock');
   if (!p) {
+    steerHeadsetWarm(null, false);
+    if (watchingHeadset) { watchingHeadset(); watchingHeadset = null; }
     state.runDockVisible = false;
     dock.hidden = true;
     renderStatsDock(null);
@@ -44,6 +63,7 @@ export function syncRunDock(p) {
   const headsetRun = headsetChoice(runChoice), noQuest = headsetRun ? headsetBlocker() : null;
   if (headsetRun && !watchingHeadset) watchingHeadset = watchHeadset(() => { const q = selected(); if (q) syncRunDock(q); });
   else if (!headsetRun && watchingHeadset) { watchingHeadset(); watchingHeadset = null; }
+  steerHeadsetWarm(headsetRun && m?.kind === 'app' ? p : null, busy);
   const runnable = m?.kind === 'app' && displayChoices.length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
   const blocker = running || headsetRun ? null : runBlocker(p);

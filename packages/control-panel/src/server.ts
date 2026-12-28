@@ -540,6 +540,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const received = performance.now(), receivedWall = Date.now();
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
     // Files under /rev/<revision>/ are the ordinary routes below with immutable caching. A path of another revision is gone:
@@ -682,6 +683,16 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
       return sendJson(res, 200, await panel.headsetStatus(connection));
     }
+    if (url.pathname === '/api/headset/prepare' && method === 'POST') {
+      const body = await readJson<{ projectId?: unknown; connection?: unknown; mode?: unknown }>(req);
+      if (body?.projectId === null) panel.clearHeadsetWarm();
+      else {
+        if (typeof body?.projectId !== 'string' || body.projectId.length > 256 || !isHeadsetConnection(body.connection) || (body.mode !== 'dev' && body.mode !== 'built'))
+          throw new HttpError(400, 'Choose an app, mode and Headset connection');
+        panel.prepareHeadsetWarm(body.projectId, body.mode, body.connection);
+      }
+      return sendJson(res, 202, { accepted: true });
+    }
     if (url.pathname === '/api/headset/runtime' && method === 'POST') {
       const body = await readJson<{ connection?: unknown; acceptTerms?: unknown }>(req);
       if (!isHeadsetConnection(body?.connection)) throw new HttpError(400, 'Choose cable or Wi-Fi');
@@ -728,6 +739,30 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         res.end(headsetEndedDocument());
       };
       if (managedHeadset && !panel.headsetPageCurrent(url)) return ended();
+      const document = async (p: Project, entry: string) => {
+        const timing = panel.headsetBuiltPreview(url)?.timing, started = performance.now();
+        const file = await projectFile({ ...p, dir: entry }, 'index.html');
+        const source = await fs.readFile(file, 'utf8');
+        timing?.mark('read Built HTML', started);
+        const stamp = performance.now(), policy = await panel.previewHandPolicy(p, url);
+        const headset = panel.previewHeadset(p, url);
+        let html = handPolicyDocument(source, policy, await panel.previewHandProfile(url, p), false, true, headset?.inputs);
+        const controllers = headset ? headset.controllers : await panel.previewControllerMapping(p);
+        if (controllers) html = controllerMappingDocument(html, controllers);
+        html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
+        const { appSettings, appSettingValues } = usable(p);
+        html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
+        if (managedHeadset && (!headset || !panel.headsetPageCurrent(url))) return ended();
+        if (headset) html = prependDocumentHead(html, headsetPreviewHead());
+        const body = previewNoticesDocument(html);
+        timing?.mark('stamp Built HTML', stamp);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(body);
+      };
+      // Built Play already checked the output and pinned its exact generation under the project run lock.
+      // The exact current launch binding is required; Browser preview and icon routes keep normal discovery/build checks.
+      const admitted = managedHeadset && panel.headsetBuiltPreview(url);
+      if (admitted) return document(admitted.project, admitted.entry);
       const decoded = parts.slice(1).map(decodeURIComponent);
       const n = /^(?:(?:bundled|workspace):)?archive$/.test(decoded[0]) ? 2 : 1;
       let p = await findProject(decoded.slice(0, n).join('/'));
@@ -770,21 +805,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const asset = await projectPath(owner, relative);
         if ((await fs.stat(asset)).isDirectory()) await projectFile(owner, `${relative}/index.html`);
       }
-      if ((!file || file === 'index.html') && !url.searchParams.has('app-icon')) {
-        const document = await projectFile({ ...p, dir: entry }, 'index.html');
-        const policy = await panel.previewHandPolicy(p, url);
-        const headset = panel.previewHeadset(p, url);
-        let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false, true, headset?.inputs);
-        const controllers = headset ? headset.controllers : await panel.previewControllerMapping(p);
-        if (controllers) html = controllerMappingDocument(html, controllers);
-        html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
-        const { appSettings, appSettingValues } = usable(p);
-        html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
-        if (managedHeadset && (!headset || !panel.headsetPageCurrent(url))) return ended();
-        if (headset) html = prependDocumentHead(html, headsetPreviewHead());
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(previewNoticesDocument(html)); return;
-      }
+      if ((!file || file === 'index.html') && !url.searchParams.has('app-icon')) return document(p, entry);
       return serveStatic(res, entry, file);
     }
     if (method === 'GET' && ['/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
@@ -1083,6 +1104,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const id = api.slice(1, 1 + n).join('/');
       const rest = api.slice(1 + n);
       let p = await findProject(id);
+      const trace = method === 'POST' && rest[0] === 'headset-run' ? { received, wall: receivedWall, projectResolved: performance.now() } : undefined;
       let writeRevision = p.manifestMtimeMs;
       let writeManifestRevision = embeddedManifestRevision(p);
       const runSettings = await panel.runSettings.projectRoute(method, p, rest, () => readJson(req));
@@ -1280,7 +1302,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           return sendJson(res, 200, d);
         }
       }
-      const handled = await panel.projectRoute(method, p, rest, req, res);
+      const handled = await panel.projectRoute(method, p, rest, req, res, trace);
       if (handled) return;
     }
     if (await panel.route(method, api, req, res)) return;

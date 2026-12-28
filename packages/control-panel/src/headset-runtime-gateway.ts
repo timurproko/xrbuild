@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createServer, request, type IncomingMessage } from 'node:http';
+import { createServer, request, type IncomingMessage, type RequestListener } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { HeadsetReport } from './headset-startup.ts';
 import type { HeadsetGatewayActivity } from './headset-runtime-progress.ts';
@@ -29,20 +29,56 @@ interface GatewayOptions {
   frame(input: HeadsetReport | null): number;
   reload(): void;
   progress?: HeadsetGatewayActivity;
+  /** Fixed, redacted measurements for the current attempt only. */
+  documentHeaders?(): void;
+  transfer?(bytes: number, compressed: boolean, notModified: boolean): void;
   /** Local browser fixture only: use the real device origin without a USB reverse. Production uses an ephemeral host port. */
   listenPort?: number;
 }
 
+/** A dormant, loopback-only listener. It cannot serve even DAL until a Run supplies a verified identity and upstream. */
+export async function reserveHeadsetRuntimeGateway(listenPort = 0) {
+  const server = createServer();
+  const sockets = new Set<Duplex>();
+  let handler: RequestListener | undefined, closed = false;
+  server.on('request', (req, res) => {
+    if (handler) handler(req, res);
+    else res.writeHead(404, { 'cache-control': 'no-store', connection: 'close' }).end();
+  });
+  server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
+  server.requestTimeout = 12_000; server.headersTimeout = 4_000;
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject); server.listen(listenPort, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+  });
+  const listener = server.address();
+  if (!listener || typeof listener === 'string') throw new Error('XR Build Dev gateway failed to listen');
+  let ending: Promise<void> | undefined;
+  return { port: listener.port, get closed() { return closed; },
+    use(request: RequestListener, upgrade: (req: IncomingMessage, downstream: Duplex, head: Buffer) => void) {
+      if (closed || handler) throw new Error('XR Build Dev listener is not available');
+      for (const socket of sockets) socket.destroy();
+      handler = request; server.on('upgrade', upgrade);
+    },
+    async close() {
+      if (ending) return ending;
+      closed = true;
+      ending = new Promise<void>(resolve => { server.close(() => resolve()); });
+      for (const socket of sockets) socket.destroy();
+      return ending;
+    },
+  };
+}
+export type HeadsetGatewayListener = Awaited<ReturnType<typeof reserveHeadsetRuntimeGateway>>;
+
 /** A narrow reverse-only gateway. It never proxies control-panel APIs, receives a user cookie or chooses arbitrary targets. */
-export async function openHeadsetRuntimeGateway(options: GatewayOptions): Promise<{ port: number; close(): Promise<void> }> {
+export async function openHeadsetRuntimeGateway(options: GatewayOptions, prepared?: HeadsetGatewayListener): Promise<{ port: number; close(): Promise<void> }> {
   const { upstream, dev, identity } = options;
   if (!headsetRuntimeIdentity(identity) || upstream.protocol !== 'http:' || upstream.hostname !== '127.0.0.1' || !upstream.port || upstream.username || upstream.password
     || !dev && (!upstream.pathname.startsWith('/preview/') || !upstream.pathname.endsWith('/'))) throw new Error('Invalid XR Build Dev gateway inputs');
+  const listener = prepared ?? await reserveHeadsetRuntimeGateway(options.listenPort);
   const auth = randomBytes(24).toString('base64url'), host = new URL(HEADSET_RUNTIME_ORIGIN).host;
-  const sockets = new Set<Duplex>();
-  let closed = false;
   const dal = JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: identity.packageId, sha256_cert_fingerprints: [identity.fingerprint] } }]);
-  const same = (req: IncomingMessage) => !closed && req.headers.host === host;
+  const same = (req: IncomingMessage) => !listener.closed && req.headers.host === host;
   function urlOf(req: IncomingMessage): URL | null {
     const raw = req.url;
     if (!raw?.startsWith('/') || raw.startsWith('//') || /[\\\u0000-\u0020]/.test(raw)) return null;
@@ -55,7 +91,7 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions): Promis
   }
   const admitted = (req: IncomingMessage) => req.headers.cookie?.split(';').some(value => value.trim() === `${cookie}=${auth}`) === true;
   const allowed = (url: URL) => dev ? !url.pathname.startsWith('/api/') && url.pathname !== '/api' && !url.pathname.startsWith('/__xrb-headset/') : url.pathname.startsWith(upstream.pathname);
-  const server = createServer(async (req, res) => {
+  listener.use(async (req, res) => {
     const finish = (code: number) => res.writeHead(code, { 'cache-control': 'no-store' }).end();
     const url = urlOf(req);
     if (!same(req) || !url) return finish(404);
@@ -101,6 +137,12 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions): Promis
       }
       for (const [key, val] of Object.entries(reply.headers)) if (val !== undefined && capHeaders.has(key)) res.setHeader(key, val);
       const code = reply.statusCode ?? 502;
+      if (launch) options.documentHeaders?.();
+      if (options.transfer && (code === 200 || code === 206 || code === 304)) {
+        let bytes = 0;
+        reply.on('data', chunk => { bytes += chunk.length; });
+        res.once('finish', () => options.transfer?.(bytes, !!reply.headers['content-encoding'], code === 304));
+      }
       if (code >= 400) failed();
       if (code === 200 || code === 304) {
         const module = dev && (script || /(?:java|ecma)script/i.test(String(reply.headers['content-type'] ?? '')));
@@ -112,22 +154,19 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions): Promis
     proxy.on('timeout', () => proxy.destroy());
     proxy.on('error', () => { failed(); if (!res.headersSent) finish(502); else res.destroy(); });
     res.on('close', () => proxy.destroy()); proxy.end();
-  });
-  server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
-  server.on('upgrade', (req, downstream, head) => {
+  }, (req, downstream, head) => {
     const url = urlOf(req);
     if (!dev || !same(req) || !url || !allowed(url) || !admitted(req) || req.headers.origin !== HEADSET_RUNTIME_ORIGIN
       || req.headers.upgrade?.toLowerCase() !== 'websocket' || req.headers['sec-websocket-protocol'] !== 'vite-hmr') { downstream.destroy(); return; }
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([key]) => key.startsWith('sec-websocket-') || ['upgrade','connection','origin'].includes(key)));
     const proxy = request(new URL(url.pathname + url.search, upstream), { headers, timeout: 3_000 });
     proxy.on('upgrade', (reply, socket, extra) => {
-      if (closed) { socket.destroy(); downstream.destroy(); return; }
+      if (listener.closed) { socket.destroy(); downstream.destroy(); return; }
       const pairs = reply.rawHeaders.flatMap((name, i, all) => i % 2 === 0 && (name.toLowerCase().startsWith('sec-websocket-') || /^(upgrade|connection)$/i.test(name)) ? [`${name}: ${all[i + 1]}`] : []);
       downstream.write(['HTTP/1.1 101 Switching Protocols', ...pairs, '', ''].join('\r\n'));
       if (extra.length) downstream.write(extra);
       if (head.length) socket.write(head);
-      sockets.add(socket);
-      socket.once('close', () => { sockets.delete(socket); downstream.destroy(); });
+      socket.once('close', () => downstream.destroy());
       socket.on('error', () => downstream.destroy());
       downstream.once('close', () => socket.destroy());
       downstream.pipe(socket).pipe(downstream);
@@ -136,17 +175,5 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions): Promis
     proxy.on('response', reply => { reply.destroy(); downstream.destroy(); });
     downstream.once('close', () => proxy.destroy()); proxy.end();
   });
-  server.requestTimeout = 12_000; server.headersTimeout = 4_000;
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject); server.listen(options.listenPort ?? 0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
-  });
-  const listener = server.address();
-  if (!listener || typeof listener === 'string') throw new Error('XR Build Dev gateway failed to listen');
-  return { port: listener.port, async close() {
-    if (closed) return;
-    closed = true;
-    const done = new Promise<void>(resolve => { server.close(() => resolve()); });
-    for (const socket of sockets) socket.destroy();
-    await done;
-  } };
+  return { port: listener.port, close: listener.close };
 }

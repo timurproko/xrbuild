@@ -158,7 +158,7 @@ test('Wi-Fi distinguishes a successful empty wlan0 read from a failed read and s
 
 test('Wi-Fi on an unreachable network retries then gives the network diagnosis, not a missing address', async () => {
   const adb = new StandInAdb(); adb.wifiUnreachable = true;
-  await assert.rejects(link(adb).connect('wifi', () => {}), /Could not reach the Quest at 192\.168\.1\.42:5555;.*same network/);
+  await assert.rejects(link(adb).connect('wifi', () => {}), /Could not reach the Quest;.*same network$/);
   assert.equal(adb.calls.filter(call => call.includes('tcpip')).length, 1);
   assert.equal(adb.calls.filter(call => call[0] === 'connect').length, 6);
 });

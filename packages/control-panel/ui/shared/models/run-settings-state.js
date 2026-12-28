@@ -239,6 +239,10 @@ export function createRunSettings({ request, route, changed, surface = 'run', pr
       });
       return saved;
     },
+    async waitForWrites(id) {
+      const app = apps.get(id);
+      while (app?.writing) await app.queue;
+    },
     /** Wait for local saves, not a passive refresh: the server checks the last acknowledged receipt on admission. */
     async receipt(id) {
       const app = of(id);

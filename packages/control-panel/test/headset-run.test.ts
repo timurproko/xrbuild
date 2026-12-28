@@ -1,6 +1,6 @@
 // Local Headset Run uses stand-in adb and WebXR; no phone, Quest or running panel is touched.
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -19,6 +19,7 @@ import { ManualHeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from '../src/headset-runtime-gateway.ts';
 import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
+import { dataDir } from '../src/env.ts';
 
 async function headsetFixture(t: test.TestContext) {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url), panel = f.server.panel as any;
@@ -119,6 +120,12 @@ test('owned XR Build Dev uses a fresh immersive VIEW and exact association over 
     assert.ok(lines.includes(`[Headset timing] ${label} +`), label);
   assert.match(lines, /click → request \d+ms/);
   assert.ok(!lines.includes(adb.wifiLink!) && !lines.includes(page.searchParams.get('app-immersive-run')!));
+  const history = path.join(dataDir(), `headset-startup-timings-${new URL(f.f.server.url).port}.json`);
+  await until(() => readFile(history, 'utf8').then(text => text.includes('first frame'), () => false), 'timing stored independently of the run log');
+  const saved = await readFile(history, 'utf8');
+  assert.ok(!saved.includes(adb.wifiLink!) && !saved.includes(page.searchParams.get('app-immersive-run')!));
+  const summary = JSON.parse(saved).at(-1);
+  assert.equal(summary.connection, 'wifi'); assert.equal(summary.mode, 'built'); assert.ok(summary.totalMs > 0);
   const stopping = stop(f);
   await until(async () => (await report('lease')).status === 404, 'Stop revokes the runtime lease');
   assert.equal((await report('left')).status, 204);
@@ -192,6 +199,107 @@ test('XR Build Dev full Dev reload rotates the Run and Stop cannot reopen it', {
   await fresh.report('left');
   assert.equal((await stopping).json.phase, 'idle');
   assert.equal(launches(adb).length, 2);
+});
+
+test('Headset prepares a dormant Dev server and reverse; only Play creates a fresh lease', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  panel.ensureDevInstalled = async () => {};
+  const local = f.f.local;
+  await mkdir(path.join(local, 'node_modules'));
+  await symlink(await realpath(fileURLToPath(new URL('../node_modules/vite', import.meta.url))), path.join(local, 'node_modules/vite'), 'junction');
+  await writeFile(path.join(local, 'package.json'), JSON.stringify({ type: 'module', scripts: { dev: 'vite' } }));
+  // Changes to transport are independent from Vite: slow only device inventory for a comparable Play trace.
+  const run = adb.run;
+  if (process.env.XRB_TEST_HEADSET_TIMINGS) adb.run = async (args, opts) => {
+    if (args[0] === 'devices' || args[4] === 'path') await sleep(100);
+    return run(args, opts);
+  };
+  const hint = (connection = 'cable') => f.f.request('POST', '/api/headset/prepare', { projectId: 'launcher', mode: 'dev', connection });
+  assert.equal((await hint()).status, 202);
+  await until(async () => panel.headsetWarm?.dev && adb.remapped.has(HEADSET_RUNTIME_PORT), 'prewarm is ready');
+  const dormant = panel.headsetWarm.dev;
+  assert.equal((await state(f)).phase, 'idle');
+  assert.equal((await fetch(dormant.url)).status, 404);
+  assert.equal((await runtimeRequest(adb, '/.well-known/assetlinks.json')).status, 404);
+  assert.equal((await runtimeRequest(adb, '/api/headset/frame', { body: { stage: 'lease' } })).status, 404);
+  assert.equal(launches(adb).length, 0);
+  assert.ok(!adb.calls.some(c => c.includes('install') || c.includes('force-stop') || c.includes('tcpip')));
+  const port = adb.remapped.get(HEADSET_RUNTIME_PORT);
+  const opened = nextLaunch(adb), starting = startHeadset(f, 'dev'), page = await opened;
+  assert.equal(adb.remapped.get(HEADSET_RUNTIME_PORT), port);
+  const active = await admitRuntime(adb, page);
+  assert.equal((await active.report('session')).status, 204);
+  assert.equal((await active.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  const lines: string[] = (await f.f.request('GET', '/api/run')).json.log;
+  assert.ok(lines.some(line => line.includes('prepared Dev server reused')));
+  assert.ok(lines.some(line => line.includes('prepared gateway reused')));
+  if (process.env.XRB_TEST_HEADSET_TIMINGS) console.log(lines.filter(line => line.includes('[Headset timing]')).join('\n'));
+  const stopping = stop(f);
+  await until(async () => (await active.report('lease')).status === 404, 'Stop revokes the fresh lease');
+  await active.report('left');
+  assert.equal((await stopping).json.phase, 'idle');
+  await until(async () => dormant.child.exitCode !== null || dormant.child.signalCode !== null, 'Stop retires the adopted Dev server');
+  assert.equal(adb.reversed.size, 0);
+
+  await hint();
+  await until(async () => panel.headsetWarm?.dev && adb.reversed.has(HEADSET_RUNTIME_PORT), 'prepare again');
+  const spare = panel.headsetWarm.dev;
+  await f.f.request('POST', '/api/headset/prepare', { projectId: null });
+  await until(async () => !adb.reversed.has(HEADSET_RUNTIME_PORT) && (spare.child.exitCode !== null || spare.child.signalCode !== null), 'changing selection retires resources');
+  assert.equal(launches(adb).length, 1);
+});
+
+test('Built headset document reuses the admitted app output instead of starting another build', { skip: !process.env.XRB_HEADSET_BUILT_COPY, timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  await cp(process.env.XRB_HEADSET_BUILT_COPY!, f.f.local, { recursive: true });
+  const activeBinding = panel.headsetBuiltPreview.bind(panel);
+  const documentTimes: number[] = [];
+  const buildJobs: number[] = [];
+  // First warm the fixture's build receipt. Then compare the original document route to the pinned route with the same output.
+  for (const mode of ['seed', 'old-document-route', 'pinned-document-route']) {
+    panel.headsetBuiltPreview = mode === 'old-document-route' ? () => undefined : activeBinding;
+    const opened = nextLaunch(adb), starting = startHeadset(f), page = await opened;
+    const before = panel.jobs.list().length;
+    const request = performance.now(), active = await admitRuntime(adb, page);
+    if (mode !== 'seed') { documentTimes.push(Math.round(performance.now() - request)); buildJobs.push(panel.jobs.list().length - before); }
+    assert.equal((await active.report('session')).status, 204);
+    assert.equal((await active.report('frame')).status, 204);
+    assert.equal((await starting).status, 200);
+    const stopping = stop(f);
+    await until(async () => (await active.report('lease')).status === 404, 'Stop revokes the fresh lease');
+    await active.report('left');
+    assert.equal((await stopping).json.phase, 'idle');
+  }
+  assert.deepEqual(buildJobs, [1, 0]);
+  console.log({ builtDocumentAndAdmissionMs: documentTimes, extraBuildJobsAfterView: buildJobs });
+});
+
+test('a replaced Quest transport discards the dormant mapping and launches normally', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  await f.f.request('POST', '/api/headset/prepare', { projectId: 'launcher', mode: 'built', connection: 'cable' });
+  await until(async () => panel.headsetWarm?.transport, 'dormant mapping ready');
+  const old = adb.remapped.get(HEADSET_RUNTIME_PORT);
+  const run = adb.run;
+  adb.run = async (args, opts) => {
+    const reply = await run(args, opts);
+    if (args[0] === 'devices') reply.stdout = reply.stdout.replace('transport_id:1', 'transport_id:3');
+    return reply;
+  };
+  adb.reversed.clear(); adb.remapped.clear(); // a reconnect loses the original adb reverse
+  const opened = nextLaunch(adb), starting = startHeadset(f), page = await opened;
+  assert.notEqual(adb.remapped.get(HEADSET_RUNTIME_PORT), old);
+  const active = await admitRuntime(adb, page);
+  assert.equal((await active.report('session')).status, 204);
+  assert.equal((await active.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  const stopping = stop(f);
+  await until(async () => (await active.report('lease')).status === 404, 'Stop revokes the fresh lease');
+  await active.report('left');
+  assert.equal((await stopping).json.phase, 'idle');
 });
 
 test('no XR Build Dev page or frame cannot leave its loading activity in front', { timeout: 25_000 }, async t => {

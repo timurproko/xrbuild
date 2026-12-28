@@ -112,6 +112,7 @@ export interface PreviewRequest {
   headsetTiming?: import('./headset-run-timing.ts').HeadsetRunTiming;
   /** Start optional read-only device checks while waiting for Vite. Fenced to this runner epoch. */
   headsetPrepare?: (current: () => boolean) => void;
+  headsetDev?: import('./headset-dev-prewarm.ts').PreparedHeadsetDev;
   captureInputKinds?: string[];
   projectId: string;
   /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
@@ -566,22 +567,35 @@ export class HostRunner extends EventEmitter {
     return this.projectId === projectId && this.s.devUrl && this.dev?.exitCode === null ? this.linkedFolders : [];
   }
 
-  private async startDev(req: PreviewRequest): Promise<string> {
+  private async startDev(req: PreviewRequest, current = () => true): Promise<string> {
+    const check = () => { if (!current()) throw new Error('The preview was stopped'); };
+    const warmed = req.headsetDev;
+    if (warmed && req.devHead && await warmed.use(req, req.devHead, current).catch(() => false)) {
+      if (!current()) { warmed.close(); check(); }
+      this.dev = warmed.child;
+      this.linkedFolders = warmed.linkedFolders;
+      this.watchDevOutput(warmed.child);
+      req.headsetTiming?.mark('prepared Dev server reused');
+      return this.devReady(req, warmed.child, warmed.url);
+    }
+    warmed?.close();
+    check();
     if (!req.devScript) throw new Error('this project has no dev script');
     const port = await freePort();
     const devUrl = `http://127.0.0.1:${port}/`;
     const env = devProcessEnvironment(req.devEnv, req.devEnvIsolated);
     const core = !req.devEnvIsolated && req.devEnv?.XRB_CORE;
     const links = core ? await devCoreLinks(core, req.projectDir, req.devScript) : [];
+    check();
     this.linkedFolders = links.map(link => link.folder);
     if (links.length) {
       for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
     }
     if (req.devHead) {
-      // One run owns the runner at a time, so one fixed file in the panel's data folder is enough.
-      this.devHeadFile = path.join(dataDir(), 'dev-head.html');
-      await fs.writeFile(this.devHeadFile, req.devHead);
-      env.XRB_DEV_HEAD = this.devHeadFile;
+      const head = path.join(dataDir(), `dev-head-${randomUUID()}.html`);
+      await fs.writeFile(head, req.devHead);
+      if (!current()) { void fs.rm(head, { force: true }); check(); }
+      env.XRB_DEV_HEAD = this.devHeadFile = head;
     }
     if (links.length || req.devHead) {
       env.XRB_DEV_LINKS = JSON.stringify(links);
@@ -593,21 +607,33 @@ export class HostRunner extends EventEmitter {
     this.dev = spawn('cmd.exe', ['/d', '/s', '/c', `"corepack pnpm run ${req.devScript} --host 127.0.0.1 --port ${port} --strictPort${config}"`], {
       cwd: req.projectDir, env, windowsVerbatimArguments: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const devOut = new LineSplitter((l) => this.addLog(`[dev] ${l}`));
-    this.dev.stdout!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
-    this.dev.stderr!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
+    const child = this.dev;
+    this.watchDevOutput(child);
     const until = Date.now() + 30_000;
     while (!(await httpReady(devUrl))) {
-      if (this.dev.exitCode !== null) throw new Error(`the dev server exited (code ${this.dev.exitCode})`);
+      check();
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the dev server exited (code ${child.exitCode})`);
       if (Date.now() > until) throw new Error('the dev server did not answer within 30 s');
       await sleep(300);
     }
+    check();
+    return this.devReady(req, child, devUrl);
+  }
+
+  private watchDevOutput(child: ChildProcess): void {
+    child.on('error', () => { if (this.dev === child) this.addLog('[panel] the dev server could not start'); });
+    const devOut = new LineSplitter(l => { if (this.dev === child) this.addLog(`[dev] ${l}`); });
+    child.stdout!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
+    child.stderr!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
+  }
+
+  private devReady(req: PreviewRequest, child: ChildProcess, devUrl: string): string {
     this.set({ devUrl });
     if (req.liveRuntime) {
       // Core runtime edits (UI kit, SDK) reach this dev server live; the mirror ends with the dev server.
       this.addLog(`[panel] live core runtime: ${req.liveRuntime.source} -> ${req.liveRuntime.target}`);
       const mirror = this.runtimeMirror = mirrorRuntime({ ...req.liveRuntime, log: (line) => this.addLog(line) });
-      this.dev!.once('close', () => { mirror.stop(); if (this.runtimeMirror === mirror) this.runtimeMirror = null; });
+      child.once('close', () => { mirror.stop(); if (this.runtimeMirror === mirror) this.runtimeMirror = null; });
     }
     return devUrl;
   }
@@ -627,7 +653,10 @@ export class HostRunner extends EventEmitter {
       this.preview = child;
       this.previewStopping = false;
       child.on('error', (error) => this.addLog(`[panel] preview browser error: ${error.message}`));
-      child.on('close', (code) => { void this.onPreviewExit(child, code, req.headsetCleanup); });
+      child.on('close', (code) => {
+        req.headsetTiming?.finish?.(!current() || this.previewStopping || this.s.phase === 'stopping' ? 'stopped' : 'failed');
+        void this.onPreviewExit(child, code, req.headsetCleanup);
+      });
     };
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
@@ -636,7 +665,8 @@ export class HostRunner extends EventEmitter {
     this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       req.headsetPrepare?.(current);
-      const devUrl = mode === 'dev' ? await (req.headsetTiming ? req.headsetTiming.step('Dev server ready', () => this.startDev(req)) : this.startDev(req)) : null;
+      const dev = () => this.startDev(req, current);
+      const devUrl = mode === 'dev' ? await (req.headsetTiming ? req.headsetTiming.step('Dev server ready', dev) : dev()) : null;
       if (!current()) throw new Error('The preview was stopped');
       const child = await launch(devUrl, started, current);
       started(child);
@@ -652,6 +682,7 @@ export class HostRunner extends EventEmitter {
       }
       this.set({ pid: child.pid, ...(req.headsetCleanup ? {} : { phase: 'running' }) });
     } catch (e) {
+      req.headsetTiming?.finish?.(current() ? 'failed' : 'stopped');
       // Stop owns the already registered child. Clearing it here would prevent its close from finishing Stop.
       if (!current()) throw e;
       const owned = browser as ChildProcess | null;
@@ -715,7 +746,7 @@ export class HostRunner extends EventEmitter {
       }
       const args = [...req.hostArgs, ...hostLaunchArgs(req.hostLaunch), '--status=stdout', '--governor-control=stdin', ...(this.s.cameraAvailable ? ['--camera-view=on', `--camera-stream=${req.cameraView ? 'on' : 'off'}`] : [])];
       if (req.mode === 'dev') {
-        const devUrl = new URL(await this.startDev(req));
+        const devUrl = new URL(await this.startDev(req, () => this.startEpoch === epoch));
         if (req.panelUrl) {
           devUrl.searchParams.set('app-panel', req.panelUrl);
           devUrl.searchParams.set('app-project', req.projectId);

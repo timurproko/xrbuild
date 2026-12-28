@@ -1,0 +1,83 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createRequire } from 'node:module';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { devCoreLinks } from './core-copies.ts';
+import { dataDir } from './env.ts';
+import { devProcessEnvironment, freePort, type PreviewRequest } from './host-runner.ts';
+
+type DevRequest = Pick<PreviewRequest, 'projectDir' | 'devScript' | 'devEnv' | 'devEnvIsolated'>;
+const configNames = ['package.json', 'app.json', 'xrb-project.json', 'pnpm-lock.yaml', '.env', '.env.local', '.env.development', '.env.development.local',
+  ...['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map(ext => `vite.config.${ext}`)];
+
+async function signature(req: DevRequest): Promise<string | null> {
+  if (!req.devScript) return null;
+  const manifest = path.join(req.projectDir, 'package.json');
+  const pkg = JSON.parse(await fs.readFile(manifest, 'utf8'));
+  // No shell, wrapper or package-manager hook in the optional lane.
+  if (pkg.scripts?.[req.devScript] !== 'vite' || pkg.scripts?.[`pre${req.devScript}`] || pkg.scripts?.[`post${req.devScript}`]) return null;
+  const resolve = createRequire(manifest).resolve, vite = resolve('vite/package.json');
+  if (JSON.parse(await fs.readFile(vite, 'utf8')).version?.split('.')[0] !== '6') return null;
+  const files = [...configNames.map(name => path.join(req.projectDir, name)), vite];
+  if (req.devEnvIsolated && req.devEnv?.XRB_PROJECTS_HOME) files.push(path.join(req.devEnv.XRB_PROJECTS_HOME, 'pnpm-lock.yaml'));
+  const stats = await Promise.all(files.map(file => fs.stat(file).catch(() => null)));
+  return JSON.stringify([req.projectDir, req.devScript, !!req.devEnvIsolated, req.devEnv?.XRB_CORE, files, stats.map(s => s && [s.mtimeMs, s.ino, s.size])]);
+}
+
+export interface PreparedHeadsetDev {
+  child: ChildProcess;
+  url: string;
+  linkedFolders: string[];
+  use(req: DevRequest, head: string, current: () => boolean): Promise<boolean>;
+  close(): void;
+}
+
+/** No installs, hand/runtime mirror, project lock or run identity until an explicit Play. */
+export async function prepareHeadsetDev(req: DevRequest, signal: AbortSignal): Promise<PreparedHeadsetDev | null> {
+  const signed = await signature(req);
+  if (!signed || signal.aborted) return null;
+  const core = !req.devEnvIsolated && req.devEnv?.XRB_CORE;
+  const links = core ? await devCoreLinks(core, req.projectDir, req.devScript!) : [];
+  const port = await freePort();
+  signal.throwIfAborted();
+  const root = dataDir();
+  await fs.mkdir(root, { recursive: true });
+  const dir = await fs.mkdtemp(path.join(root, 'headset-vite-'));
+  const stamp = path.join(dir, 'head.html');
+  const clean = () => { void fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); };
+  if (signal.aborted) { clean(); return null; }
+  let child: ChildProcess;
+  try {
+    child = spawn(process.execPath, ['--max-old-space-size=768', fileURLToPath(new URL('./headset-dev-worker.mjs', import.meta.url))], {
+      cwd: req.projectDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      env: { ...devProcessEnvironment(req.devEnv, req.devEnvIsolated), XRB_DEV_HEAD: stamp, XRB_DEV_LINKS: JSON.stringify(links),
+        XRB_HEADSET_VITE_CACHE: path.join(dir, 'cache'), XRB_HEADSET_VITE_PORT: String(port) },
+    });
+  } catch (error) { clean(); throw error; }
+  const close = () => { if (child.exitCode === null && child.signalCode === null) child.kill(); };
+  signal.addEventListener('abort', close, { once: true });
+  child.once('close', () => { signal.removeEventListener('abort', close); clean(); });
+  // Drain unpublished logs until Play; no app-specific output is retained from prewarm.
+  child.stdout!.resume(); child.stderr!.resume();
+  const ready = await new Promise<boolean>(resolve => {
+    child.once('error', () => resolve(false)); child.once('exit', () => resolve(false));
+    child.once('message', value => resolve(value === 'ready'));
+  });
+  if (!ready || signal.aborted) { close(); return null; }
+  return { child, url: `http://127.0.0.1:${port}/`, linkedFolders: links.map(link => link.folder), close, async use(run, head, current) {
+    if (!current() || signal.aborted || await signature(run).catch(() => null) !== signed || !current() || child.exitCode !== null || child.signalCode !== null) return false;
+    await fs.writeFile(stamp, head);
+    if (!current() || signal.aborted || child.exitCode !== null || child.signalCode !== null || !child.connected) return false;
+    const active = await new Promise<boolean>(resolve => {
+      const finish = (ok: boolean) => { clearTimeout(timeout); child.off('message', received); resolve(ok); };
+      const received = (m: unknown) => finish(m === 'active');
+      const timeout = setTimeout(() => finish(false), 150);
+      child.once('message', received);
+      child.send('activate', error => { if (error) finish(false); });
+    });
+    if (!active || !current() || signal.aborted || child.exitCode !== null || child.signalCode !== null) return false;
+    signal.removeEventListener('abort', close);
+    return true;
+  } };
+}

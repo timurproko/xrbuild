@@ -74,14 +74,25 @@ export function runSettingsRecovery(p) {
  * Runs an action on exactly the settings shown. The panel refuses it when they changed since; then the new ones show. Build
  * and Export present the settings of Build's own platform (`buildSettings`); every other action, Run's.
  */
-export async function withRunReceipt(id, send, store = runSettings) {
+export async function withRunReceipt(id, send, store = runSettings, headsetSteps) {
+  const platformAt = performance.now();
   await platformFlow.settled(id);
+  headsetSteps?.push(Math.round(performance.now() - platformAt));
   // An edit on the other tab changes this platform's values too, and the change notice may still be on its way.
   try {
     // Both tabs edit the same saved record when they share a platform, so a save pending on either one comes first.
-    for (const other of [runSettings, buildSettings]) if (other.view(id)) await other.receipt(id).catch(() => {});
-    if (store === buildSettings) await store.reload(id, { forReceipt: true }).catch(() => {});
-    return await send(await store.receipt(id));
+    const writesAt = performance.now();
+    if (headsetSteps) {
+      // Only local writes on Build can affect Run. Its passive read is not the receipt used for headset admission.
+      await buildSettings.waitForWrites(id).catch(() => {});
+      headsetSteps.push(Math.round(performance.now() - writesAt));
+    } else {
+      for (const other of [runSettings, buildSettings]) if (other.view(id)) await other.receipt(id).catch(() => {});
+      if (store === buildSettings) await store.reload(id, { forReceipt: true }).catch(() => {});
+    }
+    const receiptAt = performance.now(), receipt = await store.receipt(id);
+    headsetSteps?.push(Math.round(performance.now() - receiptAt));
+    return await send(receipt);
   }
   catch (error) {
     if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') void store.reload(id).catch(() => {});

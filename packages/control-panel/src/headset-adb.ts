@@ -19,7 +19,7 @@ export interface AdbResult { code: number; stdout: string; stderr: string; trans
 /** One adb call. Tests replace it with a stand-in that answers like a Quest. */
 export type AdbRun = (args: string[], options?: { timeoutMs?: number }) => Promise<AdbResult>;
 
-export interface AdbDevice { serial: string; state: string; model: string; product: string; transport: 'usb' | 'wifi' }
+export interface AdbDevice { serial: string; state: string; model: string; product: string; transport: 'usb' | 'wifi'; transportId?: string }
 export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi' }
 /**
  * What the Run tab shows: the Quest (or none) and, when Run cannot start, why. `problem` marks a reason to fix before any
@@ -69,7 +69,7 @@ export function parseDevices(output: string): AdbDevice[] {
     const match = /^(\S+)\s+(device|unauthorized|offline|no permissions\S*|connecting|authorizing)\b(.*)$/.exec(line.trim());
     if (!match) continue;
     const fields = Object.fromEntries([...match[3].matchAll(/(\w+):(\S+)/g)].map(field => [field[1], field[2]]));
-    devices.push({ serial: match[1], state: match[2], model: fields.model ?? '', product: fields.product ?? fields.device ?? '', transport: WIFI_SERIAL.test(match[1]) ? 'wifi' : 'usb' });
+    devices.push({ serial: match[1], state: match[2], model: fields.model ?? '', product: fields.product ?? fields.device ?? '', transport: WIFI_SERIAL.test(match[1]) ? 'wifi' : 'usb', transportId: fields.transport_id });
   }
   return devices;
 }
@@ -107,9 +107,10 @@ export function execAdb(exe: string, prefix: readonly string[] = []): AdbRun {
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-const wifiUnreachable = (target: string) => `Could not reach the Quest at ${target}; check that the PC and the Quest are on the same network`;
-/** What failed, in the words adb used. */
-const said = (result: AdbResult) => (result.stderr || result.stdout).trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ') || (result.transportFailure === 'timeout' ? 'ADB timed out' : result.transportFailure ? 'ADB could not run' : `adb exited with ${result.code}`);
+const wifiUnreachable = () => 'Could not reach the Quest; check that the PC and the Quest are on the same network';
+/** adb labels may contain the selected address or serial; retain only a bounded status. */
+const said = (result: AdbResult) => result.transportFailure === 'timeout' ? 'ADB timed out' : result.transportFailure ? 'ADB could not run'
+  : /cannot rebind/i.test(result.stderr + result.stdout) ? 'cannot rebind an existing socket' : `adb exited with ${result.code}`;
 const withoutDaemonNotices = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(line => !/^\* daemon (?:not running; starting now(?: at tcp:\d+)?|started successfully)\s*\*?$/i.test(line)).join('\n').trim();
 const absentPackage = (result: AdbResult, output: string, diagnostics: string) => !result.transportFailure && (result.code === 1 || result.code === 0) && !output && !diagnostics;
 export class HeadsetError extends Error {}
@@ -130,8 +131,8 @@ export class HeadsetLink {
   constructor(options: HeadsetLinkOptions) { this.o = options; }
   private get run(): AdbRun { if (!this.o.run) throw new HeadsetError(NO_TOOLS); return this.o.run; }
 
-  private async devices(): Promise<AdbDevice[]> {
-    const result = await this.run(['devices', '-l']);
+  private async devices(timeoutMs?: number): Promise<AdbDevice[]> {
+    const result = await this.run(['devices', '-l'], { timeoutMs });
     if (result.code !== 0) throw new HeadsetError(`adb could not list devices: ${said(result)}`);
     // adb learns a device's model only once the device allows USB debugging, so a Quest still asking lists none.
     return parseDevices(result.stdout).filter(device => isQuest(device) || device.state !== 'device');
@@ -186,7 +187,18 @@ export class HeadsetLink {
     }
     const blocked = quests.find(device => device.state !== 'device');
     if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
-    return { tools: true, quest: null, reason: connection === 'wifi' ? (remembered ? wifiUnreachable(remembered) : WIFI_FIRST) : PLUG_IN, problem: false };
+    return { tools: true, quest: null, reason: connection === 'wifi' ? (remembered ? wifiUnreachable() : WIFI_FIRST) : PLUG_IN, problem: false };
+  }
+
+  /** A warm hint may use only an already connected, unambiguous transport. Never enables ADB over Wi-Fi. */
+  async existingTransport(connection: HeadsetConnection): Promise<{ serial: string; id: string } | null> {
+    const ready = (await this.devices(850)).filter(device => device.state === 'device' && device.transport === (connection === 'wifi' ? 'wifi' : 'usb'));
+    const id = ready[0]?.transportId;
+    return ready.length === 1 && id ? { serial: ready[0].serial, id } : null;
+  }
+
+  async rememberWifi(serial: string): Promise<void> {
+    if (await this.o.wifi.read() !== serial) await this.o.wifi.write(serial);
   }
 
   /**
@@ -211,7 +223,7 @@ export class HeadsetLink {
     if (remembered && await this.tryWifi(remembered, 3_000)) return finish(await this.confirmedWifi(remembered));
     const usb = ready.filter(device => device.transport === 'usb');
     if (usb.length > 1) throw new HeadsetError(HEADSET_MULTIPLE);
-    if (!usb.length) throw new HeadsetError(remembered ? wifiUnreachable(remembered) : WIFI_FIRST);
+    if (!usb.length) throw new HeadsetError(remembered ? wifiUnreachable() : WIFI_FIRST);
     const serial = usb[0].serial;
     // Read wlan0 while USB is still available. tcpip restarts adbd and briefly removes the USB transport.
     const address = await this.wifiAddress(serial);
@@ -227,7 +239,7 @@ export class HeadsetLink {
       if (attempt) await sleep(1_000);
       if (await this.tryWifi(target, 8_000)) return finish(await this.confirmedWifi(target));
     }
-    throw new HeadsetError(wifiUnreachable(target));
+    throw new HeadsetError(wifiUnreachable());
   }
 
   private async wifiAddress(serial: string): Promise<string | null> {
@@ -334,16 +346,20 @@ export class HeadsetLink {
       throw new HeadsetError('Android did not open XR Build Dev');
   }
 
-  async reverseRuntime(serial: string, pcPort: number): Promise<(deadline?: number) => Promise<void>> {
+  async holdsRuntimeReverse(serial: string, pcPort: number, timeoutMs = 850): Promise<boolean> {
+    const result = await this.run(['-s', serial, 'reverse', '--list'], { timeoutMs });
+    const tuple = `tcp:${HEADSET_RUNTIME_PORT} tcp:${pcPort}`;
+    return result.code === 0 && result.stdout.trim().split(/\r?\n/).some(line => line.trim().split(/\s+/).slice(-2).join(' ') === tuple);
+  }
+
+  async reverseRuntime(serial: string, pcPort: number, timeoutMs = 2_500): Promise<(deadline?: number) => Promise<void>> {
     const device = `tcp:${HEADSET_RUNTIME_PORT}`, pc = `tcp:${pcPort}`;
     if (!Number.isInteger(pcPort) || pcPort < 1024 || pcPort > 65535) throw new HeadsetError('Invalid XR Build Dev listener');
-    const reply = await this.run(['-s', serial, 'reverse', '--no-rebind', device, pc], { timeoutMs: 2_500 });
+    const reply = await this.run(['-s', serial, 'reverse', '--no-rebind', device, pc], { timeoutMs });
     if (reply.code !== 0) throw new HeadsetError('XR Build Dev port is already in use or the Quest disconnected');
     return async (deadline = Date.now() + 2_500) => {
       const remaining = () => Math.max(50, deadline - Date.now());
-      const listed = await this.run(['-s', serial, 'reverse', '--list'], { timeoutMs: remaining() });
-      const tuples = listed.stdout.trim().split(/\r?\n/).map(line => line.trim().split(/\s+/).slice(-2).join(' '));
-      if (listed.code === 0 && tuples.includes(`${device} ${pc}`))
+      if (await this.holdsRuntimeReverse(serial, pcPort, remaining()))
         await this.run(['-s', serial, 'reverse', '--remove', device], { timeoutMs: remaining() });
     };
   }

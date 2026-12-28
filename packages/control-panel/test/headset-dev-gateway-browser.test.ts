@@ -88,7 +88,7 @@ test('real headset app through the shipping Dev config and gateway', { skip: !so
     if (priorLinks === undefined) delete process.env.XRB_DEV_LINKS; else process.env.XRB_DEV_LINKS = priorLinks;
   }
   t.after(() => dev.close());
-  const code: Record<string,number>={};
+  const code: Record<string,number>={}, scripts: Record<string,number>={};
   const reports: Array<{stage:unknown;code:number;t:number}>=[];
   const marks: Record<string,number>={};
   await dev.listen();
@@ -115,6 +115,11 @@ test('real headset app through the shipping Dev config and gateway', { skip: !so
         code[key] = (code[key] ?? 0) + 1;
         marks[key] ??= elapsed();
         if (scope !== 'gateway' || response.status !== 200 || type !== 'Script') return;
+        const name = u.pathname.toLowerCase();
+        const group = name.includes('vite-cache/deps/') ? 'optimized-dependencies' : /\/node_modules\//.test(name) ? 'node_modules'
+          : /\/(?:runtime|runtime-kit)\/src\//.test(name) ? 'runtime' : /\/(?:app-ui-components|ui-kit|ui-components)\/src\//.test(name) ? 'UI Kit'
+          : name.startsWith('/src/') ? 'app' : name.startsWith('/@fs/') ? 'other filesystem modules' : 'other';
+        scripts[group] = (scripts[group] ?? 0) + 1;
         if (u.pathname === '/@vite/client') marks.viteClient ??= elapsed();
         if (u.pathname.startsWith('/@fs/')) marks.viteFs ??= elapsed();
       });
@@ -124,7 +129,7 @@ test('real headset app through the shipping Dev config and gateway', { skip: !so
       await send('Page.navigate',{url:startup.address.href});
       for(let i=0;i<100 && !reports.some(r=>r.stage==='frame' && r.code===204);i++)await sleep(200);
       const page = await evaluate(`({entry:new URLSearchParams(location.search).get('app-headset-entry'),xr:new URLSearchParams(location.search).get('app-xr'),trace:window.__xrTrace??[],ready:document.readyState})`);
-      console.log(JSON.stringify({reports:reports.slice(0,14), page, code,marks,exceptions:exceptions.slice(0,8)},null,2));
+      console.log(JSON.stringify({reports:reports.slice(0,14), page, code, scripts, marks,exceptions:exceptions.slice(0,8)},null,2));
       for (const stage of ['boot', 'loaded', 'xr-requested', 'session', 'frame']) assert.ok(reports.some(r=>r.stage===stage && r.code===204), `the real Dev app reported ${stage}`);
       assert.equal(page.entry, 'runtime'); assert.equal(page.xr, 'enter');
       assert.deepEqual(page.trace.map(({kind,mode}: {kind:string;mode:string}) => [kind,mode]), [['isSessionSupported','immersive-ar'], ['requestSession','immersive-ar']]);
