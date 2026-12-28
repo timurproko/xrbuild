@@ -218,9 +218,12 @@ test('component library copies are refreshed the same way; their package.json is
     assert.deepEqual(f.copies.map((copy) => copy.folder), ['runtime', 'libraries/app-ui-components']);
     const library = f.copies[1];
     assert.equal(JSON.parse(library.expected.get('package.json')!.toString()).dependencies['@app/runtime'], 'file:../../runtime');
-    // An older core's declaration, rewritten as a copy holds it, in another key order: unedited.
+    // A core commit's declaration, rewritten as a copy holds it, in another key order: unedited. It comes from the last
+    // commit that changed the library's src/, so some core version holds it together with the copy's current src/
+    // (a declaration older than that, e.g. three 0.170.0 before r188, never sat beside these sources).
     const declaration = path.join(f.dir, 'libraries', 'app-ui-components', 'package.json');
-    const old = library.declaration(JSON.parse(gitShow('embedded/projects/core/ui-kit/package.json').toString()));
+    const sources = execFileSync('git', ['-C', core, 'log', '-1', '--format=%H', '--', 'embedded/projects/core/ui-kit/src']).toString().trim();
+    const old = library.declaration(JSON.parse(execFileSync('git', ['-C', core, 'show', `${sources}:embedded/projects/core/ui-kit/package.json`]).toString()));
     await fs.writeFile(declaration, JSON.stringify(Object.fromEntries(Object.entries(old).reverse()), null, 2));
     assert.deepEqual((await coreCopyStatus(core, f.p, f.copies)).map((item) => [item.state, item.edited]), [['current', []], ['stale', []]]);
     // A dependency the app added to the library copy is the app's own change.

@@ -66,6 +66,8 @@ test('Project tools uses More, contains the surface folder first, opens silently
     const toolsTop = await evaluate(`document.querySelector('#project-tools-menu').getBoundingClientRect().top`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     // The Run presets menu (now in the Settings header) keeps the shared placement: end-aligned, the same gap below its button.
+    // Its button stays disabled ("Run presets are not available yet") until the app's Run settings have loaded.
+    await until(`!document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]').disabled`);
     await evaluate(`document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-presets-menu .ds-preset-menu:not([hidden])')`);
     const presetPlacement = await evaluate(`(()=>{const b=document.querySelector('.run-presets-menu [data-presets-button]').getBoundingClientRect(),m=document.querySelector('.run-presets-menu .ds-preset-menu').getBoundingClientRect(),t=document.querySelector('#project-tools').getBoundingClientRect();return {right:Math.abs(m.right-b.right),gap:m.top-b.bottom,toolsGap:${toolsTop}-t.bottom};})()`);
