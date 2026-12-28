@@ -34,7 +34,7 @@ export function createPointerPreview(canvas) {
   renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 0.02, 5);
-  camera.position.set(0.05, 0.02, 0.5); camera.lookAt(0.05, -0.045, 0);
+  camera.position.set(0.06, -0.005, 0.5); camera.lookAt(0.06, -0.07, 0);
   const glass = box(GLASS.width, GLASS.height, 0.2, 0), button = box(BUTTON.width, BUTTON.height, 0.45, 0.0005);
   button.position.set(BUTTON.x, BUTTON.y, 0.0005);
   scene.add(glass, button, new THREE.HemisphereLight('#ffffff', '#445', 2.4));

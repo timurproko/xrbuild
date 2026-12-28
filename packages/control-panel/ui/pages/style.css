@@ -523,7 +523,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 
 /* Runtime > Pointer: the Ray and Dot settings in the first column and the live preview in the second, like the Controllers map.
    The preview has no backdrop of its own, so the card shows through. */
-.pointer-columns { display: grid; grid-template-columns: minmax(240px, 320px) minmax(160px, 1fr); column-gap: var(--ds-space-section); align-items: stretch; min-width: 0; }
+.pointer-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--ds-space-section); align-items: stretch; min-width: 0; }
 .pointer-settings { display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
 .pointer-group { min-width: 0; }
 .pointer-preview { position: relative; min-width: 0; min-height: 200px; }
