@@ -231,7 +231,7 @@ test('XR Build Dev full Dev reload rotates the Run and Stop cannot reopen it', {
   assert.equal(launches(adb).length, 2);
 });
 
-test('Headset prepares a dormant Dev server and reverse; only Play creates a fresh lease', { timeout: 25_000 }, async t => {
+test('Headset prepares a dormant worker and reverse; only Play loads the app config and creates a fresh lease', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb, panel } = f;
   await withRuntime(f);
   panel.ensureDevInstalled = async () => {};
@@ -239,6 +239,9 @@ test('Headset prepares a dormant Dev server and reverse; only Play creates a fre
   await mkdir(path.join(local, 'node_modules'));
   await symlink(await realpath(fileURLToPath(new URL('../node_modules/vite', import.meta.url))), path.join(local, 'node_modules/vite'), 'junction');
   await writeFile(path.join(local, 'package.json'), JSON.stringify({ type: 'module', scripts: { dev: 'vite' } }));
+  const marker = path.join(local, 'vite-configure-marker');
+  await writeFile(path.join(local, 'vite.config.mjs'), `import { appendFileSync } from 'node:fs';
+    export default { plugins: [{ name: 'configure-marker', configureServer() { appendFileSync('vite-configure-marker', 'ran\\n'); } }] };`);
   // Changes to transport are independent from Vite: slow only device inventory for a comparable Play trace.
   const run = adb.run;
   if (process.env.XRB_TEST_HEADSET_TIMINGS) adb.run = async (args, opts) => {
@@ -250,7 +253,8 @@ test('Headset prepares a dormant Dev server and reverse; only Play creates a fre
   await until(async () => panel.headsetWarm?.dev && adb.remapped.has(HEADSET_RUNTIME_PORT), 'prewarm is ready');
   const dormant = panel.headsetWarm.dev;
   assert.equal((await state(f)).phase, 'idle');
-  assert.equal((await fetch(dormant.url)).status, 404);
+  await assert.rejects(fetch(dormant.url), 'the dormant worker does not listen');
+  await assert.rejects(readFile(marker), 'selecting the app cannot run its Vite plugin');
   assert.equal((await runtimeRequest(adb, '/.well-known/assetlinks.json')).status, 404);
   assert.equal((await runtimeRequest(adb, '/api/headset/frame', { body: { stage: 'lease' } })).status, 404);
   assert.equal(launches(adb).length, 0);
@@ -263,7 +267,8 @@ test('Headset prepares a dormant Dev server and reverse; only Play creates a fre
   assert.equal((await active.report('frame')).status, 204);
   assert.equal((await starting).status, 200);
   const lines: string[] = (await f.f.request('GET', '/api/run')).json.log;
-  assert.ok(lines.some(line => line.includes('prepared Dev server reused')));
+  assert.ok(lines.some(line => line.includes('prepared Dev worker activated')));
+  assert.equal(await readFile(marker, 'utf8'), 'ran\n');
   assert.ok(lines.some(line => line.includes('prepared gateway reused')));
   if (process.env.XRB_TEST_HEADSET_TIMINGS) console.log(lines.filter(line => line.includes('[Headset timing]')).join('\n'));
   const stopping = stop(f);
@@ -276,6 +281,7 @@ test('Headset prepares a dormant Dev server and reverse; only Play creates a fre
   await hint();
   await until(async () => panel.headsetWarm?.dev && adb.reversed.has(HEADSET_RUNTIME_PORT), 'prepare again');
   const spare = panel.headsetWarm.dev;
+  assert.equal(await readFile(marker, 'utf8'), 'ran\n', 'preparing again cannot run the app hook');
   await f.f.request('POST', '/api/headset/prepare', { projectId: null });
   await until(async () => !adb.reversed.has(HEADSET_RUNTIME_PORT) && (spare.child.exitCode !== null || spare.child.signalCode !== null), 'changing selection retires resources');
   assert.equal(launches(adb).length, 1);

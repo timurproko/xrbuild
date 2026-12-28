@@ -5,14 +5,14 @@ const LEASE_MS = 5_000;
 const NO_FRAME = 'The headset entered XR but the app did not draw a frame. Check that the app uses the runtime animation loop.';
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
-export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean }
+export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string }
 export interface HeadsetReport { token?: unknown; stage?: unknown; document?: unknown; previous?: unknown }
 
 /** An Android VIEW intent opens a tab but does not own it. The lease owns only one SDK document at a time. */
 export class ManualHeadsetStartup {
   readonly token = randomUUID();
   readonly address: URL;
-  private owner: { id: string; until: number; left: boolean } | null = null;
+  private owner: { id: string; receipt: string; until: number; left: boolean } | null = null;
   private stopped = false;
   private phase: HeadsetStage = 'opening';
   private pageLoaded = false;
@@ -36,7 +36,8 @@ export class ManualHeadsetStartup {
   private publish(): void {
     clearTimeout(this.leaseTimer);
     if (this.stopped) return;
-    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: this.phase === 'immersive' });
+    const frameDocument = this.phase === 'immersive' ? this.owner?.receipt : undefined;
+    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}) });
     if (!this.owner || (this.phase !== 'session' && this.phase !== 'immersive')) return;
     // Lease expiry retires frame readiness, not the loaded page. Resume the frame deadline on the next lease.
     this.leaseTimer = setTimeout(() => {
@@ -90,7 +91,7 @@ export class ManualHeadsetStartup {
         if (!owner.left && now < owner.until) return 409;
       }
       if (!owner || owner.id !== id) {
-        this.owner = { id, until: now + LEASE_MS, left: false };
+        this.owner = { id, receipt: randomUUID(), until: now + LEASE_MS, left: false };
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
         this.pageLoaded = true;

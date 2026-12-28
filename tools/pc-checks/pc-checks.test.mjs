@@ -1205,12 +1205,16 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
       const marker = '[panel] Headset app drew its first immersive frame' + (automatic ? ' (XR Build Dev: frame after 2.3s)' : '');
       const reloading = connection && fs.readFileSync(copy, 'utf8') !== baseline;
       const log = reloading || (automatic || firstPoll > 0) ? [marker] : [];
-      const frameReady = reloading ? reloadPoll++ > 0 : automatic || firstPoll++ > 0;
+      const reloadStep = reloading ? reloadPoll++ : -1;
+      const sameDocumentReentry = reloadStep === 0;
+      const newDocument = reloadStep >= 2;
+      const frameReady = reloading ? sameDocumentReentry || newDocument : automatic || firstPoll++ > 0;
       if (reloading && frameReady) {
-        log.push('[panel] Headset Dev server requested a full reload', marker);
-        if (phase === 'running') requests.push(`read ${connection} reload`);
+        log.push(marker); // Both same-document re-entry and a new draw may have the same log marker.
+        if (phase === 'running') requests.push(`read ${connection} ${newDocument ? 'reload' : 'same-document re-entry'}`);
       }
-      return send({ state: { ...state, headset: { automatic, frameReady, stage: frameReady ? 'immersive' : automatic ? 'opening' : 'enter' } }, log });
+      return send({ state: { ...state, headset: { automatic, frameReady, stage: frameReady ? 'immersive' : automatic ? 'opening' : 'enter',
+        frameDocument: frameReady ? `${connection}-${newDocument ? 'new' : 'old'}` : undefined } }, log });
     }
     if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; return send({ phase }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') {
@@ -1222,8 +1226,8 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-headset-log' });
   const [file] = await runCheck({ ...parseCommand(['headset', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
-  assert.deepEqual(requests, ['duplicate launcher', 'start cable with cable connected', 'read cable reload', 'stop cable',
-    'start wifi with cable connected', 'read unplugged cable', 'read wifi reload', 'stop wifi', 'delete copy']);
+  assert.deepEqual(requests, ['duplicate launcher', 'start cable with cable connected', 'read cable same-document re-entry', 'read cable reload', 'stop cable',
+    'start wifi with cable connected', 'read unplugged cable', 'read wifi same-document re-entry', 'read wifi reload', 'stop wifi', 'delete copy']);
   assert.equal(fs.readFileSync(source, 'utf8'), original);
   assert.equal(fs.existsSync(copy), false);
   const log = fs.readFileSync(file, 'utf8');

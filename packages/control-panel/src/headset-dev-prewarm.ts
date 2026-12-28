@@ -35,6 +35,9 @@ export interface PreparedHeadsetDev {
 
 /** No installs, hand/runtime mirror, project lock or run identity until an explicit Play. */
 export async function prepareHeadsetDev(req: DevRequest, signal: AbortSignal): Promise<PreparedHeadsetDev | null> {
+  const env = devProcessEnvironment(req.devEnv, req.devEnvIsolated);
+  // NODE_OPTIONS can load arbitrary code at process startup. Use the ordinary Play path in that environment.
+  if (env.NODE_OPTIONS?.trim()) return null;
   const signed = await signature(req);
   if (!signed || signal.aborted) return null;
   const core = !req.devEnvIsolated && req.devEnv?.XRB_CORE;
@@ -48,10 +51,11 @@ export async function prepareHeadsetDev(req: DevRequest, signal: AbortSignal): P
   const clean = () => { void fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); };
   if (signal.aborted) { clean(); return null; }
   let child: ChildProcess;
+  const worker = fileURLToPath(new URL('./headset-dev-worker.mjs', import.meta.url));
   try {
-    child = spawn(process.execPath, ['--max-old-space-size=768', fileURLToPath(new URL('./headset-dev-worker.mjs', import.meta.url))], {
-      cwd: req.projectDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      env: { ...devProcessEnvironment(req.devEnv, req.devEnvIsolated), XRB_DEV_HEAD: stamp, XRB_DEV_LINKS: JSON.stringify(links),
+    child = spawn(process.execPath, ['--max-old-space-size=768', worker], {
+      cwd: path.dirname(worker), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      env: { ...env, XRB_HEADSET_VITE_ROOT: req.projectDir, XRB_DEV_HEAD: stamp, XRB_DEV_LINKS: JSON.stringify(links),
         XRB_HEADSET_VITE_CACHE: path.join(dir, 'cache'), XRB_HEADSET_VITE_PORT: String(port), XRB_HEADSET_DEV_BUNDLE: '1' },
     });
   } catch (error) { clean(); throw error; }
@@ -70,11 +74,16 @@ export async function prepareHeadsetDev(req: DevRequest, signal: AbortSignal): P
     await fs.writeFile(stamp, head);
     if (!current() || signal.aborted || child.exitCode !== null || child.signalCode !== null || !child.connected) return false;
     const active = await new Promise<boolean>(resolve => {
-      const finish = (ok: boolean) => { clearTimeout(timeout); child.off('message', received); resolve(ok); };
+      const finish = (ok: boolean) => {
+        clearTimeout(timeout); clearInterval(watch);
+        child.off('message', received); child.off('exit', exited); resolve(ok);
+      };
       const received = (m: unknown) => finish(m === 'active');
-      const timeout = setTimeout(() => finish(false), 150);
-      child.once('message', received);
-      child.send('activate', error => { if (error) finish(false); });
+      const exited = () => finish(false);
+      const timeout = setTimeout(exited, 30_000);
+      const watch = setInterval(() => { if (!current() || signal.aborted) { close(); exited(); } }, 50);
+      child.once('message', received); child.once('exit', exited);
+      child.send('activate', error => { if (error) exited(); });
     });
     if (!active || !current() || signal.aborted || child.exitCode !== null || child.signalCode !== null) return false;
     signal.removeEventListener('abort', close);

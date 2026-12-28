@@ -575,7 +575,7 @@ export class HostRunner extends EventEmitter {
       this.dev = warmed.child;
       this.linkedFolders = warmed.linkedFolders;
       this.watchDevOutput(warmed.child);
-      req.headsetTiming?.mark('prepared Dev server reused');
+      req.headsetTiming?.mark('prepared Dev worker activated');
       return this.devReady(req, warmed.child, warmed.url);
     }
     warmed?.close();
@@ -702,7 +702,7 @@ export class HostRunner extends EventEmitter {
   headsetReadiness(child: ChildProcess, headset: NonNullable<RunState['headset']>): void {
     if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return;
     const before = this.s.headset;
-    if (before?.stage === headset.stage && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady && before.automatic === headset.automatic) return;
+    if (before?.stage === headset.stage && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady && before.automatic === headset.automatic && before.frameDocument === headset.frameDocument) return;
     this.set({ headset, phase: headset.pageLoaded ? 'running' : 'starting' });
   }
 

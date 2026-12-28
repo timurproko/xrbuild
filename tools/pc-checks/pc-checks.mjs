@@ -373,15 +373,15 @@ export class AppRun {
     try {
       const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
       const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
-      const waitForDraw = async (minimum, duration) => {
+      const waitForDraw = async (previousDocument, duration) => {
         const deadline = Date.now() + duration;
         let prompted = false;
         do {
-          const { state, log } = await api(this.port, 'GET', '/api/run');
-          const draws = log.filter(line => /^\[panel\] Headset app drew its first immersive frame(?: \(XR Build Dev: .+\))?$/.test(line));
+          const { state } = await api(this.port, 'GET', '/api/run');
           if (state.projectId === this.project.id) {
-            if (state.phase === 'running' && state.headset?.frameReady && draws.length >= minimum) {
-              return { count: draws.length, runtime: draws.at(-1).includes('(XR Build Dev:') };
+            const { frameReady, frameDocument, automatic } = state.headset ?? {};
+            if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument) {
+              return { document: frameDocument, runtime: automatic === true };
             }
             if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
               prompted = true;
@@ -394,16 +394,16 @@ export class AppRun {
           } else if (state.phase === 'idle') break;
           await sleep(250);
         } while (Date.now() < deadline);
-        throw new Error(`Dev server did not confirm immersive draw ${minimum} over ${connection}.`);
+        throw new Error(`Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
       };
-      const first = await waitForDraw(1, 600000);
+      const first = await waitForDraw(null, 600000);
       const lane = draw => draw.runtime ? 'XR Build Dev' : 'Meta Browser';
       this.note(`Panel confirmed the first immersive draw over ${connection} (${lane(first)}). Check that the app is visible.`);
       await afterStart();
       fs.appendFileSync(source, `
 <!-- PC check ${connection} full reload -->
 `);
-      const reload = await waitForDraw(first.count + 1, 45000);
+      const reload = await waitForDraw(first.document, 45000);
       this.note(`Panel confirmed a fresh immersive draw after the source edit over ${connection} (${lane(reload)}). Check that the app is visible again.`);
       await sleep(seconds * 1000);
       const after = await this.state();
