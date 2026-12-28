@@ -105,7 +105,7 @@ test('an explicit save drops only the obsolete Embedded choice of published-only
   assert.equal(withoutObsoleteEmbed({ name: 'Sample' } as any, ['headset']).plugins, undefined);
 });
 
-test('an old stored Headset Embed choice never reaches either target contract inside the package identity', async t => {
+test('captain request: a saved online Headset choice reaches both package contracts', async t => {
   const fs = await import('node:fs/promises'), path = await import('node:path');
   const { Panel } = await import('../src/panel.ts'), { EventHub } = await import('../src/http.ts'), { discoverAll } = await import('../src/projects.ts');
   const repo = path.resolve(import.meta.dirname, '../../..');
@@ -114,7 +114,7 @@ test('an old stored Headset Embed choice never reaches either target contract in
   await fs.mkdir(path.join(path.dirname(file), 'dist'), { recursive: true });
   await fs.writeFile(path.join(path.dirname(file), 'dist/index.html'), '<html><title>demo</title></html>');
   const manifest = { name: 'Demo', kind: 'app', entry: 'dist', target: 'webxr', platform: 'headset',
-    plugins: { headset: { id: 'com.example.review', version: '1.0.0', title: 'Demo', embed: 'true', keep: 'yes' } },
+    plugins: { headset: { id: 'com.example.review', version: '1.0.0', title: 'Demo', embed: 'false', keep: 'yes' } },
     publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'demo' } };
   await fs.writeFile(file, JSON.stringify(manifest));
   const original = await fs.readFile(file, 'utf8');
@@ -122,7 +122,7 @@ test('an old stored Headset Embed choice never reaches either target contract in
   try {
     await panel.loadPackagers();
     const found = panel.packagers.found.find(entry => entry.packager.name === 'headset')!;
-    assert.equal(found.packager.content, 'published', 'the real discovered Headset policy');
+    assert.equal(found.packager.content, undefined, 'Headset allows either content mode');
     panel.publishers = { found: [{ dir: root, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', status: async () => ({ state: 'published', deployedSlug: 'demo' }) } as any }], problems: [] };
     const project = (await discoverAll(root)).find(entry => entry.id === 'demo')!;
     const real = found.packager;
@@ -137,8 +137,8 @@ test('an old stored Headset Embed choice never reaches either target contract in
       assert.equal(job.state, 'failed'); assert.match(job.error ?? '', /captured target boundary/, contract);
       // The modern contract hands the target its project input; the previous one the staged options.
       const delivered = contract === 'modern' ? captured.project : captured;
-      assert.equal(Object.hasOwn(delivered, 'embed'), false, `${contract}: no top-level Embedded member`);
-      assert.equal(Object.hasOwn(delivered.identity, 'embed'), false, `${contract}: no Embedded choice inside the identity`);
+      assert.equal(delivered.embed, false, `${contract}: published mode reaches the target`);
+      assert.equal(delivered.identity.embed, 'false', `${contract}: saved choice is preserved`);
       assert.equal(delivered.identity.keep, 'yes', `${contract}: unrelated settings stay`);
       assert.equal(delivered.identity.id, 'com.example.review');
       assert.equal(delivered.launchUrl, 'https://example.test/apps/demo/');

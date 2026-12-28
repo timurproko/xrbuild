@@ -41,24 +41,17 @@ async function fixture(t){
 // Unit tests invoke the prepared operation directly; core integration tests exercise its access broker.
 async function build(p,o){const definitions=await p.prepare(o);return p.build({...o,tools:Object.fromEntries(Object.entries(definitions).map(([key,value])=>[key,()=>value.run()]))});}
 
-test('every package opens the canonical published route with source but no executable app assets',async t=>{
- const f=await fixture(t);const seen=[];
- const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:async o=>{
-  seen.push(o);
-  assert.equal(o.host,'example.test');assert.equal(o.scopePath,'/apps/test/');assert.equal(Object.hasOwn(o.assets,'built'),false);
-  assert.ok(o.assets.source.files['src/main.js'],'the verified source archive stays in the APK');
-  assert.equal(Object.hasOwn(o,'embed'),false,'the generator receives no Embedded choice');
-  return f.fake(o);
- }});
- assert.equal(p.content,'published','Headset declares its fixed published-only content policy');
- await build(p,f.options);
- // An old target input still carrying an Embedded choice, enabled or not, changes nothing: the published route is used.
- await build(p,{...f.options,project:{...f.options.project,embed:true,identity:{...f.options.project.identity,version:'0.1.1'}}});
- await build(p,{...f.options,project:{...f.options.project,embed:false,identity:{...f.options.project.identity,version:'0.1.2'}}});
- assert.equal(seen.length,3);
+test('captain request: embedded and published Headset builds use their selected launch mode',async t=>{
+ const f=await fixture(t),seen=[];
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:async o=>{seen.push(o);return f.fake(o);}});
+ assert.equal(p.content,undefined);
+ await build(p,{...f.options,project:{...f.options.project,embed:true,launchUrl:undefined}});
+ await build(p,{...f.options,project:{...f.options.project,embed:false,identity:{...f.options.project.identity,version:'0.1.1'}}});
+ assert.equal(seen[0].embedded,true);assert.match(seen[0].host,/^localhost:\\d+$/);assert.ok(seen[0].assets.built.files['app/index.html']);
+ assert.equal(seen[1].embedded,false);assert.equal(seen[1].host,'example.test');assert.equal(seen[1].scopePath,'/apps/test/');assert.equal(seen[1].assets.built,undefined);
  for(const launchUrl of [undefined,'http://example.test/apps/test/','https://example.test/apps/test/?x=1'])
-  await assert.rejects(build(p,{...f.options,project:{...f.options.project,launchUrl,identity:{...f.options.project.identity,version:'0.2.0'}}}),/Publish|clean HTTPS route/);
- assert.equal(seen.length,3,'no build without a clean published HTTPS route');
+  await assert.rejects(build(p,{...f.options,project:{...f.options.project,embed:false,launchUrl,identity:{...f.options.project.identity,version:'0.2.0'}}}),/Publish|clean HTTPS route/);
+ assert.equal(seen.length,2);
 });
 
 // A reviewed synthetic inventory makes all tool rows ready without loading or running native tools.
@@ -202,7 +195,7 @@ test('asset embedding refuses changed source bytes and escaping destinations',as
  await fs.writeFile(path.join(f.options.source.root,'src/main.js'),'changed');
  await assert.rejects(embedAssets(project,{source:f.options.source}),/changed/);
  await assert.rejects(embedAssets(path.join(f.workspace,'other'),{source:{root:f.options.source.root,files:{'../escape':'a'.repeat(64)}}}),/Invalid/);
- await assert.rejects(embedAssets(path.join(f.workspace,'built'),{built:f.options.built,source:f.options.source}),/no local app files/);
+ await assert.rejects(embedAssets(path.join(f.workspace,'built'),{built:f.options.built,source:f.options.source}),/changed/);
 });
 
 test('the library build uses offline child configuration, no global PATH changes or implicit installation',async t=>{

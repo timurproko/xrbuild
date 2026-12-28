@@ -1,7 +1,6 @@
 /** Missing settings preserve the embedded default on every package platform. */
 export const packageEmbedded = (manifest, platform) => manifest?.plugins?.[platform]?.embed !== 'false';
 
-/** Whether a package needs a published destination for its current mode. */
 export const packageNeedsPublication = (project) => !!project.packaging?.publishedOnly || !packageEmbedded(project.manifest, project.packaging?.platform);
 
 /** The last status of the selected destination, including when its first check is pending. */

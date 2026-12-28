@@ -226,9 +226,6 @@ export async function openWithStatus(button, request, { silent = false } = {}) {
   catch (error) { showActionStatus(button, 'Could not open', false, 2500); throw error; }
 }
 
-/** This app's package build is queued or running (Build stays disabled until it ends). */
-export const PUBLICATION_NEEDED = 'Publish the app first, or check Embedded to include it in the package.';
-
 /** The step a Build or Publish started over out-of-date components is on, for its control's spinner; null when it opened a dialog. */
 export function quietStep(projectId, kind) {
   const job = [...state.jobs.values()].find((j) => j.kind === kind && j.projectId === projectId && quietJobs.has(j.id) && (j.state === 'queued' || j.state === 'running'));

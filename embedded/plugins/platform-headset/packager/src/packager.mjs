@@ -9,7 +9,7 @@ import {RUN_DECLARATION} from './run-declaration.mjs';
 import {signingDir,signingKey,signingStep,signingGuidance,redacting} from './signing.mjs';
 import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
 import {installAndroidSdk,installGradle,installJdk,installLibrary,installMetaHelper,installPlatformTools,installedMetaHelper} from './install.mjs';
-import {buildApk} from './mobile-build.mjs';
+import {buildApk,embeddedPort} from './mobile-build.mjs';
 import {ensureIdentity} from './identity-lifecycle.mjs';
 import {signingHelper} from './apk-signing.mjs';
 import {verifyApkAssets} from './apk-assets.mjs';
@@ -53,12 +53,11 @@ export async function createPackager(context,dependencies={}){
   },
   async prepare(o){
    if(!o.built||!o.source)throw Error('Headset requires pipeline-verified built and source trees');
-   const {identity,launchUrl,iconColor}=o.project;
-   // Always the published HTTPS page in the browser's immersive launcher: the APK carries the verified source
-   // archive, never executable app assets.
-   const assets={source:o.source};
+   const {identity,launchUrl,iconColor,embed}=o.project;
+   const assets={source:o.source,...(embed===true?{built:o.built}:{})};
    const errors=identityErrors(identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
-   const launch=launcherRoute(launchUrl),toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
+   const id=identity.id,port=embeddedPort(id),launch=embed===true?{url:`http://localhost:${port}/`,host:`localhost:${port}`,scopePath:'/'}:launcherRoute(launchUrl);
+   const toolchain=await load(context),version=identity.version??'0.1.0';
    const out=await writable(paths,o.out);
    for(const tree of[o.built,o.source])if(inside(tree.root,out)||inside(out,tree.root))throw Error('Headset output aliases a verified input');
    const recordedHelper=await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper});if(!recordedHelper)throw Error("Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand");const helper=recordedHelper.helper;
@@ -77,7 +76,7 @@ export async function createPackager(context,dependencies={}){
       const icon=defaultIcon??await read(path.join(o.built.root,'app-icon.png'),8*1024*1024);
       if(icon.length<24||icon.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Headset icon must be PNG');
       const local=await serveIcon(icon);let apk;
-      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,metaHelper:helper,version,versionCode:versionCode(version),assets,...key,signal:o.signal,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
+      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,iconBytes:icon,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,metaHelper:helper,version,versionCode:versionCode(version),assets,embedded:embed===true,...key,signal:o.signal,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
       if(!inside(work,path.resolve(apk)))throw Error('Headset toolchain output escaped its generation');
       const bytes=await read(apk,256*1024*1024);if(!bytes.length)throw Error('Headset toolchain produced an empty package');
       verifyApkAssets(bytes,assets);

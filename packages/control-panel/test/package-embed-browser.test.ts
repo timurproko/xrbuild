@@ -65,8 +65,8 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
           await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]') && !!document.querySelector('#act-embed:checked')`);
           await evaluate(`document.querySelector('#act-embed').click()`);
         }
-        await until(`!!document.querySelector('[data-package-publication]') && document.querySelector('#act-package').disabled`);
-        assert.equal(await evaluate(`!!document.querySelector('#build-settings .package-inline #act-version')`), true, 'optional Embedded does not hide package fields');
+        await until(`!!document.querySelector('[data-package-publication-text]')`);
+        assert.equal(await evaluate(`!!document.querySelector('#act-package')`), false, 'unpublished online mode shows the notice');
         await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof')?.manifest.plugins?.['${platform}']?.embed === 'false')`);
         // The page's own save ends after the server write (it reloads the projects): a press during it is undone by
         // design, so the next platform's Embed press waits until the toggle is no longer busy.
@@ -86,8 +86,7 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
       await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof').manifest.platform === 'station')`);
       await navigate(server.url, `!!document.querySelector('#act-embed')`);
       assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false);
-      // Without a publication the disabled Build explains itself in a tooltip; nothing is shown as an error.
-      assert.match(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), /^Publish the app first, or check Embedded/);
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').textContent`), 'Publish this app before building for Station.');
       assert.equal(await evaluate(`!!document.querySelector('#detail .field-error:not(:empty)')`), false);
       const response: any = await evaluate(`fetch('/api/projects/embed-proof/portable-run/build').then(r=>r.json()).then(({receipt})=>fetch('/api/projects/embed-proof/package',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt})})).then(async r=>({status:r.status,text:await r.text()}))`);
       assert.equal(response.status, 409); assert.match(response.text, /Publish the app first/);
