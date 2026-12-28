@@ -28,6 +28,8 @@ export const RUN_DECLARATION = Object.freeze({
       binding: { preference: 'dev' } },
   ],
   tabs: [
+    // A headset's hands come from WebXR, so the Hands tab holds the preset's appearance, drawing and correction, not a tracker.
+    { feature: 'hands', visibleWhen: HANDS },
     { feature: 'controller-left', visibleWhen: CONTROLLERS },
     { feature: 'controller-right', visibleWhen: CONTROLLERS },
   ],

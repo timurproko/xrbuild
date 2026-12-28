@@ -27,6 +27,7 @@ export const HEADSET_RUN = {
       binding: { preference: 'dev' } },
   ],
   tabs: [
+    { feature: 'hands', visibleWhen: HANDS },
     { feature: 'controller-left', visibleWhen: CONTROLLERS },
     { feature: 'controller-right', visibleWhen: CONTROLLERS },
   ],

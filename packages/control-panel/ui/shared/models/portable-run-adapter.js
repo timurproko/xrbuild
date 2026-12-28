@@ -91,6 +91,7 @@ export function projectPortableValues(platform, manifest, values = {}, { display
   if (platform === 'headset') {
     const headset = headsetValues(next, general);
     if (Object.keys(headset).length) next.headset = headset; else delete next.headset;
+    if (hands) next.handPreset = hands.presetId; else delete next.handPreset;
     return { manifest: next, flat: undefined, fullscreen: undefined };
   }
   if (general.inputs) { next.inputs = [...general.inputs]; delete next.input; }
