@@ -17,6 +17,13 @@ public final class EmbeddedLauncher extends com.meta.androidbrowserhelper.truste
             finish();
         }
     }
+    @Override protected void onDestroy() {
+        if (isFinishing()) {
+            stopService(new Intent(this, EmbeddedService.class));
+            EmbeddedServer.stop();
+        }
+        super.onDestroy();
+    }
     @Override protected Uri getLaunchingUrl() { return Uri.parse("http://localhost:__PORT__/?app-xr=enter"); }
     @Override protected TwaLauncher.FallbackStrategy getFallbackStrategy() {
         return (context, builder, provider, done) -> { stopService(new Intent(this, EmbeddedService.class)); Toast.makeText(this, "Could not open the embedded app.", Toast.LENGTH_LONG).show(); finish(); };

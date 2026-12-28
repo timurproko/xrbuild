@@ -61,17 +61,26 @@ export async function headsetPackageCheck(run, step, api, sleep) {
     await command('install',apk);installed=true;
     installedPath=await command('shell','pm','path',ID);
     if(!/^package:\/[^\r\n]+$/.test(installedPath))throw new Error('Could not identify the installed test package.');
+    const activities=(dump,onlyResumed)=>{
+      const task=new RegExp(`Task\\{[^\\n]*#(\\d+)[^\\n]*\\bA=[^\\s]*:${ID.replaceAll('.', '\\.')}(?:\\s|\\})`);
+      const ids=new Set([...dump.matchAll(new RegExp(task.source,'g'))].map(match=>match[1]));
+      return dump.split(/\r?\n/).filter(line=>(!onlyResumed || /topResumedActivity|mResumedActivity/.test(line)) && line.includes('com.oculus.browser.WebXRCustomTabActivity')).map(line=>{
+        const record=/ActivityRecord\{([^\s]+)/.exec(line)?.[1], taskId=/\bt(\d+)\b/.exec(line)?.[1];
+        return record && ids.has(taskId) ? record : null;
+      }).filter(Boolean);
+    };
     const open=async()=>{
+      const before=new Set(activities(await command('shell','dumpsys','activity','activities'),false));
       const output=await command('shell','monkey','-p',ID,'-c','android.intent.category.LAUNCHER','1');
       if(!/Events injected:\s*1/.test(output))throw new Error('The Quest launcher did not open the test app.');
-      const deadline=Date.now()+30000;let activities='';
-      do { activities=await command('shell','dumpsys','activity','activities');if(activities.includes('com.oculus.browser.WebXRCustomTabActivity'))return;await sleep(1000); } while(Date.now()<deadline);
-      throw new Error('Meta browser did not show WebXRCustomTabActivity.');
+      const deadline=Date.now()+30000;
+      do { if(activities(await command('shell','dumpsys','activity','activities'),true).some(record=>!before.has(record)))return;await sleep(1000); } while(Date.now()<deadline);
+      throw new Error('A new resumed WebXRCustomTabActivity was not found in the test app task.');
     };
     const observe=async label=>{
-      if(process.env.XRB_PC_CHECKS_UNATTENDED==='1' || !process.stdin.isTTY || !process.stdout.isTTY)return `${label}: wearer observation not supplied.`;
+      if(process.env.XRB_PC_CHECKS_UNATTENDED==='1' || !process.stdin.isTTY || !process.stdout.isTTY)throw new Error(`${label}: wearer observation is required.`);
       const input=readline.createInterface({input:process.stdin,output:process.stdout});
-      try { const answer=(await input.question(`${label}: is the app immersive with hands? (yes/no)> `)).trim().toLowerCase(); return `${label}: ${answer==='yes'?'wearer confirmed immersive with hands':'wearer did not confirm immersive with hands'}.`; }
+      try { const answer=(await input.question(`${label}: is the app immersive with hands? (yes/no)> `)).trim().toLowerCase(); if(answer!=='yes')throw new Error(`${label}: wearer did not confirm immersive with hands.`); return `${label}: wearer confirmed immersive with hands.`; }
       finally { input.close(); }
     };
     await open();const first=await observe('First launch');run.note(first);

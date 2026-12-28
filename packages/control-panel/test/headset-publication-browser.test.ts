@@ -25,7 +25,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
   await write(path.join(dir, 'app.json'), JSON.stringify({ name: 'Glasses', kind: 'app', entry: 'dist', target: 'webxr', platform: 'headset',
     headset: { hands: true, controllers: false, handRay: true, controllerModels: 'simple' },
     appSettings: [{ id: 'music', label: 'Music', type: 'toggle', default: true }],
-    plugins: { headset: { id: 'com.example.glasses', version: '0.2.0', title: 'Saved package title' } }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'glasses' } }));
+    plugins: { headset: { id: 'com.example.glasses', version: '0.2.0', title: 'Saved package title', embed: 'false' } }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'glasses' } }));
   await write(path.join(dir, 'dist/index.html'), '<html><head></head><body>glasses</body></html>');
   const project = (await readProject(dir, 'glasses', 'Apps'))!;
   await writeBuildReceipt(workspace, 'glasses', project.manifestMtimeMs, path.join(dir, 'dist'));
@@ -41,7 +41,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
   const publisher: any = { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [], status: async () => { await initialCheck.promise; return status; },
     publish: async (options: any) => { if (failNext) { failNext = false; throw new Error('Temporary fixture failure'); } publishedPages.push(await fs.readFile(path.join(options.app, 'index.html'), 'utf8')); status = { state: 'published', selectedUrl: 'https://example.test/apps/glasses/', deployedSlug: 'glasses', publishedMs: 1000 }; return {}; }, unpublish: async () => ({}) };
   server.panel.publishers = { found: [{ dir: workspace, publisher }], problems: [] };
-  server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published',
+  server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr',
     identityFields: [{ key: 'id', label: 'Package ID', kind: 'text', required: true, hidden: true }, { key: 'title', label: 'Title', kind: 'text', required: false }, { key: 'version', label: 'Version', kind: 'version', required: true }],
     validate: () => [], build: async () => { throw new Error('not built in this test'); } } } as any], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
@@ -75,7 +75,8 @@ test('Build > Headset is refused until the app is published, says so in one warn
       assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text]')`), false, 'the form does not hide while publication is still unknown');
       initialCheck.resolve();
       await until(`document.querySelector('[data-package-publication-text] .item-message')?.textContent === ${JSON.stringify(UNPUBLISHED)}`);
-      assert.equal(await evaluate(`!!document.querySelector('#build-settings, #act-package, #act-embed')`), false, 'known unpublished retains only the platform and notice');
+      assert.equal(await evaluate(`!!document.querySelector('#act-package')`), false, 'known unpublished shows the notice instead of Build');
+      assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'the selected published mode remains editable');
       const spacing = await evaluate(`(() => { const notice = document.querySelector('[data-package-publication-text]'), toolbar = document.querySelector('#settings .settings-toolbar'), card = toolbar.closest('.project-hero');
         const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect();
         return [n.top - toolbar.getBoundingClientRect().bottom, c.bottom - n.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)]; })()`);

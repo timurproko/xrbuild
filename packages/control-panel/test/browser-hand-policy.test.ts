@@ -12,13 +12,13 @@ import { runOperationFixture } from './run-operation.fixture.ts';
 const reason = /does not run in the browser/;
 async function fixture(t: TestContext) {
   const f = await runOperationFixture(t), dir = path.join(f.workspace, 'projects/unsorted/page'), file = path.join(dir, 'xrb-project.json');
-  await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await fs.readFile(file, 'utf8')), inputs: ['mouse', 'hand'], publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'page' } }));
+  await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await fs.readFile(file, 'utf8')), inputs: ['mouse', 'hand'], plugins: { headset: { embed: 'false' } }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'page' } }));
   await writeBuildReceipt(f.workspace, 'page', (await readProject(dir, 'page', 'unsorted'))!.manifestMtimeMs, path.join(dir, 'dist'));
   const served: Array<{ html: string; files: string[]; publication: any }> = [];
   const publish = async (input: any) => { served.push({ html: await fs.readFile(path.join(input.app, 'index.html'), 'utf8'), files: (await fs.readdir(input.app, { recursive: true })).sort(), publication: input.publication }); return { url: 'https://example.test/apps/page/', releaseId: 'rel-1', version: input.version }; };
   const use = (versioned: boolean) => { f.panel.publishers = { found: [{ dir, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [], status: async () => ({ state: 'unpublished' }), publish, unpublish: async () => ({}),
     ...(versioned ? { releases: { catalog: async () => ({ revision: 'r1', releases: [] }), publish, activate: async () => ({}), delete: async () => ({}) } } : {}) } }], problems: [] }; };
-  f.panel.packagers = { found: [{ dir, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [], build: async () => ({}) } }], problems: [] };
+  f.panel.packagers = { found: [{ dir, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [], build: async () => ({}) } }], problems: [] };
   const publishPage = async (versioned: boolean) => {
     use(versioned);
     const reply = await f.client.act('page', 'publish', versioned ? { version: '0.1.0', expectedRevision: 'r1' } : {}); assert.equal(reply.status, 202, JSON.stringify(reply.json));

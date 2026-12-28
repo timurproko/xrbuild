@@ -22,6 +22,5 @@ test('captain request: embedded Headset packages inventory the built app and kee
  await embedAssets(path.join(root,'generated'),{source,built});
  assert.deepEqual(await fs.readFile(path.join(root,'generated/app/src/main/assets/app/index.html')),content);
  assert.equal(embeddedPort('com.xrbuild.embeddedcheck'),31723);
- assert.equal(embeddedPort('com.xrbuild.embeddedcheck'),31723,'versions do not affect the origin');
  assert.throws(()=>assetInventory({source,built:{root:kit,files:{}}}),/requires app\/index.html/);
 });

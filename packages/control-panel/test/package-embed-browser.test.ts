@@ -9,19 +9,19 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Build preserves Embed across overlapping platform/settings writes, blocks unpublished packages and offers no Headset Embed', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('Build preserves Embedded across platform writes and defaults Headset to Embedded', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'embed-browser' });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(repo);
   const project = path.join(workspace, 'projects/Apps/embed-proof');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
-  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Embed proof', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { headset: { embed: 'false', keep: 'yes' } } }));
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Embed proof', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { headset: { keep: 'yes' } } }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Embed proof</title>');
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
   server.panel.packagers = { found: [{ dir: repo, packager }, ...(['station', 'headset'] as const).map(name => ({ dir: repo, packager: {
-    ...packager, name, label: name === 'station' ? 'Station' : 'Headset', target: name === 'headset' ? 'webxr' as const : 'host' as const, standalone: false, validate: () => [], ...(name === 'headset' ? { content: 'published' as const } : {}),
+    ...packager, name, label: name === 'station' ? 'Station' : 'Headset', target: name === 'headset' ? 'webxr' as const : 'host' as const, standalone: false, validate: () => [],
   } }))], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
@@ -72,21 +72,23 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
         // design, so the next platform's Embed press waits until the toggle is no longer busy.
         await until(`!document.querySelector('#act-embed')?.closest('label')?.hasAttribute('aria-busy')`);
       }
-      // Headset is published-only: no Embedded pill, Build waits for a publication, and the platform save (an explicit
-      // save) drops only the obsolete stored Headset choice while every other platform keeps its own.
       await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
-      await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && !!document.querySelector('[data-package-publication-text]')`);
-      assert.equal(await evaluate(`!!document.querySelector('#act-embed, #act-package, #act-version, #build-settings input')`), false, 'unpublished Headset shows neither package fields nor actions');
-      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').textContent`), 'Publish this app before building for Headset.');
-      await until(`fetch('/api/projects').then(r=>r.json()).then(data=>{ const m=data.projects.find(p=>p.id==='embed-proof').manifest; return m.platform==='headset' && !Object.hasOwn(m.plugins.headset,'embed') && m.plugins.headset.keep==='yes' && m.plugins.station.embed==='false' && m.plugins['desktop-package'].embed==='false'; })`);
+      await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && !!document.querySelector('#act-embed:checked')`);
+      assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text]')`), false, 'default Embedded does not require publishing');
+      await until(`!document.querySelector('#act-embed').closest('label').hasAttribute('aria-busy')`);
+      await evaluate(`document.querySelector('#act-embed').click()`);
+      await until(`!!document.querySelector('#act-embed:not(:checked)') && !!document.querySelector('[data-package-publication-text]')`);
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text] .item-message').textContent`), 'Publish this app before building for Headset.');
+      assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text] button')`), true, 'the notice offers Publish');
+      await until(`fetch('/api/projects').then(r=>r.json()).then(data=>{ const m=data.projects.find(p=>p.id==='embed-proof').manifest; return m.platform==='headset' && m.plugins.headset.embed==='false' && m.plugins.headset.keep==='yes' && m.plugins.station.embed==='false' && m.plugins['desktop-package'].embed==='false'; })`);
       await navigate(server.url, `!!document.querySelector('[data-package-publication-text]')`);
-      assert.equal(await evaluate(`!!document.querySelector('#act-embed, #act-package, #act-version')`), false, 'the Headset form stays hidden after reload');
+      assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'the Headset choice survives reload');
       await evaluate(`document.querySelector('[data-choice="host:station"]').click()`);
       await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]') && !!document.querySelector('#act-embed')`);
       await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof').manifest.platform === 'station')`);
       await navigate(server.url, `!!document.querySelector('#act-embed')`);
       assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false);
-      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').textContent`), 'Publish this app before building for Station.');
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text] .item-message').textContent`), 'Publish this app before building for Station.');
       assert.equal(await evaluate(`!!document.querySelector('#detail .field-error:not(:empty)')`), false);
       const response: any = await evaluate(`fetch('/api/projects/embed-proof/portable-run/build').then(r=>r.json()).then(({receipt})=>fetch('/api/projects/embed-proof/package',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt})})).then(async r=>({status:r.status,text:await r.text()}))`);
       assert.equal(response.status, 409); assert.match(response.text, /Publish the app first/);
@@ -104,7 +106,7 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
       assert.equal(await evaluate(`window.__manifestWrites.length`), beforeWrites + 1, 'the platform writer must wait for the pending Embed request');
       await evaluate(`{ const release = window.__releaseManifest; window.__releaseManifest = null; release(); }`);
       await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]') && !!document.querySelector('#act-embed:not(:disabled)')`);
-      await until(`fetch('/api/projects').then(r=>r.json()).then(data=>{ const m=data.projects.find(p=>p.id==='embed-proof').manifest; return m.platform==='station' && !Object.hasOwn(m.plugins.headset,'embed') && !Object.hasOwn(m.plugins['desktop-package'],'embed') && m.plugins.station.embed==='false'; })`);
+      await until(`fetch('/api/projects').then(r=>r.json()).then(data=>{ const m=data.projects.find(p=>p.id==='embed-proof').manifest; return m.platform==='station' && m.plugins.headset.embed==='false' && !Object.hasOwn(m.plugins['desktop-package'],'embed') && m.plugins.station.embed==='false'; })`);
       await navigate(server.url, `!!document.querySelector('#act-embed')`);
       assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'Station keeps its saved online mode after the overlapping Desktop save and reload');
     });

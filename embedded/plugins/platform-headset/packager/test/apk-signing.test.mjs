@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {certificateFingerprint,signApk} from '../src/apk-signing.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {createHash} from 'node:crypto';
 import {ensureIdentity} from '../src/identity-lifecycle.mjs';
 import {signingKey} from '../src/signing.mjs';
 import {privateProcess} from '../src/private-process.mjs';
@@ -26,6 +27,20 @@ test('actual signer call uses fixed helper and binary stdin, never passwords in 
   calls.push(args);
  });assert.equal(calls.length,2);assert.ok(calls[0].includes('sign'));assert.ok(calls[1].includes('verify'));
 });
+test('the requested asset association uses the actual disposable signing certificate',async t=>{
+ const root=await fixture(t),execute=promisify(execFile);
+ let home=process.env.XRB_TEST_JDK||process.env.JAVA_HOME;
+ if(!home){const {stderr}=await execute('java',['-XshowSettings:properties','-version']);home=stderr.match(/^\s*java\.home\s*=\s*(.+)$/m)?.[1].trim();}
+ assert.ok(home,'a JDK is required to check the signing certificate');
+ const keytool=path.join(home,'bin',process.platform==='win32'?'keytool.exe':'keytool'),keystore=path.join(root,'disposable.p12');
+ const env={...process.env,XRB_TEST_STORE_PASSWORD:'disposable-test-password'};
+ await execute(keytool,['-genkeypair','-alias','mobile','-keystore',keystore,'-storetype','PKCS12','-storepass:env','XRB_TEST_STORE_PASSWORD','-keypass:env','XRB_TEST_STORE_PASSWORD','-dname','CN=Embedded package test','-keyalg','RSA','-validity','1','-noprompt'],{env});
+ const {stdout}=await execute(keytool,['-exportcert','-alias','mobile','-keystore',keystore,'-storepass:env','XRB_TEST_STORE_PASSWORD'],{env,encoding:'buffer'});
+ const expected=createHash('sha256').update(stdout).digest('hex').toUpperCase().match(/../g).join(':');
+ const actual=await certificateFingerprint({keystore,alias:'mobile',password:env.XRB_TEST_STORE_PASSWORD},{jdkPath:home},path.join(root,'certificate.der'));
+ assert.equal(actual,expected);
+});
+
 test('real disposable APK is signed and verified through private stdin with provisioned tools',{skip:!process.env.XRB_TEST_JDK||!process.env.XRB_TEST_SDK},async t=>{
  const root=await fixture(t),paths={workspace:root,config:path.join(root,'config')};await fs.mkdir(paths.config);
  const toolchain={jdkPath:process.env.XRB_TEST_JDK,sdkPath:process.env.XRB_TEST_SDK},id='com.example.synthetic';

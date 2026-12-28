@@ -46,12 +46,14 @@ test('captain request: embedded and published Headset builds use their selected 
  const p=await createPackager(f.context,{loadToolchain:async()=>({}),verifyMetaHelper:async()=>STUB_HELPER,buildApk:async o=>{seen.push(o);return f.fake(o);}});
  assert.equal(p.content,undefined);
  await build(p,{...f.options,project:{...f.options.project,embed:true,launchUrl:undefined}});
- await build(p,{...f.options,project:{...f.options.project,embed:false,identity:{...f.options.project.identity,version:'0.1.1'}}});
- assert.equal(seen[0].embedded,true);assert.match(seen[0].host,/^localhost:\\d+$/);assert.ok(seen[0].assets.built.files['app/index.html']);
- assert.equal(seen[1].embedded,false);assert.equal(seen[1].host,'example.test');assert.equal(seen[1].scopePath,'/apps/test/');assert.equal(seen[1].assets.built,undefined);
+ await build(p,{...f.options,project:{...f.options.project,embed:true,launchUrl:undefined,identity:{...f.options.project.identity,version:'0.1.1'}}});
+ await build(p,{...f.options,project:{...f.options.project,embed:false,identity:{...f.options.project.identity,version:'0.1.2'}}});
+ assert.equal(seen[0].embedded,true);assert.match(seen[0].host,/^localhost:\d+$/);assert.ok(seen[0].assets.built.files['app/index.html']);
+ assert.equal(seen[1].host,seen[0].host,'the same app keeps its localhost origin across versions');
+ assert.equal(seen[2].embedded,false);assert.equal(seen[2].host,'example.test');assert.equal(seen[2].scopePath,'/apps/test/');assert.equal(seen[2].assets.built,undefined);
  for(const launchUrl of [undefined,'http://example.test/apps/test/','https://example.test/apps/test/?x=1'])
   await assert.rejects(build(p,{...f.options,project:{...f.options.project,embed:false,launchUrl,identity:{...f.options.project.identity,version:'0.2.0'}}}),/Publish|clean HTTPS route/);
- assert.equal(seen.length,2);
+ assert.equal(seen.length,3);
 });
 
 // A reviewed synthetic inventory makes all tool rows ready without loading or running native tools.

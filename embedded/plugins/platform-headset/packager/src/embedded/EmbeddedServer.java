@@ -14,15 +14,16 @@ final class EmbeddedServer {
     static synchronized void start(Assets assets) throws IOException {
         if (socket != null && !socket.isClosed()) return;
         ServerSocket server = new ServerSocket();
-        server.setReuseAddress(false);
         server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT));
         socket = server;
-        clients = new ThreadPoolExecutor(0, 8, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32));
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(8, 8, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32));
+        pool.allowCoreThreadTimeOut(true);
+        clients = pool;
         Thread thread = new Thread(() -> {
             while (!server.isClosed()) {
                 try {
                     Socket client = server.accept();
-                    try { clients.execute(() -> serve(client, assets)); }
+                    try { pool.execute(() -> serve(client, assets)); }
                     catch (RejectedExecutionException e) { client.close(); }
                 } catch (IOException e) { if (!server.isClosed()) stop(); }
             }
