@@ -1463,9 +1463,12 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
 
 test('Packaged apps asks only once and reflects setup started by the service', options, async t => {
   const server = await fixture(t);
-  for (const sample of ['success','cancel','sign-out','failure','ordinary','left','already','setup-fails','invalid-scope']) await withBrowser(async ({ navigate, evaluate, send }) => {
+  // One browser serves every sample: each sample loads the page fresh, with its own init script, and removes that script
+  // and the page's storage afterwards, so no sample sees another's state. Each sample starts a Chrome of its own otherwise.
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+  for (const sample of ['success','cancel','sign-out','failure','ordinary','left','already','setup-fails','invalid-scope']) {
     const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(`${sample}: ${js}`); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open=()=>null;window.__holdOauth=true;
+    const init = await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open=()=>null;window.__holdOauth=true;
       window.__storageState={state:${JSON.stringify(sample==='ordinary'?'signed-out':'ready')},account:'Studio'};window.__seedSavedKey=true;
       if (${sample==='already'}) window.__relayView={state:'not-set-up',permissions:true};` + STUB });
     const url=`${server.url}plugins/?plugin=bundled%3Aagents`, relay=`document.querySelector('[aria-label="Packaged apps relay"]')`;
@@ -1528,6 +1531,9 @@ test('Packaged apps asks only once and reflects setup started by the service', o
     assert.equal(await evaluate(`window.__relayDeployments`),deployed?1:0,sample);
     assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`),false,'there is no second question');
     assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='relay/setup').map(c=>c.body.consent)`),sample==='already'?[true]:[]);
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: init.identifier });
+    await evaluate(`localStorage.clear();sessionStorage.clear()`);
+  }
   });
 });
 
