@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-29-update-adopts-merged-prs/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-29-update-adopts-merged-prs/acceptance.md",
   "finalizedDate": "2026-12-29",
-  "specBaseSha": "7749acd66833bac92e7f95b8a9a1f063a7012d4d",
+  "specBaseSha": "3c742e1c32dd68468ffbd951100aa5611bd3dcc0",
   "acceptanceScenarios": [
     "Update moves a branch past local commits that a squash-merged pull request already carries, keeping unsaved work",
     "The old branch tip stays at a hidden backup ref that Logs name together with the undo command",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "Not done here: the wider update suite runs on CI and the final review is still open"
   ],
   "archiveDigest": "29d6a6f725ba1fa68604799181fe8e11eafa8a54364b54141f83e6ff83955a23",
-  "specDigest": "4d08630b9c9794c9ec62b38ce53915d913a397f259497f66cef1ad4751125838",
+  "specDigest": "1763a2ccaefb775b5cdb003caac7fe8b43e83df2b95f576a42b0bff2d6c76341",
   "tasksDigest": "b971a213131fb953630c3ce88088d834d61a582ab8ccab86ee38e785ec91bbcf",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
