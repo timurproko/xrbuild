@@ -5,7 +5,7 @@ import { toast, closeToast } from '../design-system/enhancers/toast.js';
 import { mountRightPanelSplitter } from '../features/hands/right-panel-splitter.js';
 import { mountDebugRun } from '../features/debug/debug-run.js';
 import { mountPresetMenu } from '../features/shell/preset-menu.js';
-import { mountShortcutRecorder } from '../shared/shortcut.js';
+import { mountShortcutRecorder } from '../shared/shortcut-ui.ts';
 import { openWidgetItemsDialog } from '../features/apps/debug-widget-items-dialog.tsx';
 
 // The core Debug page: shell, route and menu entry. The board, card library and presets come from the plugin

@@ -1,6 +1,6 @@
 // Shared, framework-neutral navigation. Maintenance choices are explicit one-shot actions.
 import {openFloating} from '../../design-system/design-system.js';
-import {isRetiredHandsTool} from '../../services/hands-routes.js';
+import {isRetiredHandsTool} from '../../shared/models/hands-routes.ts';
 import {rebuildHostInPlace,updateInPlace} from '../console/rebuild-dialog.js';
 import {mountAppRunHeader} from '../apps/app-run-header.js';
 import {mountStatusBar,updateReason} from '../console/status-bar.js';

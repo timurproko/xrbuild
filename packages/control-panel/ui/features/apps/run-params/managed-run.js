@@ -8,7 +8,7 @@ import { loadRun } from '../loading.js';
 import { isRestartingResponse } from '../../shell/navigation.js';
 import { isPanelNetworkError } from '../../../shared/models/panel-availability.ts';
 import { toast } from '../../../design-system/enhancers/toast.js';
-import { preparationStepText } from '../../../shared/job-lines.js';
+import { preparationStepText } from '../../../shared/models/job-lines.ts';
 import { previewProjectionChannel, legacyPreviewProjectionChannel } from '../run-params.js';
 
 export const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;

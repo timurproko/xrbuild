@@ -2,6 +2,7 @@
 // Loopback only, read only: it serves one page, the design-system files that page needs, and the progress.
 import fs from 'node:fs';
 import http from 'node:http';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PREPARATION_STEPS, CHECKING_STEP } from '@xr-build/control-panel/dev';
@@ -45,7 +46,7 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
     ['/preparing.js', [path.join(here, 'ui/preparing.js'), 'text/javascript; charset=utf-8']],
     ['/design-system/enhancers/preparation-progress.js', [path.join(ui, 'design-system/enhancers/preparation-progress.js'), 'text/javascript; charset=utf-8']],
     ['/design-system/enhancers/job-log.js', [path.join(ui, 'design-system/enhancers/job-log.js'), 'text/javascript; charset=utf-8']],
-    ...['design-system/design-system.js', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/dom-controls.js', 'design-system/enhancers/dropdown.js', 'design-system/enhancers/icons.js', 'design-system/enhancers/floating.js', 'design-system/enhancers/tooltips.js', 'design-system/enhancers/tabs.js', 'design-system/enhancers/panel-motion.js', 'design-system/enhancers/identity-chips.js', 'design-system/enhancers/field-text.js', 'design-system/enhancers/number-steppers.js', 'design-system/enhancers/color-popover.js', 'design-system/enhancers/run-status.js', 'design-system/enhancers/sidebar-splitter.js', 'shared/react-root.js', 'shared/job-lines.js']
+    ...['design-system/design-system.js', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/dom-controls.js', 'design-system/enhancers/dropdown.js', 'design-system/enhancers/icons.js', 'design-system/enhancers/floating.js', 'design-system/enhancers/tooltips.js', 'design-system/enhancers/tabs.js', 'design-system/enhancers/panel-motion.js', 'design-system/enhancers/identity-chips.js', 'design-system/enhancers/field-text.js', 'design-system/enhancers/number-steppers.js', 'design-system/enhancers/color-popover.js', 'design-system/enhancers/run-status.js', 'design-system/enhancers/sidebar-splitter.js', 'shared/react-root.js', 'shared/models/job-instance.ts', 'shared/models/preparation-steps.ts']
       .map(name => [`/${name}`, [path.join(ui, name), 'text/javascript; charset=utf-8']]),
     ['/design-system/design-system.css', [path.join(ui, 'design-system/design-system.css'), 'text/css; charset=utf-8']],
     ['/design-system/theme.js', [path.join(ui, 'design-system/theme.js'), 'text/javascript; charset=utf-8']],
@@ -68,7 +69,11 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
         return;
       }
       const asset = routes.get(url.pathname);
-      if (asset) return reply(200, fs.readFileSync(asset[0]), asset[1]);
+      if (asset) {
+        const source = fs.readFileSync(asset[0], 'utf8');
+        const body = path.extname(asset[0]) === '.ts' ? stripTypeScriptTypes(source, { mode: 'strip' }) : source;
+        return reply(200, body, asset[1]);
+      }
       // Every document path gets the page, so a deep link is still there to reload into once the panel answers.
       if (url.pathname.startsWith('/api/') || /\.[a-z0-9]+$/i.test(url.pathname) && !url.pathname.endsWith('.html')) return reply(404, { error: 'The panel is still being prepared' });
       lastPoll = Date.now();  // a page that just opened is watching too, before its first poll

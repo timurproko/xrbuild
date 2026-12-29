@@ -12,7 +12,7 @@ import { requireConsoleViews } from './console-views.js';
 import { jobLogCopyHandler, readJobLog } from '../../design-system/enhancers/job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
 import { navigateTab } from '../../design-system/enhancers/tab-reorder.js';
-import { MAX_JOB_LINES, appendJobLine, isMaintenanceAttempt, mergeJobSnapshot, pipelineStage, queuedJobText, sameJobInstance } from '../../shared/job-lines.js';
+import { MAX_JOB_LINES, appendJobLine, isMaintenanceAttempt, mergeJobSnapshot, pipelineStage, queuedJobText, sameJobInstance } from '../../shared/models/job-lines.ts';
 
 // A list/clear reply can arrive after a newer stream event, including a later state of the same job.
 const maintenanceRank = state => state === 'queued' ? 0 : state === 'running' ? 1 : 2;

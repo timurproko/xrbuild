@@ -5,7 +5,7 @@ import { renderDetail, saveSettings, showFieldErrors } from '../workflow.js';
 import { versionFieldProblem } from '../../../shared/models/package-version.ts';
 import { publishedVersions, closeMenu, placeMenu } from '../menus.js';
 import { toast, closeToast } from '../../../design-system/enhancers/toast.js';
-import { jobFailureMessage } from '../../../shared/job-lines.js';
+import { jobFailureMessage } from '../../../shared/models/job-lines.ts';
 import { showProgressDialog, progressKind, renderProgressDialog } from '../header.js';
 import { renderJobsSoon, itemTitle } from '../debug.js';
 import { renderProjects } from '../projects-list.js';

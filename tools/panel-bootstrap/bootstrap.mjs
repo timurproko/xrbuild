@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
+import { stripTypeScriptTypes } from 'node:module';
 import {spawn, execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -215,7 +216,7 @@ export async function createCoordinator(options = {}) {
     ['/design-system/enhancers/run-status.js', [path.join(system,'design-system/enhancers/run-status.js'),'text/javascript; charset=utf-8']],
     ['/design-system/enhancers/sidebar-splitter.js', [path.join(system,'design-system/enhancers/sidebar-splitter.js'),'text/javascript; charset=utf-8']],
     ['/shared/react-root.js', [path.join(system,'shared/react-root.js'),'text/javascript; charset=utf-8']],
-    ['/shared/job-lines.js', [path.join(system,'shared/job-lines.js'),'text/javascript; charset=utf-8']],
+    ['/shared/models/job-instance.ts', [path.join(system,'shared/models/job-instance.ts'),'text/javascript; charset=utf-8']],
     ['/design-system/enhancers/scrollbars.js', [path.join(system,'design-system/enhancers/scrollbars.js'),'text/javascript; charset=utf-8']],
     ['/design-system/enhancers/workspace-layout.js', [path.join(system,'design-system/enhancers/workspace-layout.js'),'text/javascript; charset=utf-8']],
     ['/design-system/theme.js', [path.join(system,'design-system/theme.js'),'text/javascript; charset=utf-8']],
@@ -228,7 +229,11 @@ export async function createCoordinator(options = {}) {
       if (req.headers.host !== new URL(origin).host || req.headers.origin && req.headers.origin !== origin) return reply(403,{error:'Foreign startup request'});
       const url = new URL(req.url, origin); if (url.search) return reply(400,{error:'Query parameters are not accepted'});
       const asset = routes.get(url.pathname);
-      if (req.method === 'GET' && asset) return reply(200, fs.readFileSync(asset[0]), asset[1]);
+      if (req.method === 'GET' && asset) {
+        const source = fs.readFileSync(asset[0], 'utf8');
+        const body = path.extname(asset[0]) === '.ts' ? stripTypeScriptTypes(source, { mode: 'strip' }) : source;
+        return reply(200, body, asset[1]);
+      }
       const s = tokens.get((req.headers.authorization || '').replace(/^Bearer /,''));
       if (!s) return reply(403,{error:'Invalid startup session'});
       if (req.method === 'GET' && url.pathname === '/api/seen') return reply(200,{seen:!!s.seen});

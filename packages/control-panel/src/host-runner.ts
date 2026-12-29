@@ -32,7 +32,7 @@ import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorde
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
-import { validShortcut } from '../ui/shared/shortcut.js';
+import { validShortcut } from '../ui/shared/models/shortcut.ts';
 import { GOVERNOR_TUNING, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
 import { HandTimelineStore, handTimelineEnvironment, type TimelineStatus } from './hand-timeline.ts';
 import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters, type AppSettingValues, type CursorStyle } from '@app/runtime';

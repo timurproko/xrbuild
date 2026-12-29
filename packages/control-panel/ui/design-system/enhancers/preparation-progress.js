@@ -1,11 +1,11 @@
 // The existing build-title formatter is shared with the dependency-free preparation page.
 import { iconSvg, progressLabel, setProgressTitle } from '../design-system.js';
+import { CHECKING_STEP, PREPARATION_STEPS } from '../../shared/models/preparation-steps.ts';
+export { CHECKING_STEP, PREPARATION_STEPS } from '../../shared/models/preparation-steps.ts';
 import { followLog, installJobLogCopy } from './job-log.js';
 export const PREPARING_TITLE = 'Preparing workspace';
 // The quick check before the copy (a few milliseconds) is part of the first step, so the count starts where a person
 // can see it; a start that reuses its snapshot names that step CHECKING_STEP, as it copies nothing.
-export const PREPARATION_STEPS = Object.freeze(['Copying workspace.', 'Copying prepared runtimes.', 'Preparing application runtime.', 'Starting panel.']);
-export const CHECKING_STEP = 'Checking workspace.';
 export function preparationProgress(state) {
   const at = Number(state?.at);
   return { at: Number.isInteger(at) && at >= 1 && at <= PREPARATION_STEPS.length ? at : 1, total: PREPARATION_STEPS.length };

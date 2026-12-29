@@ -1,4 +1,4 @@
-import { sameJobInstance } from '../../shared/job-lines.js';
+import { sameJobInstance } from '../../shared/models/job-lines.ts';
 
 const FINISHED = ['done', 'failed', 'cancelled'];
 
