@@ -15,6 +15,6 @@ export function testPanelFeaturePorts(): PanelFeaturePorts {
       info: unused, monitors: unused, openFolder: unused, create: unused, createProject: unused, createManifest: unused,
       platformSlots: unused, updatePlatformSlots: unused, updateLayout: unused, portablePresets: unused,
     },
-    projects: { list: unused, resolve: unused, route: unused },
+    projects: { list: unused, detail: unused, resolve: unused, refuseIfBusy: unused, deleteProject: unused, moveProject: unused, migrateRuntime: unused, handTimeline: unused, reviewCache: unused, cleanupCache: unused, route: unused },
   };
 }

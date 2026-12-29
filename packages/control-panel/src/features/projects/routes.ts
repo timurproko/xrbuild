@@ -1,6 +1,12 @@
-import { sendJson } from '../../http.ts';
+import path from 'node:path';
+import { ARCHIVE, isArchivedId, liveId, projectManifest } from '../../projects.ts';
+import { readJson, sendJson, HttpError } from '../../http.ts';
+import type { Job } from '../../jobs.ts';
 import { defineFeature } from '../../platform/routes.ts';
+import { openInShell } from './service.ts';
 import type { ProjectRoutePort } from './contracts.ts';
+
+const jobSummary = (job: Job) => ({ ...job, lines: undefined });
 
 export const projects = defineFeature<ProjectRoutePort>('projects', (service, route) => {
   const handle = async ({ method, path, params, req, res }: Parameters<Parameters<typeof route>[4]>[0]) => {
@@ -10,6 +16,59 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
     if (/^(?:bundled:|workspace:)?archive$/.test(routeSegments[1] ?? '') && params.project !== routeSegments[1]) id = `${routeSegments[1]}/${id}`;
     const scoped = method === 'POST' && rest[0] === 'headset-run';
     const project = await service.resolve(id, scoped);
+    if ((method === 'GET' || method === 'HEAD') && rest.length === 0) {
+      sendJson(res, 200, await service.detail(project));
+      return { handled: true as const };
+    }
+    if (rest.length === 1 && rest[0] === 'cache' && project.origin === 'bundled') {
+      if (method === 'GET') {
+        sendJson(res, 200, await service.reviewCache(project));
+        return { handled: true as const };
+      }
+      if (method === 'DELETE') {
+        sendJson(res, 202, jobSummary(service.cleanupCache(project, await readJson(req))));
+        return { handled: true as const };
+      }
+    }
+    if (method === 'GET' && rest.length === 2 && rest[0] === 'hand-timeline') {
+      const timeline = service.handTimeline(project.id, rest[1]!);
+      if (!timeline) throw new HttpError(404, 'No completed hand timeline for this run');
+      res.setHeader('content-disposition', 'attachment; filename="hand-timeline.json"');
+      res.setHeader('cache-control', 'no-store');
+      sendJson(res, 200, timeline);
+      return { handled: true as const };
+    }
+    if (method === 'POST' && rest.length === 1) {
+      switch (rest[0]) {
+        case 'migrate-runtime':
+          sendJson(res, 202, jobSummary(service.migrateRuntime(project)));
+          return { handled: true as const };
+        case 'delete':
+          await service.deleteProject(project);
+          sendJson(res, 200, { deleted: project.id });
+          return { handled: true as const };
+        case 'archive':
+          if (isArchivedId(project.id)) throw new HttpError(409, `${project.id} is already archived`);
+          service.refuseIfBusy(project.id);
+          await service.moveProject(project, true);
+          sendJson(res, 200, { archived: project.id, id: project.origin === 'bundled' ? `bundled:archive/${project.id.replace(/^bundled:/, '')}` : `${ARCHIVE}/${project.id}` });
+          return { handled: true as const };
+        case 'unarchive':
+          if (!isArchivedId(project.id)) throw new HttpError(409, `${project.id} is not archived`);
+          service.refuseIfBusy(project.id);
+          await service.moveProject(project, false);
+          sendJson(res, 200, { unarchived: project.id, id: liveId(project.id) });
+          return { handled: true as const };
+        case 'open-folder':
+          openInShell(project.dir);
+          sendJson(res, 200, { opened: project.dir });
+          return { handled: true as const };
+        case 'open-manifest':
+          openInShell(path.join(project.dir, projectManifest(project)));
+          sendJson(res, 200, { opened: true });
+          return { handled: true as const };
+      }
+    }
     return await service.route(method, project, rest, req, res) ? { handled: true as const } : undefined;
   };
   const routes = [
@@ -19,9 +78,9 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
     route('GET', 'projects/workspace:archive/:project', 'wait', false, handle),
     ...(['GET', 'POST', 'PUT', 'DELETE'] as const).flatMap(method => {
       const discovery = method === 'GET' ? 'wait' : 'sync';
-      const paths = ['projects/:project/:rest*'];
-      if (method === 'GET' || method === 'POST') paths.push('projects/archive/:project/:rest*', 'projects/bundled:archive/:project/:rest*');
-      return paths.map(path => route(method, path, discovery, false, handle));
+      const routePaths = ['projects/:project/:rest*'];
+      if (method === 'GET' || method === 'POST') routePaths.push('projects/archive/:project/:rest*', 'projects/bundled:archive/:project/:rest*');
+      return routePaths.map(routePath => route(method, routePath, discovery, false, handle));
     }),
   ];
   for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project'])

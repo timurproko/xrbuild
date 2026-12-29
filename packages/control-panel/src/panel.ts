@@ -118,9 +118,8 @@ import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelect
 import { handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.ts';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
 import { collectBuildInputs, localDependencyFingerprint, unreadableNow, type BuildInputs } from './build-inputs.ts';
-import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, buildTargetOf, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, nextVersion, PROJECTS, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
-import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, discoverPublishersWithCatalog, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { listMonitors } from './monitors.ts';
@@ -134,7 +133,7 @@ import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
 import { parseRunReceipt, projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
-import { editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, openInShell as projectOpenInShell, prepareProject as projectPrepare, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
+import { assertProjectIdle as projectAssertIdle, deleteProject as projectDelete, editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, migrateRuntime as projectMigrateRuntime, moveProject as projectMove, openInShell as projectOpenInShell, prepareProject as projectPrepare, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { recordReleaseRetention } from './release-retention.ts';
@@ -4719,8 +4718,7 @@ ${target.identity.slug}`;
 
   /** Settings and organization cannot overlap launch preparation or that project's active work. */
   assertProjectIdle(p: Project): void {
-    if (this.preparingNativeRun || this.preparingPreview || this.settingsWrites.has(p.id)) throw new HttpError(409, 'Wait for project launch/settings preparation');
-    this.refuseIfBusy(p.id);
+    projectAssertIdle(p.id, this.preparingNativeRun, this.preparingPreview, this.settingsWrites, id => this.refuseIfBusy(id));
   }
 
   private refuseIfBusy(id: string): void {
@@ -4730,43 +4728,14 @@ ${target.identity.slug}`;
     });
   }
 
-  /** Archive (projects/<section>/x -> projects/archive/x) or unarchive (back to its section). */
-  private async move(p: Project, toArchive: boolean): Promise<void> {
-    if (p.origin !== 'bundled') assertEditableProject(this.repo, this.projects, p);
-    assertWritablePath(this.repo, this.projects, path.join(this.projects, 'xrb-panel.json'));
-    const from = (await readLayout(this.projects, [])).archivedFrom?.[liveId(p.id)];
-    for (const section of [ARCHIVE, UNSORTED, ...(from ? [from] : [])])
-      assertWritablePath(this.repo, this.projects, path.join(this.projects, PROJECTS, section, path.basename(p.dir)));
-    try {
-      await withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
-        const live = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.map(record => record.project).filter(project => !isArchivedId(project.id));
-        const to = toArchive ? await archiveProject(this.projects, p, live) : await unarchiveProject(this.projects, p);
-        log(`[projects] ${p.id} ${toArchive ? 'archived' : 'unarchived'}: ${path.relative(this.projects, to)}`);
-      });
-    } catch (e) {
-      if (e instanceof MoveRefused) throw new HttpError(409, e.message);
-      throw e;
-    }
+  refuseProjectIfBusy(projectId: string): void { this.refuseIfBusy(projectId); }
+
+  moveProject(p: Project, toArchive: boolean): Promise<void> {
+    return projectMove(this.repo, this.workspace, this.projects, p, toArchive);
   }
 
-  /** Recycle an ordinary project; never remove its embedded counterpart or durable working state. */
-  async deleteProject(p: Project): Promise<void> {
-    if (p.origin === 'bundled' || p.id.startsWith('bundled:')) throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
-    assertEditableProject(this.repo, this.projects, p);
-    assertWritablePath(this.repo, this.projects, path.join(this.projects, 'xrb-panel.json'));
-    this.refuseIfBusy(p.id);
-    const rel = path.relative(await fs.realpath(this.projects), await fs.realpath(p.dir));
-    // projects/<section>/x, or projects/archive/x
-    const segs = rel.split(path.sep);
-    if (segs.length !== 3 || segs[0] !== PROJECTS || !segs[1] || !segs[2]) throw new HttpError(400, `not a project folder: ${rel}`);
-    await fs.rm(path.join(p.dir, 'node_modules'), { recursive: true, force: true });
-    await new Promise<void>((resolve, reject) => {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', RECYCLE, '-Path', p.dir],
-        { windowsHide: true }, (err, _out, stderr) => (err ? reject(new HttpError(500, `could not move ${rel} to the Recycle Bin: ${stderr.trim() || err.message}`)) : resolve()));
-    });
-    const remaining = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.map(record => record.project);
-    await removeEmptyProjectSection(this.projects, p.section, remaining);
-    log(`[projects] ${rel} moved to the Recycle Bin`);
+  deleteProject(p: Project): Promise<void> {
+    return projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
   }
 
   /** Opens a folder in Explorer or a file in its default app, in front of the browser (open-folder.ps1). */
@@ -4774,39 +4743,24 @@ ${target.identity.slug}`;
 
   /** Explicitly migrate an independent workspace app, retaining the diff in its job. */
   migrateRuntime(p: Project): Job {
-    this.editableManifest(p);
-    this.refuseIfBusy(p.id);
-    if (p.origin === 'bundled' || p.workingRoot) throw new HttpError(409, 'Copy this embedded app before migrating it');
-    return this.startJob('web-build', p.id, `Migrate runtime: ${p.manifest!.name}`, async ctx => {
-      const { migrateApp } = await import('./app-migration.ts');
-      await migrateApp(this.repo, this.projects, p, ctx);
+    return projectMigrateRuntime(p, {
+      repo: this.repo,
+      projects: this.projects,
+      editableManifest: project => this.editableManifest(project),
+      refuseIfBusy: id => this.refuseIfBusy(id),
+      startJob: (kind, id, title, work) => this.startJob(kind, id, title, work),
     });
   }
 
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
-    if (rest.length === 1 && rest[0] === 'cache' && p.origin === 'bundled') {
-      if (method === 'GET') { sendJson(res, 200, await reviewWorkingCache({ core: this.repo, workspace: this.workspace, project: p })); return true; }
-      if (method === 'DELETE') { sendJson(res, 202, jobSummary(this.cleanupWorkingCache(p, await readJson(req)))); return true; }
-    }
     if (p.origin === 'bundled' && rest.length === 1 && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
     if (rest.length === 2 && rest[0] === 'package' && rest[1] === 'setup-status' && method === 'GET') {
       sendJson(res, 200, await this.packageSetupStatus(p));
       return true;
     }
-    if (method === 'GET' && rest.length === 2 && rest[0] === 'hand-timeline') {
-      const trace = this.runner.handTimelines.download(p.id, rest[1]!);
-      if (!trace) throw new HttpError(404, 'No completed hand timeline for this run');
-      res.setHeader('content-disposition', 'attachment; filename="hand-timeline.json"');
-      res.setHeader('cache-control', 'no-store');
-      sendJson(res, 200, trace);
-      return true;
-    }
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
-      case 'migrate-runtime':
-        sendJson(res, 202, jobSummary(this.migrateRuntime(p)));
-        return true;
       case 'build-web':
         sendJson(res, 202, jobSummary(this.webBuild(p)));
         return true;
@@ -4844,30 +4798,6 @@ ${target.identity.slug}`;
         return true;
       case 'render-icon':
         sendJson(res, 202, jobSummary(this.renderIcon(p)));
-        return true;
-      case 'delete':
-        await this.deleteProject(p);
-        sendJson(res, 200, { deleted: p.id });
-        return true;
-      case 'archive':
-        if (isArchivedId(p.id)) throw new HttpError(409, `${p.id} is already archived`);
-        this.refuseIfBusy(p.id);
-        await this.move(p, true);
-        sendJson(res, 200, { archived: p.id, id: p.origin === 'bundled' ? `bundled:archive/${p.id.replace(/^bundled:/, '')}` : `${ARCHIVE}/${p.id}` });
-        return true;
-      case 'unarchive':
-        if (!isArchivedId(p.id)) throw new HttpError(409, `${p.id} is not archived`);
-        this.refuseIfBusy(p.id);
-        await this.move(p, false);
-        sendJson(res, 200, { unarchived: p.id, id: liveId(p.id) });
-        return true;
-      case 'open-folder':
-        this.openInShell(p.dir);
-        sendJson(res, 200, { opened: p.dir });
-        return true;
-      case 'open-manifest':
-        this.openInShell(path.join(p.dir, projectManifest(p)));
-        sendJson(res, 200, { opened: true });
         return true;
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';

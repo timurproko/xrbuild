@@ -59,6 +59,7 @@ import { projectComponentGroups, projectComponentErrors } from './component-sett
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
 import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
 import { projectIconSource } from './project-icons.ts';
+import { reviewWorkingCache } from './cache-maintenance.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectRunSettingsFile, readProjectRunSettings, withRunSettings } from './project-run-settings.ts';
 import { listProviders } from './host-build.ts';
@@ -740,7 +741,15 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           publicationStatusRevision,
         };
       },
+      detail: project => describeProject(projects, project, panel),
       resolve: (id, scoped) => findProject(id, scoped),
+      refuseIfBusy: projectId => panel.refuseProjectIfBusy(projectId),
+      deleteProject: project => panel.deleteProject(project),
+      moveProject: (project, toArchive) => panel.moveProject(project, toArchive),
+      migrateRuntime: project => panel.migrateRuntime(project),
+      handTimeline: (projectId, runId) => panel.runner.handTimelines.download(projectId, runId),
+      reviewCache: project => reviewWorkingCache({ core, workspace, project }),
+      cleanupCache: (project, body) => panel.cleanupWorkingCache(project, body),
       route: (method, project, rest, req, res) => panel.projectRoute(method, project, rest, req, res),
     },
   };
@@ -1235,7 +1244,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (p.origin === 'bundled' && (!current || embeddedManifestRevision({ ...p, ...current }) !== writeManifestRevision)) throw new HttpError(409, 'Project settings changed; reload before saving', { stale: 'manifest' });
         if ((await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs !== writeRevision) throw new ManifestConflictError('Project settings changed; reload before saving');
       };
-      if (method === 'GET' && rest.length === 0) return sendJson(res, 200, await describeProject(projects, p, panel));
       // While the app runs, live-capable settings change only that run (never saved); idle edits save through the manifest.
       if (rest[0] === 'runtime-settings' && rest.length === 1 && (method === 'GET' || method === 'PUT')) {
         if (method === 'PUT') {

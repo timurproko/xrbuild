@@ -1,8 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Job } from '../../jobs.ts';
 import type { Project } from '../../projects.ts';
 
 export interface ProjectRoutePort {
   list(discoveryPending: boolean): Promise<unknown>;
+  detail(project: Project): Promise<unknown>;
   resolve(id: string, scoped?: boolean): Promise<Project>;
+  refuseIfBusy(projectId: string): void;
+  deleteProject(project: Project): Promise<void>;
+  moveProject(project: Project, toArchive: boolean): Promise<void>;
+  migrateRuntime(project: Project): Job;
+  handTimeline(projectId: string, runId: string): unknown | null;
+  reviewCache(project: Project): Promise<unknown>;
+  cleanupCache(project: Project, body: { revision?: unknown; generations?: unknown; confirm?: unknown }): Job;
   route(method: string, project: Project, rest: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean>;
 }
