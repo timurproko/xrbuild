@@ -12,6 +12,8 @@ export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
   `Checks: ${CHECKS.map((c, i) => `${numberOf(c, i)} ${c.id}`).join(', ')}`,
   '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last; the scene check runs Ascendis)',
+  '  --part <id>        run one part (default: all steps)',
+  '  --platform <id>    desktop, browser or headset for launch',
   '  --exe <path>       the installed Windows package executable for installed-package',
   '  --seconds <n>      how long hands or installed-package (default 60), or record, turn and tune (default 20) record, 10 to 600',
   '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
@@ -22,7 +24,7 @@ export const USAGE = [
   '  --list             list the checks',
 ].join('\n');
 
-const VALUE_OPTIONS = new Set(['app', 'exe', 'seconds', 'render', 'tracking', 'step', 'port', 'out', 'file']);
+const VALUE_OPTIONS = new Set(['app', 'part', 'platform', 'exe', 'seconds', 'render', 'tracking', 'step', 'port', 'out', 'file']);
 const NUMBER_RANGES = { seconds: [10, 600], render: [1, 240], tracking: [1, 240], step: [1, 120], port: [1, 65535] };
 
 /**

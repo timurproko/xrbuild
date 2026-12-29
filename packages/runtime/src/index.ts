@@ -75,7 +75,7 @@ import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
 import { immersivePreview } from './immersive-preview.ts';
-import { detectMode, detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
+import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
 import { bakedControllerSchema, type BakedControllerSchema } from './controller-schemas.ts';
@@ -362,6 +362,8 @@ export class Runtime {
   private xrControllerStates: XrControllerState[] = [];
   /** the input summary last sent to the panel's run report, so only a change is sent */
   private reportedInputs = '';
+  private readonly diagnosticInputs = typeof document !== 'undefined' && !!document.querySelector('meta[name=app-input-diagnostics]');
+  private diagnosticAt = -Infinity;
   /** Tracked controllers' inputs -> actions through the controller mapping (headset sessions). */
   private readonly controllerActions: ControllerActions;
   private controllerFrameList: ControllerFrame[] = [];
@@ -1329,6 +1331,19 @@ export class Runtime {
     // hands), so a hand on one side leaves the other side's controller drawn.
     const handSides = new Set(this.currentHands.map(h => h.handedness));
     this.controllerModelsObject?.update(xr ? this.xrControllerStates.map(c => ({ ...c, hidden: handSides.has(c.handedness as 'left' | 'right') })) : [], this.view.panel.toWorld);
+    if (trackedXrFrame && this.diagnosticInputs && this.immersiveRun && now - this.diagnosticAt >= 1000) {
+      this.diagnosticAt = now;
+      const frame = this.renderer.xr.getFrame() as unknown as XrFrameLike;
+      const sources = sessionSources(frame.session);
+      const sides = ['hand','controller'].flatMap(kind => ['left','right'].map(side => {
+        const source = sources.find(entry => classifySource(entry.source) === kind && entry.source.handedness === side);
+        return source ? source.active ? 'a' : 't' : 'x';
+      })).join('');
+      const observed = this.controllerFrameList.find(c => !!c.ray);
+      const dot = observed && this.controllersObject.diagnostic(observed, this.metre);
+      const model = observed ? this.controllerModelsObject?.loadState(observed.id) : null;
+      this.immersiveRun.report(`diagnostic:${this.xrFrames}:${sides}:${this.xrInputs.controllerModels}:${model ?? 'none'}:${dot?.hit ? 1 : 0}:${dot?.offsetMm ?? -1}`);
+    }
     this.returnControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     const viewSize = this.view.viewSize();

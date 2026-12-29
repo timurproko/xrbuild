@@ -5733,7 +5733,12 @@ ${target.identity.slug}`;
         this.runner.clearLog();
         sendJson(res, 200, { cleared: true });
         return true;
+      case 'POST run/stop-owned':
       case 'POST run/stop': {
+        if (key === 'POST run/stop-owned') {
+          const body = await readJson<{ projectId?: unknown; startedMs?: unknown }>(req), current = this.runner.state();
+          if (!Number.isFinite(body.startedMs) || !body.projectId || body.projectId !== current.projectId || body.startedMs !== current.startedMs || current.phase === 'idle') throw new HttpError(409, 'The measured run is no longer active');
+        }
         const projection = this.previewProjection, cleanup = this.headsetCleanup, preparing = this.controllerAssetsPreparing;
         this.retireHeadset?.();
         await this.runner.stop();

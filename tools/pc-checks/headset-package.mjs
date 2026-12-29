@@ -3,7 +3,6 @@ import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
-import readline from 'node:readline/promises';
 
 const exec = promisify(execFile);
 const ID = 'dev.embeddedcheck.app';
@@ -29,7 +28,7 @@ export async function headsetPackageAdb(workspace) {
   throw new Error(`The selected workspace has no recorded Android platform-tools. ${setup}`);
 }
 
-export async function headsetPackageCheck(run, step, api, sleep) {
+export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer }) {
   const root = run.workspace, adb = run.packageAdb;
   const status=await api(run.port,'GET','/api/headset/device?connection=cable');
   if(!status.quest || status.quest.transport!=='usb' || status.problem)throw new Error(status.reason ?? 'Connect one Quest by USB and allow debugging.');
@@ -66,14 +65,16 @@ export async function headsetPackageCheck(run, step, api, sleep) {
     if(view.platform!=='headset')view=await run.runOnDesktop(view,'headset');
     const receipt=(await api(run.port,'GET',`/api/projects/${run.id}/portable-run/build`)).receipt;
     const major=Math.floor(Date.now()/1000)%200000+1,version=`${major}.0.0`;
+    step('building the embedded test package');
     const started=await api(run.port,'POST',`/api/projects/${run.id}/package`,{receipt,version},600000);
     let job;const until=Date.now()+1800000;
     do { job=await api(run.port,'GET',`/api/jobs/${started.id}`); if(['done','failed','cancelled'].includes(job.state))break; await sleep(1000); } while(Date.now()<until);
     if(job?.state!=='done'||!job.result?.zip)throw new Error(`Headset package did not finish: ${job?.error ?? job?.state ?? 'no job'}.`);
     const apk=await fs.realpath(job.result.zip),builds=await fs.realpath(path.join(root,'builds'));
     if(!within(builds,apk)||!apk.toLowerCase().endsWith('.apk'))throw new Error('The package result is outside the workspace builds folder.');
-    step('installing and opening the embedded app from the Quest launcher');
+    step('transferring and installing the owned package on the headset');
     await command('install',apk);installed=true;
+    step('verifying the installed package on this headset');
     installedPath=await command('shell','pm','path',ID);
     if(!/^package:\/[^\r\n]+$/.test(installedPath))throw new Error('Could not identify the installed test package.');
     const activities=(dump,onlyResumed)=>{
@@ -93,17 +94,21 @@ export async function headsetPackageCheck(run, step, api, sleep) {
       throw new Error('A new resumed WebXRCustomTabActivity was not found in the test app task.');
     };
     const observe=async label=>{
-      if(process.env.XRB_PC_CHECKS_UNATTENDED==='1' || !process.stdin.isTTY || !process.stdout.isTTY)throw new Error(`${label}: wearer observation is required.`);
-      const input=readline.createInterface({input:process.stdin,output:process.stdout});
-      try { const answer=(await input.question(`${label}: is the app immersive with hands? (yes/no)> `)).trim().toLowerCase(); if(answer!=='yes')throw new Error(`${label}: wearer did not confirm immersive with hands.`); return `${label}: wearer confirmed immersive with hands.`; }
-      finally { input.close(); }
+      if (!answer || (await answer(`${label}: is the app immersive with hands?`, ['Yes','No','Could not tell'])).toLowerCase() !== 'yes') throw new Error(`${label}: wearer did not confirm immersive with hands.`);
+      return `${label}: wearer confirmed immersive with hands.`;
     };
-    await open();const first=await observe('First launch');run.note(first);
+    const results=[];
+    if(begin('library')) { await open();results.push(await observe('First launch')); }
+    if(begin('ten-min')) {
+    if(!wants('library'))await open();
     step('keeping the app open for ten minutes, then reading its page through adb');
     await command('forward','--no-rebind',`tcp:${port}`,`tcp:${port}`);forwarded=true;
     await sleep(600000);
     const page=await fetch(`http://127.0.0.1:${port}/`,{headers:{host:`localhost:${port}`},signal:AbortSignal.timeout(10000)});
     if(!page.ok || !(await page.text()).length)throw new Error(`The embedded page was unavailable after ten minutes (HTTP ${page.status}).`);
+    results.push('Embedded page still serving after ten minutes.');
+    }
+    if(begin('offline')) {
     step('reopening the embedded app with Wi-Fi off');
     const wifi=await command('shell','cmd','wifi','status');
     if(/wi-?fi is enabled/i.test(wifi))wifiWasOn=true;
@@ -115,7 +120,8 @@ export async function headsetPackageCheck(run, step, api, sleep) {
       if(!/wi-?fi is disabled/i.test(current))throw new Error('The Quest did not report Wi-Fi disabled.');
     }
     await command('shell','am','force-stop',ID);
-    await open();const second=await observe('Offline launch');run.note(second);
-    return {phases:[],results:['The embedded package opened in WebXRCustomTabActivity, served its page after ten minutes and reopened with Wi-Fi off.',first,second]};
+    await open();results.push(await observe('Offline launch'));
+    }
+    return {phases:[],results};
   } finally { await cleanup();run.cleanup=null; }
 }
