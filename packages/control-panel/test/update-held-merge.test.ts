@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { mergeFetchedTakingRemote } from '../src/update-live.ts';
+import { fixture, git } from './helpers/update-fixture.ts';
+
+test('the requested Update merge takes remote conflict paths while keeping other branch work', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout, publisher = f.workspace.publisher;
+  git(dir, 'switch', '-qc', 'work');
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'Local revision\n');
+  await fs.writeFile(path.join(dir, 'local.txt'), 'Local addition\n');
+  git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'Local work');
+  const before = f.workspace.head();
+  await fs.writeFile(path.join(publisher, 'shared.txt'), 'Remote revision\n');
+  await fs.writeFile(path.join(publisher, 'other.txt'), 'Remote addition\n');
+  git(publisher, 'add', '.'); git(publisher, 'commit', '-qm', 'Remote work');
+  git(publisher, 'push', '-q', 'origin', 'HEAD:main'); git(dir, 'fetch', '-q', 'origin');
+  const target = git(dir, 'rev-parse', 'origin/main');
+  const index = path.resolve(dir, git(dir, 'rev-parse', '--git-path', 'index'));
+  const originalIndex = await fs.readFile(index);
+  const commit = await mergeFetchedTakingRemote(dir, f.runner, before, target, ['shared.txt'], 'Merge origin/main into work');
+  assert.equal(git(dir, 'show', `${commit}:shared.txt`), 'Remote revision');
+  assert.equal(git(dir, 'show', `${commit}:other.txt`), 'Remote addition');
+  assert.equal(git(dir, 'show', `${commit}:local.txt`), 'Local addition');
+  assert.equal(git(dir, 'rev-list', '--parents', '-n1', commit), `${commit} ${before} ${target}`);
+  assert.equal(f.workspace.head(), before);
+  assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Local revision\n');
+  assert.deepEqual(await fs.readFile(index), originalIndex);
+  await assert.rejects(mergeFetchedTakingRemote(dir, f.runner, before, target, ['other.txt'], 'Merge origin/main into work'), /conflicts changed/);
+});

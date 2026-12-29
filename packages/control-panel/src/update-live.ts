@@ -2,6 +2,7 @@
 // Nothing here writes the workspace: it builds a merge commit object and decides which tracked project files may follow
 // the incoming change. The recoverable checkout in update-checkout.ts is what moves the branch and the files.
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { GitRunner } from './update.ts';
 import { commands, indexEntries, key, keptWorkspacePath, mergeIntoWorkingCopy, records, regularModes, treeEntries, type Entry } from './update-checkout.ts';
@@ -22,6 +23,34 @@ export async function mergeFetched(dir: string, git: GitRunner, before: string, 
   const result = await git(['commit-tree', lines[0]!, '-p', before, '-p', target, '-m', message], dir, { raw: true, env: { GIT_OPTIONAL_LOCKS: '0', ...env } });
   if (result.code || !/^[0-9a-f]{40,64}$/.test(result.output.trim())) throw new Error('Git could not record the merge commit.');
   return { commit: result.output.trim() };
+}
+
+export async function mergeFetchedTakingRemote(dir: string, git: GitRunner, before: string, target: string, files: string[], message: string): Promise<string> {
+  const { run, checked } = commands(dir, git);
+  const merged = await run(['-c', 'core.quotepath=off', 'merge-tree', '--write-tree', '--name-only', '--no-messages', before, target]);
+  const lines = merged.output.split('\n').map(line => line.trim()).filter(Boolean);
+  if (merged.code !== 1 || !/^[0-9a-f]{40,64}$/.test(lines[0] ?? '') || !files.length
+    || JSON.stringify([...lines.slice(1)].sort()) !== JSON.stringify([...files].sort()))
+    throw new Error('Merge conflicts changed; plan Update again');
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-update-resolve-'));
+  try {
+    const index = path.join(scratch, 'index'), temporary = commands(dir, git, index);
+    await temporary.checked(['read-tree', lines[0]!]);
+    await temporary.checked(['update-index', '--force-remove', '--', ...files]);
+    const selected = new Set(files.map(key));
+    const entries = treeEntries(await checked(['ls-tree', '-rz', target])).filter(entry => selected.has(key(entry.file)));
+    if (entries.length) await temporary.checked(['update-index', '-z', '--index-info'], entries.map(entry => `${entry.mode} ${entry.oid}\t${entry.file}\0`).join(''));
+    const tree = (await temporary.checked(['write-tree'])).trim();
+    const ident = await run(['var', 'GIT_COMMITTER_IDENT']);
+    const env = ident.code === 0 ? {} : { GIT_AUTHOR_NAME: 'XR Build Update', GIT_AUTHOR_EMAIL: 'update@xrbuild.invalid',
+      GIT_COMMITTER_NAME: 'XR Build Update', GIT_COMMITTER_EMAIL: 'update@xrbuild.invalid' };
+    const result = await git(['commit-tree', tree, '-p', before, '-p', target, '-m', message], dir, { raw: true, env });
+    const commit = result.output.trim();
+    if (result.code || !/^[0-9a-f]{40,64}$/.test(commit)) throw new Error('Could not record the Update merge');
+    return commit;
+  } finally {
+    await fs.rm(scratch, { recursive: true, force: true });
+  }
 }
 
 export interface ProjectPlan {
