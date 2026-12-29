@@ -1,8 +1,8 @@
 import { screenshotRoutes } from './routes.ts';
-import type { ScreenshotService } from './service.ts';
+import type { ScreenshotRoutePort } from './contracts.ts';
 
 export const screenshots = {
   id: 'screenshots',
-  routes: (service: ScreenshotService) => screenshotRoutes(service),
-  service: (service: ScreenshotService) => service,
+  routes: (service: ScreenshotRoutePort) => screenshotRoutes(service),
+  service: (service: ScreenshotRoutePort) => service,
 };

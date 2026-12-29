@@ -1,20 +1,24 @@
-import type { ActivityLog } from '../activity-log.ts';
-import type { JobRunner } from '../jobs.ts';
 import type { EventBus } from './events.ts';
-import type { HostRunner } from '../host-runner.ts';
-import type { PackagerDiscovery } from '../packagers.ts';
-import type { PublisherDiscovery } from '../publishers.ts';
-import type { listProviders } from '../host-build.ts';
 
-export interface JobsPort { active(): ReturnType<JobRunner['active']>; }
-export interface ActivityPort { readonly log: ActivityLog; }
+export interface JobPort { id: number; kind: string; state: string; projectId: string | null; }
+export interface JobsPort { active(): JobPort[]; }
+export type ActivitySource = 'hands' | 'panel';
+export type ActivityLevel = 'info' | 'warn' | 'err';
+export interface ActivityEntry { id: number; time: number; source: ActivitySource; level: ActivityLevel; text: string; }
+export interface ActivityPort {
+  readonly log: {
+    append(line: { source: ActivitySource; level?: ActivityLevel; text: string }): ActivityEntry | null;
+    list(): ActivityEntry[];
+    clear(): void;
+  };
+}
 export interface EventsPort { readonly events: EventBus; }
 export interface ProjectsPort { readonly root: string; }
-export interface RunnerPort { readonly runner: HostRunner; }
+export interface RunnerPort { readonly runner: { readonly busy: boolean; readonly projectId: string | null }; }
 export interface RegistryPort {
-  packagers(): PackagerDiscovery;
-  publishers(): PublisherDiscovery;
-  nativeProviders(): typeof listProviders;
+  packagers(): unknown;
+  publishers(): unknown;
+  nativeProviders(): unknown;
   pluginServices(): ReadonlyMap<string, unknown>;
 }
 export interface PathsPort { readonly repository: string; readonly workspace: string; readonly projects: string; }

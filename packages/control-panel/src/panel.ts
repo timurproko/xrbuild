@@ -669,7 +669,7 @@ export class Panel {
     this.events = events;
     if ('forward' in hub && typeof hub.forward === 'function') hub.forward(events);
     else events.subscribeAll(({ type, payload }) => hub.send(type, payload));
-    this.runSettings = new RunSettings({ core: repo, workspace, projects, hub, running: id => this.runner.busy && this.runner.projectId === id, machine: {
+    this.runSettings = new RunSettings({ core: repo, workspace, projects, hub: events, running: id => this.runner.busy && this.runner.projectId === id, machine: {
       owners: () => this.runRegistry(), hands: () => discoverHandProviders(this.repo, this.workspace, this.nativeProviders), displays: () => this.runDisplays(),
       monitors: () => this.monitors(), debug: () => this.debugTools.operationState() },
       agents: () => this.extensions.agents(), pluginServicesAvailability: () => this.pluginServicesAvailability() });
@@ -3892,6 +3892,7 @@ ${target.identity.slug}`;
     const exe = await pinnedAdb(this.workspace);
     return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });
   };
+  private headsetShot: { link: HeadsetLink; serial: string } | null = null;
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {

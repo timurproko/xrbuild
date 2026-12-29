@@ -2,9 +2,9 @@ import fs from 'node:fs/promises';
 import type { Route } from '../../platform/routes.ts';
 import { defineRoute } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
-import type { ScreenshotService } from './service.ts';
+import type { ScreenshotRoutePort } from './contracts.ts';
 
-export function screenshotRoutes(service: ScreenshotService): Route[] {
+export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
   const handle: Route['handle'] = async ({ method, path, req, res }) => {
     const rest = path.split('/').slice(1);
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');

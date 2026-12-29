@@ -6,8 +6,8 @@ import { browserPolicy, type BrowserPolicyRoutePorts } from './browser-policy/ro
 import { navigation, type NavigationRoutePorts } from './navigation/routes.ts';
 import { tools, type ManagedToolsRoutePorts } from './tools/routes.ts';
 import { workspace, type WorkspaceRoutePorts } from './workspace/routes.ts';
-import { screenshots } from './screenshots/index.ts';
-import type { ScreenshotService } from './screenshots/service.ts';
+import { screenshotRoutes } from './screenshots/routes.ts';
+import type { ScreenshotRoutePort } from './screenshots/contracts.ts';
 
 export interface PanelFeaturePorts {
   debug: DebugRoutePorts;
@@ -17,10 +17,11 @@ export interface PanelFeaturePorts {
   navigation: NavigationRoutePorts;
   tools: ManagedToolsRoutePorts;
   workspace: WorkspaceRoutePorts;
-  screenshots: ScreenshotService;
+  screenshots: ScreenshotRoutePort;
 }
 
-export const panelFeatures = { debug, calibration, panelExtensions, browserPolicy, navigation, tools, workspace, screenshots };
+export const panelFeatures = { debug, calibration, panelExtensions, browserPolicy, navigation, tools, workspace,
+  screenshots: { id: 'screenshots', routes: screenshotRoutes } };
 
 export function createPanelRoutes(ports: PanelFeaturePorts): Route[] {
   return [

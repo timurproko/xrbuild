@@ -9,7 +9,7 @@ export class EventBus<Events extends object = PanelEventMap> {
 
   emit<Key extends keyof Events>(type: Key, payload: Events[Key]): void {
     for (const listener of this.listeners.get(type) ?? []) listener(payload as never);
-    for (const subscriber of this.subscribers) subscriber({ type, payload } as EventEnvelope<Events>);
+    for (const subscriber of this.subscribers) subscriber({ type, payload } as unknown as EventEnvelope<Events>);
   }
 
   subscribe<Key extends keyof Events>(type: Key, listener: EventListener<Events[Key]>): () => void {

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
+import type { ScreenshotRoutePort } from './contracts.ts';
 
 export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
 export interface ScreenshotPorts {
@@ -12,11 +13,13 @@ export interface ScreenshotPorts {
   openFolder(path: string, file?: string): Promise<void>;
 }
 
-export class ScreenshotService {
+export class ScreenshotService implements ScreenshotRoutePort {
   readonly store: ScreenshotStore;
   private busy = false;
 
-  constructor(private readonly ports: ScreenshotPorts) { this.store = new ScreenshotStore(ports.workspace); }
+  private readonly ports: ScreenshotPorts;
+
+  constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace); }
 
   async capture(): Promise<ScreenshotRecord> {
     const run = this.ports.run();

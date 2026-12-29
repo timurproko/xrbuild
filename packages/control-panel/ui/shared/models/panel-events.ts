@@ -7,19 +7,19 @@ export interface PanelEventMap {
   'job-line': { id: number; instance?: string; text: string };
   'hands-in-use': { handsInUse: unknown[] };
   run: { phase: string; projectId?: string | null; projectName?: string; platform?: string };
-  'update-activation': { jobId: number; message: string; notBefore: number };
+  'update-activation': { instanceId: string; jobId: number; message: string; restarting: boolean; restartPreparing: boolean; restartFailure: string | null; restartFailureCode: 'rebuild-required' | null; appRun: number | null } | null;
   status: { runEpoch?: string };
   'run-log': string | null;
   'plugins-changed': { id?: string; reference?: string };
   'restart-transfer': { instanceId: string };
   'update-queued': { queued: boolean };
   'publication-status': { publisher: string; id: string };
-  'rendering-baseline': { projectId: string; startedMs: number; baseline: unknown };
-  'hands-changed': { revision?: number };
+  'rendering-baseline': { projectId: string; startedMs: number | null; baseline: unknown };
+  'hands-changed': { revision?: string };
   'packages-changed': Record<string, never>;
   'run-settings-changed': { projectId?: string | null };
   'assets-changed': { paths: string[] };
-  'debug-session': { [key: string]: unknown };
+  'debug-session': { owned: boolean; blocked: boolean; state: unknown };
   'platform-slots-changed': unknown;
   project: unknown;
 }
