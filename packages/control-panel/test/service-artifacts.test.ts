@@ -888,6 +888,7 @@ test('a scan that failed and is followed by one of the same sources lists the pl
     await panel.loadInitialServices();
     panel.discoveryMaxAgeMs = 0;
     const discover = panel.discoverPluginServices.bind(panel);
+    const loaded = panel.publishers.found[0], retained = [...panel.retainedServices.values()];
     panel.discoverPluginServices = async () => { throw new Error('Temporary metadata read error'); };
     await panel.synchronizePluginServices(true);
     assert.equal(panel.publishers.found.length, 0, 'the failed scan empties the lists');
@@ -895,6 +896,8 @@ test('a scan that failed and is followed by one of the same sources lists the pl
     panel.discoverPluginServices = discover;
     await panel.synchronizePluginServices(true);
     assert.deepEqual(panel.publishers.found.map((item: any) => item.publisher.label), [GOOD], 'the next scan lists them again though the sources did not change');
+    assert.equal(panel.publishers.found[0], loaded, 'the same loaded instance is listed again, not a second one');
+    assert.deepEqual([...panel.retainedServices.values()], retained, 'the services a shutdown closes are still the original instances');
     assert.equal(panel.pluginServiceStatus().problem, null);
     assert.equal(panel.pluginServicesAbsent(), false);
     // The common state: out of date and listed when the scan fails.
@@ -908,7 +911,44 @@ test('a scan that failed and is followed by one of the same sources lists the pl
     await panel.synchronizePluginServices(true);
     assert.deepEqual(panel.publishers.found.map((item: any) => item.publisher.label), [GOOD], 'listed again while still out of date');
     assert.equal(panel.pluginServiceStatus().problem, null);
+    assert.equal(panel.publishers.found[0], loaded, 'and again while out of date');
+    assert.deepEqual([...panel.retainedServices.values()], retained);
   } finally { await server.close(); }
+});
+
+test('a save already past its first check is refused when the displayed fields change before it writes', { timeout: 180000 }, async t => {
+  const f = await fixture(t);
+  const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
+  const meta = (version: string, key: string) => ({ title: 'Publisher', type: 'publisher', version, settings: [{ key, label: key, type: 'boolean', default: true }] });
+  await f.write('core/embedded/plugins/publisher/package.json', manifest);
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0', 'first'));
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  let release!: () => void, arrived!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; }), reached = new Promise<void>(resolve => { arrived = resolve; });
+  t.after(() => release());
+  try {
+    await panel.loadInitialServices();
+    await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+    const url = `${server.url}api/plugins/manage/publisher`, headers = { origin: new URL(server.url).origin, 'content-type': 'application/json' };
+    const rowOf = async () => ((await (await fetch(`${server.url}api/plugins/manage`)).json()) as any).plugins.find((plugin: any) => plugin.key.endsWith(':publisher'));
+    const row = await rowOf();
+    // The save has passed its arrival check when it asks for the write lock; it is held there while a swap commits.
+    const mutation = panel.withPluginMutation.bind(panel);
+    let armed = true;
+    panel.withPluginMutation = async (work: any) => { if (armed) { armed = false; arrived(); await gate; } return mutation(work); };
+    const saving = fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { first: false }, schema: row.schemaRevision }) });
+    await reached;
+    await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('2.0.0', 'second'));
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    panel.discoveryMaxAgeMs = 0;
+    await panel.synchronizePluginServices(true);
+    assert.notEqual((await rowOf()).schemaRevision, row.schemaRevision, 'the swap committed other fields while the save waited');
+    release();
+    assert.equal((await saving).status, 409, 'the save made from the previous fields is refused');
+    const settings = await (await fetch(`${url}/settings`)).json() as any;
+    assert.deepEqual(Object.keys(settings.runtime), ['second'], 'nothing of the refused save was stored');
+  } finally { release(); await server.close(); }
 });
 
 test('a panel that cold-starts with no usable copy rebuilds it by itself and then lists its plugins', { timeout: 180000 }, async t => {
@@ -923,6 +963,10 @@ test('a panel that cold-starts with no usable copy rebuilds it by itself and the
     for (let i = 0; i < 1500 && (panel.publishers.found.length === 0 || rebuildJob() !== 'done'); i++) await sleep(100);
     assert.deepEqual(panel.publishers.found.map((item: any) => item.publisher.label), [GOOD], 'the rebuilt copy is loaded without a restart or another Rebuild');
     assert.equal(panel.jobs.list().find((job: any) => job.kind === 'host-rebuild')?.state, 'done');
+    // Nothing in this test built a copy: the Rebuild job left a verified one on disk.
+    const readiness = await embeddedServiceReadiness(f.core, f.user);
+    assert.equal(readiness.needsBuild, false, 'the job\'s own output is a complete, verified copy');
+    assert.equal(panel.pluginServiceStatus().problem, null);
   } finally { await server.close(); }
 });
 
@@ -946,6 +990,16 @@ test('a warm replacement with no usable copy rebuilds it and then hands over wit
     assert.equal(restarts, 2, 'the copy was rebuilt and the pending Update was handed over again');
     assert.equal(panel.jobs.list().find((job: any) => job.kind === 'host-rebuild')?.state, 'done');
     assert.equal(panel.restartIgnoresActivation, false, 'the handoff ends with its restart');
+    // The replacement panel starts on the copy that Rebuild left and answers requests with the plugins listed, with no rebuild of its own.
+    const next = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+    try {
+      await next.panel.loadInitialServices();
+      await new Promise<void>(resolve => next.server.listen(next.port, '127.0.0.1', resolve));
+      const manage = await fetch(`${next.url}api/plugins/manage`).then(response => response.json()) as any;
+      assert.equal(manage.plugins.some((plugin: any) => plugin.availability?.state === 'ready'), true, 'the replacement lists ready plugins');
+      assert.equal(manage.services.problem, null);
+      assert.equal(next.panel.jobs.list().some((job: any) => job.kind === 'host-rebuild'), false, 'the replacement started no rebuild');
+    } finally { await next.close(); }
   } finally { await server.close(); }
 });
 
