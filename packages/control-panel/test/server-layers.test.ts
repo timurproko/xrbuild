@@ -21,6 +21,7 @@ const APP_FILES = new Set(['src/panel.ts', 'src/server.ts']);
 export function serverRank(file: string): number {
   if (file.startsWith('ui/shared/models/')) return 0;
   if (file.startsWith('src/platform/')) return 1;
+  if (file === 'src/features/index.ts') return 3;
   if (APP_FILES.has(file)) return 4;
   if (/^src\/features\/[^/]+\//.test(file)) return 3;
   if (/^src\/[^/]+\.(?:ts|mjs|js)$/.test(file)) return 2;
@@ -62,6 +63,7 @@ function importProblem(file: string, from: number, to: string, line: number): st
   const toRank = serverRank(to);
   if (toRank < 0) return `${file}:${line} imports ${to}, which sits in no layer`;
   if (from === 3 && toRank === 3) {
+    if (file === 'src/features/index.ts') return null;
     const own = featureOf(file), other = featureOf(to);
     if (own === other || /\/contracts\.ts$/.test(to)) return null;
     return `${file}:${line} (features) imports ${to} (features): reach feature ${other} through its contracts.ts`;
@@ -120,6 +122,7 @@ test('a broken import names its file, line and both layers, and a stale allowanc
     'src/features/runs/service.ts': "import { jobs } from '../jobs/service.ts';\nimport { api } from '../projects/contracts.ts';",
     'src/features/projects/contracts.ts': "import { run } from '../runs/service.ts';",
     'src/features/projects/index.ts': "import { shortcut } from '../../../ui/shared/shortcut.js';\nimport { list } from '../../../ui/shared/models/projects.js';",
+    'src/features/index.ts': "export { workspace } from './workspace/routes.ts';",
     'src/navigation.ts': "const late = import('./server.ts');",
     'src/server.ts': "import { x } from '../ui/shared/models/run-model.js';",
     'ui/shared/models/run-model.js': "import { y } from '../../../src/platform/ports.ts';",

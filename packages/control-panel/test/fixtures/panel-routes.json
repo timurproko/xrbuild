@@ -1,0 +1,1072 @@
+[
+  {
+    "method": "DELETE",
+    "path": "browser/auto-fullscreen",
+    "feature": "browser-policy"
+  },
+  {
+    "method": "DELETE",
+    "path": "calibration/example",
+    "feature": "calibration"
+  },
+  {
+    "method": "DELETE",
+    "path": "hands/presets/default",
+    "feature": "hands"
+  },
+  {
+    "method": "DELETE",
+    "path": "packages/desktop/1.0.0/package.zip",
+    "feature": "packaging"
+  },
+  {
+    "method": "DELETE",
+    "path": "packages/desktop/package.zip",
+    "feature": "packaging"
+  },
+  {
+    "method": "DELETE",
+    "path": "packages/package.zip",
+    "feature": "packaging"
+  },
+  {
+    "method": "DELETE",
+    "path": "panel-extensions",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "DELETE",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "DELETE",
+    "path": "plugins/cache",
+    "feature": "plugins"
+  },
+  {
+    "method": "DELETE",
+    "path": "projects/bundled:archive/example/cache",
+    "feature": "projects"
+  },
+  {
+    "method": "DELETE",
+    "path": "projects/bundled:example/cache",
+    "feature": "projects"
+  },
+  {
+    "method": "DELETE",
+    "path": "projects/example/icon",
+    "feature": "projects"
+  },
+  {
+    "method": "DELETE",
+    "path": "projects/example/run-settings",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "activity",
+    "feature": "run"
+  },
+  {
+    "method": "GET",
+    "path": "app-cursor",
+    "feature": "settings"
+  },
+  {
+    "method": "GET",
+    "path": "app-data-folder",
+    "feature": "settings"
+  },
+  {
+    "method": "GET",
+    "path": "app-rendering",
+    "feature": "settings"
+  },
+  {
+    "method": "GET",
+    "path": "app-settings",
+    "feature": "settings"
+  },
+  {
+    "method": "GET",
+    "path": "background-rebuild",
+    "feature": "rebuild"
+  },
+  {
+    "method": "GET",
+    "path": "browser/auto-fullscreen",
+    "feature": "browser-policy"
+  },
+  {
+    "method": "GET",
+    "path": "calibration",
+    "feature": "calibration"
+  },
+  {
+    "method": "GET",
+    "path": "calibration/preferences",
+    "feature": "calibration"
+  },
+  {
+    "method": "GET",
+    "path": "calibration/tools/calibration-browser.mjs",
+    "feature": "calibration"
+  },
+  {
+    "method": "GET",
+    "path": "component-settings",
+    "feature": "settings"
+  },
+  {
+    "method": "GET",
+    "path": "controllers/mappings",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "cursor-styles",
+    "feature": "run"
+  },
+  {
+    "method": "GET",
+    "path": "debug",
+    "feature": "debug"
+  },
+  {
+    "method": "GET",
+    "path": "debug/overlay",
+    "feature": "debug"
+  },
+  {
+    "method": "GET",
+    "path": "debug/session",
+    "feature": "debug"
+  },
+  {
+    "method": "GET",
+    "path": "debug/session/run",
+    "feature": "debug"
+  },
+  {
+    "method": "GET",
+    "path": "debug/shortcut",
+    "feature": "debug"
+  },
+  {
+    "method": "GET",
+    "path": "debug/topics",
+    "feature": "debug"
+  },
+  {
+    "method": "GET",
+    "path": "events",
+    "feature": "run"
+  },
+  {
+    "method": "GET",
+    "path": "hands",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/correction",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/correction/module/bundled/module",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/postprocessing",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/presets",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/runtime",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/session",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools/browser.mjs",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools/preferences",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools/recordings",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools/recordings/hand-tracking-archive",
+    "feature": "hands"
+  },
+  {
+    "method": "GET",
+    "path": "headset-pointer",
+    "feature": "headset"
+  },
+  {
+    "method": "GET",
+    "path": "headset/device",
+    "feature": "headset"
+  },
+  {
+    "method": "GET",
+    "path": "host",
+    "feature": "rebuild"
+  },
+  {
+    "method": "GET",
+    "path": "host/setup",
+    "feature": "rebuild"
+  },
+  {
+    "method": "GET",
+    "path": "jobs",
+    "feature": "jobs"
+  },
+  {
+    "method": "GET",
+    "path": "jobs/1",
+    "feature": "jobs"
+  },
+  {
+    "method": "GET",
+    "path": "layout/platform-slots",
+    "feature": "workspace"
+  },
+  {
+    "method": "GET",
+    "path": "monitors",
+    "feature": "workspace"
+  },
+  {
+    "method": "GET",
+    "path": "navigation",
+    "feature": "navigation"
+  },
+  {
+    "method": "GET",
+    "path": "packages",
+    "feature": "packaging"
+  },
+  {
+    "method": "GET",
+    "path": "panel",
+    "feature": "platform"
+  },
+  {
+    "method": "GET",
+    "path": "panel-extensions",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "GET",
+    "path": "panel-extensions/icon",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "GET",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "GET",
+    "path": "ping",
+    "feature": "platform"
+  },
+  {
+    "method": "GET",
+    "path": "plugins",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/cache",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/discovery",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage/example-plugin/config",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage/example-plugin/icon",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage/example-plugin/settings",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage/example/icon",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/runtime",
+    "feature": "plugins"
+  },
+  {
+    "method": "GET",
+    "path": "preparing",
+    "feature": "platform"
+  },
+  {
+    "method": "GET",
+    "path": "preview/hands",
+    "feature": "run"
+  },
+  {
+    "method": "GET",
+    "path": "preview/hold",
+    "feature": "run"
+  },
+  {
+    "method": "GET",
+    "path": "preview/projection",
+    "feature": "run"
+  },
+  {
+    "method": "GET",
+    "path": "projects",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/archive/example",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/archive/example/icon",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/archive/example/package/setup-status",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/bundled:archive/example",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/bundled:archive/example/cache",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/bundled:archive/example/icon",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/bundled:example/cache",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/hand-timeline/run",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/icon",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/package/setup-status",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/portable-run/platform/desktop",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/run-settings",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/runtime-settings",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "projects/workspace:archive/example",
+    "feature": "projects"
+  },
+  {
+    "method": "GET",
+    "path": "run",
+    "feature": "run"
+  },
+  {
+    "method": "GET",
+    "path": "run/state",
+    "feature": "run"
+  },
+  {
+    "method": "GET",
+    "path": "screenshots/image",
+    "feature": "screenshots"
+  },
+  {
+    "method": "GET",
+    "path": "screenshots/list",
+    "feature": "screenshots"
+  },
+  {
+    "method": "GET",
+    "path": "tools/compiler/status",
+    "feature": "tools"
+  },
+  {
+    "method": "GET",
+    "path": "update",
+    "feature": "update"
+  },
+  {
+    "method": "GET",
+    "path": "update/available",
+    "feature": "update"
+  },
+  {
+    "method": "GET",
+    "path": "workspace",
+    "feature": "workspace"
+  },
+  {
+    "method": "HEAD",
+    "path": "panel-extensions",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "HEAD",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "PATCH",
+    "path": "hands/presets/default",
+    "feature": "hands"
+  },
+  {
+    "method": "PATCH",
+    "path": "layout/platform-slots",
+    "feature": "workspace"
+  },
+  {
+    "method": "POST",
+    "path": "activity",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "activity/clear",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "app-ai",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "app-rendering",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "background-rebuild",
+    "feature": "rebuild"
+  },
+  {
+    "method": "POST",
+    "path": "background-rebuild/retry",
+    "feature": "rebuild"
+  },
+  {
+    "method": "POST",
+    "path": "browser/auto-fullscreen",
+    "feature": "browser-policy"
+  },
+  {
+    "method": "POST",
+    "path": "browser/chrome-policy",
+    "feature": "browser-policy"
+  },
+  {
+    "method": "POST",
+    "path": "calibration/capture",
+    "feature": "calibration"
+  },
+  {
+    "method": "POST",
+    "path": "calibration/tools/calibration-browser.mjs",
+    "feature": "calibration"
+  },
+  {
+    "method": "POST",
+    "path": "debug/overlay",
+    "feature": "debug"
+  },
+  {
+    "method": "POST",
+    "path": "debug/session",
+    "feature": "debug"
+  },
+  {
+    "method": "POST",
+    "path": "debug/session/example",
+    "feature": "debug"
+  },
+  {
+    "method": "POST",
+    "path": "hands/apply",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/correction/retry",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/drawing",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/retry",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup-help",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup-input",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup-plan",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup/cancel",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/presets",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/presets/import",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/session",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "hands/session/status",
+    "feature": "hands"
+  },
+  {
+    "method": "POST",
+    "path": "headset/frame",
+    "feature": "headset"
+  },
+  {
+    "method": "POST",
+    "path": "headset/prepare",
+    "feature": "headset"
+  },
+  {
+    "method": "POST",
+    "path": "headset/runtime",
+    "feature": "headset"
+  },
+  {
+    "method": "POST",
+    "path": "headset/runtime/remove",
+    "feature": "headset"
+  },
+  {
+    "method": "POST",
+    "path": "headset/tools",
+    "feature": "headset"
+  },
+  {
+    "method": "POST",
+    "path": "host/rebuild",
+    "feature": "rebuild"
+  },
+  {
+    "method": "POST",
+    "path": "host/setup",
+    "feature": "rebuild"
+  },
+  {
+    "method": "POST",
+    "path": "jobs/1/cancel",
+    "feature": "jobs"
+  },
+  {
+    "method": "POST",
+    "path": "jobs/clear",
+    "feature": "jobs"
+  },
+  {
+    "method": "POST",
+    "path": "packages/open-folder",
+    "feature": "packaging"
+  },
+  {
+    "method": "POST",
+    "path": "panel-extensions",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "POST",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/config/choices",
+    "feature": "plugins"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/open-folder",
+    "feature": "plugins"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/publishers/sample-publisher/setup",
+    "feature": "plugins"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/publishers/sample-publisher/sign-in",
+    "feature": "plugins"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/publishers/sample-publisher/sign-out",
+    "feature": "plugins"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/samples/sample/import",
+    "feature": "plugins"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/setup-bundled",
+    "feature": "plugins"
+  },
+  {
+    "method": "POST",
+    "path": "preview/close",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "preview/projection",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "projects/archive/example/headset-run",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/archive/example/unarchive",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/bundled:archive/example/headset-run",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/create",
+    "feature": "workspace"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/activate",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/archive",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/build-web",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/copy",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/delete",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/delete-release",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/duplicate",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/export-source",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/headset-run",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/keep-working-sources",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/migrate-runtime",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/open-folder",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/open-manifest",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/package",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/package-setup",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/preview",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/publication-refresh",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/publish",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/rebuild-app",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/render-icon",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/run",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/unpublish",
+    "feature": "projects"
+  },
+  {
+    "method": "POST",
+    "path": "projects/new",
+    "feature": "workspace"
+  },
+  {
+    "method": "POST",
+    "path": "quit",
+    "feature": "platform"
+  },
+  {
+    "method": "POST",
+    "path": "restart",
+    "feature": "platform"
+  },
+  {
+    "method": "POST",
+    "path": "run/cameras",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "run/clear-log",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "run/frame-governor",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "run/pause",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "run/stop",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "run/stop-foreign",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "run/view",
+    "feature": "run"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/capture",
+    "feature": "screenshots"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/delete",
+    "feature": "screenshots"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/open-folder",
+    "feature": "screenshots"
+  },
+  {
+    "method": "POST",
+    "path": "tools/compiler/retry",
+    "feature": "tools"
+  },
+  {
+    "method": "POST",
+    "path": "update",
+    "feature": "update"
+  },
+  {
+    "method": "POST",
+    "path": "workspace/create",
+    "feature": "workspace"
+  },
+  {
+    "method": "POST",
+    "path": "workspace/open-folder",
+    "feature": "workspace"
+  },
+  {
+    "method": "PUT",
+    "path": "app-data-folder",
+    "feature": "settings"
+  },
+  {
+    "method": "PUT",
+    "path": "calibration/example",
+    "feature": "calibration"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/shortcut",
+    "feature": "debug"
+  },
+  {
+    "method": "PUT",
+    "path": "hands",
+    "feature": "hands"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/correction",
+    "feature": "hands"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/postprocessing",
+    "feature": "hands"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/presets/default/values",
+    "feature": "hands"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/presets/order",
+    "feature": "hands"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/presets/selected",
+    "feature": "hands"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/tools/preferences",
+    "feature": "hands"
+  },
+  {
+    "method": "PUT",
+    "path": "layout",
+    "feature": "workspace"
+  },
+  {
+    "method": "PUT",
+    "path": "panel-extensions",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "PUT",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions"
+  },
+  {
+    "method": "PUT",
+    "path": "plugins/manage/example-plugin",
+    "feature": "plugins"
+  },
+  {
+    "method": "PUT",
+    "path": "plugins/manage/example-plugin/config",
+    "feature": "plugins"
+  },
+  {
+    "method": "PUT",
+    "path": "plugins/manage/example-plugin/origin",
+    "feature": "plugins"
+  },
+  {
+    "method": "PUT",
+    "path": "portable-presets",
+    "feature": "workspace"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/app-cursor",
+    "feature": "projects"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/app-rendering",
+    "feature": "projects"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/icon",
+    "feature": "projects"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/manifest",
+    "feature": "projects"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/run-settings",
+    "feature": "projects"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/runtime-settings",
+    "feature": "projects"
+  }
+]
