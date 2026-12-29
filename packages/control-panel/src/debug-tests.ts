@@ -132,6 +132,7 @@ export class DebugTests {
       reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
+        if (evidence.wake && (!evidence.wake.woke || !evidence.wake.handedBack || evidence.wake.lease === null || evidence.wake.wearer === null)) incomplete = true;
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
