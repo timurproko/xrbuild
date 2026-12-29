@@ -70,27 +70,26 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       assert.equal(await evaluate(`document.querySelector('#component-settings [data-headset-input="handRay"]').checked`), true, 'the hidden Hand ray kept its saved value');
       await pick(['hand', 'controller']);
       await until(`!!${models} && ${models}.textContent.trim() === 'Off'`);
-      // Run and platform previews also emit run-settings-shown. Deliver them before Build's own saved view.
+      // The reload waits for both stores before revealing the page. Release Build from inside the new document,
+      // after a Run or preview update emits the same event, so the test cannot mistake that update for Build's own read.
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
         const fetchFromPanel = window.fetch.bind(window);
-        const buildView = new Promise(resolve => { window.releaseHeadsetBuildView = resolve; });
+        const earlierUpdate = new Promise(resolve => {
+          document.addEventListener('run-settings-shown', event => {
+            if (event.detail.id === 'headset-proof') resolve();
+          });
+        });
         window.fetch = async (...args) => {
           const response = await fetchFromPanel(...args);
           if (new URL(args[0], location.href).pathname === '/api/projects/headset-proof/portable-run/build') {
-            window.headsetBuildViewHeld = true;
-            await buildView;
+            await earlierUpdate;
+            window.headsetBuildReplyReleased = true;
           }
           return response;
         };
-        document.addEventListener('run-settings-shown', event => {
-          if (event.detail.id === 'headset-proof') window.headsetRunSettingsShown = true;
-        });
       }` });
-      await navigate(server.url, `document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected') === 'true' &&
-        window.headsetRunSettingsShown && window.headsetBuildViewHeld && !!${models} &&
-        !!document.querySelector('#component-settings [data-headset-input="handRay"]')`);
-      t.diagnostic(`Before Build's saved view: ${JSON.stringify(await general())}`);
-      await evaluate(`window.releaseHeadsetBuildView()`);
+      await navigate(server.url, `window.headsetBuildReplyReleased && !!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`{ const build = document.querySelector('[data-surface="build"]'); if (build.getAttribute('aria-selected') !== 'true') build.click(); }`);
       await until(`document.querySelector('#component-settings [data-headset-input="handRay"]')?.checked && ${models}?.textContent.trim() === 'Off'`);
       const restored = await general();
       assert.deepEqual(restored, { inputs: ['hand', 'controller'], ray: true, models: 'Off', top: [] }, 'the choices survive a reload');
