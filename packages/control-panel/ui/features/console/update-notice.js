@@ -3,20 +3,18 @@
 // panel, the notice is carried across that restart's page reload and shown again on the page that started it.
 import { showErrorDialog } from '../../design-system/enhancers/error-dialog.js';
 import { toast } from '../../design-system/enhancers/toast.js';
+import { readJobLog } from '../../design-system/enhancers/job-log.js';
 
 export const UPDATE_NOTICE_ID = 'update-notice';
 const CARRY_KEY = 'panel.updateNotice';
 const CARRY_HELD_KEY = 'panel.updateHeld';
+const HELD_JOB_KEY = 'panel.updateHeldJob';
 // The restart waits for an app run or recording to stop; a notice older than this belongs to an earlier Update.
 const CARRY_MS = 30 * 60_000;
 
 export const repoLabel = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
 
-/** Every repository's full revisions and problem, then unfinished steps: the copyable block of an Update result. */
-/** Why a held branch needs the person, in the words of the recorded hold reason: a merge, an unsaved clash or a local commit. */
-const heldProblem = (repo, files) => repo.heldReason === 'unsaved' ? `moving it to origin/${repo.defaultBranch ?? 'main'} clashes with your unsaved edits in ${files}. Save or undo that line in each file, then run Update again.`
-  : repo.heldReason === 'commit' ? `one of your local commits clashes with origin/${repo.defaultBranch ?? 'main'} in ${files}. Resolve that commit yourself, then run Update again.`
-  : `origin/${repo.defaultBranch ?? 'main'} conflicts with it in ${files}. Merge it into the branch yourself, then run Update again.`;
+const heldProblem = (repo, files) => `origin/${repo.defaultBranch ?? 'main'} conflicts with your copies in ${files}. Review the conflicting files in Update.`;
 
 /** The core cannot hold a branch, so it refuses with the hold's own words: keep that recovery advice next to the files instead of the generic overwrite line. */
 export const heldRefusal = repo => /was left as it is:/.test(repo.error ?? '') ? repo.error.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '') : null;
@@ -62,25 +60,60 @@ function showNotice(notice, doc, origin) {
     .then(response => response.ok ? response.json() : null).then(body => body?.entry ?? null).catch(() => null);
 }
 
-/** A workspace branch Update left as it was because merging origin's default conflicts: Logs names the files, nothing pops up. */
+/** A held workspace stays unchanged until its files are reviewed. */
 export function heldWorkspaceEntry(job) {
   if (job?.kind !== 'update' || job.state !== 'done') return null;
   const held = job.result?.repositories?.find(repo => repo.held?.length);
-  return held ? `Workspace branch left as it was: ${heldProblem(held, held.held.join(', '))}` : null;
+  return held ? `Workspace branch left as it was. Review the conflicting files in Update: ${held.held.join(', ')}.` : null;
 }
 
 const postHeld = (text, doc, origin) => doc.defaultView.fetch(new URL('/api/activity', origin), { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ source: 'panel', level: 'warn', text }) }).then(response => response.ok ? response.json() : null).then(body => body?.entry ?? null).catch(() => null);
+const announcedHeld = new WeakMap();
+const sameFiles = (a, b) => {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const expected = [...b].sort();
+  return [...a].sort().every((file, i) => file === expected[i]);
+};
+
+export async function heldJobForReview(origin, review, doc = document) {
+  const matches = job => job?.kind === 'update' && job.state === 'done'
+    && job.result?.repositories?.some(repo => sameFiles(repo.held, review.files));
+  try {
+    const response = await fetch(new URL('/api/jobs', origin), { cache: 'no-store' });
+    const body = response.ok ? await response.json() : {};
+    const job = body.jobs?.findLast(matches);
+    if (job) return job;
+  } catch { /* The carried log remains available offline. */ }
+  try {
+    const carried = JSON.parse(doc.defaultView.sessionStorage.getItem(HELD_JOB_KEY) || 'null');
+    if (carried && Date.now() - carried.at < CARRY_MS && matches(carried.job)) return carried.job;
+  } catch { /* No matching held log was carried. */ }
+  return null;
+}
+function showHeldNotice(job, doc, origin) {
+  toast({ id: 'update-held', title: 'Update needs your choice', message: 'Your workspace files clash with the update.', tone: 'warn', timeoutMs: 0,
+    action: { label: 'Details', onClick: () => { void import('./update-conflict-dialog.ts').then(({ openUpdateConflict }) => openUpdateConflict(origin, { job, doc }))
+      .catch(() => showErrorDialog({ title: 'Update changed', message: 'Run Update again to review the current files.' }, { doc })); } } }, doc);
+}
 
 /** Shows the notice for a finished Update job, and keeps it for the page that loads after the Update's restart. */
 export function announceUpdateNotice(job, { doc = globalThis.document, origin = null } = {}) {
   const notice = keptWorkspaceNotice(job), held = heldWorkspaceEntry(job);
   if (held && doc) {
-    // Logs live in the panel's memory, so a restart empties them: the page that loads after it posts the entry again.
-    if (job.result?.restartRequired === true) {
-      try { doc.defaultView.sessionStorage.setItem(CARRY_HELD_KEY, JSON.stringify({ at: Date.now(), text: held })); } catch { /* Logged now only. */ }
+    const seen = announcedHeld.get(doc) ?? new Set(), key = `${job.instance ?? ''}:${job.id ?? ''}`;
+    if (!seen.has(key)) {
+      seen.add(key); announcedHeld.set(doc, seen);
+      if (job.result?.restartRequired === true) {
+        try { doc.defaultView.sessionStorage.setItem(CARRY_HELD_KEY, JSON.stringify({ at: Date.now(), text: held, job })); } catch { /* Logged now only. */ }
+      }
+      if (origin) {
+        void postHeld(held, doc, origin); showHeldNotice(job, doc, origin);
+        void readJobLog(origin, job).then(text => {
+          try { doc.defaultView.sessionStorage.setItem(HELD_JOB_KEY, JSON.stringify({ at: Date.now(), job: { ...job, lines: text.split('\n') } })); } catch { /* The current job remains available in Jobs. */ }
+        }).catch(() => {});
+      }
     }
-    if (origin) void postHeld(held, doc, origin);
   }
   if (!notice || !doc) return null;
   if (job.result?.restartRequired === true) {
@@ -103,7 +136,10 @@ export function showCarriedUpdateNotice(doc = globalThis.document, origin = null
     const storage = doc.defaultView.sessionStorage, raw = storage.getItem(CARRY_HELD_KEY);
     storage.removeItem(CARRY_HELD_KEY);
     const held = raw ? JSON.parse(raw) : null;
-    if (origin && held && Date.now() - held.at < CARRY_MS && typeof held.text === 'string') void postHeld(held.text, doc, origin).then(entry => { if (entry) onLogged?.(entry); });
+    if (origin && held && Date.now() - held.at < CARRY_MS && typeof held.text === 'string') {
+      void postHeld(held.text, doc, origin).then(entry => { if (entry) onLogged?.(entry); });
+      showHeldNotice(held.job ?? null, doc, origin);
+    }
   } catch { /* Nothing carried. */ }
   let carried = null;
   try {

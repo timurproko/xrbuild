@@ -152,8 +152,19 @@ deliberate deletions are never replaced.
 On a workspace branch other than the default, edits outside protected user data get the same merge: a tracked file you edited that incoming also changed is merged into
 your working copy on different lines; an edit you staged is merged in the index too, so committing it keeps the incoming
 lines. A same-line clash (in the working copy or in the staged version), an untracked file at an incoming path or a file you deleted that
-incoming changes holds the branch quietly (nothing is written, core still updates, Logs and the tooltip name the files). On the default branch only `projects/` files are
+incoming changes holds the workspace branch (its files remain unchanged, though core can still update). The panel offers a conflict dialog to review the files and the full log. **Cancel** leaves the workspace unchanged; **Update** saves the held copies before replacing them and continuing. On the default branch only `projects/` files are
 planned this way when Update fast-forwards, and other overlaps there are refused as before; after a move past commits a merged pull request carries, or a merge commit, source files are planned too. A separate core is planned the same way then, and a same-line clash there is a refusal naming the file that asks to save or undo the line.
+
+The backup is a hidden Git ref under `refs/xrb-update/backup/` in the workspace repository. It is not pushed or deleted automatically, and the panel has no backup-management screen. An agent can inspect and restore these backups from that workspace:
+
+```sh
+git for-each-ref --format='%(refname) %(contents:subject)' refs/xrb-update/backup/
+git show <backup-ref>:<path>
+git restore --source=<backup-ref> --worktree -- <path>
+git update-ref -d <backup-ref>
+```
+
+Inspect the backup and the current file before restoring or deleting anything. A restore replaces the selected working file; a deleted backup ref is no longer retained by Update. The backup commit message identifies the held paths. Other local changes and the real index remain intact when Update creates the backup.
 
 Current checkouts do not run a checkout procedure. CLI updates normally use plain `git merge --ff-only` with
 autostash disabled and untracked/ignored-file protection, including source already staged exactly as incoming.
@@ -213,7 +224,7 @@ service discovery do not veto either repository's attempt. Active plugin mutatio
 cache maintenance, desktop setup, Hands capture, another job or panel shutdown still exclude Update.
 Pressing Update while an app runs or starts is not refused: the panel fetches origin at once, shows **Update waiting**
 in the status bar and moves nothing the app uses (no checkout, install or rebuild). When the app stops, the rest of
-Update runs by itself and the panel restarts as usual; the next Run uses the new core. No dialog or notice appears.
+Update runs by itself and the panel restarts as usual; the next Run uses the new core. Queueing it opens no dialog; a later held conflict offers Details for review.
 After the desktop-busy check, Update reserves its job synchronously before any status/Git await; native launches,
 browser previews and a second Update honor that reservation. An older status read drains first; later status
 requests reuse the cache while Update runs (before the first snapshot they return only the updating flag).
