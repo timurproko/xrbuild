@@ -1,8 +1,9 @@
+import path from 'node:path';
 import { withoutObsoleteEmbed } from '../../package-embed.ts';
 import type { Manifest } from '../../projects.ts';
 import { buildTargetOf, selectionOf } from '../../projects.ts';
 import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus } from '../../packagers.ts';
-import type { PackageBuildRequest, Packaging, PackagingBuildPort, PackagingSetupPort } from './contracts.ts';
+import type { PackageBuildRequest, Packaging, PackagingBuildPort, PackagingIconPort, PackagingSetupPort } from './contracts.ts';
 import type { Job } from '../../jobs.ts';
 import { throwIfJobCancelled } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
@@ -67,6 +68,24 @@ export function packagingChoicesOf(manifest: Manifest | null, registry: Packager
   }));
 }
 
+export function renderIcon(port: PackagingIconPort, project: import('../../projects.ts').Project): Job {
+  const initial = project.origin === 'bundled' ? port.manifestOf(project) : port.editableManifest(project);
+  if (!initial) throw new HttpError(409, 'the project manifest is unavailable');
+  if (project.origin !== 'bundled') port.assertWritable(project, path.resolve(project.dir, initial.icon ?? 'icon.png'), true);
+  return port.startIconJob(project.id, `Icon render: ${initial.name}`, async context => {
+    project = await port.prepareProject(project);
+    const manifest = port.editableManifest(project), entry = port.entryOf(project, manifest);
+    const rel = manifest.icon ?? 'icon.png', output = path.resolve(project.dir, rel);
+    port.assertWritable(project, output);
+    if (project.workingRoot) await port.ensureBrowserBuild(project, manifest, context);
+    const fresh = await port.hostFreshness();
+    if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
+    port.assertWritable(project, output);
+    await context.run(process.execPath, [port.appIconFile, 'render', '--app', entry, '--out', output, '--runtime', fresh.runtimeDir], { cwd: port.repo });
+    if (!manifest.icon) await port.updateManifestIcon(project.id, rel);
+  });
+}
+
 export async function packageBuild(port: PackagingBuildPort, project: import('../../projects.ts').Project, body: PackageBuildRequest): Promise<Job> {
   const waiting = port.jobs.active().some(job => job.kind === 'host-rebuild');
   if (!waiting && (port.servicesChanging() || port.preparingRebuild())) throw port.servicesRefusal('Plugin services are changing; retry after the update');
@@ -104,13 +123,16 @@ export async function preparePackageSetup(port: PackagingSetupPort, project: imp
   const manifest = await port.deliveryManifest(project), packager = selectedPackager(manifest, port.registry, packageIdentityOf);
   if (!packager.setup || !packager.setupStatus) throw new HttpError(409, 'this packager does not offer setup');
   const status = await port.setupStatus(project, manifest);
+  // Only install an explicit missing step the packager marked installable, after its own license is accepted.
   if (step !== undefined) {
     const target = status.steps?.find(item => item.id === step);
     if (!target || !target.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
     if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
     return port.startJob(project.id, `Install ${target.label} (${packager.name})`, async context => {
+      // Cancel must reach each packager's downloads and installer processes.
       try { await packager.setup!({ log: context.line, acceptTerms, step, signal: context.signal }); }
       catch (error) { throwIfJobCancelled(context); throw error; }
+      // Setup may alter plugin configuration, so the shared discovery gate can reject a nested status check here.
       const raw = await packager.setupStatus!();
       const after = validSetupStatus(raw) ? raw.steps?.find(item => item.id === step) : undefined;
       if (after?.state !== 'ready') throw new Error(`${target.label} is not ready after installing`);

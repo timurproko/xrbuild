@@ -89,9 +89,9 @@ import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
-import { checkHandPackageSupport as checkPackagingHandSupport, packageBuild as buildPackage, packageIdentityOf, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+import { checkHandPackageSupport as checkPackagingHandSupport, packageBuild as buildPackage, packageIdentityOf, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
 export { packageIdentityOf };
-import type { Packaging, PackagingBuildPort, PackagingSetupPort } from './features/packaging/contracts.ts';
+import type { Packaging, PackagingBuildPort, PackagingIconPort, PackagingSetupPort } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
@@ -3278,22 +3278,24 @@ ${target.identity.slug}`;
     } };
   }
 
-  renderIcon(p: Project): Job {
-    const initial = p.origin === 'bundled' ? this.manifestOf(p) : this.editableManifest(p);
-    if (p.origin !== 'bundled') assertWritablePath(this.repo, this.projects, path.resolve(p.dir, initial.icon ?? 'icon.png'));
-    return this.startJob('icon-render', p.id, `Icon render: ${initial.name}`, async (ctx) => {
-      p = await this.prepareProject(p);
-      const m = this.editableManifest(p), entry = this.entryOf(p, m);
-      const rel = m.icon ?? 'icon.png', output = path.resolve(p.dir, rel);
-      assertWritablePath(this.repo, this.writableRoot(p), output);
-      if (p.workingRoot) await this.ensureBrowserBuild(p, m, ctx);
-      const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
-      assertWritablePath(this.repo, this.writableRoot(p), output);
-      await ctx.run(process.execPath, [APP_ICON, 'render', '--app', entry, '--out', output, '--runtime', fresh.runtimeDir], { cwd: this.repo });
-      if (!m.icon) await this.updateManifest(p.id, (cur) => ({ ...cur, icon: rel }));
-    });
+  private packagingIconPort(): PackagingIconPort {
+    return {
+      repo: this.repo,
+      appIconFile: APP_ICON,
+      prepareProject: project => this.prepareProject(project),
+      manifestOf: project => this.manifestOf(project),
+      editableManifest: project => this.editableManifest(project),
+      writableRoot: project => this.writableRoot(project),
+      assertWritable: (project, output, initial) => assertWritablePath(this.repo, initial ? this.projects : this.writableRoot(project), output),
+      entryOf: (project, manifest) => this.entryOf(project, manifest),
+      ensureBrowserBuild: (project, manifest, context) => this.ensureBrowserBuild(project, manifest, context),
+      hostFreshness: () => resolvedHostFreshness(this.repo, this.workspace),
+      updateManifestIcon: (projectId, icon) => this.updateManifest(projectId, current => ({ ...current, icon })),
+      startIconJob: (projectId, title, work) => this.startJob('icon-render', projectId, title, work),
+    };
   }
+
+  renderIcon(p: Project): Job { return renderPackagingIcon(this.packagingIconPort(), p); }
 
   private async ensureEffectiveDevInstalled(p: Project): Promise<void> {
     await prepareEmbeddedDependencies(this.repo, this.projects, p, { line: line => log(`[panel] ${line}`), run: async (cmd, args, options) => {

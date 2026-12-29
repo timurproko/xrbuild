@@ -48,6 +48,21 @@ export interface PackagingBuildPort {
   startPackageJob(projectId: string, title: string, work: (context: JobContext) => Promise<unknown>): Job;
 }
 
+export interface PackagingIconPort {
+  repo: string;
+  appIconFile: string;
+  prepareProject(project: Project): Promise<Project>;
+  manifestOf(project: Project): Manifest | null;
+  editableManifest(project: Project): Manifest;
+  writableRoot(project: Project): string;
+  assertWritable(project: Project, output: string, initial?: boolean): void;
+  entryOf(project: Project, manifest: Manifest): string;
+  ensureBrowserBuild(project: Project, manifest: Manifest, context: JobContext): Promise<void>;
+  hostFreshness(): Promise<{ exists: boolean; hostProblem?: string | null; runtimeDir: string }>;
+  updateManifestIcon(projectId: string, icon: string): Promise<void>;
+  startIconJob(projectId: string, title: string, work: (context: JobContext) => Promise<unknown>): Job;
+}
+
 export interface PackagingSetupPort {
   registry: PackagerDiscovery;
   deliveryManifest(project: Project): Promise<Manifest>;
