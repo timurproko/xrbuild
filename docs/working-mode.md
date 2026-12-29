@@ -24,7 +24,7 @@ The shared `change-delivery` skill governs delivery in both repositories.
 3. Report the core checkout and workspace in use (5181 uses the live workspace, not a dev generation).
    For update availability, read `/api/update/available` on that panel and check `core.available` and
    `core.checkedMs`. If `core` is missing, or the result isn't current, say availability is unknown.
-   Let the person choose **Update**. On 5181 it checks and fast-forwards the two repositories independently,
+   Let the person choose **Update**. On 5181 it checks and fast-forwards, or moves past already-merged local commits in, the two repositories independently,
    preserves local project data, and rebuilds what is outdated. If needed, a successful Update restarts the
    panel when idle. See [Update and recovery](private-workspace.md#update-and-recovery).
 

@@ -44,16 +44,15 @@ test('regression: workspace success cannot conceal an unfetched stale core check
 });
 
 // OpenSpec (control-panel): core and workspace failures leave the other repository free to update.
-for (const role of ['core', 'workspace'] as const) for (const state of ['dirty', 'staged', 'untracked', 'detached', 'diverged', 'removed-upstream', 'fetch-failure']) {
+for (const role of ['core', 'workspace'] as const) for (const state of ['dirty', 'staged', 'untracked', 'detached', 'removed-upstream', 'fetch-failure']) {
   if (role === 'workspace' && state === 'removed-upstream') continue;
   test(`partial failure: ${role} ${state} is preserved while the other repository updates`, async t => {
     const f = await setup(t), unsafe = f[role], other = role === 'core' ? f.workspace : f.core;
     const nextOther = await other.publish();
     await unsafe.publish(state === 'untracked' ? 'new.txt' : ['dirty', 'staged'].includes(state) ? 'shared.txt' : 'other.txt');
-    if (['dirty', 'staged', 'diverged'].includes(state)) {
+    if (['dirty', 'staged'].includes(state)) {
       await fs.writeFile(path.join(unsafe.checkout, 'shared.txt'), 'local\n');
       if (state === 'staged') git(unsafe.checkout, 'add', '.');
-      if (state === 'diverged') git(unsafe.checkout, 'commit', '-qam', 'local-only');
     }
     if (state === 'untracked') await fs.writeFile(path.join(unsafe.checkout, 'new.txt'), 'local\n');
     if (state === 'detached') git(unsafe.checkout, 'checkout', '-q', '--detach');
@@ -73,7 +72,6 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
     assert.equal(f.rebuilds.length, role === 'workspace' ? 1 : 0, 'only core-owned builds can continue through workspace refusal');
     assert.equal(good.pending, role === 'core', 'completed core follow-up clears its own marker');
     if (state === 'removed-upstream' && role === 'core') assert.match(bad.error!, /removed.*switch safely to main tracking origin\/main/);
-    if (state === 'diverged') assert.match(result.summary, /diverged; reconcile .* manually/);
     if (state === 'fetch-failure') assert.match(result.summary, /Could not fetch .* check your connection and remote access/);
     if (state === 'dirty') assert.match(result.summary, /overwrite local work in .*shared\.txt.*preserve or reconcile/);
     assert.doesNotMatch(result.summary, /Resolve repository issues/);

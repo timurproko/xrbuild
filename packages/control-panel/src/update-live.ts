@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GitRunner } from './update.ts';
-import { commands, indexEntries, key, keptWorkspacePath, mergeIntoWorkingCopy, records, treeEntries, type Entry } from './update-checkout.ts';
+import { commands, indexEntries, key, keptWorkspacePath, mergeIntoWorkingCopy, records, regularModes, treeEntries, type Entry } from './update-checkout.ts';
 
 export type MergeOutcome = { conflicts: string[] } | { commit: string };
 
@@ -34,7 +34,6 @@ export interface ProjectPlan {
 }
 
 const isProject = (file: string) => key(file).startsWith('projects/');
-const regularModes = new Set(['100644', '100755']);
 
 /**
  * Decides, per file the update changes, how the incoming change reaches the working copy.
@@ -42,12 +41,14 @@ const regularModes = new Set(['100644', '100755']);
  * that exist untracked or ignored stay protected: the checkout keeps them. Elsewhere, a file the person edited is merged with
  * the incoming change, and an edit that cannot be (an untracked file at an incoming path, a deleted or changed-type file,
  * a same-line clash, in the working copy or in what it staged) holds the branch, so the checkout never refuses halfway.
+ * `adopted` marks a move past local commits a merged pull request carries: the checkout then puts the person's staged project blob over a new HEAD that already holds the incoming lines, so a staged project edit is planned and merged like a source edit instead of kept as it is.
+ * `allSource` is for a checkout that keeps no workspace data, an independent core: every changed file is source, projects/ included.
  * `projectsOnly` limits the plan to projects/ files, for a workspace on the default branch where other overlaps keep the checkout's own refusal.
  */
-export async function planWorkingCopy(dir: string, git: GitRunner, before: string, landing: string, projectsOnly = false): Promise<ProjectPlan> {
+export async function planWorkingCopy(dir: string, git: GitRunner, before: string, landing: string, projectsOnly = false, adopted = false, allSource = false): Promise<ProjectPlan> {
   const { checked } = commands(dir, git);
   const changed = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', before, landing]))
-    .filter(file => isProject(file) || !projectsOnly && !keptWorkspacePath(file));
+    .filter(file => allSource || isProject(file) || !projectsOnly && !keptWorkspacePath(file));
   const plan: ProjectPlan = { followed: [], merges: [], conflicts: [] };
   if (!changed.length) return plan;
   const side = async (commit: string) => new Map(treeEntries(await checked(['ls-tree', '-rz', commit])).map(entry => [key(entry.file), entry]));
@@ -55,14 +56,17 @@ export async function planWorkingCopy(dir: string, git: GitRunner, before: strin
   const staged = new Set(records(await checked(['diff', '--cached', '--name-only', '-z'])).map(key));
   const edited = new Set(records(await checked(['diff', '--name-only', '-z'])).map(key));
   const present = (file: string) => fs.lstat(path.join(dir, file)).then(() => true, error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; });
+  // A working path that became a link or directory is a changed type: a text merge would follow or replace it, so it is never a merge candidate.
+  const plainFile = (file: string) => fs.lstat(path.join(dir, file)).then(stat => stat.isFile(), error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; });
   const candidates: string[] = [];
-  const stagedEntries = await indexEntries(dir, git, changed.filter(file => !isProject(file) && staged.has(key(file))));
+  const planned = (file: string) => allSource || !isProject(file) || adopted && staged.has(key(file));
+  const stagedEntries = await indexEntries(dir, git, changed.filter(file => planned(file) && staged.has(key(file))));
   const stagedMerges = new Map<string, Entry>();
   for (const file of changed) {
     const old = was.get(key(file)), next = will.get(key(file)), touched = staged.has(key(file)) || edited.has(key(file));
-    const mergeable = !!old && !!next && old.mode === next.mode && regularModes.has(old.mode) && await present(file);
-    if (!isProject(file)) {
-      if (touched && mergeable && (!staged.has(key(file)) || stagedEntries.has(file))) {
+    const mergeable = !!old && !!next && old.mode === next.mode && regularModes.has(old.mode) && await plainFile(file);
+    if (planned(file)) {
+      if (touched && mergeable && (!staged.has(key(file)) || regularModes.has(stagedEntries.get(file)?.mode ?? ''))) {
         candidates.push(file);
         if (staged.has(key(file))) stagedMerges.set(file, stagedEntries.get(file)!);
       } else if (touched) plan.conflicts.push(file);
