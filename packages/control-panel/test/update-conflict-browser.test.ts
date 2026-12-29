@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { once } from 'node:events';
 import path from 'node:path';
 import { test } from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
@@ -31,7 +32,7 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
     }` });
     const button = `document.querySelector('[data-status-item="update"]')`, dialog = `document.querySelector('dialog[data-ds-update-conflict][open]')`;
     const until = async (condition: string, label: string) => assert.equal(await evaluate(`new Promise(resolve => {
-      const end = performance.now() + 15000;
+      const end = performance.now() + 5000;
       const check = () => { if (${condition}) resolve(true); else if (performance.now() >= end) resolve(false); else requestAnimationFrame(check); };
       check();
     })`), true, label);
@@ -50,7 +51,10 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
     assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
     await evaluate(`${button}.click()`);
     await until(`${dialog}?.textContent.includes('shared.txt')`, 'Update reopens the held review');
-    await evaluate(`[...${dialog}.querySelectorAll('.ds-dialog-actions button')].find(button => button.textContent === 'Update').click()`);
+    await Promise.all([
+      once(server.panel.jobs, 'end', { signal: t.signal }),
+      evaluate(`[...${dialog}.querySelectorAll('.ds-dialog-actions button')].find(button => button.textContent === 'Update').click()`),
+    ]);
     await until(`${dialog}?.textContent.includes('Updated from remote')`, 'the same window shows completion');
     assert.equal(f.workspace.head(), target);
     assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Remote shared work\n');
