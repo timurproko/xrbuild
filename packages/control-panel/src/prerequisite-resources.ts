@@ -242,7 +242,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Action menu positioning changes minified locals only in setup; unminified executable bytes are unchanged.
   // Floating scrollports ignore page chrome without changing window clipping; no new branded markers.
   // Job identity checks changed minifier names only; the two bundles without identifier minification are byte-identical.
-  'setup.mjs': ['62546b2ef7d30d53e2d84db77fa0001a34fb4ab25f0a04535536044ffbe15266', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (dropdown scroll ordering): captures ancestor scroll offsets after focus and ignores delayed scroll reports
+  // for unchanged containers. The bundled bytes change (same length); no visible text or branded markers are added.
+  'setup.mjs': ['bca5e82764178da0d504f6a6e9e24d75c826ba1951ebb083801320debd2d6ee9', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
