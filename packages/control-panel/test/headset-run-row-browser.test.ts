@@ -1,7 +1,7 @@
 // The Headset Run row keeps its Quest status badge and uses a connection dropdown beside Dev server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -259,8 +259,9 @@ test('Headset Run shows confirmed sleep without turning off Play (Asleep badge)'
       assert.fail(`Expected ${text} and Play ${runs ? 'enabled' : 'disabled'}, saw ${JSON.stringify(await evaluate(STATUS))}`);
     };
     const save = async (name: string) => {
-      const root = process.env.XRB_HEADSET_PROOF;
+      const root = process.env.XRB_PROOF_DIR;
       if (!root) return;
+      await mkdir(root, { recursive: true });
       const image = await send('Page.captureScreenshot', { format: 'png' });
       await writeFile(path.join(root, `headset-cable-${name}.png`), Buffer.from(image.data, 'base64'));
     };
