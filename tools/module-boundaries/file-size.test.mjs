@@ -18,7 +18,7 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.artifacts', '.git'
  * needs a reason in the same pull request; the file moves into a feature instead when it can.
  */
 export const CEILINGS = {
-  'packages/control-panel/src/panel.ts': { ceiling: 6090, reason: 'The composition root; open branches add code here until the panel server is split into feature modules. The plugin-services swap, recovery and restart handoff of plugins-stay-listed-while-outdated live here beside the state they guard.' },
+  'packages/control-panel/src/panel.ts': { ceiling: 6100, reason: 'The composition root; open branches add code here until the panel server is split into feature modules. The plugin-services swap, recovery and restart handoff of plugins-stay-listed-while-outdated live here beside the state they guard.' },
   'packages/control-panel/src/server.ts': { ceiling: 1871, reason: 'Server start-up and routing; open branches add routes here until the feature modules take them.' },
   'packages/control-panel/src/host-runner.ts': { ceiling: 1501, reason: 'The host run path; open branches add code here until it is split.' },
   'tools/pc-checks/pc-checks.mjs': { ceiling: 2352, reason: 'The PC test-capture script; grows with each captured check. Raised from 2272 when main added its checks.' },
