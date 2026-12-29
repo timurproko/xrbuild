@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { backupRef, commands } from './update-checkout.ts';
+import { backupRef, commands, treeEntries } from './update-checkout.ts';
 import type { GitRunner } from './update.ts';
 
 export type HeldContents = Record<string, string>;
@@ -66,6 +66,33 @@ export async function saveHeldBackup(dir: string, git: GitRunner, options: {
     return ref;
   } finally {
     await fs.rm(scratch, { recursive: true, force: true });
+  }
+}
+
+export async function verifyHeldBackup(dir: string, git: GitRunner, options: {
+  ref: string; commit: string; before: string; files: string[]; contents: HeldContents;
+}): Promise<void> {
+  const { ref, commit, before, files, contents } = options;
+  if (!ref.startsWith('refs/xrb-update/backup/') || !/^[0-9a-f]{40,64}$/.test(commit) || !/^[0-9a-f]{40,64}$/.test(before)
+    || !files.length || new Set(files).size !== files.length) throw new Error('Invalid held backup');
+  const current = await heldContents(dir, files);
+  if (Object.keys(contents).length !== files.length || files.some(file => current[file] !== contents[file]))
+    throw new Error('Held files changed; plan Update again');
+  const { checked, run } = commands(dir, git);
+  if ((await run(['check-ref-format', ref])).code) throw new Error('Invalid held backup');
+  if ((await checked(['rev-parse', '--verify', `${ref}^{commit}`])).trim() !== commit
+    || (await checked(['rev-list', '--parents', '-n1', commit])).trim() !== `${commit} ${before}`)
+    throw new Error('Held-file backup changed; plan Update again');
+  const entries = new Map(treeEntries(await checked(['ls-tree', '-rz', commit])).map(entry => [entry.file, entry]));
+  for (const file of files) {
+    const entry = entries.get(file);
+    if (contents[file] === 'missing') {
+      if (entry) throw new Error('Held-file backup does not match the saved copies');
+      continue;
+    }
+    if (!entry || !['100644', '100755'].includes(entry.mode)
+      || (await checked(['hash-object', '--path', file, '--', file])).trim() !== entry.oid)
+      throw new Error('Held-file backup does not match the saved copies');
   }
 }
 
