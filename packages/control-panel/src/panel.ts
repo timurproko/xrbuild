@@ -4265,6 +4265,11 @@ ${target.identity.slug}`;
       type Attempt = { startup: ManualHeadsetStartup; lane: HeadsetLaunch; companions: AbortController; ready: ReturnType<typeof defer<string | null>>; progress?: HeadsetRuntimeProgress; command?: Promise<void>; sent: boolean; settled: boolean; tidying?: Promise<void>; drew: boolean };
       let active: Attempt | undefined, retriedCrash = false;
       const warn = (message: string) => { note(message); this.runner.previewFailure(child, message); };
+      const launchFailed = (message: string) => {
+        note(`${active?.lane.label ?? browser.label} launch failed: ${message}`);
+        this.runner.previewFailure(child, message, true);
+      };
+      const explain = (error: unknown) => error instanceof HeadsetError ? error.message : 'Could not open the headset app.';
       const finish = async (item: Attempt, deadline: number, crashed = false) => {
         item.ready.resolve('Headset Run stopped');
         item.startup.revoke(); item.companions.abort();
@@ -4303,13 +4308,18 @@ ${target.identity.slug}`;
         if (automatic) launchAddress.searchParams.set('app-xr', 'enter');
         const ready = defer<string | null>();
         const progress = automatic ? new HeadsetRuntimeProgress(dev ? 'dev' : 'built') : undefined;
-        let item: Attempt | undefined;
+        let item: Attempt | undefined, sessionLogged = false;
         const startup = new ManualHeadsetStartup(launchAddress.href, readiness => {
           if (!item || active !== item || !live()) return;
           this.runner.headsetReadiness(child, automatic ? { ...readiness, automatic: true } : readiness);
           if (!automatic && readiness.pageLoaded && !item.tidying) {
             timing?.mark('manual page ready');
+            note(`${lane.label} launch: app ready for Enter`);
             item.tidying = link.closeEmptyCompanions(serial, startup.address, lane, Date.now() + 1_800, item.companions.signal);
+          }
+          if (!automatic && readiness.stage === 'session' && !sessionLogged) {
+            sessionLogged = true;
+            note(`${lane.label} launch: immersive session accepted`);
           }
           if (readiness.frameReady && !item.drew) {
             item.drew = true; ready.resolve(null);
@@ -4322,8 +4332,11 @@ ${target.identity.slug}`;
         }, message => {
           if (!item || active !== item || !live()) return;
           if (automatic) { ready.resolve(message); if (!switching) change(false, new HeadsetError(message)); return; }
-          warn(message); retire(); child.kill();
-        }, automatic && dev ? 45_000 : undefined);
+          launchFailed(message); retire(); child.kill();
+        }, dev ? 45_000 : undefined, automatic ? undefined : () => {
+          timing?.mark('manual page started');
+          note(`${lane.label} launch: app page started loading`);
+        });
         item = active = { startup, lane, companions: new AbortController(), ready, progress, sent: false, settled: false, drew: false };
         this.headsetStartup = startup;
         this.headsetSourceOrigin = automatic ? upstream.origin : null;
@@ -4334,12 +4347,16 @@ ${target.identity.slug}`;
           const sent = (deviceTime: number | null = null) => {
             attempt.sent = true;
             timing?.mark('VIEW sent');
+            note(`${lane.label} launch: Android launch requested`);
             if (automatic && deviceTime !== null) void link.runtimeLaunchCrashed(serial, deviceTime, attempt.companions.signal, waiting).then(confirmed => {
               if (confirmed && waiting()) crash.resolve(new RuntimeLaunchCrash());
             });
           };
           if (automatic) await link.openRuntime(serial, startup.address, runtime!.remote!, () => live() && active === attempt, sent);
           else { sent(); await link.open(serial, startup.address, lane); }
+          if (!live() || active !== attempt) return;
+          note(`${lane.label} launch: Android accepted the launch`);
+          if (!automatic) startup.browserLaunchAccepted(lane.label);
         };
         attempt.command = Promise.resolve(headsetStep(timing, 'Android launch reply', launch)).finally(() => { attempt.settled = true; });
         if (!automatic) { await attempt.command; return; }
@@ -4384,7 +4401,7 @@ ${target.identity.slug}`;
           if (!live()) throw stopped();
           try { await startRuntime(); }
           catch (error) { if (live()) await fallback(error); }
-        })().catch(() => { if (live()) { warn('Could not reopen the headset app'); child.kill(); } }).finally(() => { switching = false; });
+        })().catch(error => { if (live()) { launchFailed(explain(error)); child.kill(); } }).finally(() => { switching = false; });
       }
       const retire = () => {
         if (retired) return;
@@ -4425,13 +4442,20 @@ ${target.identity.slug}`;
               documentHeaders: () => timing?.mark('gateway received document headers'),
               transfer: timing ? (bytes, compressed, notModified) => timing.transfer(bytes, compressed, notModified) : undefined,
               progress: (stage, module) => {
-                if (active?.progress?.mark(stage, module) && (stage === 'document' || stage === 'html' || stage === 'module' || stage === 'dal')) timing?.mark(stage === 'module' ? 'first Dev script served' : stage);
+                const progress = active?.progress;
+                if (progress?.mark(stage, module)) {
+                  timing?.mark(stage === 'module' ? 'first Dev script served' : stage);
+                  note(`XR Build Dev launch: ${progress.describe()}`);
+                }
               },
               frame: report => {
                 const result = this.headsetFrame(HEADSET_RUNTIME_ORIGIN, report);
                 if (result === 204) switch (report?.stage) {
                   case 'boot': case 'loaded': case 'xr-requested': case 'session': case 'script-error': case 'page-error': case 'page-rejection':
-                    if (active?.progress?.mark(report.stage)) timing?.mark(report.stage);
+                    if (active?.progress?.mark(report.stage)) {
+                      timing?.mark(report.stage);
+                      note(`XR Build Dev launch: ${active.progress.describe()}`);
+                    }
                     break;
                 }
                 return result;
@@ -4452,7 +4476,8 @@ ${target.identity.slug}`;
           await start(browser);
         }
       })().finally(() => { switching = false; });
-      await operation;
+      try { await operation; }
+      catch (error) { if (live()) launchFailed(explain(error)); throw error; }
       if (!live()) throw stopped();
       return child;
     } catch (error) {
