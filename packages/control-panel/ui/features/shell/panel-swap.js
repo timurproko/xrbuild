@@ -1,6 +1,6 @@
 // With the same served files, a page that can reopen its connections keeps its document. Otherwise it loads the fresh view,
 // out of sight while this one keeps working where the browser can (background-swap.js).
-import { endAway } from './panel-away.js';
+import { endAway, showUpdateRestart } from './panel-away.js';
 import { swapInBackground } from './background-swap.js';
 import { replacePanelDocument } from './page-loading.js';
 
@@ -14,15 +14,31 @@ export const canResume = (doc, ping) =>
   typeof doc.xrbPanelResume === 'function' && !!ping?.uiRevision && ping.uiRevision === doc.xrbUiRevision;
 
 /** Swaps the page to the ready panel. Resolves 'resumed' (same document) or 'reloading' (the switch to a new one has started). */
-export async function swapPage(origin, ping, doc = document) {
+export async function swapPage(origin, ping, doc = document, { update = false } = {}) {
+  const kind = update ? 'update' : 'restart';
   const reload = async () => {
-    if (await swapInBackground(doc, { kind: 'restart' }).done) return 'reloading';
+    if (await swapInBackground(doc, { kind }).done) return 'reloading';
     const view = doc.defaultView;
     // Warm the page from the new server first, so the replacement document paints at once.
     await view.fetch(view.location.href, { cache: 'reload', signal: AbortSignal.timeout(5000) }).catch(() => {});
-    replacePanelDocument(doc, { kind: 'restart' });
+    replacePanelDocument(doc, { kind });
     return 'reloading';
   };
+  if (update && canResume(doc, ping)) {
+    showUpdateRestart(doc, true);
+    // Extension mounts can read the successor as soon as it answers. The status has a longer lifetime than the pause.
+    endAway(doc);
+    try {
+      const refresh = Promise.all([doc.xrbPanelResume({ update: true }), doc.xrbStatusBar?.refreshExtensions({ afterRestart: true })]);
+      doc.xrbPanelRefresh = refresh;
+      await refresh;
+      showUpdateRestart(doc, false);
+      return 'resumed';
+    } catch (error) {
+      console.warn('Resuming after Update failed; reloading instead', error);
+      return reload();
+    }
+  }
   if (canResume(doc, ping)) {
     try {
       const refresh = Promise.resolve(doc.xrbPanelResume());

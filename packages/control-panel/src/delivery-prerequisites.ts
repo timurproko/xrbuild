@@ -25,6 +25,11 @@ export interface DeliveryNode {
   check?: string; guidance?: string;
 }
 export interface DeliveryDeclaration { version: 1; nodes: DeliveryNode[] }
+interface DeliveryVariant {
+  settings: Record<string, string | number | boolean>;
+  payload: string;
+  runtime?: DeliveryNode['runtime'];
+}
 export interface DeliveryOwner { key: string; sourceRoot: string; dependencyRoot: string; bin: string; settings: Record<string, unknown>; userRoot?: string; consumer?: string }
 
 /** A catalog owner can supply several selected roles. Keep their setting snapshots separate. */
@@ -67,6 +72,21 @@ function refs(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 64 || !value.every(ref) || new Set(value).size !== value.length) throw new Error('invalid prerequisite references');
   return [...value];
 }
+function validSettingPredicate(value: unknown): value is DeliveryVariant['settings'] {
+  return deliveryObject(value) && Object.keys(value).length <= 8 && Object.entries(value).every(([key, item]) =>
+    /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) && (typeof item === 'boolean' || typeof item === 'number' && Number.isFinite(item) || deliveryLabel(item)));
+}
+function checkPayload(payload: unknown): asserts payload is string {
+  if (typeof payload !== 'string') throw new Error('missing payload manifest reference');
+  portableFile(payload);
+  if (!payload.endsWith('.json')) throw new Error('invalid payload reference');
+}
+function checkRuntime(runtime: unknown): asserts runtime is NonNullable<DeliveryNode['runtime']> {
+  if (!deliveryObject(runtime)) throw new Error('missing prepared generation');
+  keys(runtime, ['id', 'generation', 'program']);
+  if (typeof runtime.id !== 'string' || typeof runtime.generation !== 'string' || !localId.test(runtime.id) || !localId.test(runtime.generation)) throw new Error('invalid prepared generation');
+  portableFile(runtime.program);
+}
 export function deliveryDeclaration(value: unknown): DeliveryDeclaration {
   if (!deliveryObject(value)) throw new Error('invalid delivery declaration');
   keys(value, ['version', 'nodes']);
@@ -82,20 +102,15 @@ export function deliveryDeclaration(value: unknown): DeliveryDeclaration {
       keys(raw.when, ['hand', 'mesh', 'contexts', 'settings']);
       for (const key of ['hand', 'mesh']) if (raw.when[key] !== undefined && typeof raw.when[key] !== 'boolean') throw new Error('invalid use condition');
       if (raw.when.contexts !== undefined && (!Array.isArray(raw.when.contexts) || !raw.when.contexts.length || raw.when.contexts.length > 3 || raw.when.contexts.some((v: unknown) => !['embedded', 'online', 'desktop-export'].includes(v as string)))) throw new Error('invalid delivery contexts');
-      if (raw.when.settings !== undefined && (!deliveryObject(raw.when.settings) || Object.keys(raw.when.settings).length > 8 || Object.entries(raw.when.settings).some(([k, v]) => !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k) || !['string', 'number', 'boolean'].includes(typeof v) || typeof v === 'number' && !Number.isFinite(v) || typeof v === 'string' && !deliveryLabel(v)))) throw new Error('invalid setting predicate');
+      if (raw.when.settings !== undefined && !validSettingPredicate(raw.when.settings)) throw new Error('invalid setting predicate');
     }
     if (raw.kind === 'external') {
       if (!deliveryLabel(raw.check) || !deliveryLabel(raw.guidance) || raw.payload !== undefined || raw.runtime !== undefined || raw.to !== undefined || raw.redistributable !== undefined) throw new Error('invalid external prerequisite');
     } else {
-      if (typeof raw.payload !== 'string') throw new Error('missing payload manifest reference');
-      portableFile(raw.payload);
-      if (!raw.payload.endsWith('.json') || raw.check !== undefined || raw.guidance !== undefined) throw new Error('invalid payload reference');
-      if (raw.kind === 'runtime') {
-        if (!deliveryObject(raw.runtime)) throw new Error('missing prepared generation');
-        keys(raw.runtime, ['id', 'generation', 'program']);
-        if (!localId.test(raw.runtime.id) || !localId.test(raw.runtime.generation)) throw new Error('invalid prepared generation');
-        portableFile(raw.runtime.program);
-      } else if (raw.runtime !== undefined) throw new Error('unexpected prepared generation');
+      checkPayload(raw.payload);
+      if (raw.check !== undefined || raw.guidance !== undefined) throw new Error('invalid payload reference');
+      if (raw.kind === 'runtime') checkRuntime(raw.runtime);
+      else if (raw.runtime !== undefined) throw new Error('unexpected prepared generation');
     }
     return { ...structuredClone(raw), requires: refs(raw.requires), notices: refs(raw.notices), to: raw.to ?? '.' } as DeliveryNode;
   });
@@ -110,6 +125,42 @@ export async function readDeliveryDeclaration(owner: DeliveryOwner) {
   const { value, hash } = await readDeliveryJson(file);
   return { declaration: deliveryDeclaration(value), hash, file };
 }
+function deliveryVariants(value: unknown, owner: DeliveryOwner, graph: DeliveryDeclaration | undefined): Map<string, DeliveryVariant[]> {
+  const variants = new Map<string, DeliveryVariant[]>();
+  if (value === undefined) return variants;
+  if (!graph || !deliveryObject(value) || Object.keys(value).length > graph.nodes.length) throw new Error(`${owner.key}: deliveryVariants must map nodes in xrb-delivery.json`);
+  for (const [id, list] of Object.entries(value)) {
+    const node = graph.nodes.find(node => node.id === id);
+    if (!node || (node.kind !== 'payload' && node.kind !== 'runtime') || !Array.isArray(list) || !list.length || list.length > 8)
+      throw new Error(`${owner.key}: deliveryVariants needs a payload or runtime node and 1–8 alternatives for ${id}`);
+    variants.set(id, list.map((raw: unknown, index): DeliveryVariant => {
+      try {
+        if (!deliveryObject(raw) || !deliveryObject(raw.when)) throw new Error('invalid variant declaration');
+        keys(raw, ['when', 'payload', 'runtime']);
+        keys(raw.when, ['settings']);
+        if (!validSettingPredicate(raw.when.settings) || !Object.keys(raw.when.settings).length) throw new Error('variant needs 1–8 exact setting comparisons');
+        checkPayload(raw.payload);
+        if (node.kind === 'runtime') checkRuntime(raw.runtime);
+        else if (raw.runtime !== undefined) throw new Error('unexpected prepared generation');
+        return { settings: raw.when.settings, payload: raw.payload, ...(raw.runtime === undefined ? {} : { runtime: raw.runtime }) };
+      } catch (error) { throw new Error(`${owner.key}/${id}: deliveryVariants[${index}]: ${(error as Error).message}`); }
+    }));
+  }
+  return variants;
+}
+
+export async function readDeliveryPlan(owner: DeliveryOwner) {
+  const graph = await readDeliveryDeclaration(owner);
+  const file = path.join(owner.sourceRoot, 'xrb-plugin.json');
+  const present = await fs.lstat(file).then(() => true, (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+  const plugin = present ? await readDeliveryJson(file) : null;
+  const variants = deliveryVariants(deliveryObject(plugin?.value) ? plugin.value.deliveryVariants : undefined, owner, graph?.declaration);
+  return { graph, variants, pluginManifest: { file, hash: plugin?.hash ?? null } };
+}
+
 export async function readDeliveryJson(file: string) {
   await plainPath(file);
   if ((await fs.stat(file)).size > 65536) throw new Error('oversized delivery or payload manifest');
@@ -120,13 +171,33 @@ export async function readDeliveryJson(file: string) {
   return { value, hash };
 }
 
+const matchesSettings = (predicate: DeliveryVariant['settings'], snapshot: Record<string, unknown>) =>
+  Object.entries(predicate).every(([key, value]) => snapshot[key] === value);
+
 export function exclusion(node: DeliveryNode, settings: Record<string, unknown>[], use: DeliveryUse): string | null {
   const w = node.when;
   if (w?.hand !== undefined && w.hand !== use.hand) return use.hand ? 'Hand input selected' : 'No Hand input';
   if (w?.mesh !== undefined && w.mesh !== use.mesh) return use.mesh ? 'Mesh selected' : 'Mesh None or off';
   if (w?.contexts && !w.contexts.includes(use.context)) return 'Delivery context not selected';
-  if (w?.settings && !settings.some(snapshot => Object.entries(w.settings!).every(([k, v]) => snapshot[k] === v))) return 'Setting or execution mode not requested';
+  if (w?.settings && !settings.some(snapshot => matchesSettings(w.settings!, snapshot))) return 'Setting or execution mode not requested';
   return null;
+}
+
+export function selectedDeliveryNodes(owner: DeliveryOwner, plan: Awaited<ReturnType<typeof readDeliveryPlan>>, settings: Record<string, unknown>[], use: DeliveryUse): DeliveryNode[] {
+  return (plan.graph?.declaration.nodes ?? []).map(node => {
+    const alternatives = plan.variants.get(node.id);
+    if (!alternatives) return node;
+    const choices = new Set<DeliveryVariant | undefined>();
+    for (const snapshot of settings) {
+      if (exclusion(node, [snapshot], use)) continue;
+      const matching = alternatives.filter(variant => matchesSettings(variant.settings, snapshot));
+      if (matching.length > 1) throw new Error(`Prerequisite ${owner.key}/${node.id}: multiple delivery variants match the same provider settings`);
+      choices.add(matching[0]);
+    }
+    if (choices.size > 1) throw new Error(`Prerequisite ${owner.key}/${node.id}: selected providers disagree on the delivery variant`);
+    const [chosen] = choices;
+    return chosen ? { ...node, payload: chosen.payload, ...(chosen.runtime === undefined ? {} : { runtime: chosen.runtime }) } : node;
+  });
 }
 export interface ResolvedDeliveryNode { content: ContentPlan; generation?: string; identity?: string; verify?(): Promise<void> }
 /** `progress` hears of each payload file the first resolution hashes; later re-checks pass none. */
@@ -136,10 +207,10 @@ async function resolvePrerequisitesPass(owners: DeliveryOwner[], use: DeliveryUs
   const all = new Map<string, { owner: DeliveryOwner; node: DeliveryNode; settings: Record<string, unknown>[] }>(), manifests: { file: string; hash: string | null }[] = [];
   for (const { owner, settings } of normalizeOwners(owners)) {
     signal?.throwIfAborted();
-    const parsed = await readDeliveryDeclaration(owner);
-    if (!parsed) { manifests.push({ file: path.join(owner.sourceRoot, DELIVERY_MANIFEST), hash: null }); continue; }
-    manifests.push(parsed);
-    for (const node of parsed.declaration.nodes) all.set(`${owner.key}/${node.id}`, { owner, node, settings: [...settings.values()] });
+    const plan = await readDeliveryPlan(owner);
+    manifests.push(plan.pluginManifest, plan.graph ?? { file: path.join(owner.sourceRoot, DELIVERY_MANIFEST), hash: null });
+    const snapshots = [...settings.values()];
+    for (const node of selectedDeliveryNodes(owner, plan, snapshots, use)) all.set(`${owner.key}/${node.id}`, { owner, node, settings: snapshots });
   }
   if (all.size > 512) throw new Error('Too many delivery prerequisites');
   const qualified = (owner: DeliveryOwner, id: string) => id.includes('/') ? id : `${owner.key}/${id}`;

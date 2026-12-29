@@ -704,7 +704,8 @@ readable while sending controls pause. A responsive old worker preparing a repla
 
 `/api/ping` carries `ready` (true once plugin discovery has settled; a warm worker reuses its prepared discovery, while a ping starts the first check if needed) and `uiRevision`
 (a hash of the served `ui/` files and the SDK, chart, viewer, React and loaded panel-extension browser files served from
-outside it, `src/ui-revision.ts`).
+outside it, `src/ui-revision.ts`). Update also follows `finishingUpdatePlugins`: a replacement may answer while its
+workspace plugin continuation and the discovery of its new outputs are still running.
 `waitForRestart` waits for `ready` for a 10 s grace after the replacement answers, then swaps anyway: a panel that
 answered has returned, so only a missing replacement fails a restart. When the `uiRevision` the page
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
@@ -721,8 +722,11 @@ drawing, is shown as it is. Where the browser cannot load it out of sight (anoth
 background tab, DevTools attached to the page, or no start within 3 seconds), the replacement restores the view once the
 startup reads settle (`page-loading.js`); when the browser supports a same-origin view transition, it keeps the outgoing
 frame and **Restarting** status visible until then, without a fade. If the browser skips the transition or the view
-still is not ready after 20 seconds, the replacement shows a loading message without a dialog. This only applies to
-reloads the panel initiates; it does not intercept the browser’s Refresh command.
+still is not ready after 20 seconds, the replacement shows loading feedback without a dialog. For Update, that
+feedback is the same **Restarting** status, not a Loading card. Without a retained frame, the active view can show its
+normal controls while plugin reads finish. The status clears after the active view's project and platform reads and
+console contributions finish, including when the page resumes without a reload. This only applies to reloads
+the panel initiates; it does not intercept the browser’s Refresh command.
 While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
 Hands, Cameras and Debug, other than the page in view and sections the page switches to in place, at most four) out of sight with a speculation rule
 (`ui/features/shell/section-prerender.js`), so the click shows a page that is already drawn. The rule is dropped 15 seconds after
@@ -824,7 +828,9 @@ With Headset selected, use **Cable** or **WiFi** and enable **Dev server** for s
 
 Play opens a scoped top-level app page in **Meta Browser** unless this PC's optional **XR Build Dev** launcher is verified on the headset. In the browser, press **Enter** on the app page. The panel's **Running** label can mean the page has loaded; the first immersive frame has its own log line. With XR Build Dev, Play attempts automatic immersion and falls back to Meta Browser if it cannot start. Dev in-place updates keep the session where supported; a full reload uses a fresh draw, with Enter again on the manual path. **Stop** revokes the page's launch permission, asks it to leave XR, closes the owned tab when it can, and releases only this run's mappings and server. It never force-stops Meta Browser.
 
-**Install** is optional. It uses the provisioned Headset Build toolchain after you accept the **Meta Platform Technologies SDK License Agreement**, verifies the pinned Android Browser Helper, and builds the separate launcher offline. The launcher is signed for this PC; a copy signed by another PC is not replaced. See [Headset packager setup](../embedded/plugins/platform-headset/README.md#local-headset-run) for key storage and licence details. The first Play with XR Build Dev can fail while the headset is asleep because Meta Browser can crash. A confirmed fresh crash before the document loads can trigger one retry, then fallback. This cannot dismiss the system crash dialog; the sleeping-headset failure is planned separately.
+Over the cable, Play reads the headset's power over adb first (Wi-Fi starts as before; waking over Wi-Fi is not part of Play yet). Opening the page on a sleeping headset was observed to crash Meta's browser, so Play sends Meta's simulated put-on, waits until the headset is awake and opens the app once; an awake or unreadable headset starts at once, and Stop while waiting opens nothing. Play hands the proximity sensor back once the app's page has loaded, at Stop and after a failed start; if the headset could not be reached then, it is handed back at the next headset connect or panel start, and a launch that never loads a page hands it back after 60 s. One owner per Quest holds the sensor, through the existing cross-process lock. See [PC checks](pc-checks.md) for the `wake` check.
+
+**Install** is optional. It uses the provisioned Headset Build toolchain after you accept the **Meta Platform Technologies SDK License Agreement**, verifies the pinned Android Browser Helper, and builds the separate launcher offline. The launcher is signed for this PC; a copy signed by another PC is not replaced. See [Headset packager setup](../embedded/plugins/platform-headset/README.md#local-headset-run) for key storage and licence details. Over Wi-Fi, the first Play with XR Build Dev can still fail while the headset is asleep because Meta Browser can crash; over the cable Play wakes the headset first (see above). A confirmed fresh crash before the document loads can trigger one retry, then fallback. This cannot dismiss the system crash dialog.
 
 To reduce startup work, the panel can prepare a dormant panel-owned worker and reserve a local gateway while the app is selected. The worker does not listen or execute the app's Vite config, dependencies or startup hooks until Play. Play rechecks ownership, the selected connection and the current app settings; starting Vite overlaps the headset transport checks. Current Built output uses its admitted document; Dev can bundle watched SDK entry points, and the local gateway negotiates gzip for eligible assets. Startup logs show the milestones, and `%LOCALAPPDATA%/XRBuild/headset-startup-timings-<panel-port>.json` keeps up to 20 summaries per port (mode, transport, outcome, durations and transfer counters), without launch URLs, device IDs or receipts. These are local diagnostics, not package-launch or simultaneous-input acceptance.
 

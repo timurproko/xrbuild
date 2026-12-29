@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 // PC checks: the one script for checks that need the PC with the 3D display, hand tracker and cameras
-// (docs/pc-checks.md). pc-checks.cmd beside it starts it. Every run starts an app through the local XR Build panel
-// (or, for a camera recording and its replays, the workspace's bench:hands), asks the person to move a hand, and writes
-// one log and any timeline export or recording into this folder. It leaves saved settings as it found them: Sync render
-// with tracking, Eye width, Scene detail and the camera view are switched for the current run only, and an app whose Run
-// platform is not Desktop runs on Desktop and gets its platform back when the check ends.
+// (docs/pc-checks.md). The installed-package check starts the selected executable directly, with no panel settings
+// or development host involved. Panel checks restore the Run platform if they switched it.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,19 +11,13 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
-import { headsetPackageCheck } from './headset-package.mjs';
-
-export function prepareHeadsetPackageReadme(projectsRoot, project, folder) {
-  const root = fs.realpathSync(projectsRoot), readme = fs.realpathSync(path.resolve(root, project.dir, 'README.md'));
-  const relative = path.relative(root, readme);
-  if (relative.startsWith('..') || path.isAbsolute(relative) || path.basename(path.dirname(readme)) !== folder || fs.statSync(readme).nlink !== 1)
-    throw new Error('The headset package check’s disposable README is not inside the new project.');
-  fs.writeFileSync(readme, '# Embedded Check\n');
-}
+import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
+import { captureInstalledPackage } from './installed-package.mjs';
 
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
-const PANEL_PORTS = [5180, 5181, 5192];
+const DEV_PANEL_PORTS = [5181, 5192];
+const PANEL_PORTS = [5180, ...DEV_PANEL_PORTS];
 const SETTLE_S = 10;
 // Each Eye width is held this long: SETTLE_S for the page to apply it, then the 30 s of readings the comparison asks for.
 const EYE_WIDTH_S = 40;
@@ -60,9 +51,11 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
+  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then measures whether the app survives the headset sleeping again; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
+  { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 const numberOf = (c, i) => c.number ?? i + 1;
@@ -73,15 +66,17 @@ export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
   `Checks: ${CHECKS.map((c, i) => `${numberOf(c, i)} ${c.id}`).join(', ')}`,
   '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last; the scene check runs Ascendis)',
-  '  --seconds <n>      how long the hands check (default 60) or the record, turn and tune checks (default 20) record, 10 to 600',
+  '  --exe <path>       the installed Windows package executable for installed-package',
+  '  --seconds <n>      how long hands or installed-package (default 60), or record, turn and tune (default 20) record, 10 to 600',
   '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
-  '  --port <n>         the XR Build panel port (default: XRB_PANEL_PORT, else 5180, 5181 and 5192)',
+  '  --port <n>         the XR Build panel port (default: XRB_PANEL_PORT, else the usual ports)',
+  '                     headset-package uses an open development panel unless a port is named',
   '  --out <folder>     where the log goes (default: the folder of this script)',
   '  --file <export>    print the summary of a saved hand timeline export and stop',
   '  --list             list the checks',
 ].join('\n');
 
-const VALUE_OPTIONS = new Set(['app', 'seconds', 'render', 'tracking', 'step', 'port', 'out', 'file']);
+const VALUE_OPTIONS = new Set(['app', 'exe', 'seconds', 'render', 'tracking', 'step', 'port', 'out', 'file']);
 const NUMBER_RANGES = { seconds: [10, 600], render: [1, 240], tracking: [1, 240], step: [1, 120], port: [1, 65535] };
 
 /**
@@ -89,7 +84,7 @@ const NUMBER_RANGES = { seconds: [10, 600], render: [1, 240], tracking: [1, 240]
  * Throws an Error whose message says what was wrong, for the menu to show before asking again.
  */
 export function parseCommand(words) {
-  const options = { check: null, app: null, seconds: null, render: null, tracking: null, step: null, port: null, out: SCRIPT_FOLDER, file: null, list: false, help: false };
+  const options = { check: null, app: null, exe: null, seconds: null, render: null, tracking: null, step: null, port: null, out: SCRIPT_FOLDER, file: null, list: false, help: false };
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if (!word) continue;
@@ -117,7 +112,9 @@ export function parseCommand(words) {
   const tuning = [options.render, options.tracking, options.step];
   if (tuning.some(v => v !== null) && tuning.some(v => v === null)) throw new Error('--render, --tracking and --step go together.');
   if (tuning.some(v => v !== null) && options.check && options.check !== 'sync') throw new Error('--render, --tracking and --step apply to the sync check only.');
-  if (options.seconds !== null && options.check && !['hands', 'record', 'turn', 'tune'].includes(options.check)) throw new Error('--seconds applies to the hands, record, turn and tune checks only.');
+  if (options.seconds !== null && options.check && !['hands', 'record', 'turn', 'tune', 'installed-package'].includes(options.check)) throw new Error('--seconds applies to the hands, record, turn, tune and installed-package checks only.');
+  if (options.exe !== null && options.check && options.check !== 'installed-package') throw new Error('--exe applies to the installed-package check only.');
+  if (options.check === 'installed-package' && (options.app || options.port || options.file)) throw new Error('Use --exe with installed-package, not --app, --port or --file.');
   return options;
 }
 
@@ -198,6 +195,29 @@ async function api(port, method, route, body, timeoutMs = 120000) {
 const appName = project => String(project.manifest?.name ?? project.name ?? '') || String(project.id);
 const DEBUG_SESSION_ID = 'debug:background';
 
+async function panelLocation(port) {
+  const ping = await api(port, 'GET', '/api/ping', undefined, 3000);
+  if (ping?.app !== 'ds-control-panel') return null;
+  return { port, core: typeof ping.repo === 'string' ? ping.repo : null, workspace: typeof ping.workspace === 'string' ? ping.workspace : null, projectsRoot: typeof ping.projects === 'string' ? ping.projects : null };
+}
+
+async function findHeadsetPackagePanel(port) {
+  // Installed and development panels both list UI Kit. A name match alone cannot authorize a build in either workspace.
+  const checkout = path.resolve(SCRIPT_FOLDER, '../..');
+  const candidates = await Promise.all((port ? [port] : DEV_PANEL_PORTS).map(p => panelLocation(p).catch(() => null)));
+  const panels = candidates.filter(p => p && path.isAbsolute(p.workspace ?? '') &&
+    (port || (p.core && path.isAbsolute(p.core) && path.relative(checkout, p.core) === '')));
+  if (!panels.length) throw new Error(port
+    ? `No XR Build panel with a workspace answers on port ${port}. Open the intended panel and rerun 16 --port ${port}.`
+    : `No development panel from this checkout answers on port ${DEV_PANEL_PORTS.join(' or ')}. Open XR Build Dev, then rerun check 16. For another panel, use 16 --port followed by its port.`);
+  if (panels.length > 1) throw new Error(`Development panels answer on ports ${panels.map(p => p.port).join(' and ')}. Use 16 --port followed by the port of the panel you want.`);
+  const panel = panels[0];
+  const { projects = [] } = await api(panel.port, 'GET', '/api/projects');
+  const project = projects.find(p => p.id === 'bundled:ui-kit');
+  if (!project) throw new Error(`The panel on port ${panel.port} does not list the bundled UI Kit. Open the intended XR Build Dev panel and rerun check 16.`);
+  return { ...panel, project, label: appName(project) };
+}
+
 /** The app to run when --app names none: the one XR Build is running now, else the one it ran last. */
 async function currentApp(port, projects) {
   const state = await api(port, 'GET', '/api/run/state');
@@ -217,9 +237,8 @@ async function scanPanels(ports, app, needApp) {
   const seen = [];
   for (const port of ports) {
     try {
-      const ping = await api(port, 'GET', '/api/ping', undefined, 3000);
-      if (ping?.app !== 'ds-control-panel') continue;
-      const where = { port, core: typeof ping.repo === 'string' ? ping.repo : null, workspace: typeof ping.workspace === 'string' ? ping.workspace : null, projectsRoot: typeof ping.projects === 'string' ? ping.projects : null };
+      const where = await panelLocation(port);
+      if (!where) continue;
       if (!needApp) return { ...where, project: null, label: null, projects: [] };
       const projects = (await api(port, 'GET', '/api/projects')).projects ?? [];
       if (app === null) return { ...where, projects, ...await currentApp(port, projects) };
@@ -384,14 +403,21 @@ export class AppRun {
     return now;
   }
 
-  async runOnHeadset(connection, seconds, source, afterStart = () => {}) {
+  /**
+   * `options.beforeStart` runs once the Quest is read and before Play; `options.reload: false` skips the source edit and reload;
+   * `options.tolerateEnd` returns a run that ended instead of throwing. The result's `lines` are the allowlisted power and hand-back
+   * lines of the run log, `lane` the way the app opened and `enterPrompted` whether the page waited for a manual Enter.
+   */
+  async runOnHeadset(connection, seconds, source, afterStart = () => {}, options = {}) {
     await this.stopAny();
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
     const device = await api(this.port, 'GET', `/api/headset/device?connection=${connection}`);
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? `No Quest is ready over ${connection}`);
-    this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). Put on the headset before Dev server starts.`);
+    this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). ${options.beforeStart ? 'Leave the headset asleep: Play wakes it.' : 'Put on the headset before Dev server starts.'}`);
     this.started = true;
+    await options.beforeStart?.();
+    const result = { connection, quest: device.quest, lines: [], lane: null, enterPrompted: false, ended: null };
     try {
       const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
       const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
@@ -409,7 +435,7 @@ export class AppRun {
               return { document: frameDocument, runtime: automatic === true };
             }
             if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
-              prompted = true;
+              prompted = result.enterPrompted = true;
               this.note('Press Enter in Meta Browser on the headset to continue the check.');
             }
           }
@@ -423,8 +449,18 @@ export class AppRun {
       };
       const first = await waitForDraw(null, 600000);
       const lane = draw => draw.runtime ? 'XR Build Dev' : 'Meta Browser';
+      result.lane = lane(first);
       this.note(`Panel confirmed the first immersive draw over ${connection} (${lane(first)}). Check that the app is visible.`);
       await afterStart();
+      if (options.reload === false) {
+        await sleep(seconds * 1000);
+        const kept = await this.state();
+        if (kept.phase !== 'running' || kept.projectId !== this.project.id) {
+          if (!options.tolerateEnd) throw new Error(`The Quest run ended over ${connection} (${kept.phase}).`);
+          result.ended = kept.phase;
+        }
+        return result;
+      }
       // The reload must follow the test's own edit. A reload that began earlier (for example during the unplug wait) may
       // still be under way, so edit only once this Run shows a drawn document, and take that one as the baseline.
       let baseline;
@@ -442,24 +478,21 @@ export class AppRun {
       await sleep(seconds * 1000);
       const after = await this.state();
       if (after.phase !== 'running' || after.projectId !== this.project.id) throw new Error(`The Quest run ended over ${connection} (${after.phase}).`);
-      return { connection, quest: device.quest };
+      return result;
     } finally {
       const active = await this.state();
       if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
       const { state, log } = await api(this.port, 'GET', '/api/run');
-      for (const line of log.filter(line => line.startsWith('[panel]'))) this.log.record(`${connection}: ${line}`);
+      const power = log.filter(line => options.beforeStart && /headset power|headset (?:asleep|awake)|proximity/.test(line));
+      result.lines = power;
+      for (const line of log.filter(line => line.startsWith('[panel]') || power.includes(line))) this.log.record(`${connection}: ${line}`);
       if (state.phase !== 'idle') throw new Error(`The ${connection} check did not leave the panel idle.`);
       this.started = false;
       this.note(`Stop left the panel idle after ${connection}. Check that the headset left XR.`);
     }
   }
 
-  /**
-   * One Render variant on the Quest, by itself: the variant's values are saved for the disposable app, the app starts over the
-   * cable, and the page's own readback of its session is read once it has drawn. `live` then changes Foveation in the running
-   * app and reads the session again. Resolves to `{ before, after }`, each a readback or null when the page sent none.
-   */
-  async runHeadsetRender(render, live, seconds, step) {
+  async runHeadsetRender(render, live = [], seconds, step) {
     await this.stopAny();
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
@@ -468,7 +501,10 @@ export class AppRun {
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
-    const readback = async () => (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.foveation?.readback ?? null;
+    const readback = async () => {
+      const reading = (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.foveation?.readback;
+      return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
+    };
     try {
       await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
       let before = null;
@@ -476,15 +512,32 @@ export class AppRun {
         const { state } = await api(this.port, 'GET', '/api/run');
         if (state.projectId === this.project.id && state.phase === 'running' && state.headset?.frameReady && (before = await readback())) { this.startedMs = state.startedMs; break; }
       }
-      await sleep(seconds * 1000);
-      before = (await readback()) ?? before;
-      let after = null;
-      if (live && before) {
-        step(`changing Foveation to ${live.foveation} while the app runs.`);
-        await this.setRendering(live);
-        for (let i = 0; i < 20 && after?.chosen?.foveation !== live.foveation; i++) { await sleep(500); after = await readback(); }
+      if (before) await sleep(seconds * 1000);
+      const after = [];
+      let previous = before;
+      for (const foveation of live) {
+        if (!before) {
+          step(`skipping live Foveation ${foveation}: startup sent no active-layer readback.`);
+          after.push(null);
+          continue;
+        }
+        step(`changing Foveation to ${foveation} while the app runs.`);
+        await this.setRendering({ foveation });
+        let observed = null;
+        // A return to 0 with no report for the preceding choice could still be the startup report.
+        if (previous && previous.chosen?.foveation !== foveation) {
+          for (let i = 0; i < 20; i++) {
+            const reading = await readback();
+            if (reading?.chosen?.foveation === foveation) {
+              observed = reading;
+              if (!reading.foveationSupported || reading.foveation === foveation) break;
+            }
+            await sleep(500);
+          }
+        }
         await sleep(seconds * 1000);
-        after = (await readback()) ?? after;
+        after.push(observed);
+        previous = observed;
       }
       return { before, after };
     } finally {
@@ -1027,26 +1080,27 @@ export function shakeResults(variants) {
   return lines;
 }
 
-/**
- * The headset Render variants, one run each. `render` is what the disposable app saves; `live` is a Foveation change made
- * while it runs. Foveation 0.5 and Render scale 100% are what an app with nothing saved runs with.
- */
 export const RENDER_VARIANTS = [
   { name: 'Defaults (Anti-aliasing Auto, Render scale 100%, Foveation 0.5)', render: {} },
   { name: 'Anti-aliasing On', render: { antialias: 'on' } },
   { name: 'Anti-aliasing Off', render: { antialias: 'off' } },
   { name: 'Render scale 150%', render: { renderScale: 1.5 } },
-  { name: 'Foveation 0, then 1 while running', render: { foveation: 0 }, live: { foveation: 1 } },
-  { name: 'Foveation 1', render: { foveation: 1 } },
+  { name: 'Foveation 0 at startup', render: { foveation: 0 }, live: [1, 0] },
+  { name: 'Foveation 1 at fresh startup', render: { foveation: 1 } },
 ];
 
-/** One line per variant of what the session really used, then what the readings say about jagged edges. */
 export function renderResults(variants) {
-  const read = r => !r ? 'the page sent no readback' : `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer ?? 'no'} layer ${r.width}x${r.height}, foveation ${r.foveation ?? 'not readable'}${r.foveationSupported ? '' : ' (this browser cannot change it)'}, scale ${r.framebufferScale}`;
-  const lines = ['Headset Render variants (what the session read back, not what was saved):'];
+  const read = (r, expected) => {
+    if (!r?.layer) return 'the page sent no active-layer readback for this step';
+    const result = `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer} layer ${r.width}x${r.height}, fixedFoveation ${r.foveation ?? 'not readable'}`;
+    const status = !r.foveationSupported ? ' (unsupported on this layer)'
+      : expected !== undefined && r.foveation !== expected ? ` (does not match requested ${expected})` : '';
+    return `${result}${status}, scale ${r.framebufferScale}`;
+  };
+  const lines = ['Headset Render variants (active-layer readback after an XR frame):'];
   for (const v of variants) {
-    lines.push(`  ${v.name}: ${read(v.before)}`);
-    if (v.live) lines.push(`    after Foveation ${v.live.foveation} while running: ${read(v.after)}`);
+    lines.push(`  ${v.name}: ${read(v.before, v.render.foveation)}`);
+    v.live?.forEach((value, i) => lines.push(`    after Foveation ${value} while running: ${read(v.after[i], value)}`));
   }
   const auto = variants[0]?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
   lines.push('');
@@ -1116,7 +1170,65 @@ const MOVE = 'Sit in front of the display and keep one hand moving in front of t
 
 // How long an unattended run waits for the cable to be unplugged, and a person at the window.
 const UNPLUG_WAIT_S = 120, UNPLUG_ASKED_S = 30;
+// How long the wake check lets the headset sleep before Play (and again with the app open) when nobody answers the window.
+export const WAKE_WAIT_S = { asleep: 120, again: 240 };
+const pressEnter = async text => {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try { return await rl.question(text); } finally { rl.close(); }
+};
 const RUNNERS = {
+  async wake(run, options, step) {
+    const seconds = secondsOf('wake', options), results = [];
+    const sleepFirst = async () => {
+      if (interactive()) await pressEnter('Press Enter once the headset is off your head and its screen is dark> ');
+      else { run.note(`Unattended run: waiting ${WAKE_WAIT_S.asleep} s for the headset to fall asleep.`); await sleep(WAKE_WAIT_S.asleep * 1000); }
+    };
+    // Only what the run log shows counts, and only in order: the sleeping reading, the put-on the headset acknowledged, an awake
+    // reading, then the hand-back. A broadcast acknowledgement is not proof that the headset woke; the awake reading is.
+    const describe = (name, drawn) => {
+      const at = pattern => drawn.lines.findIndex(line => pattern.test(line));
+      const read = at(/headset power \S*(?:asleep|dozing|sleep|standby)/);
+      const worn = at(/put-on simulated/), awake = at(/headset awake/), back = at(/proximity sensor handed back/);
+      const woke = read >= 0 && worn > read && awake > worn;
+      const words = (drawn.lines.find(line => /headset power/.test(line)) ?? '').replace(/^.*headset power /, '').replace(/ \+\d+ms$/, '') || 'no reading logged';
+      const parts = [`${name}: ${drawn.quest.name}, first power reading ${words}`];
+      parts.push(read < 0 ? 'not read as asleep before Play, so waking was not exercised' : woke ? 'read as asleep, then the put-on was acknowledged, then an awake reading followed' : 'read as asleep, but the put-on and awake readings are missing or out of order');
+      parts.push(`the app drew in ${drawn.lane}${drawn.enterPrompted ? '; the panel asked for Enter by hand, so Play alone did not enter XR' : '; no Enter prompt was seen while polling'}`);
+      parts.push(back > awake && awake >= 0 ? 'the proximity sensor was handed back after the awake reading' : 'no hand-back after an awake reading was logged');
+      return `${parts.join('; ')}.`;
+    };
+    // A person's answer and the panel's lease say different things, so they are kept apart and never replace each other.
+    let survival = 'not measured: the run ended before the headset slept again';
+    const ended = drawn => drawn.ended ? ` The cable run ended (${drawn.ended}) before the check finished.` : '';
+    const failures = [];
+    try {
+      const cable = await run.runOnHeadset('cable', seconds, run.headsetSource, async () => {
+        step(`the app is drawing. Take the headset off again and leave it about ${Math.round(WAKE_WAIT_S.again / 60)} minutes, until its screen is dark, with the app still open.`);
+        await sleep(WAKE_WAIT_S.again * 1000);
+        const { state } = await api(run.port, 'GET', '/api/run');
+        const lease = state.phase === 'running' && state.headset?.frameReady === true;
+        run.note(`After the headset slept again the panel shows the run ${state.phase}${lease ? ' and still drawing' : ' and not drawing'}.`);
+        survival = `the second sleep is unconfirmed (the check only waited ${Math.round(WAKE_WAIT_S.again / 60)} min); the panel's run is ${state.phase}${lease ? ' and reports a drawn frame (its lease, not a wearer’s view)' : state.phase === 'running' ? ' without a drawn frame' : ''}`;
+        if (interactive()) {
+          const answer = (await pressEnter('Put the headset on. Does the app still draw (y or n)?> ')).trim();
+          survival += `; the wearer ${/^y/i.test(answer) ? 'saw it still drawing' : /^n/i.test(answer) ? 'saw it not drawing' : 'gave no clear answer'}`;
+        } else survival += '; no wearer answered';
+      }, { reload: false, tolerateEnd: true, beforeStart: async () => {
+        step('take the headset off and let it fall asleep. Do not touch it again: Play must wake it.');
+        await sleepFirst();
+      } });
+      results.push(describe('Cable', cable) + ended(cable));
+      if (cable.ended) survival = `not measured: the run ended (${cable.ended}) before the headset slept again`;
+      results.push(`Survival after hand-back: ${survival}.`);
+    } catch (error) {
+      failures.push(`Cable failed: ${error.message}`);
+      results.push(failures.at(-1), `Survival after hand-back: ${survival}.`);
+    }
+    results.push('The log keeps the panel lines of each run and the power, put-on, awake and hand-back lines.');
+    if (failures.length) throw new Error(`${failures.join(' ')} Results so far: ${results.join(' ')}`);
+    return { phases: [], results };
+  },
+
   async 'headset-package'(run, options, step) { return headsetPackageCheck(run, step, api, sleep); },
   async headset(run, options, step) {
     const seconds = secondsOf('headset', options), results = [];
@@ -1216,9 +1328,6 @@ const RUNNERS = {
     return { phases: [off.phase, on.phase], results, files: variants.map(v => v.file).filter(Boolean) };
   },
 
-  // Each variant is a fresh start, so its 60-second hand timeline holds only that variant. The layers and Sync render's
-  // values are set for the run alone; the 10 s the readings skip cover the layers settling.
-  // Every variant starts the app again, so each one is read from a session that began with exactly its values.
   async render(run, options, step) {
     const seconds = secondsOf('render', options), variants = [];
     for (const variant of RENDER_VARIANTS) {
@@ -1945,7 +2054,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { 'headset-package': 7, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, mode: 8, inputs: 8 };
+const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, wake: 4, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -1957,7 +2066,8 @@ export async function runCheck(options) {
   const total = STEP_COUNTS[check.id];
   let n = 0;
   const step = text => log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`);
-  const ports = options.port ? [options.port] : [...new Set([Number(process.env.XRB_PANEL_PORT) || 0, ...PANEL_PORTS].filter(Boolean))];
+  const envPort = Number(process.env.XRB_PANEL_PORT) || null;
+  const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
   log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
   // Where and when it ran is for the agent reading the log; the window keeps to what the person does.
@@ -1967,6 +2077,7 @@ export async function runCheck(options) {
   log.say('The check leaves your saved settings as it found them.');
 
   let run = null, outcome = null, failure = null, sample = null;
+  const packageAbort = check.id === 'installed-package' ? new AbortController() : null;
   // Ctrl+C or closing the window ends the check where it is, but a Run platform the check switched is put back first.
   // Windows ends the process about 10 s after its window closes, so the panel gets 5 s to answer, and the window, which
   // may be gone, is not written to before that.
@@ -1977,27 +2088,40 @@ export async function runCheck(options) {
   };
   const interrupted = signal => {
     log.record(`\n[${clock()}] The check was interrupted (${signal}).`);
+    if (packageAbort) { packageAbort.abort(new Error('The installed-package check was interrupted.')); return; }
     const cleanup = run?.cleanup ? run.cleanup() : sample && run?.started ? run.stopRun() : Promise.resolve();
     cleanup.then(() => sample ? deleteSample(5000) : run?.restorePlatform(5000)).catch(error => log.record(error.message)).finally(() => process.exit(1));
   };
   for (const signal of INTERRUPTS) process.on(signal, interrupted);
-  try {
+  const capture = async () => {
+    if (packageAbort) {
+      step('choosing the installed Windows package executable');
+      const exe = options.exe ?? await askForInstalledExe(packageAbort.signal);
+      const results = await captureInstalledPackage(exe, {
+        seconds: secondsOf(check.id, options), waitSeconds: HANDS_WAIT_S, signal: packageAbort.signal, log, step, move: MOVE,
+      });
+      outcome = { results };
+      return;
+    }
     step('finding the XR Build control panel');
     const needApp = !['record', 'turn', 'tune'].includes(check.id);
     // Only an app with a Scene detail App setting can be compared, and Ascendis is the one that has it.
-    let panel = await findPanel(ports, check.id === 'headset-package' ? 'UI Kit' : options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
+    let panel = check.id === 'headset-package'
+      ? await findHeadsetPackagePanel(options.port ?? envPort)
+      : await findPanel(ports, options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
     if (needApp && !panel.project) panel = { ...panel, ...await askForApp(panel.projects) };
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
     if (check.id === 'headset-package') {
+      const adb = await headsetPackageAdb(panel.workspace);
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'Embedded Check';
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
-      prepareHeadsetPackageReadme(panel.projectsRoot, project, folder);
       run = new AppRun({ ...panel, project, label: name }, log);
-    } else if (check.id === 'headset' || check.id === 'render' || check.id === 'mode' || check.id === 'inputs') {
+      run.packageAdb = adb;
+    } else if (check.id === 'headset' || check.id === 'render' || check.id === 'wake' || check.id === 'mode' || check.id === 'inputs') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
@@ -2011,12 +2135,11 @@ export async function runCheck(options) {
       run.headsetSource = source;
     } else run = new AppRun(panel, log);
     outcome = await RUNNERS[check.id](run, options, step);
-  } catch (error) {
-    failure = error;
-  }
-  step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
+  };
+  try { await capture(); } catch (error) { failure = error; }
+  if (!packageAbort) step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-  const putBack = check.id !== 'headset' && check.id !== 'render' && check.id !== 'mode' && check.id !== 'inputs' && run ? await run.restorePlatform() : null;
+  const putBack = !['headset', 'render', 'wake', 'mode', 'inputs'].includes(check.id) && run ? await run.restorePlatform() : null;
   try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
   for (const signal of INTERRUPTS) process.off(signal, interrupted);
   step('results');
@@ -2029,15 +2152,17 @@ export async function runCheck(options) {
   log.say(LINE);
   for (const phase of outcome?.phases ?? []) { log.record(''); for (const line of sampleTable(phase)) log.record(line); }
   for (const line of outcome?.appendix ?? []) log.record(line);
-  log.record('');
-  log.record(`Panel lines of this run (${logs.panelLines.length}):`);
-  for (const line of logs.panelLines) log.record(line);
-  log.record('');
-  if (logs.hostLines) {
-    log.record(`host.log of this run (${logs.hostLines.length} lines):`);
-    for (const line of logs.hostLines.slice(-3000)) log.record(line);
-  } else log.record('host.log: not found');
-  log.record('');
+  if (!packageAbort) {
+    log.record('');
+    log.record(`Panel lines of this run (${logs.panelLines.length}):`);
+    for (const line of logs.panelLines) log.record(line);
+    log.record('');
+    if (logs.hostLines) {
+      log.record(`host.log of this run (${logs.hostLines.length} lines):`);
+      for (const line of logs.hostLines.slice(-3000)) log.record(line);
+    } else log.record('host.log: not found');
+    log.record('');
+  }
   const files = [options.logFile, ...(outcome?.files ?? [])];
   // A stop ends the window with its reason, in front of the person until they press Enter (see showFiles).
   if (failure) {
@@ -2053,6 +2178,15 @@ export async function runCheck(options) {
 }
 
 const interactive = () => process.env.XRB_PC_CHECKS_UNATTENDED !== '1' && process.stdin.isTTY;
+
+async function askForInstalledExe(signal) {
+  if (!interactive()) throw new Error('Name the installed executable with --exe <path>.');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question('Drag the installed .exe into this window, or type its full path, then press Enter: ', { signal });
+    return answer.trim().replace(/^"(.*)"$/, '$1');
+  } finally { rl.close(); }
+}
 
 /** Asks which app to run when XR Build runs none and ran none since it opened. */
 async function askForApp(projects) {
@@ -2075,13 +2209,14 @@ async function chooseFromMenu(argv) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try {
     console.log('XR Build PC checks. Each check asks you to move a hand and writes its log beside this script. A check');
-    console.log('that runs an app runs the one XR Build is running or ran last, unless you add --app <name>.\n');
+    console.log('that runs a panel app uses the one XR Build is running or ran last, unless you add --app <name>.\n');
     CHECKS.forEach((c, i) => console.log(`  ${numberOf(c, i)}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
     console.log('');
     for (;;) {
       const answer = await rl.question('Type the number an agent gave you (and any options it gave) and press Enter: ');
       try {
-        const options = parseCommand([...argv, ...answer.trim().split(/\s+/)]);
+        const words = (answer.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []).map(word => word.replaceAll('"', ''));
+        const options = parseCommand([...argv, ...words]);
         if (options.check) return options;
         console.log('Type a check number, such as 1.');
       } catch (error) { console.log(error.message); }

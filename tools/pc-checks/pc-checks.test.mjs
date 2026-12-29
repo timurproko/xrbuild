@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -37,10 +37,11 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\)\./);
-  assert.throws(() => parseCommand(['99']), /There is no check 99\..*16 \(headset-package\)/);
+  assert.throws(() => parseCommand(['20']), /There is no check 20\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\)\./);
+  assert.throws(() => parseCommand(['99']), /There is no check 99\..*15 \(wake\), 16 \(headset-package\)/);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
+  assert.equal(parseCommand(['15']).check, 'wake');
   assert.equal(parseCommand(['17']).check, 'mode');
   assert.equal(parseCommand(['18']).check, 'inputs');
   assert.equal(parseCommand(['16']).check, 'headset-package');
@@ -49,9 +50,21 @@ test('an unknown check or option is refused with the reason the menu shows', () 
   assert.equal(parseCommand(['12']).check, 'shake');
   assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
-  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
-  assert.throws(() => parseCommand(['cameraview', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
+  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the .*installed-package checks only\./);
+  assert.throws(() => parseCommand(['cameraview', '--seconds', '30']), /--seconds applies to the .*installed-package checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
+});
+
+// Installed-package acceptance: the same number or name selects the installed executable, not a panel app.
+test('installed-package accepts an executable and duration, but refuses panel options', () => {
+  const exe = 'C:\\Installed Apps\\Sample Station\\Sample Station.exe';
+  const byNumber = parseCommand(['19', '--exe', exe, '--seconds', '30']);
+  assert.equal(byNumber.check, 'installed-package');
+  assert.equal(byNumber.exe, exe);
+  assert.equal(byNumber.seconds, 30);
+  assert.equal(parseCommand(['installed-package', `--exe=${exe}`]).exe, exe);
+  assert.throws(() => parseCommand(['19', '--app', 'Launcher']), /Use --exe with installed-package/);
+  assert.throws(() => parseCommand(['hands', '--exe', exe]), /--exe applies to the installed-package check only/);
 });
 
 test('the requested embedded package check is available from the real command line', () => {
@@ -1341,16 +1354,68 @@ test('the headset check does not count a reload that began before its edit and d
   }
 });
 
-// XR2-763 part f-headset-render: the render check reports what the session read back, and says what that means for jagged edges.
-test('render results give each variant\'s readback and say whether Auto already has anti-aliasing', () => {
-  const read = (antialias, foveation) => ({ contextAntialias: antialias, layer: 'projection', width: 1680, height: 1760, foveation, foveationSupported: true, framebufferScale: 1, chosen: { antialias: 'auto', renderScale: 1, foveation } });
-  const variants = RENDER_VARIANTS.map(v => ({ ...v, before: read(v.render.antialias !== 'off', v.render.foveation ?? 0.5), after: v.live ? read(true, v.live.foveation) : null }));
-  const lines = renderResults(variants);
-  assert.match(lines.join('\n'), /Anti-aliasing Off: context antialias off, projection layer 1680x1760, foveation 0\.5/);
-  assert.match(lines.join('\n'), /after Foveation 1 while running: context antialias on, projection layer 1680x1760, foveation 1,/);
+function headsetRenderReadback(chosen, fixedFoveation, extra = {}) {
+  return { contextAntialias: true, layer: 'projection', width: 3360, height: 1760, foveation: fixedFoveation, foveationSupported: fixedFoveation !== null,
+    framebufferScale: 1, chosen: { antialias: 'auto', renderScale: 1, foveation: chosen }, ...extra };
+}
+
+// XR2-763: report Auto's real anti-aliasing. XR2-929: don't treat a choice, an unsupported layer or a pending one as a match.
+test('render results distinguish a wrong, unreadable and missing layer reading', () => {
+  const [auto, , off, , startup] = RENDER_VARIANTS;
+  const lines = renderResults([
+    { ...auto, before: headsetRenderReadback(0.5, 0.5) },
+    { ...off, before: headsetRenderReadback(0.5, 0.5, { contextAntialias: false }) },
+    { ...startup, before: headsetRenderReadback(0, 1), after: [headsetRenderReadback(1, null), null] },
+  ]);
+  const text = lines.join('\n');
+  assert.match(text, /Anti-aliasing Off: context antialias off, projection layer 3360x1760, fixedFoveation 0\.5/);
+  assert.match(text, /Foveation 0 at startup: .*fixedFoveation 1 \(does not match requested 0\)/);
+  assert.match(text, /after Foveation 1 while running: .*fixedFoveation not readable \(unsupported on this layer\)/);
+  assert.match(text, /after Foveation 0 while running: the page sent no active-layer readback/);
   assert.match(lines.at(-1), /Auto already creates the context with anti-aliasing and Off turns it off: the jagged edges are not from the Auto choice/);
-  assert.match(renderResults([{ ...RENDER_VARIANTS[0], before: read(false, 0.5) }]).at(-1), /Auto creates the context without anti-aliasing/);
-  assert.match(renderResults([{ ...RENDER_VARIANTS[0], before: null }]).at(-1), /no readback/);
+  assert.match(renderResults([{ ...auto, before: headsetRenderReadback(0.5, 0.5, { contextAntialias: false }) }]).at(-1), /Auto creates the context without anti-aliasing/);
+  assert.match(renderResults([{ ...auto, before: null }]).at(-1), /no readback/);
+});
+
+// XR2-929: the render check reads an activated layer at startup and waits for the real value after each live edit.
+test('headset Render check records startup 0, live 1, live 0 and a fresh startup 1', async () => {
+  let phase = 'idle', startedMs = 0, saved = 0, chosen = 0, fixed = 1, readingCount = 0;
+  const writes = [], starts = [];
+  const server = http.createServer(async (req, res) => {
+    const send = value => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    const body = async () => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString()); };
+    switch (`${req.method} ${req.url}`) {
+      case 'GET /api/run/state': return send({ phase, projectId: 'ui-kit', startedMs });
+      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true } } });
+      case 'GET /api/projects/ui-kit/portable-run': return send({ platform: 'headset', workingRevision: 'render-variant', receipt: {} });
+      case 'PUT /api/projects/ui-kit/portable-run': saved = (await body()).values.render.foveation; return send({});
+      case 'GET /api/headset/device?connection=cable': return send({ quest: { transport: 'usb' } });
+      case 'POST /api/projects/ui-kit/headset-run': phase = 'running'; startedMs++; starts.push(saved); chosen = saved; fixed = saved; readingCount = 0; return send({});
+      case 'POST /api/run/stop': phase = 'idle'; return send({});
+      case 'PUT /api/projects/ui-kit/runtime-settings': {
+        const { run, rendering } = await body();
+        writes.push([run, rendering.foveation]); chosen = rendering.foveation; readingCount = 0; return send({});
+      }
+      case 'GET /api/projects/ui-kit/runtime-settings': {
+        const pending = writes.length === 0 && startedMs === 1 && readingCount === 0;
+        if (++readingCount > 1) fixed = chosen;
+        const readback = pending ? headsetRenderReadback(0, 1, { layer: null, width: 0, height: 0, foveationSupported: false }) : headsetRenderReadback(chosen, fixed);
+        return send({ renderingBaseline: { foveation: { readback } } });
+      }
+      default: res.writeHead(404).end();
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const run = new AppRun({ port: server.address().port, project: { id: 'ui-kit' }, label: 'UI Kit' }, { say() {} });
+    const first = RENDER_VARIANTS.find(v => v.render.foveation === 0), fresh = RENDER_VARIANTS.find(v => v.render.foveation === 1);
+    const { before, after } = await run.runHeadsetRender(first.render, first.live, 0, () => {});
+    const restart = await run.runHeadsetRender(fresh.render, fresh.live, 0, () => {});
+    assert.deepEqual(starts, [0, 1]);
+    assert.deepEqual(writes, [[1, 1], [1, 0]], 'both edits belong to the first run');
+    assert.deepEqual([before, ...after, restart.before].map(r => [r.layer, r.foveation]), [['projection', 0], ['projection', 1], ['projection', 0], ['projection', 1]]);
+    assert.equal(phase, 'idle');
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
 // XR2-763 part b-vr-mr-mode: the mode check says which session each saved Mode really got and which lane started it.
@@ -1448,4 +1513,78 @@ test('the handpresets check stops before starting the app when fewer than two Ha
   t.after(() => server.close());
   const run = await runUnattended(t, ['handpresets', '--app', 'Launcher', '--port', String(server.address().port)]);
   assert.match(run.log, /Stopped: XR Build lists one Hands preset, and this check runs the app with the first two\./);
+});
+
+// The captain's ask on XR2-763 part g-wake-on-play: a check that lets the headset sleep, presses Play and reports whether it woke.
+async function wakeCheck(t, { power = true, endCable = false } = {}) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-wake' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  let phase = 'idle', connection, copy, id, unplugged = false, drew = false;
+  const requests = [], receipt = { platform: 'headset', revision: 'r'.repeat(64) };
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', receipt });
+    if (route?.startsWith('/api/headset/device')) {
+      const cable = route.endsWith('cable');
+      if (cable && requests.includes('stop wifi')) unplugged = true;
+      return send({ quest: cable && unplugged ? null : { name: 'Meta Quest 3', transport: cable ? 'usb' : 'wifi' }, reason: null });
+    }
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      requests.push(`start ${body.connection}`); connection = body.connection; phase = 'running';
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    if (route === '/api/run/state') return send({ phase: endCable && connection === 'cable' && drew ? 'idle' : phase, projectId: id });
+    if (route === '/api/run') {
+      const gone = endCable && connection === 'cable' && drew;
+      drew = true;
+      const log = ['[panel] Headset app drew its first immersive frame (XR Build Dev: frame after 2.3s)', ...(power ? ['[Headset timing] headset power asleep/sleep +5ms', '[Headset timing] headset asleep, put-on simulated +10ms', '[Headset timing] headset awake +1200ms', '[Headset timing] proximity sensor handed back +1300ms'] : ['[Headset timing] headset power awake/running +5ms'])];
+      return send({ state: { phase: gone ? 'idle' : phase, projectId: id, startedMs: 1, headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } }, log });
+    }
+    if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  Object.assign(WAKE_WAIT_S, { asleep: 0, again: 0 });
+  const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
+  const [file] = await runCheck({ ...parseCommand(['wake', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
+  return { requests, log: fs.readFileSync(file, 'utf8'), copy };
+}
+
+// The captain's ask on XR2-763 part g-wake-on-play: a check that lets the headset sleep, presses Play and reports whether it woke.
+test('the wake check lets the Quest sleep before each Play, over the cable, and reports the app after it slept again', async t => {
+  const { requests, log, copy } = await wakeCheck(t);
+  assert.deepEqual(requests, ['start cable', 'stop cable']);
+  assert.match(log, /Leave the headset asleep: Play wakes it/);
+  assert.match(log, /After the headset slept again the panel shows the run running and still drawing/);
+  assert.match(log, /Cable: Meta Quest 3, first power reading asleep\/sleep; read as asleep, then the put-on was acknowledged, then an awake reading followed; the app drew in XR Build Dev; no Enter prompt was seen while polling; the proximity sensor was handed back after the awake reading\./);
+  assert.match(log, /Survival after hand-back: the second sleep is unconfirmed \(the check only waited 0 min\); the panel's run is running and reports a drawn frame \(its lease, not a wearer’s view\); no wearer answered\./);
+  assert.match(log, /cable: \[Headset timing\] headset asleep, put-on simulated/);
+  assert.equal(fs.existsSync(copy), false, 'the disposable copy is removed');
+});
+
+test('the wake check does not claim a wake when the headset was never read as asleep', async t => {
+  const { log } = await wakeCheck(t, { power: false });
+  assert.match(log, /Cable: Meta Quest 3, first power reading awake\/running; not read as asleep before Play, so waking was not exercised/);
+  assert.doesNotMatch(log, /then an awake reading followed/);
+});
+
+test('a cable run that ends before the headset sleeps again keeps an explicit not-measured result', async t => {
+  const { requests, log } = await wakeCheck(t, { endCable: true });
+  assert.match(log, /Survival after hand-back: not measured: the run ended \(idle\) before the headset slept again\./);
 });

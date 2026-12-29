@@ -1,14 +1,15 @@
 # PC checks
 
 Checks that need the PC with the 3D display, hand tracker and cameras all use one script:
-`tools\pc-checks\pc-checks.cmd`. It starts the app through the XR Build panel, tells you in plain words what it is
-doing, asks you to move a hand, and writes its log into its own folder. You send the log back; nobody writes a new
-script for a PC check.
+`tools\pc-checks\pc-checks.cmd`. It starts the app through the XR Build panel, or starts an installed package directly
+with `installed-package`. It tells you what it is doing, asks you to move a hand, and writes its log into its own folder.
+Send that log back; no separate script is needed.
 
 ## Run a check
 
-1. Update XR Build (**Update** in the panel menu), so the script and the code to check are current. Run the app to
-   check once, or leave it running: the script runs the app XR Build is running or ran last.
+1. Update XR Build (**Update** in the panel menu) so the script is current. For a panel check, run the app once or
+   leave it running: the script runs the app XR Build is running or ran last. For an installed package, use the
+   separate steps below.
 2. In the XR Build folder, open `tools\pc-checks` and double-click `pc-checks.cmd`.
 3. Type the check's number, and any options you were given, then press Enter. For example `2`, or `1 --app Launcher`.
 4. Sit in front of the display and follow the window. It names each step and says when to move your hand.
@@ -33,15 +34,34 @@ opens Explorer with the log selected. Send the log anyway: it keeps everything u
 | 11 | `headset` | Copies the selected Vite app, starts it through Headset Run with **Dev server**, and checks a source edit and fresh immersive draw over USB. It starts Wi-Fi while USB is available, then asks you to unplug USB and verifies a full reload over Wi-Fi. Wear the headset before starting. If the check asks, press **Enter** on the app page in **Meta Browser**, again after a full reload. Optional **XR Build Dev** attempts automatic entry and can fall back to Meta Browser. Check that the app draws and Stop leaves XR. The log identifies the path that drew on each launch and reload; the check removes its copy and never edits the selected app. Set up Android platform-tools, Developer Mode and USB debugging first; the development launcher is not required. | 5 min | `pc-check-headset-<time>.txt` |
 | 12 | `shake` | Runs the app five times for 60 s each with the hand timeline while you move a hand, changing no saved setting: with no correction layer and **Sync render with tracking** off, with no layer and Sync on at Render 45, Tracking 60 and Rate step 10, and with the Smoothing layer alone at Prediction 0%, 50% and 100% with Sync off. One table gives every variant in a column: the hand tracker's wrist jitter by speed (bins 0 to 0.05, 0.05 to 0.15, 0.15 to 0.3, 0.3 to 0.5, 0.5 to 0.8 and over 0.8 m/s), the drawn wrist's jitter moving and still, wrist steps, lag, how old the pose a draw used was at the sample and at the display target, refreshes that repeated a picture, page and tracking fps, the tracker's pass times and hands lost. It prints no verdict: the log informs the Sync render default and Smoothing's default Prediction | 8 min | the log and five `…-hand-timeline.json` files (`-no-layer-`, `-sync-on-`, `-smoothing-0-`, `-smoothing-50-`, `-smoothing-100-`) |
 | 13 | `handpresets` | Runs the app twice for 40 s each, with the first two Hands presets, restarting it for each while you move a hand. It switches the app to Desktop for the run and puts the saved Hands preset and platform back afterwards. Prints page fps, hand tracking fps and the hand-to-display timing for each preset, and the second against the first. It stops before starting when fewer than two Hands presets exist. | 3 min | the log |
-| 14 | `render` | Starts a disposable copy of the app on the Quest over the cable, once per Render variant, each by itself: Anti-aliasing Auto, On and Off, Render scale 150%, Foveation 0 (then 1 while it runs) and Foveation 1. For each it records what the page reads back from its own session: whether the WebGL context has anti-aliasing, the layer kind and size, the foveation the layer holds and whether the browser lets the page change it. The log ends by saying whether Auto already has anti-aliasing, which tells whether jagged edges come from somewhere else. Wear the headset and look at edges for each start | 8 min | `pc-check-render-<time>.txt` |
+| 14 | `render` | Starts a disposable copy of the app on the Quest over the cable for Anti-aliasing Auto, On and Off, Render scale 150%, and the Foveation comparison: startup at 0, live changes to 1 and back to 0, then a fresh startup at 1. After an XR frame it logs the WebGL context's anti-aliasing, the active layer's kind and size, and the layer's actual `fixedFoveation`. It marks missing, unsupported and mismatched readings rather than treating saved settings as proof. Wear the headset and compare the edges during the comparison; a matching readback confirms the layer value, not a visible difference. | 8 min | `pc-check-render-<time>.txt` |
+| 15 | `wake` | Runs the headset check's disposable Dev server copy over the cable. Before Play it asks you to take the headset off until its screen is dark (unattended: waits 2 minutes). Play must wake the headset by itself and the app must draw. After the run starts it asks you to take the headset off again for about 4 minutes with the app open, then asks whether the app still draws, which measures whether an app survives the headset sleeping after the proximity sensor is handed back; the result keeps the panel's run state and your answer apart. Each result line is qualified by what the log shows (an asleep reading before Play, the put-on, an awake reading, the hand-back, and whether Enter had to be pressed by hand). The log gives the run's panel lines and those power lines. Wi-Fi is not covered: waking over Wi-Fi is not part of Play yet | 15 min | `pc-check-wake-<time>.txt` |
 | 16 | `headset-package` | Builds an embedded UI Kit copy, installs it on the USB-connected Quest and opens it from the launcher. It records Meta's WebXR activity, fetches the page after ten minutes, then reopens with Wi-Fi off and restores the original Wi-Fi state. It asks whether each launch was immersive with hands. It removes its temporary project and installed test app; the package and signing identity remain in the workspace. Headset Build Setup and USB debugging must already be ready. | 15 min | `pc-check-headset-package-<time>.txt` |
 | 17 | `mode` | Starts a disposable copy of the app on the Quest over the cable twice, each by itself: Mode VR, then Mode MR. For each it holds the app for the check's seconds and logs what the panel saw the run use (VR, MR, or MR that fell back to VR with the blue notice) and which lane started it, XR Build Dev or Meta Browser. It covers only the lane the Quest has: run it once with XR Build Dev installed and once with it removed (Remove under Headset in the panel), and look at whether your room or the app's background is behind the app. |
 | 18 | `inputs` | Starts a disposable copy of the app on the Quest over the cable three times, each by itself: Hands only, Controllers only, Both. Each is held for the check's seconds (default 40) while you raise your hands, pick up and put down the controllers and touch a button. For each it logs the distinct readings the page's session reported, in order, as hands drawn : active controllers : controllers only tracked, and says whether they match the ticks (a hand drawn with Hands off, or a controller read with Controllers off, is marked WRONG). For Both it says whether a hand and a controller were seen at the same time and whether a controller was tracked but not active; "not seen" means this headset or browser only switches between them, or you did not hold both. The readings come from the page's own report of the run, so it covers the lane the Quest has: run it once with XR Build Dev installed and once with it removed. | 6 min | the log |
+| 19 | `installed-package` | Starts the installed Windows package without the panel, waits for hand frames, then asks you to move a hand. Records the executable identity, tracker status and the fresh packaged `host.log` without resetting the cache | Up to 7 min at default settings | `pc-check-installed-package-<time>.txt` |
 
+The `wake` check needs the same set-up as `headset`. Play reads the headset's power over adb and only reads it; a sleeping headset is sent Meta's simulated put-on (`am broadcast -a com.oculus.vrpowermanager.prox_close`), read about once a second, and the app opens once when it is awake. The sensor is handed back (`automation_disable`) once the app's page has loaded, at Stop, after a failed start, 60 s after a launch that never loads a page, and, when the headset could not be reached, at the next headset connect or panel start; the panel keeps one `headset-wake-<fingerprint>.json` per Quest in its data folder until then, under that Quest's lock. Which power reading means awake on a real Quest is confirmed with this check: Play counts only Meta's RUNNING, or Android's Awake when no Meta state shows, as awake.
+
+### Run an installed Windows package
+
+1. Install the package you were given. Close any running package and stop any app running through the panel so the
+   installed host can use the display and cameras. Do not clear the app data or the hand engine cache.
+2. Double-click `pc-checks.cmd`, type `19`, then drag the installed app's `.exe` from Explorer into the check window
+   and press Enter. Choose the app executable beside `app.json`, not an installer, shortcut or development host.
+3. Wait for the prompt, then move your hand in front of the cameras. The check waits up to six minutes for hand frames
+   before a 60-second capture. Send the one report selected in Explorer, even if the package or tracking failed to start.
+
+From Command Prompt, the same check is `pc-checks.cmd installed-package --exe "C:\Installed Apps\SampleStation\SampleStation.exe"`.
+The script does not use a panel or replace the package's data folder. With `dataFolder` set to `Apps` in the installed
+`app.json`, `SampleStation.exe` uses `%LOCALAPPDATA%\Apps\SampleStation\logs\host.log`. Older packages without
+`dataFolder` use `%LOCALAPPDATA%\SampleStation\logs\host.log`. The app uses its existing hand engine cache under `cache`
+as on a normal launch. If the check cannot match the log to this launch, it reports why and keeps any diagnostics from
+the child, not an earlier `host.log` or `host.log.prev`.
 
 The `shake` check sets the layers and Sync render's values for one run each: Sync render through the launch, its values and the skeleton layers through the settings the panel keeps for the running app, which the panel drops when the run ends and never saves. Smoothing runs alone at the Prediction named, its other settings at their defaults, and every other layer is off. A readings column reads the 50 s after the first 10 s of its run. Jitter is the root mean square distance of a wrist from the quadratic through the 7 around it, in mm, by the speed of that quadratic. Pose age is the sample's or the display target's time minus the capture time of the newest pose the page had admitted of the drawn hand. Hands lost counts as the page's Hand drops reading does ([Debug](debug.md#hand-to-display-and-hand-drops)): a hand missing from tracker results that kept arriving, back within 400 ms, is a drop; back after more, a lost hand.
 
-The script leaves saved settings as it found them. It closes any app XR Build is running, starts the app with its saved
+For panel checks, the script leaves saved settings as it found them. It closes any app XR Build is running, starts the app with its saved
 Run settings for Desktop, and switches **Sync render with tracking**, **Eye width**, **Scene detail**, the camera view
 and, for `present`, the host's present option for that run only. An app whose Run platform is Headset or Browser runs on
 Desktop: the script sets its Run platform to Desktop, as choosing Desktop under **Run** does, and sets the platform back
@@ -65,9 +85,15 @@ turns them on while it shows them. Close every Cameras card before the check: th
 images during the view off run. Each camera's
 frames a second come from the last 30 s of each run's hand timeline. Before it starts the app, the check stops and
 says to press **Rebuild** when the host or the hand tracker is not built from the current source.
-When no panel answers, the script opens XR Build with its Start menu shortcut.
+When no panel answers, the script opens XR Build with its Start menu shortcut, except for `headset-package`.
 
-Once the app runs, a check waits for its hand tracking to run before it records, and the window shows what the hand
+For check 16, open **XR Build Dev** first. The check looks for the development panel from this checkout on port 5181
+or 5192 and never opens the installed app. If both answer, or your panel uses another port, type `16 --port` followed
+by the port in the intended panel's address. The check logs the selected port and workspace. If Headset Setup is
+missing or has no usable Android platform-tools in that workspace, it stops before copying UI Kit. Finish or repair
+**Build → Headset → Setup** in the selected panel, then rerun the check. Setup in another workspace does not count.
+
+Once the app runs, a panel hand check waits for its hand tracking to run before it records, and the window shows what the hand
 tracker reports meanwhile. The first start on TensorRT after an update builds the hand models for 1.5 to 4 minutes:
 the check waits up to 6 minutes and keeps the app open, since closing it would throw that build away. When hand
 tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`,
@@ -88,9 +114,10 @@ Options, typed after the number or after `pc-checks.cmd`:
 | Option | Meaning |
 |---|---|
 | `--app <name>` | The app to run; default: the app XR Build is running, else the one it ran last, else it asks; `scene` runs Ascendis |
-| `--seconds <n>` | How long `hands` (default 60), `record`, `turn` or `tune` (default 20) records, 10 to 600 |
+| `--exe <path>` | The installed package's `.exe`, for `installed-package` only. Put quotes around paths with spaces |
+| `--seconds <n>` | How long `hands` or `installed-package` (default 60), or `record`, `turn` or `tune` (default 20) records, 10 to 600 |
 | `--render <fps> --tracking <hz> --step <fps>` | Sync render with tracking values for `sync`; default: the app's saved ones |
-| `--port <n>` | Only the panel on this port, and never open XR Build; default `XRB_PANEL_PORT`, then 5180, 5181, 5192 |
+| `--port <n>` | Only the panel on this port, and never open XR Build. Other checks try `XRB_PANEL_PORT`, then 5180, 5181, 5192. Check 16 uses only `XRB_PANEL_PORT` when set; otherwise it looks for the development panel on 5181 or 5192. |
 | `--out <folder>` | Write the log elsewhere; default: the script's own folder |
 | `--file <export.json>` | Print the summary of a saved hand timeline export, then stop |
 
@@ -104,7 +131,10 @@ Logs, exports and recordings in the script's folder are ignored by Git, so they 
 - A check that compares settings (A against B, such as Eye width Full and Panel, or Sync render with tracking on and
   off) switches every variant itself during one run and writes one log covering all of them. Never ask the person to
   switch a setting by hand between runs.
-- The log starts with the computer, Node.js version, panel port, workspace and the core commit that ran. Then come
+- For installed-package evidence, read the executable path and SHA-256, PID, package version when present, hand status
+  samples and packaged `host.log`. The executable fingerprint identifies the executable file, not its DLLs or the ZIP.
+  Check the log for which models initialized and which engine ran; a finished capture is not itself a model verdict.
+- A panel log starts with the computer, Node.js version, panel port, workspace and the core commit that ran. Then come
   the steps with a time each, the hand tracker's status while the check waited for it, the results (rates, pacing and
   the hand timeline summary), the per-second samples (with the tracker's status in any second hand tracking did not
   run), the panel's lines of the run and the run's `host.log`. `turn` and `tune` add the `bench:hands` report of each replay after the
@@ -112,6 +142,7 @@ Logs, exports and recordings in the script's folder are ignored by Git, so they 
   last `host.log` is the camera view on run's.
 - A check that is missing belongs in `pc-checks.mjs`: add it to `CHECKS` (the menu, in order), `RUNNERS` and
   `STEP_COUNTS`, keep its results in the same log, add its row to the table above and ship it in its own pull request.
+  Keep a check that launches an installed package on the no-panel path.
   The person updates XR Build before running it.
 - To try a check where the devices are missing, run it against a local panel without the menu, the closing pause or
   Explorer: `set XRB_PC_CHECKS_UNATTENDED=1` and `pc-checks.cmd hands --app Launcher --port <port> --out <folder>`.
