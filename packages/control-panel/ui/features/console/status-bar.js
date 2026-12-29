@@ -11,7 +11,7 @@ import { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
-import { showCarriedUpdateNotice } from './update-notice.js';
+import { announceUpdateNotice, showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { watchBackgroundFailures } from './background-failure.js';
 import { panelAwayLabel, watchingRestart } from '../shell/panel-away.js';
@@ -349,7 +349,10 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       // A finished Update changes what is needed: read the status routes again at once.
       watchBackgroundFailures(doc, drawer);
       drawer.onJob((job, previous) => {
-        if (job.kind === 'update' && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh();
+        if (job.kind === 'update' && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) {
+          if (job.state === 'done') announceUpdateNotice(job, { doc, origin: source });
+          void refresh();
+        }
       });
     }
     if (nextOrigin && nextOrigin !== source) {

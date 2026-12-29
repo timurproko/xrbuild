@@ -526,7 +526,7 @@ test('an adopted move holds a staged project edit that clashes and keeps a clean
   });
 });
 
-test('the activity entry and the details name the recorded hold reason and never tell an unsaved clash to merge', async t => {
+test('a held Update activity entry points to review while details retain the recorded reason', async t => {
   const f = await fixture(t);
   await seed(f);
   await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
@@ -535,7 +535,7 @@ test('the activity entry and the details name the recorded hold reason and never
   const result = await update(f);
   const repo = result.repositories.find(item => item.role === 'workspace')!;
   const entry = heldWorkspaceEntry({ kind: 'update', state: 'done', result: { repositories: [repo] } });
-  assert.match(entry!, /clashes with your unsaved edits in projects\/app\/edited\.txt\. Save or undo that line/);
+  assert.match(entry!, /Review the conflicting files in Update: projects\/app\/edited\.txt/);
   assert.doesNotMatch(entry!, /Merge it into the branch/);
   const details = updateDetails({ repositories: [{ ...repo, roles: ['workspace'] }] }).join('\n');
   assert.match(details, /left as it was; moving it to origin\/main clashes with your unsaved edits/);

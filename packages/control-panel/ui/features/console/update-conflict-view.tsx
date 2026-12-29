@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, CodeBlock, Item, ItemList, Spinner, Tabs } from '../../design-system/components/index.ts';
 import { Dialog, DialogActions } from '../../design-system/composites/index.ts';
-import { drawInto } from '../../design-system/components/draw.tsx';
+import { createRootMount } from '../../shared/mount.tsx';
 
 export type ConflictLine = { kind: 'context' | 'removed' | 'added' | 'note'; text: string };
 export interface ConflictModel {
@@ -11,6 +11,8 @@ export interface ConflictModel {
   log: string;
   backup?: string;
   step?: string;
+  notice?: string;
+  blocked?: boolean;
 }
 export interface ConflictHandlers {
   cancel(): void;
@@ -54,10 +56,10 @@ export function UpdateConflictContent({ model, handlers }: { model: ConflictMode
   return <Dialog title={done ? 'Updated from remote' : busy ? 'Updating from remote' : `${model.files.length} file${model.files.length === 1 ? '' : 's'} clash with the update`}
     titleId={`${id}-title`} close={{ attributes: { onClick: handlers.cancel, disabled: busy } }}
     description={busy ? <span className="ds-update-conflict-busy"><Spinner size="sm" />{model.step || 'Saving your copies…'}</span> : model.description}
-    error={error || undefined}
+    error={error || model.notice || undefined}
     actions={<DialogActions>{done ? <Button variant="primary" onClick={handlers.cancel}>Close</Button> : <>
       <Button disabled={busy} onClick={handlers.cancel} data-tooltip="Leave your copies unchanged.">Cancel</Button>
-      <Button variant="primary" disabled={busy} onClick={handlers.update} data-tooltip="Save your copies in Git, then update.">Update</Button>
+      <Button variant="primary" disabled={busy || model.blocked} onClick={handlers.update} data-tooltip="Save your copies in Git, then update.">Update</Button>
     </>}</DialogActions>}>
     <Tabs label="Update result" stripClass="ds-tabs ds-tabs-compact" idPrefix={`${id}-tab-`} selected={tab} onSelect={setTab}
       tabs={[{ key: 'files', label: 'Files', count: model.files.length, panelId: `${id}-files`, props: { 'data-ds-tab-pinned': '' } },
@@ -76,5 +78,8 @@ export function UpdateConflictContent({ model, handlers }: { model: ConflictMode
 }
 
 export function drawUpdateConflict(dialog: HTMLElement, model: ConflictModel, handlers: ConflictHandlers) {
-  return drawInto(dialog, <UpdateConflictContent model={model} handlers={handlers} />);
+  const mount = createRootMount({ reactRoot: false });
+  const render = (next: ConflictModel) => mount.show(dialog, <UpdateConflictContent model={next} handlers={handlers} />);
+  render(model);
+  return { render, dispose: () => mount.hide() };
 }

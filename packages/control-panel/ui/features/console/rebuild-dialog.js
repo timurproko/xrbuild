@@ -40,10 +40,7 @@ export function updateTooltip(status, now = Date.now()) {
     if (repo.sameAsCore) return 'Workspace: same checkout as core; updated once.';
     if (repo.held?.length) {
       const files = repo.held.join(', ');
-      const why = repo.heldReason === 'unsaved' ? `moving it to origin's default clashes with your unsaved edits in ${files}. Save or undo that line in each file`
-        : repo.heldReason === 'commit' ? `one of your local commits clashes with origin's default in ${files}. Resolve that commit yourself`
-        : `origin's default conflicts with it in ${files}. Merge it into the branch yourself`;
-      return `${label}: the last Update left the branch as it was because ${why}, then update.`;
+      return `${label}: the last Update left conflicting files unchanged: ${files}. Open Update to review them.`;
     }
     if (!repo.available) return `${label}: ${repo.reason ?? 'needs attention.'}`;
     if (repo.ahead && repo.behind) return `${label}: local and cached upstream histories differ. Update moves past local commits a merged pull request already carries and names the ones it cannot place.`;
@@ -358,6 +355,12 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (currentJob?.id !== job?.id) { cancelPending = false; cancelError = ''; }
       currentJob = job ?? null;
       const presentation = rebuildPresentation(job, error);
+      if (job?.kind === 'update' && job.state === 'done' && job.result?.repositories?.some(repo => repo.held?.length) && recovery.held) {
+        const wasOpen = dialog.open;
+        this.close({ restart: false });
+        if (wasOpen || showFailure) void recovery.held(job);
+        return { ...presentation, sharedError: true };
+      }
       if (job?.kind === 'update' && presentation.state === 'failed' && !presentation.cancelled) {
         const wasOpen = dialog.open;
         this.close({ restart: false });
@@ -449,6 +452,10 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     retry: () => followJobInPlace(origin, route, placeholder, options, label, setupAction),
     cancel: cancelJob(safe),
     restart: async () => (await import('../shell/navigation.js')).restartPanelInPlace(safe),
+    held: async job => {
+      try { await (await import('./update-conflict-dialog.js')).openUpdateConflict(safe, { ...options, job }); }
+      catch (error) { progressNotice('Update needs attention', error.message || 'Run Update again.'); }
+    },
   });
   // The panel queues an Update pressed while an app runs or starts, and that press opens no dialog, not even until the
   // answer arrives. Progress opens only if the panel answers with a started job (the app stopped meanwhile).
@@ -562,6 +569,14 @@ export function rebuildHostInPlace(origin = globalThis.location?.origin, options
 }
 
 /** Update: report the core, fast-forward the workspace, pull LFS content, rebuild. Git refusals arrive as the job error. */
-export function updateInPlace(origin = globalThis.location?.origin, options = {}) {
+export async function updateInPlace(origin = globalThis.location?.origin, options = {}) {
+  const safe = safePanelOrigin(origin);
+  if (!safe) throw new Error('Invalid local panel origin');
+  if (maintenance.has(safe)) return maintenance.get(safe);
+  const response = await fetch(new URL('/api/update/conflict', safe), { cache: 'no-store' }).catch(() => null);
+  if (response?.ok) {
+    const review = await response.json();
+    return (await import('./update-conflict-dialog.js')).openUpdateConflict(safe, { ...options, review });
+  }
   return followJobInPlace(origin, '/api/update', {kind: 'update', state: 'running', lines: []}, options, 'Update', 'Update');
 }
