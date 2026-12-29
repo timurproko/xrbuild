@@ -47,6 +47,7 @@
       "tests": [
         "packages/control-panel/test/**/*.test.ts"
       ],
+      "retry_step": "Run the group's control-panel test files",
       "ignore": [
         "packages/control-panel/test/prerequisite-producer.test.ts",
         "packages/control-panel/test/user-prerequisite.test.ts"
