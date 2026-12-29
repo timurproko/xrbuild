@@ -13,6 +13,25 @@ const FG='#e3e8ef',MUTED='#97a2b3',READABLE=.5;
 const IMAGE_FG='#d0d0d0',IMAGE_MUTED='#999999',UNAVAILABLE_DIM=.45;
 const towardWhite=(hex:string,amount:number)=>`rgb(${[1,3,5].map(at=>{const channel=parseInt(hex.slice(at,at+2),16);return Math.round(channel+(255-channel)*amount);}).join(',')})`;
 
+function alignRows(sheet:HTMLElement,columns:number,pitch:number,align:string):void {
+  const fraction=align==='left'?0:align==='right'?1:.5;
+  let row:HTMLElement[]=[],used=0;
+  const place=()=>{
+    const offset=(columns-used)*pitch*fraction;
+    for(const card of row)card.style.translate=offset?`${offset}px`:'';
+    row=[];used=0;
+  };
+  // Match the grid's row-major wrapping; translate the occupied part of a row without changing its tracks or height.
+  for(const card of sheet.children as HTMLCollectionOf<HTMLElement>){
+    const span=columns>1&&card.dataset.width==='fill'?2:1;
+    if(used+span>columns)place();
+    // Clamp before the card library measures tracks, or a stale two-block span can create an implicit second track.
+    card.style.gridColumn=`span ${span}`;
+    row.push(card);used+=span;
+  }
+  place();
+}
+
 export async function mountOverlay(config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null, pointer?: DebugOverlayPointer | null): Promise<OverlayMount> {
   const moduleUrl = new URL(config.module, location.href).href;
   const [library, clients, charts, ui] = await Promise.all([
@@ -73,6 +92,7 @@ export async function mountOverlay(config: DebugOverlayConfig, channelUrl: strin
       // Cards on the toolbar's edge sit 8px clear of it; on the other edge they reach the eye's edge.
       const y=position==='top'?(edge==='top'?`${barHeight+16}px`:'0'):position==='bottom'?(edge==='bottom'?`calc(100% - ${barHeight+16}px)`:'100%'):'50%',ty=position==='top'?'0':position==='bottom'?'-100%':'-50%';
       sheet.style.cssText=`position:absolute;display:grid;gap:8px;padding:8px;box-sizing:border-box;left:${x};top:${y};width:${width}px;max-height:${Math.max(1,(eye.clientHeight-barHeight-24)/scale)}px;overflow:hidden;transform-origin:0 0;transform:scale(${scale}) translate(${tx},${ty});grid-template-columns:repeat(${columns},minmax(0,1fr));`;
+      alignRows(sheet,columns,block+8,align);
     }
     sync();
   };
