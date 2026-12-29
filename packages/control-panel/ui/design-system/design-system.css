@@ -1305,3 +1305,22 @@ button.ds-secondary-tab[aria-selected="true"]:is(:hover, :focus-visible):not(:di
 .ds-controller-map.is-lineless .ds-controller-half, .ds-controller-map.is-lineless .ds-controller-half[data-hand="right"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "figure" "callouts"; }
 .ds-controller-map.is-lineless .ds-controller-half[data-hand="right"] > .ds-section-label { text-align: left; }
 .ds-controller-map.is-lineless .ds-controller-art { max-width: 160px; }
+
+/* The Update conflict choice keeps files, a single diff and the log in the same fixed-size viewport. */
+dialog.ds-update-conflict { width: min(660px, calc(100vw - 32px)); }
+.ds-update-conflict .ds-tabs.ds-tabs-compact { margin-bottom: calc(var(--ds-space-20) - var(--ds-space-stack)); }
+.ds-update-conflict-panels { height: 270px; min-height: 0; }
+.ds-update-conflict-files, .ds-update-conflict-log { height: 100%; min-height: 0; }
+.ds-update-conflict-files { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.ds-update-conflict-files > * { grid-area: 1 / 1; min-height: 0; }
+.ds-update-conflict-files > [aria-hidden="true"] { visibility: hidden; }
+.ds-update-conflict-one:not([hidden]), .ds-update-conflict-one > .item, .ds-update-conflict-one .body, .ds-update-conflict-one .ds-copy-block, .ds-update-conflict-log .ds-copy-block { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
+.ds-update-conflict-one > .item { grid-template-rows: auto minmax(0, 1fr); }
+.ds-update-conflict-one .body { align-self: stretch; }
+.ds-update-conflict-one .log, .ds-update-conflict-log .log { min-height: 0; max-height: none; }
+.ds-update-conflict-busy { display: inline-flex; align-items: center; gap: var(--ds-space-8); }
+.ds-copy-block > .log.ds-diff { padding-left: 0; }
+.ds-diff > span { display: block; padding-left: var(--ds-space-10); margin-right: -44px; padding-right: 44px; }
+.ds-diff .ds-diff-del { color: var(--ds-error); background: var(--ds-error-subtle); }
+.ds-diff .ds-diff-add { color: var(--ds-success); background: var(--ds-success-subtle); }
+.ds-diff .ds-diff-legend { color: var(--ds-text-secondary); }
