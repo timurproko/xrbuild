@@ -175,7 +175,7 @@ The runtime SHALL draw each beam in the look's ray colour and each hit dot in it
 
 ### Requirement: Live Input gates hands and controllers
 
-A page stamped for a Run SHALL ask its session for hand tracking and tracked sources (both optional) and attach controller events whatever Input it started with, and SHALL act on hands and controllers only as its live Input allows. This Run-only exception leaves a fixed Build or Publish page reading no controller it declared off.
+A page stamped for a Run SHALL ask its session for hand tracking and attach controller events whatever Input it started with, and SHALL act on hands and controllers only as its live Input allows. This Run-only exception leaves a fixed Build or Publish page reading no controller it declared off.
 
 #### Scenario: Hands on mid-session
 - **WHEN** a Run page started with Hands off receives Hands on

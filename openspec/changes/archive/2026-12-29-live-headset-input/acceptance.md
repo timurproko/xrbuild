@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-29-live-headset-input/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-29-live-headset-input/acceptance.md",
   "finalizedDate": "2026-12-29",
-  "specBaseSha": "2fbf8fb21add7d73821f5492b84e45e5c8e29de0",
+  "specBaseSha": "236d011783a57350e1258c549e1bc13735252f8f",
   "acceptanceScenarios": [
     "A headset app's Input stays editable while it runs, and a change applies to that run only.",
     "Turning Hands or Controllers on mid-run starts it in the same session without a restart.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "Build and Publish still request only what the saved Input asks, and another run of the app keeps Input locked."
   ],
   "archiveDigest": "dab5f8536fcde4dd8e07e20e67887cb61ab714280bd3ea6ec799e5a147e6ea1e",
-  "specDigest": "7b3906aab7a7721579e1b0fd83f16c28cbc1dc3081cd82780eaf07ef1b7230c1",
+  "specDigest": "2a08adddadd996765b2f3382e6ac0f6f00ea998d6088fd284e386126eb9f2e82",
   "tasksDigest": "846fa8acf57f6824d606dab3db018dc272027e4fd9a0bbc13e89304009ba8d54",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
