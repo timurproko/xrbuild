@@ -7,7 +7,7 @@ import { menuKeyboard } from '../shell/navigation.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { installShortcutCapture } from '../../shared/shortcut-ui.ts';
 import { pageLoading } from '../shell/page-loading.js';
-import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.ts';
+import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, runtimeSettingShown, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.ts';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';
 import { isAiStorage, readAgentsWorkspace, setAgentsStorageView, setAgentsTab } from './agents/storage-picker.ts';
 import { mergePluginAvailability } from './plugin-availability.ts';
@@ -465,13 +465,17 @@ async function savePluginSettings(form) {
   const scope = form.dataset.settingsScope;
   const fields = scope === 'panelSettings' ? plugin?.panelSettings : plugin?.settings;
   if (!plugin || pluginPaused(plugin) || !fields || !['settings', 'panelSettings'].includes(scope)) return;
-  const values = Object.fromEntries(fields.map((setting) => {
+  const current = (scope === 'panelSettings' ? plugin.panelValues : plugin.values) ?? {};
+  const values = Object.fromEntries(fields.flatMap((setting) => {
     const input = form.elements.namedItem(setting.key);
-    return [setting.key, setting.type === 'boolean' ? input.checked : setting.type === 'number' ? Number(input.value) : input.value];
+    // The request replaces the runtime settings object; absent controls must not erase saved values.
+    if (!input) return Object.hasOwn(current, setting.key) ? [[setting.key, current[setting.key]]] : [];
+    return [[setting.key, setting.type === 'boolean' ? input.checked : setting.type === 'number' ? Number(input.value) : input.value]];
   }));
   form.querySelectorAll('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = true; });
   // The Plugins page's settings card has no status label (Settings has one): save there all the same, without it.
-  const status = document.getElementById(`plugin-settings-status-${plugin.id}`) ?? document.createElement('span'), timerKey = plugin.id;
+  const statusId = `plugin-settings-status-${plugin.id}`, timerKey = plugin.id;
+  let status = document.getElementById(statusId) ?? document.createElement('span');
   clearTimeout(pluginSettingsTimers.get(timerKey));
   status.hidden = true;
   status.textContent = '';
@@ -486,6 +490,10 @@ async function savePluginSettings(form) {
         await loadManagedPlugins().catch(() => {});
         renderSettingsViews();
         return;
+      }
+      if (fields.some(setting => runtimeSettingShown(setting, current) !== runtimeSettingShown(setting, values))) {
+        renderSettingsViews();
+        status = document.getElementById(statusId) ?? status;
       }
     }
     status.hidden = false;

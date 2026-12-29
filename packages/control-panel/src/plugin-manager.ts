@@ -32,8 +32,8 @@ export interface PluginSetting {
   section?: string;
   /** Runtime text setting: refers to a file on the target machine, never a bundled author file. */
   targetMachinePath?: boolean;
-  /** Config only: the plugin's boolean runtime setting that must be on for this field to be shown. */
-  shownWhen?: string;
+  /** Config uses a boolean destination key; runtime settings use an exact value on another runtime setting. */
+  shownWhen?: string | { key: string; equals: SettingValue };
   /**
    * Runtime settings and config: rarely changed; Settings folds it under Advanced. A runtime setting folds at the end of
    * its own `section`; the manifest's top-level `advancedSettings` list sets it too.
@@ -196,7 +196,17 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
     if (raw.targetMachinePath !== undefined && (source !== 'settings' || raw.type !== 'text' || typeof raw.targetMachinePath !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid targetMachinePath flag`);
     if (raw.advanced !== undefined && ((source !== 'settings' && source !== 'config') || typeof raw.advanced !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid advanced flag`);
     if (raw.hidden !== undefined && (source !== 'config' || typeof raw.hidden !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid hidden flag`);
-    if (raw.shownWhen !== undefined && (source !== 'config' || typeof raw.shownWhen !== 'string' || !KEY.test(raw.shownWhen))) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid shownWhen`);
+    let shownWhen: PluginSetting['shownWhen'];
+    if (raw.shownWhen !== undefined) {
+      const invalid = () => new Error(`${pluginId}: ${source}.${raw.key} has an invalid shownWhen`);
+      if (source === 'config' && typeof raw.shownWhen === 'string' && KEY.test(raw.shownWhen)) shownWhen = raw.shownWhen;
+      else if (source === 'settings' && raw.shownWhen && typeof raw.shownWhen === 'object' && !Array.isArray(raw.shownWhen)) {
+        const { key, equals } = raw.shownWhen as Record<string, unknown>;
+        if (Object.keys(raw.shownWhen).length !== 2 || typeof key !== 'string' || !KEY.test(key)
+          || (typeof equals !== 'string' && typeof equals !== 'number' && typeof equals !== 'boolean')) throw invalid();
+        shownWhen = { key, equals };
+      } else throw invalid();
+    }
     // A choice's options come from the plugin at runtime, so only the user's own config can declare one.
     if (raw.type === 'choice' && source !== 'config') throw new Error(`${pluginId}: ${source}.${raw.key}: choice fields are config only`);
     if (raw.dependsOn !== undefined && (raw.type !== 'choice' || !Array.isArray(raw.dependsOn) || raw.dependsOn.length > 8
@@ -213,7 +223,7 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
     const field: PluginSetting = { key: raw.key, label: raw.label.trim(), type: raw.type as PluginSetting['type'],
       ...(typeof raw.hint === 'string' && raw.hint.trim() ? { hint: raw.hint.trim() } : {}),
       ...(typeof raw.section === 'string' ? { section: raw.section.trim() } : {}),
-      ...(typeof raw.shownWhen === 'string' ? { shownWhen: raw.shownWhen } : {}),
+      ...(shownWhen !== undefined ? { shownWhen } : {}),
       ...(raw.advanced === true ? { advanced: true } : {}),
       ...(raw.hidden === true ? { hidden: true } : {}),
       ...(Array.isArray(raw.dependsOn) && raw.dependsOn.length ? { dependsOn: [...raw.dependsOn as string[]] } : {}),
@@ -329,6 +339,13 @@ export async function pluginMeta(workspace: string, id: string): Promise<PluginM
     }
   }
   const settings = settingFields(id, 'settings', raw.settings);
+  for (const field of settings) {
+    const condition = field.shownWhen;
+    if (!condition || typeof condition === 'string') continue;
+    const controller = settings.find(setting => setting.key === condition.key && setting !== field);
+    if (!controller) throw new Error(`${id}: settings.${field.key} shownWhen must name another runtime setting`);
+    if (!validSettingValue(controller, condition.equals)) throw new Error(`${id}: settings.${field.key} shownWhen equals is not valid for ${controller.key}`);
+  }
   if (new Set([...settings, ...panelSettings].map((field) => field.key)).size !== settings.length + panelSettings.length)
     throw new Error(`${id}: runtime and panel setting keys must be distinct`);
   // A top-level list folds runtime settings as their own `advanced: true` does. A core older than the per-setting flag
@@ -391,18 +408,22 @@ export async function pluginIcon(workspace: string, id: string): Promise<string 
   return stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 ? file : null;
 }
 
+function validSettingValue(field: PluginSetting, value: unknown): value is SettingValue {
+  return field.type === 'shortcut' && validShortcut(value) ||
+    (field.type === 'text' || field.type === 'choice') && settingValueText(value) ||
+    field.type === 'boolean' && typeof value === 'boolean' ||
+    field.type === 'select' && typeof value === 'string' && field.options?.some(option => option.value === value) === true ||
+    field.type === 'number' && typeof value === 'number' && Number.isFinite(value) &&
+      (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max);
+}
+
 export function validateSettings(fields: PluginSetting[], values: unknown): Record<string, SettingValue> {
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('settings must be an object');
   const result: Record<string, SettingValue> = {};
   for (const [key, value] of Object.entries(values)) {
     const field = fields.find((f) => f.key === key);
-    const valid = field && (field.type === 'shortcut' && validShortcut(value) || (field.type === 'text' || field.type === 'choice') && settingValueText(value) ||
-      field.type === 'boolean' && typeof value === 'boolean' ||
-      field.type === 'select' && typeof value === 'string' && field.options?.some((option) => option.value === value) ||
-      field.type === 'number' && typeof value === 'number' && Number.isFinite(value) &&
-        (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max));
-    if (!valid) throw new Error(`invalid setting ${key}`);
-    result[key] = value as SettingValue;
+    if (!field || !validSettingValue(field, value)) throw new Error(`invalid setting ${key}`);
+    result[key] = value;
   }
   return result;
 }
@@ -425,10 +446,7 @@ export function effectiveSettings(fields: PluginSetting[], saved: Record<string,
   // Old preferences may outlive a field removed from a plugin's schema.
   const known = Object.fromEntries(Object.entries(saved).filter(([key, value]) => {
     const field = fields.find((f) => f.key === key);
-    return field && (field.type === 'shortcut' && validShortcut(value) || (field.type === 'text' || field.type === 'choice') && settingValueText(value) || field.type === 'boolean' && typeof value === 'boolean'
-      || field.type === 'select' && typeof value === 'string' && field.options?.some((option) => option.value === value)
-      || field.type === 'number' && typeof value === 'number' && Number.isFinite(value) &&
-        (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max));
+    return field && validSettingValue(field, value);
   }));
   return { ...defaults, ...known };
 }
