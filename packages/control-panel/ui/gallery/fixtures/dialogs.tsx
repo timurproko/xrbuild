@@ -1,8 +1,8 @@
-// The panel's modals, each opened by the code the app runs for it: the ask dialog, the error dialog, the job and
-// preparation progress, Session closed, the Agents key dialog, the preset save dialog, the icon studio and the widget
-// items dialog. Every state is local: nothing is sent anywhere and no job runs.
+// Modal fixtures use the product components without starting jobs or writing panel settings.
 import './memory-storage.ts';
 import { createRoot } from 'react-dom/client';
+import { Button } from '/design-system/components/index.ts';
+import { RunModal } from '/features/debug/run-modal.tsx';
 import { installIcons, installTooltips } from '/design-system/design-system.js';
 import { askIn } from '/features/apps/ask-dialog-controller.js';
 import { mountAskDialog } from '/features/apps/ask-dialog.tsx';
@@ -80,6 +80,20 @@ function agentsKey(replace: boolean, hasKeyPage: boolean) {
     submit={async () => ({ ok: true })} onClose={() => {}} />);
 }
 
+function debugTest(initiallyBlocked: boolean) {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const part = { id: 'library', name: 'Open from library' }, spec = { title: 'Embedded Headset package', parts: [part] };
+  const close = () => root.render(<Button onClick={() => open(initiallyBlocked)}>Reopen sample</Button>);
+  const open = (blocked: boolean) => {
+    const instruction = blocked ? 'Connect one Quest by USB and allow debugging.' : 'First launch: is the app immersive with hands?';
+    const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Retry preparation','Save failure'] : ['Yes','No','Could not tell'] };
+    const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt,
+      preparation: { steps: ['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 1 } };
+    root.render(<RunModal spec={spec} run={run} pending={false} stop={close} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
+  };
+  open(initiallyBlocked);
+}
+
 try {
   installIcons(document);
   const state = new URLSearchParams(location.search).get('state') ?? 'confirmation';
@@ -121,6 +135,8 @@ try {
     await presetSave(state === 'preset-save' ? 'custom' : 'studio');
   } else if (state === 'icon-studio') {
     iconStudio();
+  } else if (state === 'test-preparation' || state === 'test-observation') {
+    debugTest(state === 'test-preparation');
   } else if (state === 'widget-items') {
     openWidgetItemsDialog({ title: 'Hands widget', items: [{ key: 'fps', label: 'Frame rate' }, { key: 'latency', label: 'Latency' }, { key: 'joints', label: 'Tracked joints' }], hidden: ['latency'], onChange() {} });
   } else throw new Error('Unknown preview state.');

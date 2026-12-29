@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
-import { Badge, Button, Card, Field, Flex, Grid, Icon, IconButton, Input, Section, Segmented, SegmentedButton, Select, SelectField, Sidebar, Spacer, Stack, Tabs } from '../../design-system/components/index.ts';
-import { DialogHeader, DialogCornerActions, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
+import { Badge, Card, Field, Flex, Grid, Icon, IconButton, Section, Segmented, SegmentedButton, Select, SelectField, Sidebar, Spacer, Stack, Tabs } from '../../design-system/components/index.ts';
+import { EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { SearchBar } from '../../design-system/composites/search-field.tsx';
 import { SidebarItem, SidebarList, SidebarSection } from '../../design-system/composites/sidebar-list.tsx';
 import { setRunStatus } from '../../design-system/design-system.js';
 import type { CheckItem, CheckRun, TestState } from '../../shared/models/debug-tests.ts';
+import { RunModal } from './run-modal.tsx';
 import { PathDialog, testApi, TestHistory } from './test-files.tsx';
 
 type Project = { id: string; manifest?: { kind?: string; name?: string; scripts?: {dev?:string}; appSettings?: {id:string;type:string}[] } };
@@ -33,25 +34,6 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
     } else if (spec.id === 'scene' && app && !app.manifest?.appSettings?.some(v=>v.id==='sceneDetail' && v.type==='enum')) warnings.push('Select an app with the Scene detail setting.');
   }
   return {steps,warnings};
-}
-function RunModal({ run, spec, pending, stop, answer }: { run: CheckRun; spec: CheckItem; pending:boolean; stop():void; answer(text:string):void }) {
-  const [custom, setCustom] = useState(false), [text, setText] = useState('');
-  useEffect(()=>{setCustom(false);setText('');},[run.prompt?.id]);
-  const parts = run.part === 'all' ? spec.parts : spec.parts.filter(p=>p.id === run.part), pos = parts.findIndex(p=>p.id === run.current);
-  const prep = pos < 0 ? run.preparation : undefined, blocked = !!run.prompt?.recovery;
-  return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={d=>{if(d && !d.open)d.showModal();}}>
-    <div className="ds-dialog-frame"><DialogHeader close={null}>
-      <h3 id="test-run-title"><span className="ds-help">{spec.title}</span><strong className="ds-dialog-title">{pos < 0 ? 'Prepare test' : parts[pos].name}</strong></h3>
-      <DialogCornerActions><Button size="sm" disabled={pending} onClick={stop}>Stop test</Button></DialogCornerActions>
-    </DialogHeader>
-      <Flex gap={8} align="center"><Badge tone={blocked?"warn":"run"}>{blocked ? "Not ready" : prep ? "Preparing" : "Running"}</Badge><span className="muted">{pos < 0 ? (run.part === 'all' ? 'All steps' : parts[0].name) : `Step ${pos+1} of ${parts.length}`}</span></Flex>
-      {prep && <div><span className="ds-help">Preparation · {prep.current+1} of {prep.steps.length}</span><strong>{prep.steps[prep.current]}</strong></div>}
-      <p className="ds-dialog-instruction" role="status">{run.instruction}</p>
-      {prep && <><ol className="ds-setup-checks" aria-label="Preparation progress">{prep.steps.map((name,i)=><li className="ds-setup-step" key={name} aria-current={i===prep.current?'step':undefined}><span>{i+1}. {name}</span>{i<prep.current?<Badge>Done</Badge>:i===prep.current?<Badge tone={blocked?'warn':'run'}>{blocked?'Not ready':'Running'}</Badge>:null}</li>)}</ol>{blocked && <p>The selected part has not started.</p>}</>}
-      {run.prompt && <Stack><Flex gap={8}>{run.prompt.choices.map(option=><Button size="lg" key={option} disabled={pending} onClick={()=>answer(option)}>{option}</Button>)}
-      {!run.prompt.recovery && <Button size="lg" disabled={pending} onClick={()=>setCustom(true)}>Other</Button>}</Flex>
-      {custom && <form onSubmit={e=>{e.preventDefault();if(text.trim())answer(text.trim());}}><Flex gap={8}><Input aria-label="Other observation" autoFocus value={text} maxLength={40} onChange={e=>setText(e.target.value)} /><Button type="submit" disabled={pending || !text.trim()}>Record</Button></Flex></form>}</Stack>}
-    </div></dialog>;
 }
 function Workspace({initial,projects,overlay,controls,notify}:Props) {
   const [state,setState]=useState(initial), [mode,setMode]=useState(initial.active?'test':(location.hash === '#test' ? 'test' : sessionStorage.getItem('debug.mode') || 'overlay'));
