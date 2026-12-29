@@ -74,7 +74,7 @@ import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
 import { immersivePreview } from './immersive-preview.ts';
-import { detectMode, detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
+import { detectMode, detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
 import { bakedControllerSchema, type BakedControllerSchema } from './controller-schemas.ts';
@@ -356,6 +356,8 @@ export class Runtime {
   private readonly xrHands = new XrHands();
   private readonly xrControllers = new XrControllers();
   private xrControllerStates: XrControllerState[] = [];
+  /** the input summary last sent to the panel's run report, so only a change is sent */
+  private reportedInputs = '';
   /** Tracked controllers' inputs -> actions through the controller mapping (headset sessions). */
   private readonly controllerActions: ControllerActions;
   private controllerFrameList: ControllerFrame[] = [];
@@ -745,7 +747,7 @@ export class Runtime {
   private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean): Promise<void> {
     if (this.immersiveRun?.automatic) this.immersiveRun.report('xr-requested');
     let session: XrSessionLike;
-    try { session = await xr.requestSession(mode, { optionalFeatures: this.xrInputs.hands ? ['hand-tracking'] : [] }); }
+    try { session = await xr.requestSession(mode, { optionalFeatures: xrSessionFeatures(this.xrInputs) }); }
     catch (error) { this.immersiveRun?.report('rejected'); this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }
     if (!current()) { await this.endXrSession(session); return; }
     this.xrPendingSession = session;
@@ -916,6 +918,7 @@ export class Runtime {
     this.handIngress.reset();
     this.xrControllers.detach();
     this.xrControllerStates = [];
+    this.reportedInputs = '';
     this.controllerFrameList = [];
     this.controllerActions.reset();
     this.xrHandRayStates = [];
@@ -1296,6 +1299,7 @@ export class Runtime {
       this.sceneHands = this.currentHands.map((h) => toSceneHand(h, this.view.panel));
     }
     this.controllerFrameList = xr ? this.controllerFrames() : [];
+    if (trackedXrFrame) this.reportInputs();
     if (xr) this.controllerActions.update(this.controllerFrameList, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
     // Hands' rays after the controllers and before the touch update, which then skips a hand whose ray holds a target.
     const xrRays = xr ? this.xrHandRayStates.map(h => ({ handId: h.handId, ray: h.ray && this.worldRay(h.ray) })) : undefined;
@@ -1308,8 +1312,10 @@ export class Runtime {
     // Controller models `off`: no beam for controllers, only the cursor where they point.
     const controllerRays = this.xrInputs.controllerModels === 'off' ? this.controllerFrameList.map((c) => ({ id: c.id, ray: c.ray, beam: false })) : this.controllerFrameList;
     this.controllersObject.update(handRayList.length ? [...controllerRays, ...handRayList] : controllerRays, this.interaction, this.metre);
-    // Models follow the grip and hide while a hand is tracked.
-    this.controllerModelsObject?.update(xr ? this.xrControllerStates : [], this.view.panel.toWorld, this.currentHands.length > 0);
+    // Models follow the grip. One hides only where a hand of its own side is tracked (the headset switched that hand to
+    // hands), so a hand on one side leaves the other side's controller drawn.
+    const handSides = new Set(this.currentHands.map(h => h.handedness));
+    this.controllerModelsObject?.update(xr ? this.xrControllerStates.map(c => ({ ...c, hidden: handSides.has(c.handedness as 'left' | 'right') })) : [], this.view.panel.toWorld);
     this.returnControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     const viewSize = this.view.viewSize();
@@ -1627,10 +1633,20 @@ export class Runtime {
     }
     if (!this.xrPanel.anchored) return false;
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
-    if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now), now);
+    if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands), now);
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
     this.xrHandRayStates = this.disposed || !this.xrInputs.handRay ? [] : this.xrHands.readRays(frame, space, this.xrPanel);
     return !!pose?.views.length;
+  }
+
+  /** Tells the panel's run how many hands, active controllers and only-tracked controllers the session has, when that changes. */
+  private reportInputs(): void {
+    if (!this.immersiveRun) return;
+    const tracked = this.xrControllerStates.filter(c => !c.active).length;
+    const summary = `inputs:${this.currentHands.length}:${this.xrControllerStates.length - tracked}:${tracked}` as const;
+    if (summary === this.reportedInputs) return;
+    this.reportedInputs = summary;
+    this.immersiveRun.report(summary);
   }
 
   /** A panel-frame ray in world coordinates. */
@@ -1644,7 +1660,7 @@ export class Runtime {
 
   /** The tracked controllers as frames for the controller actions: their rays in world coordinates. */
   private controllerFrames(): ControllerFrame[] {
-    return this.xrControllerStates.map((c) => ({ id: c.id, hand: c.handedness, ray: c.ray && this.worldRay(c.ray), pressed: c.pressed, taps: c.taps, repressed: c.repressed, axes: c.axes }));
+    return this.xrControllerStates.filter((c) => c.active).map((c) => ({ id: c.id, hand: c.handedness, ray: c.ray && this.worldRay(c.ray), pressed: c.pressed, taps: c.taps, repressed: c.repressed, axes: c.axes }));
   }
 
   /** Both eyes through the headset; the XR camera's parent puts the virtual panel where the mapping puts the panel. */

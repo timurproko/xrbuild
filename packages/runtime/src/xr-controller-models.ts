@@ -22,6 +22,8 @@ export interface ControllerModelInput {
   profiles: readonly string[];
   grip: { position: Vec3; orientation: readonly [number, number, number, number] } | null;
   gamepad: ControllerGamepad | null;
+  /** true: this controller's model is not drawn this frame (a hand of its side is tracked); its slot and loaded model stay */
+  hidden?: boolean;
 }
 
 const relative = (p: unknown): p is string => typeof p === 'string' && p.length > 0 && !p.startsWith('/') && !p.includes('\\')
@@ -206,10 +208,10 @@ export class ControllerModels extends THREE.Group {
   }
 
   /**
-   * Places and animates the models for this frame. `toWorld` maps the panel frame (metres) to the scene; with `hidden`
-   * (a hand is tracked) every model hides. Controllers not listed are removed.
+   * Places and animates the models for this frame. `toWorld` maps the panel frame (metres) to the scene. A model hides
+   * for its own controller's `hidden`, never for another's. Controllers not listed are removed.
    */
-  update(controllers: readonly ControllerModelInput[], toWorld: THREE.Matrix4, hidden = false): void {
+  update(controllers: readonly ControllerModelInput[], toWorld: THREE.Matrix4): void {
     const present = new Set<number>();
     for (const c of controllers) {
       present.add(c.id);
@@ -219,7 +221,7 @@ export class ControllerModels extends THREE.Group {
       if (!slot.shown && !slot.loading) this.start(c, slot);
       const shown = slot.shown;
       if (!shown) continue;
-      if (hidden || !c.grip) { shown.root.visible = false; continue; }
+      if (c.hidden || !c.grip) { shown.root.visible = false; continue; }
       shown.root.visible = true;
       const [x, y, z] = c.grip.position, [qx, qy, qz, qw] = c.grip.orientation;
       this.local.compose(this.p.set(x, y, z), this.q.set(qx, qy, qz, qw), this.one);

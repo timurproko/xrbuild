@@ -984,6 +984,26 @@ test('the MR to VR fallback notice follows the run: set by its page, cleared by 
   old.revoke();
 });
 
+// XR2-763 part c-hands-and-controllers: the inputs check reads what the session saw from the page's own report of this run.
+test('the input summary follows the run: only inside a session, from its page, cleared when the session ends', () => {
+  const seen: Array<unknown> = [], doc = randomUUID();
+  const run = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => seen.push(s.inputs), () => {});
+  const send = (stage: string, token: unknown = run.token) => run.receive(run.address.origin, { token, stage, document: doc });
+  assert.equal(send('loaded'), 204);
+  assert.equal(send('inputs:1:0:0'), 204, 'before a session it is ignored, never refused');
+  assert.equal(seen.at(-1), undefined);
+  assert.equal(send('session'), 204);
+  assert.equal(send('inputs:1:0:0'), 204);
+  assert.deepEqual(seen.at(-1), { hands: 1, controllers: 0, tracked: 0 });
+  assert.equal(send('inputs:0:1:1'), 204);
+  assert.deepEqual(seen.at(-1), { hands: 0, controllers: 1, tracked: 1 });
+  assert.equal(send('inputs:0:1:1', randomUUID()), 404, 'another run cannot change it');
+  assert.equal(send('inputs:x:1:1'), 404, 'a malformed summary is not one');
+  assert.equal(send('exited'), 204);
+  assert.equal(seen.at(-1), undefined, 'the session ending clears it');
+  run.revoke();
+});
+
 const toolsStep = { id: 'platform-tools', label: 'Android platform-tools (adb)', installable: true, termsUrl: 'https://developer.android.com/studio/terms', detail: 'Runs apps on a Quest over USB or Wi-Fi without publishing' };
 function withoutAdb({ panel, packager }: Fixture) {
   const working = panel.headsetAdb, tools = { installed: false, accepted: [] as boolean[] };
