@@ -11,3 +11,11 @@ Every Headset Run SHALL stage the verified controller models in run-owned tempor
 #### Scenario: Dev headset run serves a model
 - **WHEN** a Headset Run starts in dev mode, even with Controllers off, including with a prewarmed worker
 - **THEN** the page can fetch the controller manifest and its listed model files from its own base URL
+
+#### Scenario: Missing staged asset is not an HTML fallback
+- **WHEN** a headset page requests a missing file under `xr-controllers/`
+- **THEN** the server returns a not-found response rather than the app HTML
+
+#### Scenario: Run stops
+- **WHEN** the headset run stops or its startup fails
+- **THEN** its staged controller files are removed without modifying the project
