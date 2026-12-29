@@ -15,7 +15,7 @@ export const RENDER_SCALE_CHOICES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 export const UPSCALE_CHOICES = [['off', 'Off'], ['75', '75%'], ['67', '67%'], ['50', '50%'], ['40', '40%'], ['33', '33%'], ['25', '25%']];
 
-export const UPSCALER_CHOICES = [['linear', 'Linear']];
+export const UPSCALER_CHOICES = [['linear', 'Linear'], ['fsr1', 'FSR1']];
 
 export const EYE_WIDTH_CHOICES = [['full', 'Full'], ['panel', 'Panel']];
 
@@ -68,7 +68,7 @@ export function renderModel(p) {
   const chosen = live?.rendering ?? p.runSettingsView?.values.render ?? {};
   const values = renderValues(m, intent, live?.renderingBaseline);
   // An unreported field has a display default, not an app setting or an inferred quality preset.
-  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'linear', eyeWidth = 'full' } = values;
+  const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'fsr1', eyeWidth = 'full' } = values;
   const match = matchingQuality(values);
   // A tuple can match without a complete preset being applied. Give that display-only state its own key so
   // picking the matching preset still changes the value and applies its profile as well as the three fields.
@@ -101,7 +101,7 @@ export function renderModel(p) {
   const upscaling = choose('Resolution', 'upscale', upscale, UPSCALE_CHOICES,
     'Draws the 3D scene at this share of each eye\'s output, then enlarges it. Kit UI, hands and the cursor stay at full output.');
   const upscaleType = choose('Type', 'upscaler', upscaler, UPSCALER_CHOICES,
-    'How the smaller scene is enlarged. Linear is the only type so far.', unrunnable, upscale === 'off');
+    'How the smaller scene is enlarged. Linear blends neighbouring pixels. FSR1 (AMD FidelityFX Super Resolution 1) enlarges along edges, then sharpens.', unrunnable, upscale === 'off');
   // A run says whether its window shows each eye narrower than the page draws it. Without a run the display is unknown, so both choices stay.
   const squeezed = live ? live.renderingBaseline?.eyeWidth && live.renderingBaseline.eyeWidth.shown < live.renderingBaseline.eyeWidth.page : true;
   const eyeWidths = squeezed ? choose('Eye width', 'eyeWidth', eyeWidth, EYE_WIDTH_CHOICES,

@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
-import { eyeWidthShare, renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, upscaledSceneSize, type XrReadback, type EyeWidthReport, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+import { eyeWidthShare, renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, UPSCALER_TYPES, upscaledSceneSize, type XrReadback, type EyeWidthReport, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 import { PostProcess } from './post-process.ts';
 import { createEyePasses, createEyeScenePass, needsPasses, supportsScenePass } from './render-passes.ts';
 import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
@@ -516,7 +516,7 @@ export class Runtime {
     this.view.setWidthShare(eyeWidthShare(this._rendering.eyeWidth, this.shownEye));
     this.drawPasses = options.rendering?.passes !== false && !this.icon;
     this.upscaleHere = this.drawPasses && options.rendering?.upscale !== 'app' && supportsScenePass(renderer);
-    if (this.upscaleHere) this.upscaleState = { applied: 'runtime', types: ['linear'] };
+    if (this.upscaleHere) this.upscaleState = { applied: 'runtime', types: [...UPSCALER_TYPES] };
     this.view.upscaledSize = this.upscaledSizeFor(this._rendering.upscale);
     markAppOverlay(this.handsObject); markAppOverlay(this.cursorObject); markAppOverlay(this.controllersObject);
     this.handsObject.overScene = options.handsOverScene !== false;

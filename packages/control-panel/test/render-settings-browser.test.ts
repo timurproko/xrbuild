@@ -240,7 +240,7 @@ test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no 
         ['Upscaler', ['Resolution', 'Type']],
         ['FPS', []],
       ], 'Resolution and Type sit in their own Upscaler section, between the other Render fields and FPS');
-      assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'Linear', true], 'Type waits for Resolution');
+      assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'FSR1', true], 'Type waits for Resolution');
       await evaluate(`${dropdown('upscale')}.querySelector('button').click()`);
       assert.deepEqual(await evaluate(`${options}.map(o=>o.textContent.trim())`), ['Off', '75%', '67%', '50%', '40%', '33%', '25%']);
       await evaluate(`${options}.find(o=>o.textContent.trim()==='25%').click()`);
@@ -254,10 +254,12 @@ test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no 
       const endpoint = new URL('/api/app-rendering?project=launcher&run=upscale-run', f.server.url);
       const report = async (upscale: object) => assert.equal((await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' },
         body: JSON.stringify({ authored: {}, upscale }) })).status, 204);
-      // A route that runs no Upscaler type disables Linear. The unused report after it enables Linear again in the redraw
-      // that used to add the label.
+      // A route disables the Upscaler types it cannot run: an app that applies Upscale itself with only Linear disables FSR1,
+      // one that runs none disables both. The unused report after it enables them again in the redraw that used to add the label.
+      await report({ applied: 'app', types: ['linear'] });
+      await until(`${unrunnable} === 'fsr1'`);
       await report({ applied: 'app', types: [] });
-      await until(`${unrunnable} === 'linear'`);
+      await until(`${unrunnable} === 'linear|fsr1'`);
       await report({ applied: 'unused', types: [] });
       await until(`${unrunnable} === ''`);
       assert.doesNotMatch(await evaluate(`document.querySelector('.rendering-settings-group').textContent`), /Not used by this app/);

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { RenderingSettings } from './rendering-settings.ts';
 import type { OpaqueEyeOcclusion } from './ambient-occlusion.ts';
 import type { PostProcess } from './post-process.ts';
+import { EASU_FRAGMENT, RCAS_ATTENUATION_STOPS, RCAS_GLSL } from './fsr1-shader.ts';
 
 const FULL_SCREEN_VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 
@@ -14,12 +15,16 @@ const replaceExtras = (target: Record<string, THREE.IUniform>, keep: string[], e
   Object.assign(target, extras);
 };
 
-/** The post-processing effects' last draw: reads `input`, applies the registered chain and writes display colour. */
-const postFragment = (post: PostProcess, input: string, writesDepth: boolean, depth = 'depth'): { fragmentShader: string; uniforms: Record<string, THREE.IUniform> } => {
+/**
+ * The post-processing effects' last draw: reads `input` (or the GLSL expression `read`, defined by `prelude`), applies the
+ * registered chain and writes display colour.
+ */
+const postFragment = (post: PostProcess, input: string, writesDepth: boolean, depth = 'depth', read = `texture2D(${input}, vUv)`, prelude = ''): { fragmentShader: string; uniforms: Record<string, THREE.IUniform> } => {
   const { glsl, uniforms } = post.shader(input);
   return { uniforms, fragmentShader: `uniform sampler2D ${input}; ${writesDepth ? `uniform sampler2D ${depth};` : ''} varying vec2 vUv;
+    ${prelude}
     ${glsl}
-    void main() { vec4 c = texture2D(${input}, vUv); gl_FragColor = vec4(postApply(c.rgb, vUv, gl_FragCoord.xy), c.a);${writesDepth ? ` gl_FragDepth = texture2D(${depth}, vUv).r;` : ''} }` };
+    void main() { vec4 c = ${read}; gl_FragColor = vec4(postApply(c.rgb, vUv, gl_FragCoord.xy), c.a);${writesDepth ? ` gl_FragDepth = texture2D(${depth}, vUv).r;` : ''} }` };
 };
 
 /** Draws one view of `scene` from `camera` into the renderer's current viewport (and scissor). */
@@ -118,7 +123,8 @@ async function createEyeAA(renderer: THREE.WebGLRenderer, settings: RenderingSet
 
 /**
  * One eye's 3D scene at a reduced size (Upscale): it is drawn through the chosen anti-aliasing and ambient occlusion into
- * `width` x `height` device pixels, then enlarged into the renderer's current viewport with linear filtering. The enlarged
+ * `width` x `height` device pixels, then enlarged into the renderer's current viewport by the Upscaler type: linear texture
+ * filtering, or FSR1's EASU then RCAS. The enlarged
  * pixels carry the reduced depth, so whatever is drawn next in that viewport is occluded by the scene as at full size.
  */
 export interface EyeScenePass {
@@ -164,6 +170,8 @@ export async function createEyeScenePass(renderer: THREE.WebGLRenderer, settings
   if (smaa) composer.addPass(smaa);
 
   const enlarged = { colour: { value: null as THREE.Texture | null }, depth: { value: scene.depthTexture } };
+  // FSR1: EASU enlarges the composer's colour into a target of the eye's output size; the last draw then sharpens it (RCAS).
+  const fsr = settings.upscaler === 'fsr1' ? createFsr1(enlarged.colour) : null;
   // The enlarge draw is the eye's last: the post-processing runs here, at output size, on colour the composer already converted.
   const material = new THREE.ShaderMaterial({
     uniforms: enlarged, blending: THREE.NoBlending, toneMapped: false, depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true,
@@ -173,9 +181,9 @@ export async function createEyeScenePass(renderer: THREE.WebGLRenderer, settings
   const syncPost = () => {
     if (postVersion === post.version) return;
     postVersion = post.version;
-    const built = postFragment(post, 'colour', true);
+    const built = fsr ? postFragment(post, 'colour', true, 'depth', 'rcasRead(vUv)', RCAS_GLSL) : postFragment(post, 'colour', true);
     material.fragmentShader = built.fragmentShader;
-    replaceExtras(enlarged as Record<string, THREE.IUniform>, ['colour', 'depth'], built.uniforms);
+    replaceExtras(enlarged as Record<string, THREE.IUniform>, ['colour', 'depth'], { ...fsr?.uniforms, ...built.uniforms });
     material.needsUpdate = true;
   };
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
@@ -201,7 +209,7 @@ export async function createEyeScenePass(renderer: THREE.WebGLRenderer, settings
       composer.render(0);
       // Back on the canvas: three restores the eye's viewport and scissor with the default target.
       renderer.setRenderTarget(null);
-      enlarged.colour.value = composer.readBuffer.texture;
+      if (fsr) fsr.enlarge(renderer, composer.readBuffer.texture, w, h); else enlarged.colour.value = composer.readBuffer.texture;
       const autoClear = renderer.autoClear;
       renderer.autoClear = false;
       syncPost();
@@ -211,7 +219,45 @@ export async function createEyeScenePass(renderer: THREE.WebGLRenderer, settings
       ao?.dispose();
       composer.dispose(); output.dispose(); smaa?.dispose(); fxaa?.dispose();
       scene.dispose(); scene.depthTexture?.dispose();
+      fsr?.dispose();
       quad.geometry.dispose(); (quad.material as THREE.Material).dispose();
     },
+  };
+}
+
+/**
+ * FSR1's EASU pass. `enlarge` draws the source at the renderer's current viewport size into its own target and points `colour`
+ * at it; `uniforms` hand the last draw's RCAS its texel size and strength.
+ */
+function createFsr1(colour: { value: THREE.Texture | null }) {
+  const sourceSize = new THREE.Vector2(), outputSize = new THREE.Vector2(), texel = new THREE.Vector2(), viewport = new THREE.Vector4();
+  const easu = new THREE.ShaderMaterial({
+    uniforms: { colour: { value: null as THREE.Texture | null }, sourceSize: { value: sourceSize }, outputSize: { value: outputSize } },
+    blending: THREE.NoBlending, toneMapped: false, depthTest: false, depthWrite: false,
+    vertexShader: FULL_SCREEN_VERTEX, fragmentShader: EASU_FRAGMENT,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), easu);
+  quad.frustumCulled = false;
+  const scene = new THREE.Scene(), camera = new THREE.Camera();
+  scene.add(quad);
+  // Half float keeps the enlarged colour from being quantised before RCAS reads it; nearest keeps RCAS's taps on whole pixels.
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  return {
+    uniforms: { rcasTexel: { value: texel }, rcasCon: { value: 2 ** -RCAS_ATTENUATION_STOPS } } as Record<string, THREE.IUniform>,
+    enlarge(renderer: THREE.WebGLRenderer, source: THREE.Texture, width: number, height: number): void {
+      // getViewport is in CSS units, before the pixel ratio scales it to the device pixels the eye is enlarged into.
+      renderer.getViewport(viewport);
+      const ratio = renderer.getPixelRatio();
+      const outW = Math.max(1, Math.round(viewport.z * ratio)), outH = Math.max(1, Math.round(viewport.w * ratio));
+      if (target.width !== outW || target.height !== outH) target.setSize(outW, outH);
+      sourceSize.set(width, height); outputSize.set(outW, outH); texel.set(1 / outW, 1 / outH);
+      easu.uniforms.colour.value = source;
+      const previous = renderer.getRenderTarget(), autoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.setRenderTarget(target);
+      try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(previous); renderer.autoClear = autoClear; }
+      colour.value = target.texture;
+    },
+    dispose() { target.dispose(); quad.geometry.dispose(); easu.dispose(); },
   };
 }

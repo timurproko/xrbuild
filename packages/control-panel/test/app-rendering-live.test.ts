@@ -113,9 +113,11 @@ test('live Render settings carry Upscale and Upscaler, and the run baseline repo
     assert.equal((await report(native, { authored: {}, upscale: { applied: 'app', types: ['temporal'] } })).status, 400, 'an unknown type is refused');
     assert.equal((await report(native, { authored: {}, upscale })).status, 204);
     assert.deepEqual((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.renderingBaseline, { authored: {}, upscale });
-    assert.equal((await edit({ upscale: '50', upscaler: 'linear' })).status, 200);
-    // Linear is the inherited default, so choosing it stores nothing, like Auto or 100%.
+    assert.equal((await edit({ upscale: '50', upscaler: 'fsr1' })).status, 200);
+    // FSR1 is the inherited default, so choosing it stores nothing, like Auto or 100%; Linear is a choice and is kept.
     assert.deepEqual((await f.request('GET', native)).json, { upscale: '50' });
+    assert.equal((await edit({ upscaler: 'linear' })).status, 200);
+    assert.deepEqual((await f.request('GET', native)).json, { upscale: '50', upscaler: 'linear' });
     assert.equal((await f.get('launcher')).manifest.rendering, undefined, 'temporary: nothing is saved while the app runs');
     assert.equal((await edit({ upscale: '60' })).status, 400);
     assert.equal((await edit({ upscaler: 'temporal' })).status, 400);
