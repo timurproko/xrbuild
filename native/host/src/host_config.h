@@ -40,6 +40,10 @@ bool frameGovernorEnabled(const nlohmann::json& file, const HostArgs& args);
 // file (a package); out-of-range values are clamped.
 framegov::Tuning frameGovernorTuning(const nlohmann::json& file);
 
+// The package's shared data folder name, read before the host opens its log: `dataFolder` of the JSON object at `path`.
+// Empty: no file, no name, or a name that is not one plain folder name (`rejected` says the last).
+std::string earlyDataFolder(const std::wstring& path, bool* rejected = nullptr);
+
 Selection selectRoles(const nlohmann::json& file, const HostArgs& args);
 
 // Explicit URL/app folder overrides the package's published address. Empty means local/default page.

@@ -83,13 +83,27 @@ export function projectsFromArgs(args: readonly string[], cwd = process.cwd()): 
 export const WORKSPACE = workspaceDir();
 export const PROJECTS_ROOT = projectsDir(process.env, WORKSPACE);
 
+/**
+ * Where an app's host writes its logs: <workspace>\logs\apps\<app id>. Each app has its own folder, so running a second
+ * app never replaces the first one's host.log. The id is cut to one safe folder name.
+ */
+export function appLogDir(workspace: string, appId: string): string {
+  const name = appId.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+|[. ]+$/g, '').slice(0, 80) || 'app';
+  return path.join(workspace, 'logs', 'apps', name);
+}
+
+/** The panel's own log: <workspace>\logs\panel\control-panel.log. */
+export function panelLogFile(workspace: string): string {
+  return path.join(workspace, 'logs', 'panel', 'control-panel.log');
+}
+
 let logFile: string | null = null;
 
 /**
  * Starts logging to the panel's log file. `rotate` keeps the previous run as .prev (like the
  * host does); only the instance that becomes the server rotates, a second start just appends.
  */
-export function openLog(rotate: boolean, file = path.join(dataDir(), 'logs', 'control-panel.log')): void {
+export function openLog(rotate: boolean, file = panelLogFile(WORKSPACE)): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (rotate) {
     try {

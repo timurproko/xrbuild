@@ -62,6 +62,7 @@ int main(int argc, char** argv) {
       return Json{{"version", 1}, {"id", r["id"]}, {"type", "result"}, {"state", state}};
     };
     if (mode == "hang") {
+      send({{"version", 1}, {"id", r["id"]}, {"type", "progress"}, {"step", "checking"}});
       Sleep(60000);
       return 0;
     }

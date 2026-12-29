@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -952,6 +952,19 @@ async function standInRun(t, { statuses, lateS = () => 0 }) {
   const run = new AppRun({ port: server.address().port, project: { id: 'apps/ascendis' }, label: 'Ascendis', workspace: 'C:/xrb' }, new RunLog(file));
   return { run, requests, log: () => fs.readFileSync(file, 'utf8') };
 }
+
+// Intent (saved plan, part 1): the panel keeps each app's host log in its workspace, so the check reads the log of the
+// app it ran there, never another app's.
+test('the check reads the host log of the app it ran from the panel\'s workspace', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'pc-checks-workspace-logs' });
+  const logs = id => path.join(workspace, 'logs', 'apps', id);
+  fs.mkdirSync(logs('apps-ascendis'), { recursive: true });
+  fs.mkdirSync(logs('launcher'), { recursive: true });
+  fs.writeFileSync(path.join(logs('apps-ascendis'), 'host.log'), '    0.001 [host] ascendis line\n');
+  fs.writeFileSync(path.join(logs('launcher'), 'host.log'), '    0.001 [host] launcher line\n');
+  assert.deepEqual(await readHostLog(workspace, 'apps/ascendis'), ['    0.001 [host] ascendis line']);
+  assert.deepEqual(await readHostLog(workspace, 'launcher'), ['    0.001 [host] launcher line']);
+});
 
 test('a started app is held only once its hand tracking runs, and the log says what the tracker said meanwhile', async t => {
   const preparing = poll => PREPARING.replace('65 s', `${65 + poll} s`);

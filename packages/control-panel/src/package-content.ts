@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { assertRuntimePayloadFile, readPluginPayload } from './plugin-payload.ts';
 import { PANEL_DIR } from './env.ts';
+import { checkedAppDataFolder } from './app-data-folder.ts';
 import { machineLocalValue, permitsTargetMachinePath } from './target-machine-paths.ts';
 import type { ProgressSink } from './progress-report.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -388,7 +389,7 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
   const inUse = packagedInputInUse(o.config.inUse, new Set([selection.input, ...(selection.inputs ?? [])]));
   // How the package starts (its Run preset's 2D view and camera) and the desktop fallback when its display is missing.
   const desktop = o.config.plugins.desktop as Record<string, unknown> | undefined;
-  const start = o.config as { view?: unknown; cameraProjection?: unknown; displayFallback?: unknown; cursor?: unknown; cursorScale?: unknown; appVersion?: unknown; frameGovernor?: unknown };
+  const start = o.config as { view?: unknown; cameraProjection?: unknown; displayFallback?: unknown; cursor?: unknown; cursorScale?: unknown; appVersion?: unknown; dataFolder?: unknown; frameGovernor?: unknown };
   const startup = { ...(start.view === '2d' || start.view === '3d' ? { view: start.view } : {}), ...(start.cameraProjection === 'perspective' || start.cameraProjection === 'orthographic' ? { cameraProjection: start.cameraProjection } : {}),
     ...(start.displayFallback === 'desktop' && selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}),
     // The app's cursor style and scale (Runtime > Mouse), so the packaged app starts with them.
@@ -401,8 +402,10 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
       return isGovernorTuning(setting, value) ? [[setting.key, value]] : [];
     })),
     // The package version it is built with, for the app to show (host info `appVersion`).
-    ...(isAppVersion(start.appVersion) ? { appVersion: start.appVersion } : {}) };
-  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; inUse?: InputInUseConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; frameGovernor?: false; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(Object.keys(inUse).length ? { inUse } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+    ...(isAppVersion(start.appVersion) ? { appVersion: start.appVersion } : {}),
+    // The shared folder the host keeps its data in, read before the rest of app.json (a name that does not check fails the build).
+    ...(start.dataFolder !== undefined ? { dataFolder: checkedAppDataFolder(start.dataFolder) } : {}) };
+  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; inUse?: InputInUseConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; dataFolder?: string; frameGovernor?: false; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(Object.keys(inUse).length ? { inUse } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }

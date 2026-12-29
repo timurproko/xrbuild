@@ -117,4 +117,4 @@ Logs, exports and recordings in the script's folder are ignored by Git, so they 
 - To try a check where the devices are missing, run it against a local panel without the menu, the closing pause or
   Explorer: `set XRB_PC_CHECKS_UNATTENDED=1` and `pc-checks.cmd hands --app Launcher --port <port> --out <folder>`.
   Launcher has no hand input, so the check records at once and the hand rates stay at zero; an app with hand input
-  waits for hand tracking as on the PC. `host.log` is read from that panel's `%LOCALAPPDATA%`.
+  waits for hand tracking as on the PC. `host.log` is read from that panel's workspace, `logs\apps\<app id>`.

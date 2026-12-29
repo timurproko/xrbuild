@@ -23,7 +23,7 @@ export function createPackager() { return { name:'station', target:'webxr', iden
   await fs.writeFile(path.join(app, 'xrb-project.json'), JSON.stringify({ name: 'Stray demo', kind: 'app', target: 'webxr', platform: 'station', entry: 'dist' }));
   await fs.writeFile(path.join(app, 'dist', 'index.html'), '<h1>ready</h1>');
   // The front and its worker share one panel log, as a launched panel does.
-  const panelLog = path.join(root, 'XRBuild', 'logs', 'control-panel.log');
+  const panelLog = path.join(workspace, 'logs', 'panel', 'control-panel.log');
   openLog(false, panelLog);
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });

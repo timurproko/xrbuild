@@ -1,5 +1,7 @@
 #include "host_config.h"
 
+#include "log.h"
+
 #include <cmath>
 #include <cstdio>
 #include <algorithm>
@@ -24,6 +26,17 @@ bool loadFile(const std::wstring& path, nlohmann::json* out, std::string* error)
     return false;
   }
   return true;
+}
+
+std::string earlyDataFolder(const std::wstring& path, bool* rejected) {
+  if (rejected) *rejected = false;
+  nlohmann::json file;
+  std::string error;
+  if (!loadFile(path, &file, &error)) return "";
+  const std::string name = jsonOr(file, "dataFolder", "");
+  if (name.empty()) return "";
+  if (!logx::validDataFolder(name)) { if (rejected) *rejected = true; return ""; }
+  return name;
 }
 
 static std::string stringAt(const nlohmann::json& j, const char* key) { return jsonOr(j, key, ""); }
