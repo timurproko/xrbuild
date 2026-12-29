@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-29-keep-update-restarting-until-ready/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-29-keep-update-restarting-until-ready/acceptance.md",
   "finalizedDate": "2026-12-29",
-  "specBaseSha": "638ca51cbfbf1218840660a04b989bac1af5307f",
+  "specBaseSha": "c88ffa0fdc0a18953cae6f75941aaa41780ef143",
   "acceptanceScenarios": [
     "Update shows the existing Restarting status while the replacement worker finishes workspace plugin work and discovers its outputs.",
     "Both browser handoffs keep Restarting until the active app's tabs, plugin-provided platforms and console contributions finish loading.",
     "Ordinary page reloads, waiting for a running app and real restart failures keep their existing feedback."
   ],
   "archiveDigest": "3df8f458296fc9851c9d5b9eab11f4aced154b152f9ec8e0f3b35ae99856ea12",
-  "specDigest": "09e7ed31114d1a63189b5061f80b06eeb5992b1397e51ec2a4618014b08fb8d4",
+  "specDigest": "66a31697ac70d3ea1cd72c2eb906d0c60819010445fefd07794b0362fa4a496d",
   "tasksDigest": "97378ea525f88073d8002e949d9040821663365cc127cd942d933701604e6ced",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
