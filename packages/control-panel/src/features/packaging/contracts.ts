@@ -1,7 +1,7 @@
-import type { Job } from '../../jobs.ts';
-import type { Project } from '../../projects.ts';
+import type { Job, JobContext } from '../../jobs.ts';
+import type { Manifest, Project } from '../../projects.ts';
 import type { PackageList } from '../../packages.ts';
-import type { IdentityField, PackagerSetupStatus } from '../../packagers.ts';
+import type { IdentityField, PackagerDiscovery, PackagerSetupStatus } from '../../packagers.ts';
 import type { FieldError } from '../../projects.ts';
 import type { AdmittedRunSettings, RunSettingsReceipt } from '../../run-operation-snapshot.ts';
 
@@ -23,6 +23,15 @@ export interface Packaging {
 export interface PackagingRoutePort {
   packages: Pick<PackageList, 'list' | 'delete'>;
   openFolder(channel: string): Promise<string>;
+}
+
+export interface PackagingSetupPort {
+  registry: PackagerDiscovery;
+  deliveryManifest(project: Project): Promise<Manifest>;
+  editableManifest(project: Project): Manifest;
+  setupStatus(project: Project, manifest: Manifest): Promise<PackagerSetupStatus>;
+  startJob(projectId: string, title: string, work: (context: JobContext) => Promise<unknown>): Job;
+  checkEffectiveManifest(project: Project): Promise<void>;
 }
 
 export interface PackagingProjectPort {

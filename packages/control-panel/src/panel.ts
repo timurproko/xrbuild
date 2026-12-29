@@ -89,8 +89,9 @@ import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
-import { packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
-import type { Packaging } from './features/packaging/contracts.ts';
+import { packageIdentityOf, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+export { packageIdentityOf };
+import type { Packaging, PackagingSetupPort } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
@@ -208,26 +209,7 @@ function publicationTargetOf(m: Manifest): boolean {
   return m.kind === 'app';
 }
 
-/**
- * The package identity a packager validates and builds with: the platform's string plugin settings plus derived
- * defaults. For a published-only packager (Headset) the obsolete stored Embed choice is not part of it: an old
- * `plugins.<platform>.embed` stays in storage until the next explicit save, but never reaches the target.
- */
-export function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager = false): Record<string, string> {
-  const identity = Object.fromEntries(Object.entries(m.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !(publishedOnlyPackager && entry[0] === 'embed')));
-  if (fields.some((field) => field.key === 'title') && !identity.title) identity.title = m.name;
-  if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = '0.1.0';
-  const idField = fields.find((field) => field.key === 'id' && field.deriveStyle);
-  if (idField && (!identity.id || idField.followsTitle)) {
-    const title = identity.title ?? m.name;
-    if (idField.deriveStyle === 'filename') identity.id = `${idField.prefix ?? ''}${title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
-    else {
-      const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'app';
-      identity.id = `${idField.prefix ?? ''}${/^[a-z]/.test(name) ? name : `app_${name}`}`;
-    }
-  }
-  return identity;
-}
+
 
 const normalizedLock = (value: string) => value.replace(/\r\n/g, '\n');
 const PACKAGE_GRAPH_STAMP = path.join('node_modules', '.xrb-package-graph');
@@ -3014,42 +2996,19 @@ ${target.identity.slug}`;
   }
   private checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> { return getPackageSetupStatus(m, this.packagers, packageIdentityOf); }
 
-  async packageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
-    return this.withPluginServices(async () => this.preparePackageSetup(await this.prepareProject(p), acceptTerms, step));
+  private packagingSetupPort(): PackagingSetupPort {
+    return {
+      registry: this.packagers,
+      deliveryManifest: project => this.runSettings.deliveryManifest(project),
+      editableManifest: project => { this.editableManifest(project); },
+      setupStatus: (project, manifest) => this.packageSetupStatus(project, manifest),
+      startJob: (projectId, title, work) => this.startJob('packager-setup', projectId, title, work),
+      checkEffectiveManifest: project => this.checkEffectiveManifest(project),
+    };
   }
-  private async preparePackageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
-    this.editableManifest(p);
-    const m = await this.runSettings.deliveryManifest(p), packager = this.selectedPackager(m);
-    if (!packager.setup || !packager.setupStatus) throw new HttpError(409, 'this packager does not offer setup');
-    const status = await this.packageSetupStatus(p, m);
-    if (step !== undefined) {
-      // One checklist step: only a missing step the packager marked installable, after its own license.
-      const target = status.steps?.find(item => item.id === step);
-      if (!target || !target.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
-      if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
-      return this.startJob('packager-setup', p.id, `Install ${target.label} (${packager.name})`, async (ctx) => {
-        // Cancel aborts the step's own processes (downloads, sdkmanager, npm, Gradle) through this signal.
-        try { await packager.setup!({ log: ctx.line, acceptTerms, step, signal: ctx.signal }); }
-        catch (error) { throwIfJobCancelled(ctx); throw error; }
-        // Ask this packager directly: a step may change plugin configuration (toolchain switch), which marks plugin
-        // discovery changed until running jobs end; the shared services gate would refuse this check from inside the job.
-        const raw = await packager.setupStatus!();
-        const after = validSetupStatus(raw) ? raw.steps?.find(item => item.id === step) : undefined;
-        if (after?.state !== 'ready') throw new Error(`${target.label} is not ready after installing`);
-        ctx.line(`${target.label} is ready.`);
-        return { platform: packager.name, step };
-      });
-    }
-    if (status.state !== 'setup-required') throw new HttpError(409, status.reason ?? `packager is ${status.state}; setup is not available`);
-    if (status.termsUrl && !acceptTerms) throw new HttpError(409, 'acknowledge the packager terms before setup', { termsUrl: status.termsUrl });
-    return this.startJob('packager-setup', p.id, `Set up package tools (${packager.name})`, async (ctx) => {
-      await this.checkEffectiveManifest(p);
-      await packager.setup!({ log: ctx.line, acceptTerms });
-      const ready = await this.packageSetupStatus(p, m);
-      if (ready.state !== 'ready') throw new Error(ready.reason ?? 'packager prerequisites are not ready after setup');
-      ctx.line('Package tools are ready. Build package is available.');
-      return { platform: packager.name };
-    });
+
+  packageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
+    return this.withPluginServices(async () => preparePackagingSetup(this.packagingSetupPort(), await this.prepareProject(p), acceptTerms, step));
   }
 
   /**

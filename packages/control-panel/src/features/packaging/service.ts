@@ -2,12 +2,30 @@ import { withoutObsoleteEmbed } from '../../package-embed.ts';
 import type { Manifest } from '../../projects.ts';
 import { buildTargetOf, selectionOf } from '../../projects.ts';
 import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus } from '../../packagers.ts';
-import type { Packaging } from './contracts.ts';
+import type { Packaging, PackagingSetupPort } from './contracts.ts';
+import type { Job } from '../../jobs.ts';
+import { throwIfJobCancelled } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
 
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
 type Identity = (manifest: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager?: boolean) => Record<string, string>;
+
+export const packageIdentityOf: Identity = (manifest, platform, fields, publishedOnlyPackager = false) => {
+  const identity = Object.fromEntries(Object.entries(manifest.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !(publishedOnlyPackager && entry[0] === 'embed')));
+  if (fields.some(field => field.key === 'title') && !identity.title) identity.title = manifest.name;
+  if (fields.some(field => field.key === 'version') && !identity.version) identity.version = '0.1.0';
+  const idField = fields.find(field => field.key === 'id' && field.deriveStyle);
+  if (idField && (!identity.id || idField.followsTitle)) {
+    const title = identity.title ?? manifest.name;
+    if (idField.deriveStyle === 'filename') identity.id = `${idField.prefix ?? ''}${title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
+    else {
+      const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'app';
+      identity.id = `${idField.prefix ?? ''}${/^[a-z]/.test(name) ? name : `app_${name}`}`;
+    }
+  }
+  return identity;
+};
 
 export function packagingOf(manifest: Manifest | null, registry: PackagerDiscovery, identityOf: Identity, metadataOnly = false): Packaging {
   const none = (platform: string, reason: string, channel = platform): Packaging => ({ available: false, platform, channel, packager: null, fields: [], errors: [], reason });
@@ -45,6 +63,39 @@ export function packagingChoicesOf(manifest: Manifest | null, registry: Packager
     return [`${target}:${platform}`, packagingOf(candidate, registry, identityOf, metadataOnly)];
   }));
 }
+
+export async function preparePackageSetup(port: PackagingSetupPort, project: import('../../projects.ts').Project, acceptTerms: boolean, step?: string): Promise<Job> {
+  port.editableManifest(project);
+  const manifest = await port.deliveryManifest(project), packager = selectedPackager(manifest, port.registry, packageIdentityOf);
+  if (!packager.setup || !packager.setupStatus) throw new HttpError(409, 'this packager does not offer setup');
+  const status = await port.setupStatus(project, manifest);
+  if (step !== undefined) {
+    const target = status.steps?.find(item => item.id === step);
+    if (!target || !target.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
+    if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
+    return port.startJob(project.id, `Install ${target.label} (${packager.name})`, async context => {
+      try { await packager.setup!({ log: context.line, acceptTerms, step, signal: context.signal }); }
+      catch (error) { throwIfJobCancelled(context); throw error; }
+      const raw = await packager.setupStatus!();
+      const after = validSetupStatus(raw) ? raw.steps?.find(item => item.id === step) : undefined;
+      if (after?.state !== 'ready') throw new Error(`${target.label} is not ready after installing`);
+      context.line(`${target.label} is ready.`);
+      return { platform: packager.name, step };
+    });
+  }
+  if (status.state !== 'setup-required') throw new HttpError(409, status.reason ?? `packager is ${status.state}; setup is not available`);
+  if (status.termsUrl && !acceptTerms) throw new HttpError(409, 'acknowledge the packager terms before setup', { termsUrl: status.termsUrl });
+  return port.startJob(project.id, `Set up package tools (${packager.name})`, async context => {
+    await port.checkEffectiveManifest(project);
+    await packager.setup!({ log: context.line, acceptTerms });
+    const ready = await port.setupStatus(project, manifest);
+    if (ready.state !== 'ready') throw new Error(ready.reason ?? 'packager prerequisites are not ready after setup');
+    context.line('Package tools are ready. Build package is available.');
+    return { platform: packager.name };
+  });
+}
+
+
 
 export async function packageSetupStatus(manifest: Manifest, registry: PackagerDiscovery, identityOf: Identity): Promise<PackagerSetupStatus> {
   const packaging = packagingOf(manifest, registry, identityOf);
