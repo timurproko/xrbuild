@@ -18,7 +18,7 @@ export interface GeneralHost { monitor?: MonitorChoice; inputs?: PointerInput[];
 /** The desktop host's own switch, whether the page frame rate may drop while camera tracking falls behind, and its steppers. */
 export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number }
 /** Hand ray and Controller models stay saved whatever the inputs are. */
-export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple' }
+export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple'; mode?: 'vr' | 'mr' }
 /** Both controllers' bindings, whole: an input a hand does not name does nothing. Absent, the app's own mapping applies. */
 export type PortableControllers = SchemaBindings;
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }
@@ -84,7 +84,7 @@ const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
   desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
-  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
+  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple'), mode: oneOf('vr', 'mr') }), hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
 };
 
 /**

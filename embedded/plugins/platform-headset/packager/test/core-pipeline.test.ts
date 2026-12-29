@@ -28,7 +28,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   await fs.writeFile(keystore, 'test-only-key'); await fs.writeFile(secret, JSON.stringify({ alias: 'mobile', password: 'test-secret' }));
   const keysBefore = await Promise.all([fs.readFile(keystore), fs.readFile(secret)]);
   // The applicable Run settings as the panel hands them to the source a packager asks for.
-  const source = { ...await platformSource(root), handPolicy: 'webxr' as const, headsetInputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' as const } };
+  const source = { ...await platformSource(root), handPolicy: 'webxr' as const, headsetInputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' as const, mode: 'mr' as const } };
   for (const name of ['.hidden', '_parts']) await fs.mkdir(path.join(source.sourceDir, name));
   await fs.writeFile(path.join(source.sourceDir, '.hidden/required.js'), 'export const hidden = true;');
   await fs.writeFile(path.join(source.sourceDir, '_parts/helper.js'), 'export const helper = true;');

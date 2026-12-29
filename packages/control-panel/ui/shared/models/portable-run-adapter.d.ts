@@ -19,5 +19,5 @@ export function samePortableValues(a: PortableRunValues | undefined, b: Portable
 export function matchingPortablePreset<T extends { id: string; values: PortableRunValues }>(list: readonly T[] | undefined, values: PortableRunValues, previousId?: string, known?: readonly string[] | null, matchOrder?: readonly string[]): T | null;
 export function logicalDisplay(name: string | undefined): 'desktop' | `provider:${string}`;
 export function displayNameOf(choice: string, names?: readonly string[]): string;
-export function headsetValues(manifest: Pick<Manifest, 'headset'> | null | undefined, general?: { inputs?: readonly string[]; handRay?: boolean; controllerModels?: HeadsetSettings['controllerModels'] }): HeadsetSettings;
+export function headsetValues(manifest: Pick<Manifest, 'headset'> | null | undefined, general?: { inputs?: readonly string[]; handRay?: boolean; controllerModels?: HeadsetSettings['controllerModels']; mode?: HeadsetSettings['mode'] }): HeadsetSettings;
 export function projectPortableValues(platform: RunPlatform, manifest: Manifest, values?: PortableRunValues, options?: { displayNames?: readonly string[] }): { manifest: Manifest; flat: boolean | undefined; fullscreen: boolean | undefined };

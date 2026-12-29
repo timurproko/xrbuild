@@ -13,6 +13,9 @@ import { workflowActions, workflowCtx, wiredVersionInputs, wiredLiveButtons, wir
 import { shownPackageEmbed, embedSaving } from './platform-package.js';
 import { saveSettings } from './save-settings.js';
 
+/** Shown under Run while an MR choice runs in VR because the headset browser has no mixed reality. */
+const MR_UNAVAILABLE = "Mixed reality isn't available in this browser. Running in VR.";
+
 /** The element React draws the workflow card into (it adds no box of its own), the first child of #detail. */
 let workflowHost = null;
 
@@ -68,6 +71,7 @@ export function buildWorkflowModel(p, rp, surface) {
   const run = state.run;
   if (displaySurface && run?.projectId === p.id && run.headset && run.phase !== 'idle') {
     if (run.warning?.startsWith('XR Build Dev could not start')) model.headsetRuntimeMessage = run.warning;
+    if (run.headset.mrFallback) model.headsetModeMessage = MR_UNAVAILABLE;
   }
   // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.
   if (displaySurface) model.toggles = runRowToggles(rp);

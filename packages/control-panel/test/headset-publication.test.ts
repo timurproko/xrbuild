@@ -17,8 +17,8 @@ import { handProfile } from '@app/runtime/core';
 import { readHandPresetsState, writeHandPresetsState } from '../src/hands-presets-state.ts';
 import { meshChoice } from '../src/hand-mesh-state.ts';
 
-type Headset = { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: string };
-const values = ({ hands, controllers, handRay, controllerModels }: Headset) => ({ general: { inputs: [...(hands ? ['hand'] : []), ...(controllers ? ['controller'] : [])], handRay, controllerModels } });
+type Headset = { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: string; mode?: 'vr' | 'mr' };
+const values = ({ hands, controllers, handRay, controllerModels, mode }: Headset) => ({ general: { inputs: [...(hands ? ['hand'] : []), ...(controllers ? ['controller'] : [])], handRay, controllerModels, ...(mode ? { mode } : {}) } });
 const mappingId = 'c-00000000-0000-4000-8000-000000000001';
 const globals = (html: string) => {
   const context: Record<string, any> = {};
@@ -85,14 +85,14 @@ for (const versioned of [false, true]) test(`the ${versioned ? 'versioned' : 'le
   const slot = (await f.client.view('sample')).slotRevision;
   for (const expected of [
     { hands: true, controllers: true, handRay: true, controllerModels: 'realistic' },
-    { hands: false, controllers: true, handRay: true, controllerModels: 'simple' },
+    { hands: false, controllers: true, handRay: true, controllerModels: 'simple', mode: 'vr' },
     { hands: true, controllers: true, handRay: false, controllerModels: 'off' },
     { hands: true, controllers: false, handRay: true, controllerModels: 'realistic' },
     { hands: false, controllers: false, handRay: false, controllerModels: 'off' },
   ]) {
     await f.client.choose('sample', values(expected));
     // A choice whose input is off has no effect, so it is not declared.
-    const declared = { ...expected, handRay: expected.hands && expected.handRay, controllerModels: expected.controllers ? expected.controllerModels : 'realistic' };
+    const declared = { ...expected, handRay: expected.hands && expected.handRay, controllerModels: expected.controllers ? expected.controllerModels : 'realistic', mode: expected.mode ?? 'mr' };
     const published = await f.publishPage();
     assert.equal(published.job.operation, versioned ? 'update' : 'publish');
     assert.deepEqual(published.identity, { id: '11111111-1111-4111-8111-111111111111', slug: 'sample' });
@@ -132,10 +132,17 @@ test('a preset and Custom values publish alike; old request fields, stale settin
   const before = await f.client.view('sample');
   await f.client.request('PUT', '/api/projects/sample/portable-run', { action: 'apply', platform: 'headset', revision: before.workingRevision, libraryRevision: before.libraryRevision, presetId: id });
   const named = await f.publishPage();
-  assert.deepEqual(named.page.__APP_XR_INPUTS__, hands); assert.ok(named.job.lines.some((line: string) => line === 'Run settings: Headset, preset "Hands"'));
+  assert.deepEqual(named.page.__APP_XR_INPUTS__, { ...hands, mode: 'mr' }); assert.ok(named.job.lines.some((line: string) => line === 'Run settings: Headset, preset "Hands"'));
   await f.client.choose('sample', { general: { ...values(hands).general, handRay: false } });
   const custom = await f.publishPage();
   assert.equal(custom.page.__APP_XR_INPUTS__.handRay, false); assert.ok(custom.job.lines.some((line: string) => line === 'Run settings: Headset, Custom'));
+  // A preset saved before Mode existed means MR: applying it takes an earlier VR choice away.
+  await f.client.choose('sample', values({ ...hands, mode: 'vr' }));
+  assert.equal((await f.publishPage()).page.__APP_XR_INPUTS__.mode, 'vr');
+  const older = await f.client.view('sample');
+  await f.client.request('PUT', '/api/projects/sample/portable-run', { action: 'apply', platform: 'headset', revision: older.workingRevision, libraryRevision: older.libraryRevision, presetId: id });
+  assert.equal((await f.client.view('sample')).values.general?.mode, undefined);
+  assert.equal((await f.publishPage()).page.__APP_XR_INPUTS__.mode, 'mr');
   const { receipt } = await f.client.view('sample'), count = jobs.list().length, post = (body: object) => f.client.request('POST', '/api/projects/sample/publish', body);
   for (const body of [{}, { runPreset: id }, { receipt, runPreset: id }, { receipt, run: { headset: hands } }, { receipt: { ...receipt, platform: 'other' } }]) assert.equal((await post(body)).status, 400, JSON.stringify(body));
   await f.client.choose('sample', values(hands));

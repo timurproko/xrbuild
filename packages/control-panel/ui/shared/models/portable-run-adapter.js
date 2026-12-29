@@ -77,6 +77,7 @@ export function headsetValues(manifest, general = {}) {
   if (general.inputs) { saved.hands = general.inputs.includes('hand'); saved.controllers = general.inputs.includes('controller'); }
   if (general.handRay !== undefined) saved.handRay = general.handRay;
   if (general.controllerModels !== undefined) saved.controllerModels = general.controllerModels;
+  if (general.mode !== undefined) saved.mode = general.mode;
   if (saved.hands === false) delete saved.handRay;
   if (saved.controllers === false) delete saved.controllerModels;
   return saved;

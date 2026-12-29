@@ -13,6 +13,11 @@ export const RUN_DECLARATION = Object.freeze({
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
+    // VR or MR: what the session shows behind the app. MR is the default and is never stored.
+    { id: 'mode', label: 'Mode', control: 'dropdown', default: 'mr', disabledWhen: RUNNING,
+      tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
+      options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
+      binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
     // Far pointing with a tracked hand; off by default, only while Hands is selected.
     { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, disabledWhen: RUNNING,
       binding: { path: 'headset.handRay', elideDefault: true }, record: { path: 'headset.handRay' } },
