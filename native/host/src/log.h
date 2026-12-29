@@ -21,7 +21,7 @@ std::wstring packagedDataDir(const std::wstring& base, const std::wstring& stem,
 // APP_HOST_DATA_DIR (the panel's folder), else %LOCALAPPDATA%\<packageFolder>\<exe name>. `packageFolder` is the
 // package's checked `dataFolder`, read before anything else in app.json.
 std::wstring dataDir(const std::wstring& packageFolder = L"", DataMove* move = nullptr);
-// Creates only a new owned leaf; an existing leaf must already carry its matching marker.
+// Claims empty folders and permitted legacy folders; rejects mismatched markers and unsafe paths.
 bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const std::wstring& id,
                      std::wstring* result, std::string* error, bool allowLegacy = false, bool allowUnity = false);
 bool knownStorageDir(bool low, const std::wstring& group, const std::wstring& id,
