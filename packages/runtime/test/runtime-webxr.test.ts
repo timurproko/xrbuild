@@ -728,13 +728,13 @@ test('a headset page asks for hand tracking, and tracked sources with both input
 });
 
 // Source: part live-input of the controller pointer plan: Input changes while a Run plays, with no new session.
-test('a Run page asks for hand tracking even with Hands off, and Hands and Controllers turned on mid-session work at once', async (t) => {
+test('a Run page asks for hand tracking and tracked sources even with Hands off, and Hands and Controllers turned on mid-session work at once', async (t) => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   g.__APP_HAND_POLICY__ = 'webxr';
   g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
   const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
   const requests = currentXr!.requests;
-  assert.deepEqual(requests, [{ mode: 'immersive-vr', init: { optionalFeatures: ['hand-tracking'] } }], 'one session, hand tracking optional');
+  assert.deepEqual(requests, [{ mode: 'immersive-vr', init: { optionalFeatures: ['hand-tracking', 'tracked-sources'] } }], 'one session, hand tracking and tracked sources optional');
   const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
   let clicks = 0;
   button.on('click', () => clicks++);
