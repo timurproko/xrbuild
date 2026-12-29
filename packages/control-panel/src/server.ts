@@ -723,6 +723,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     workspace: workspaceRoutePort,
     screenshots: panel.screenshotService,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
+    projects: {
+      resolve: (id, scoped) => findProject(id, scoped),
+      route: (method, project, rest, req, res) => panel.projectRoute(method, project, rest, req, res),
+    },
   };
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
