@@ -64,7 +64,7 @@ export interface PageRunSettings {
   resetKept(id: string): ReadonlyArray<{ document: string; reason: string }>;
   edit(id: string, change: (view: any) => any): Promise<any>; clear(id: string, expected?: string): Promise<any>; apply(id: string, presetId: string, revision?: string, working?: string, expected?: string): Promise<any>;
   monitor(id: string, handle: string): Promise<any>; overlay(id: string, enabled: boolean): Promise<any>; platform(id: string, platform: string): Promise<any>;
-  library(id: string, edit: object, revision?: string, expected?: string): Promise<any>; receipt(id: string): Promise<{ platform: string; revision: string }>;
+  library(id: string, edit: object, revision?: string, expected?: string): Promise<any>; receipt(id: string): Promise<{ platform: string; revision: string; hands?: string }>;
   settled(id: string): Promise<any>; prefetch(id: string): void; previewViews(id: string): View[];
   refresh(id: string, options?: { forReceipt?: boolean }): Promise<any>; workingRevision(id: string): string | null;
   waitForWrites(id: string): Promise<void>;

@@ -147,7 +147,8 @@ test('a Headset with Hands off reads no Hands preset for Build or Publish, a Hea
   const { receipt } = await f.view(), built = (await f.view('build')).receipt;
   await f.hands(presets => { presets.push(f.preset('p-one', 'native-a')); }); f.world.debug!.libraryRevision = 'd2'; f.world.hands = [];
   const admitted = await f.capture('publish', receipt); assert.equal(admitted.hands, undefined); assert.deepEqual(admitted.references, {});
-  assert.equal((await f.capture('headset-run', receipt)).hands?.presetId, 'p-one');
+  await assert.rejects(f.capture('headset-run', receipt), status(409, /changed/), 'a Run checks the preset it reads, which the shown receipt did not have');
+  assert.equal((await f.capture('headset-run', (await f.view()).receipt)).hands?.presetId, 'p-one');
   f.world.debug = null; await f.capture('build', built); assert.deepEqual((await f.capture('build', built)).references, {});
   f.world.packagers = []; await assert.rejects(f.capture('build', built), status(409, /not available/));
   assert.equal((await f.view('build')).problems[0].field, 'platform');

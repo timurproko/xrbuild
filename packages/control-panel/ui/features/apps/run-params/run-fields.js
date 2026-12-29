@@ -1,7 +1,7 @@
 import { pluginsView } from '../loading.js';
 import { pageRunRegistry, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.ts';
 import { state } from '../core.js';
-import { projectRunning, headsetRunning, runOverrides, handsOffered, handsRunOnPlatform, projectSurface, runProject } from '../detail.js';
+import { projectRunning, headsetRunning, runOverrides, handsOffered, handsRunOnPlatform, presentProject, projectSurface, runProject } from '../detail.js';
 import { activity, busyFields } from '../api.js';
 import { runEntryFor } from '../../../shared/models/run-model.ts';
 import { renderDetail } from '../workflow.js';
@@ -159,7 +159,8 @@ export function runParameterFields(p, view = projectRunView(p), { dialog = false
 }
 
 /** The Headset Run's missing-preset blocker (a Run needs the selected Hands preset even with Hands off), shown at Start; the Hands tab opens so the preset can be chosen without ticking Hands. */
-export const headsetRunBlocker = (p) => p?.manifest && runFacts(p).handsPresetMissing ? 'The selected Hands preset was deleted: choose another one in Runtime > Hands to run' : null;
+/** It reads the Run tab's own view, as Start launches that one, whichever tab Start is pressed from. */
+export const headsetRunBlocker = (p) => p?.served && presentProject(p.served, 'display').runSettingsView?.problems?.some((problem) => problem.field === 'hand') ? 'The selected Hands preset was deleted: choose another one in Runtime > Hands to run' : null;
 
 /**
  * Why Start cannot run the app now: a selected display or screen that is not available, once the displays and screens are
