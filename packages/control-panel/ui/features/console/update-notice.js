@@ -93,7 +93,7 @@ export async function heldJobForReview(origin, review, doc = document) {
 }
 function showHeldNotice(job, doc, origin) {
   toast({ id: 'update-held', title: 'Update needs your choice', message: 'Your workspace files clash with the update.', tone: 'warn', timeoutMs: 0,
-    action: { label: 'Details', onClick: () => { void import('./update-conflict-dialog.js').then(({ openUpdateConflict }) => openUpdateConflict(origin, { job, doc }))
+    action: { label: 'Details', onClick: () => { void import('./update-conflict-dialog.ts').then(({ openUpdateConflict }) => openUpdateConflict(origin, { job, doc }))
       .catch(() => showErrorDialog({ title: 'Update changed', message: 'Run Update again to review the current files.' }, { doc })); } } }, doc);
 }
 

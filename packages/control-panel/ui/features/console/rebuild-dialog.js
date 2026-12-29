@@ -453,7 +453,7 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     cancel: cancelJob(safe),
     restart: async () => (await import('../shell/navigation.js')).restartPanelInPlace(safe),
     held: async job => {
-      try { await (await import('./update-conflict-dialog.js')).openUpdateConflict(safe, { ...options, job }); }
+      try { await (await import('./update-conflict-dialog.ts')).openUpdateConflict(safe, { ...options, job }); }
       catch (error) { progressNotice('Update needs attention', error.message || 'Run Update again.'); }
     },
   });
@@ -576,7 +576,7 @@ export async function updateInPlace(origin = globalThis.location?.origin, option
   const response = await fetch(new URL('/api/update/conflict', safe), { cache: 'no-store' }).catch(() => null);
   if (response?.ok) {
     const review = await response.json();
-    return (await import('./update-conflict-dialog.js')).openUpdateConflict(safe, { ...options, review });
+    return (await import('./update-conflict-dialog.ts')).openUpdateConflict(safe, { ...options, review });
   }
   return followJobInPlace(origin, '/api/update', {kind: 'update', state: 'running', lines: []}, options, 'Update', 'Update');
 }

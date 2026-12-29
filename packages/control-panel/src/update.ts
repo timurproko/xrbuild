@@ -488,9 +488,8 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   // A conflict in the core is a refusal naming the files, never a success that leaves the old core to be built.
   const hold = (files: string[], reason: HeldReason, message: string, refuseCore = true): Hold => {
     if (refuseCore && options.role === 'core') throw fail('check', `Branch ${branch} was left as it is: ${message}`, files);
-    const conflict = reason === 'unsaved' ? `your unsaved edits clash with origin/${defaultBranch}`
-      : reason === 'commit' ? `a local commit clashes with origin/${defaultBranch}` : `origin/${defaultBranch} conflicts with the branch`;
-    ctx.line(`${prefix}branch ${branch} was left as it is: ${conflict} in ${files.map(file => JSON.stringify(file)).join(', ')}. Review the conflicting files in Update.`);
+    const detail = message.replace(/\. (?:Merge origin\/|Save or undo |Resolve that commit ).*$/, '.');
+    ctx.line(`${prefix}branch ${branch} was left as it is: ${detail} Review the conflicting files in Update.`);
     return { landing: before, plan: null, held: files, merge: false, reason };
   };
   const quote = (files: string[]) => files.map(file => JSON.stringify(file)).join(', ');
