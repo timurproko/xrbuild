@@ -3436,6 +3436,11 @@ A panel restart SHALL open no dialog. From the moment it starts until the page i
 - **WHEN** the user restarts the panel and the new page's data is still loading after the reload
 - **THEN** the label stays, no dialog or Loading card shows, and the label goes once the page is ready
 
+#### Scenario: Update replaces the worker before the view is ready
+- **WHEN** Update starts restarting and the replacement worker answers before deferred plugin work or the active page's plugin, tab and platform reads and rendering finish
+- **THEN** the existing right-hand `Restarting` label stays visible until those steps finish, whether the page resumes or reloads and whether the browser can hold the old frame or not
+- **AND** plain page reloads and existing Update failure recovery retain their own feedback
+
 ### Requirement: The Perspective switch says what on means
 
 Desktop and Browser Runtime SHALL label the switch Camera and show one current mode immediately to its right: Perspective when on, Orthographic when off. The accessible name SHALL be Camera; the checked state, mode text and tooltip SHALL agree. Saved intent SHALL remain positive Perspective and authorized live edits SHALL be temporary. There SHALL be no 2D/3D Run summary chips.
@@ -6302,3 +6307,23 @@ One owner per verified headset SHALL hold the sensor through a cross-process loc
 
 - **WHEN** two panels recover the same abandoned hold
 - **THEN** exactly one becomes the owner and the other leaves the sensor alone
+
+### Requirement: Plugins can declare conditional runtime fields without requiring a new core
+
+A plugin manifest MAY declare `conditionalSettings` as a top-level list of conditional runtime fields. Current core SHALL validate and save those fields as runtime settings and place them in their ordinary controller's existing section. A legacy core that ignores the list SHALL discover the plugin without exposing or applying those fields.
+
+#### Scenario: An older panel loads a forward-compatible declaration
+
+- **WHEN** a legacy core reads a manifest that keeps its opt-in field only in `conditionalSettings`
+- **THEN** the plugin and its ordinary settings remain discoverable without that field
+
+#### Scenario: The current panel hides a saved opt-in without clearing it
+
+- **GIVEN** a conditional runtime field is enabled and its controller has the matching value
+- **WHEN** a person chooses a different controller value and then restores the matching value
+- **THEN** the panel hides the field while it does not apply and restores it in the controller's original section, with its previously enabled value
+
+#### Scenario: The additive list has an invalid runtime field
+
+- **WHEN** the combined runtime settings exceed their bound, a field has no valid condition on an ordinary runtime setting, its section disagrees with that controller's section, or its key collides with another runtime or panel field
+- **THEN** current core refuses the manifest with a declaration diagnostic

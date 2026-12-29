@@ -11,12 +11,13 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
-import { headsetPackageCheck } from './headset-package.mjs';
+import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
-const PANEL_PORTS = [5180, 5181, 5192];
+const DEV_PANEL_PORTS = [5181, 5192];
+const PANEL_PORTS = [5180, ...DEV_PANEL_PORTS];
 const SETTLE_S = 10;
 // Each Eye width is held this long: SETTLE_S for the page to apply it, then the 30 s of readings the comparison asks for.
 const EYE_WIDTH_S = 40;
@@ -68,7 +69,8 @@ export const USAGE = [
   '  --exe <path>       the installed Windows package executable for installed-package',
   '  --seconds <n>      how long hands or installed-package (default 60), or record, turn and tune (default 20) record, 10 to 600',
   '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
-  '  --port <n>         the XR Build panel port (default: XRB_PANEL_PORT, else 5180, 5181 and 5192)',
+  '  --port <n>         the XR Build panel port (default: XRB_PANEL_PORT, else the usual ports)',
+  '                     headset-package uses an open development panel unless a port is named',
   '  --out <folder>     where the log goes (default: the folder of this script)',
   '  --file <export>    print the summary of a saved hand timeline export and stop',
   '  --list             list the checks',
@@ -193,6 +195,29 @@ async function api(port, method, route, body, timeoutMs = 120000) {
 const appName = project => String(project.manifest?.name ?? project.name ?? '') || String(project.id);
 const DEBUG_SESSION_ID = 'debug:background';
 
+async function panelLocation(port) {
+  const ping = await api(port, 'GET', '/api/ping', undefined, 3000);
+  if (ping?.app !== 'ds-control-panel') return null;
+  return { port, core: typeof ping.repo === 'string' ? ping.repo : null, workspace: typeof ping.workspace === 'string' ? ping.workspace : null, projectsRoot: typeof ping.projects === 'string' ? ping.projects : null };
+}
+
+async function findHeadsetPackagePanel(port) {
+  // Installed and development panels both list UI Kit. A name match alone cannot authorize a build in either workspace.
+  const checkout = path.resolve(SCRIPT_FOLDER, '../..');
+  const candidates = await Promise.all((port ? [port] : DEV_PANEL_PORTS).map(p => panelLocation(p).catch(() => null)));
+  const panels = candidates.filter(p => p && path.isAbsolute(p.workspace ?? '') &&
+    (port || (p.core && path.isAbsolute(p.core) && path.relative(checkout, p.core) === '')));
+  if (!panels.length) throw new Error(port
+    ? `No XR Build panel with a workspace answers on port ${port}. Open the intended panel and rerun 16 --port ${port}.`
+    : `No development panel from this checkout answers on port ${DEV_PANEL_PORTS.join(' or ')}. Open XR Build Dev, then rerun check 16. For another panel, use 16 --port followed by its port.`);
+  if (panels.length > 1) throw new Error(`Development panels answer on ports ${panels.map(p => p.port).join(' and ')}. Use 16 --port followed by the port of the panel you want.`);
+  const panel = panels[0];
+  const { projects = [] } = await api(panel.port, 'GET', '/api/projects');
+  const project = projects.find(p => p.id === 'bundled:ui-kit');
+  if (!project) throw new Error(`The panel on port ${panel.port} does not list the bundled UI Kit. Open the intended XR Build Dev panel and rerun check 16.`);
+  return { ...panel, project, label: appName(project) };
+}
+
 /** The app to run when --app names none: the one XR Build is running now, else the one it ran last. */
 async function currentApp(port, projects) {
   const state = await api(port, 'GET', '/api/run/state');
@@ -212,9 +237,8 @@ async function scanPanels(ports, app, needApp) {
   const seen = [];
   for (const port of ports) {
     try {
-      const ping = await api(port, 'GET', '/api/ping', undefined, 3000);
-      if (ping?.app !== 'ds-control-panel') continue;
-      const where = { port, core: typeof ping.repo === 'string' ? ping.repo : null, workspace: typeof ping.workspace === 'string' ? ping.workspace : null, projectsRoot: typeof ping.projects === 'string' ? ping.projects : null };
+      const where = await panelLocation(port);
+      if (!where) continue;
       if (!needApp) return { ...where, project: null, label: null, projects: [] };
       const projects = (await api(port, 'GET', '/api/projects')).projects ?? [];
       if (app === null) return { ...where, projects, ...await currentApp(port, projects) };
@@ -468,12 +492,7 @@ export class AppRun {
     }
   }
 
-  /**
-   * One Render variant on the Quest, by itself: the variant's values are saved for the disposable app, the app starts over the
-   * cable, and the page's own readback of its session is read once it has drawn. `live` then changes Foveation in the running
-   * app and reads the session again. Resolves to `{ before, after }`, each a readback or null when the page sent none.
-   */
-  async runHeadsetRender(render, live, seconds, step) {
+  async runHeadsetRender(render, live = [], seconds, step) {
     await this.stopAny();
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
@@ -482,7 +501,10 @@ export class AppRun {
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
-    const readback = async () => (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.foveation?.readback ?? null;
+    const readback = async () => {
+      const reading = (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.foveation?.readback;
+      return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
+    };
     try {
       await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
       let before = null;
@@ -490,15 +512,32 @@ export class AppRun {
         const { state } = await api(this.port, 'GET', '/api/run');
         if (state.projectId === this.project.id && state.phase === 'running' && state.headset?.frameReady && (before = await readback())) { this.startedMs = state.startedMs; break; }
       }
-      await sleep(seconds * 1000);
-      before = (await readback()) ?? before;
-      let after = null;
-      if (live && before) {
-        step(`changing Foveation to ${live.foveation} while the app runs.`);
-        await this.setRendering(live);
-        for (let i = 0; i < 20 && after?.chosen?.foveation !== live.foveation; i++) { await sleep(500); after = await readback(); }
+      if (before) await sleep(seconds * 1000);
+      const after = [];
+      let previous = before;
+      for (const foveation of live) {
+        if (!before) {
+          step(`skipping live Foveation ${foveation}: startup sent no active-layer readback.`);
+          after.push(null);
+          continue;
+        }
+        step(`changing Foveation to ${foveation} while the app runs.`);
+        await this.setRendering({ foveation });
+        let observed = null;
+        // A return to 0 with no report for the preceding choice could still be the startup report.
+        if (previous && previous.chosen?.foveation !== foveation) {
+          for (let i = 0; i < 20; i++) {
+            const reading = await readback();
+            if (reading?.chosen?.foveation === foveation) {
+              observed = reading;
+              if (!reading.foveationSupported || reading.foveation === foveation) break;
+            }
+            await sleep(500);
+          }
+        }
         await sleep(seconds * 1000);
-        after = (await readback()) ?? after;
+        after.push(observed);
+        previous = observed;
       }
       return { before, after };
     } finally {
@@ -1041,26 +1080,27 @@ export function shakeResults(variants) {
   return lines;
 }
 
-/**
- * The headset Render variants, one run each. `render` is what the disposable app saves; `live` is a Foveation change made
- * while it runs. Foveation 0.5 and Render scale 100% are what an app with nothing saved runs with.
- */
 export const RENDER_VARIANTS = [
   { name: 'Defaults (Anti-aliasing Auto, Render scale 100%, Foveation 0.5)', render: {} },
   { name: 'Anti-aliasing On', render: { antialias: 'on' } },
   { name: 'Anti-aliasing Off', render: { antialias: 'off' } },
   { name: 'Render scale 150%', render: { renderScale: 1.5 } },
-  { name: 'Foveation 0, then 1 while running', render: { foveation: 0 }, live: { foveation: 1 } },
-  { name: 'Foveation 1', render: { foveation: 1 } },
+  { name: 'Foveation 0 at startup', render: { foveation: 0 }, live: [1, 0] },
+  { name: 'Foveation 1 at fresh startup', render: { foveation: 1 } },
 ];
 
-/** One line per variant of what the session really used, then what the readings say about jagged edges. */
 export function renderResults(variants) {
-  const read = r => !r ? 'the page sent no readback' : `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer ?? 'no'} layer ${r.width}x${r.height}, foveation ${r.foveation ?? 'not readable'}${r.foveationSupported ? '' : ' (this browser cannot change it)'}, scale ${r.framebufferScale}`;
-  const lines = ['Headset Render variants (what the session read back, not what was saved):'];
+  const read = (r, expected) => {
+    if (!r?.layer) return 'the page sent no active-layer readback for this step';
+    const result = `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer} layer ${r.width}x${r.height}, fixedFoveation ${r.foveation ?? 'not readable'}`;
+    const status = !r.foveationSupported ? ' (unsupported on this layer)'
+      : expected !== undefined && r.foveation !== expected ? ` (does not match requested ${expected})` : '';
+    return `${result}${status}, scale ${r.framebufferScale}`;
+  };
+  const lines = ['Headset Render variants (active-layer readback after an XR frame):'];
   for (const v of variants) {
-    lines.push(`  ${v.name}: ${read(v.before)}`);
-    if (v.live) lines.push(`    after Foveation ${v.live.foveation} while running: ${read(v.after)}`);
+    lines.push(`  ${v.name}: ${read(v.before, v.render.foveation)}`);
+    v.live?.forEach((value, i) => lines.push(`    after Foveation ${value} while running: ${read(v.after[i], value)}`));
   }
   const auto = variants[0]?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
   lines.push('');
@@ -1288,9 +1328,6 @@ const RUNNERS = {
     return { phases: [off.phase, on.phase], results, files: variants.map(v => v.file).filter(Boolean) };
   },
 
-  // Each variant is a fresh start, so its 60-second hand timeline holds only that variant. The layers and Sync render's
-  // values are set for the run alone; the 10 s the readings skip cover the layers settling.
-  // Every variant starts the app again, so each one is read from a session that began with exactly its values.
   async render(run, options, step) {
     const seconds = secondsOf('render', options), variants = [];
     for (const variant of RENDER_VARIANTS) {
@@ -2017,7 +2054,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, wake: 4, mode: 8, inputs: 8 };
+const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, wake: 4, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -2029,7 +2066,8 @@ export async function runCheck(options) {
   const total = STEP_COUNTS[check.id];
   let n = 0;
   const step = text => log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`);
-  const ports = options.port ? [options.port] : [...new Set([Number(process.env.XRB_PANEL_PORT) || 0, ...PANEL_PORTS].filter(Boolean))];
+  const envPort = Number(process.env.XRB_PANEL_PORT) || null;
+  const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
   log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
   // Where and when it ran is for the agent reading the log; the window keeps to what the person does.
@@ -2068,17 +2106,21 @@ export async function runCheck(options) {
     step('finding the XR Build control panel');
     const needApp = !['record', 'turn', 'tune'].includes(check.id);
     // Only an app with a Scene detail App setting can be compared, and Ascendis is the one that has it.
-    let panel = await findPanel(ports, check.id === 'headset-package' ? 'UI Kit' : options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
+    let panel = check.id === 'headset-package'
+      ? await findHeadsetPackagePanel(options.port ?? envPort)
+      : await findPanel(ports, options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
     if (needApp && !panel.project) panel = { ...panel, ...await askForApp(panel.projects) };
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
     if (check.id === 'headset-package') {
+      const adb = await headsetPackageAdb(panel.workspace);
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'Embedded Check';
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
+      run.packageAdb = adb;
     } else if (check.id === 'headset' || check.id === 'render' || check.id === 'wake' || check.id === 'mode' || check.id === 'inputs') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');

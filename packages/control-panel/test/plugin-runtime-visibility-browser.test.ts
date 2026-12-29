@@ -5,72 +5,94 @@ import { test } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
-import { sleep, withBrowser } from './browser-fixture.ts';
+import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { writeConditionalRuntimePlugin } from './fixtures/conditional-runtime-plugin.ts';
 
-async function until(predicate: () => Promise<boolean>, problem: string) {
-  const deadline = Date.now() + 10000;
-  do {
-    if (await predicate()) return;
-    await sleep(50);
-  } while (Date.now() < deadline);
-  assert.fail(problem);
-}
-
-// Conditional plugin runtime settings: the fallback follows both engine selections and hiding it must not reset it.
-test('changing engines hides and restores a saved fallback switch in plugin settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+// The compatible declaration must retain the approved switch placement and saved value without an inline field.
+test('additive runtime settings show below their controller and retain the saved value while hidden', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'plugin-runtime-visible' });
-  const core = path.join(root, 'core'), plugin = path.join(root, 'plugins/tracker');
+  const core = path.join(root, 'core');
   await fs.mkdir(core);
-  await fs.mkdir(plugin, { recursive: true });
-  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Example tracker', type: 'input', version: '1.0.0', settings: [
-    { key: 'library', label: 'Tracking library', section: 'Tracking', type: 'select', default: '2', options: [{ value: '1', label: '1.0.0' }, { value: '2', label: '2.0.0' }] },
-    { key: 'engine', label: 'Model engine', type: 'select', default: 'standard', options: [{ value: 'standard', label: 'Standard' }, { value: 'accelerated', label: 'Accelerated' }] },
-    { key: 'fallback', label: 'Use standard fallback', type: 'boolean', default: false, shownWhen: { key: 'engine', equals: 'accelerated' } },
-    { key: 'calibrationPath', label: 'Calibration data path', type: 'text', default: '', advanced: true },
-  ] }));
-  const prefs = path.join(root, 'xrb-plugins.json');
-  const saved = async () => {
-    try { return JSON.parse(await fs.readFile(prefs, 'utf8')).settings?.tracker; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  };
+  await writeConditionalRuntimePlugin(root);
+  const saved = async () => JSON.parse(await fs.readFile(path.join(root, 'xrb-plugins.json'), 'utf8')).settings?.tracker;
   const port = await freePort(), panel = createServer({ repo: core, workspace: root, port });
   onTeardown(t, () => panel.close());
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, on, send }) => {
     const form = 'document.querySelector("form[data-plugin-settings$=tracker]")';
     const engine = `${form}?.querySelector('[name=engine]')`;
     const button = `${engine}?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
     const fallback = `${form}?.querySelector('input[type=checkbox][name=fallback]')`;
     const ready = `!!(${button}) && !(${button}).disabled`;
     const switchIs = (state: boolean | null) => `Boolean(${ready} && ((${fallback})?.checked ?? null) === ${state})`;
-    const choose = async (label: string) => {
-      await until(() => evaluate(ready), 'the engine dropdown did not become available');
-      assert.equal(await evaluate(`(() => {
-        (${button}).click();
-        const option = [...document.querySelectorAll('.dropdown-list [role=option]')].find(item => item.textContent.trim() === ${JSON.stringify(label)});
-        if (!option) return false;
-        option.click();
-        return true;
-      })()`), true, `${label} can be picked from the normal menu`);
+    const waitFor = async (condition: string, problem: string) => {
+      assert.equal(await evaluate(`new Promise(resolve => {
+        const finish = result => { observer.disconnect(); clearTimeout(deadline); resolve(result); };
+        const update = () => { if (${condition}) finish(true); };
+        const observer = new MutationObserver(update), deadline = setTimeout(() => finish(false), 8000);
+        observer.observe(document.body, { childList: true, attributes: true, subtree: true });
+        update();
+      })`), true, problem);
     };
+    // A catalog redraw can re-enable the form before the previous mutation releases the server's write guard.
+    const save = async (description: string, click: string) => {
+      await send('Network.enable');
+      const writes = new Set<string>();
+      const stopRequests = on<{ requestId: string; request: { url: string; method: string } }>('Network.requestWillBeSent', ({ requestId, request }) => {
+        if (request.method === 'PUT' && request.url === `${panel.url}api/plugins/manage/tracker`) writes.add(requestId);
+      });
+      const { promise, resolve } = Promise.withResolvers<number | null>();
+      const stopResponses = on<{ requestId: string; response: { status: number } }>('Network.responseReceived', ({ requestId, response }) => {
+        if (writes.has(requestId)) resolve(response.status);
+      });
+      const deadline = setTimeout(() => resolve(null), 8000);
+      try {
+        assert.equal(await evaluate(click), true, `${description} is actionable`);
+        assert.equal(await promise, 200, `${description} completed its save`);
+      } finally {
+        clearTimeout(deadline);
+        stopRequests();
+        stopResponses();
+        await send('Network.disable');
+      }
+    };
+    const choose = (label: string) => save(`Choosing ${label}`, `(() => {
+      (${button}).click();
+      const option = [...document.querySelectorAll('.dropdown-list [role=option]')].find(item => item.textContent.trim() === ${JSON.stringify(label)});
+      if (!option) return false;
+      option.click();
+      return true;
+    })()`);
 
     await navigate(panel.url + 'settings/', ready);
     assert.equal(await evaluate(switchIs(null)), true, 'the default engine does not show a fallback');
     await choose('Accelerated');
-    await until(() => evaluate(switchIs(false)), 'choosing Accelerated did not reveal the off switch');
-    await evaluate(`(${fallback}).click()`);
-    await until(async () => (await saved())?.fallback === true, 'turning on fallback did not save it');
+    await waitFor(switchIs(false), 'choosing Accelerated did not reveal the off switch');
+    assert.equal(await evaluate(`(() => {
+      const control = (${fallback}), controller = (${engine}), advanced = (${form}).querySelector('details');
+      return Boolean(controller.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && Boolean(control.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && advanced.nextElementSibling?.textContent === 'Cameras';
+    })()`), true, 'the switch belongs below the model engine and before Tracking Advanced');
+    await save('Turning on fallback', `(() => {
+      const control = (${fallback});
+      if (!control || control.disabled) return false;
+      control.click();
+      return true;
+    })()`);
+    await waitFor(switchIs(true), 'turning on fallback did not complete its save');
+    assert.deepEqual(await saved(), { engine: 'accelerated', fallback: true });
     await choose('Standard');
-    await until(() => evaluate(switchIs(null)), 'choosing Standard did not hide the switch');
+    await waitFor(switchIs(null), 'choosing Standard did not hide the switch');
     assert.deepEqual(await saved(), { fallback: true }, 'hiding the switch preserves its non-default saved value');
     await choose('Accelerated');
-    await until(() => evaluate(switchIs(true)), 'returning to Accelerated did not restore the on switch');
+    await waitFor(switchIs(true), 'returning to Accelerated did not restore the on switch');
     assert.deepEqual(await saved(), { engine: 'accelerated', fallback: true }, 'saving the engine while fallback is absent carries fallback forward');
 
     await navigate(panel.url + 'plugins/', `(${ready}) && (${engine}).value === 'accelerated'`);
     assert.equal(await evaluate(switchIs(true)), true, 'the Plugins card draws the saved switch too');
     await choose('Standard');
-    await until(() => evaluate(switchIs(null)), 'the Plugins card did not hide the switch after choosing Standard');
+    await waitFor(switchIs(null), 'the Plugins card did not hide the switch after choosing Standard');
   });
 });

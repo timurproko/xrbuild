@@ -1,7 +1,8 @@
 export interface PageLoading {
+  readonly updateRestart: boolean;
   /** Shows the loading card while `work` runs, once it has taken longer than the delay. */
   track<T>(work: () => T | Promise<T>): Promise<T>;
-  finish(): Promise<void>;
+  finish(updateContent?: Promise<unknown>): Promise<void>;
   dispose(): void;
 }
 

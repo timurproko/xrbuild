@@ -22,6 +22,37 @@ Node IDs become origin-qualified identities such as `workspace:tracker/models`. 
 
 Every selected software node needs `redistributable: true`; every payload entry must also explicitly approve redistribution. Non-notice payloads require notice references. A receipt proves consistency, not legal rights. External device/driver checks and setup guidance remain destination requirements, not a claim that the build machine certifies another machine.
 
+## Backward-compatible payload variants
+
+Keep the original `xrb-delivery.json` node and its default payload usable without the opt-in key. A frozen older core
+compares settings exactly: it does not treat an omitted key as `false`. Declare replacements in an optional top-level
+`deliveryVariants` map in `xrb-plugin.json`, which older cores ignore:
+
+```json
+{
+  "deliveryVariants": {
+    "accelerated-runtime": [
+      { "when": { "settings": { "fallback": true } }, "payload": "package/with-fallback.json",
+        "runtime": { "id": "engine-payload", "generation": "accelerated-with-fallback-v1", "program": "app_tracker.dll" } }
+    ]
+  }
+}
+```
+
+The map keys name existing `payload` or `runtime` nodes. Each list contains one to eight alternatives with one to eight
+exact `when.settings` comparisons and a contained v2 `payload` reference. Supply the entire `runtime` descriptor for a
+`runtime` node; omit it for a `payload` node. The alternative inherits the node identity, predicate, notices,
+prerequisites, redistribution approval and destination. The original node still decides eligibility. In this example,
+its predicate should require the accelerated engine, so a saved opt-in does not choose this payload in other engines.
+
+With no match, current core uses the original payload. A match replaces it rather than adding files to it. Multiple
+matches for one eligible provider, or disagreement between eligible providers of the same owner, refuse Build.
+Preparation and resolution use the same selection; they do not inventory or prepare the unused alternative. An
+unavailable or invalid selected payload does not fall back to another one. Staging rechecks the plugin manifest,
+delivery graph and selected inventory before publishing. The raw `readDeliveryDeclaration` API still reads the base
+graph; use delivery resolution for the checked selection. Declare the new switch in
+[`conditionalSettings`](embedded-extensions.md#conditional-runtime-settings) so it is absent on older cores.
+
 ## Correction and Embed
 
 Embed chooses only whether app content is local or opened from its published address. Both modes carry the same selected tracker and CPU mesh closure; Embed off still requires the canonical published address. It never adds a mesh packageability restriction.

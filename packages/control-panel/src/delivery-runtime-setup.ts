@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { pathToFileURL } from 'node:url';
-import { exclusion, readDeliveryDeclaration, type DeliveryNode, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
+import { exclusion, readDeliveryPlan, selectedDeliveryNodes, type DeliveryNode, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
 import { deliveryRuntimeDeclaration } from './delivery-runtime.ts';
 import { meshUserRoot, resolveMeshRuntime } from './hand-mesh-runtime.ts';
 import { resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
@@ -41,9 +41,8 @@ async function* runtimeGaps(owners: DeliveryOwner[], use: DeliveryUse, context: 
   }
   for (const { owner, settings } of grouped.values()) {
     context.signal?.throwIfAborted();
-    const parsed = await readDeliveryDeclaration(owner);
-    if (!parsed) continue;
-    for (const node of parsed.declaration.nodes) {
+    const plan = await readDeliveryPlan(owner);
+    for (const node of selectedDeliveryNodes(owner, plan, settings, use)) {
       if (node.kind !== 'runtime' || exclusion(node, settings, use)) continue;
       const userRoot = owner.userRoot ?? meshUserRoot();
       const runtimeOwner = { owner: owner.key, sourceRoot: owner.sourceRoot, declaration: deliveryRuntimeDeclaration(node) };

@@ -21,7 +21,7 @@ export function fixture() {
     async setSession(value: typeof session) { session = value; value?.addEventListener('end', () => { session = null; }); },
     setReferenceSpaceType() {},
     setFramebufferScaleFactor() {},
-    setFoveation() {},
+    getBaseLayer: () => null,
     getReferenceSpace: () => null,
     getFrame: () => null,
     setAnimationLoop() { calls.push('xr.loop'); },
