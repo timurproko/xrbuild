@@ -1,6 +1,6 @@
 import { state, projectUrl, $ } from '../core.js';
 import { ask, settingsWriter, api, withRunReceipt, report } from '../api.js';
-import { loadProjects, allProjects, servicesWait, componentsPending, quietJobs } from '../loading.js';
+import { loadProjects, reloadProjectsInBackground, allProjects, servicesWait, componentsPending, quietJobs } from '../loading.js';
 import { renderDetail, saveSettings, showFieldErrors } from '../workflow.js';
 import { versionFieldProblem } from '../../../shared/models/package-version.ts';
 import { publishedVersions, closeMenu, placeMenu } from '../menus.js';
@@ -75,10 +75,14 @@ export async function confirmNewVersion(p, request) {
  * page showed before, so a list that changed meanwhile (another publish, an unpublish) is not refused as stale.
  */
 export async function freshProject(p) {
-  while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
+  await settingsSaved(p.id);
   await api('POST', `${projectUrl(p.id)}/publication-refresh`, {}).catch(() => {});
   await loadProjects();
   return allProjects().find((project) => project.id === p.id) ?? p;
+}
+
+async function settingsSaved(id) {
+  while (settingsWriter.entry(id)?.running) await settingsWriter.entry(id).running;
 }
 
 export async function publishFromPage(p, operation) {
@@ -193,8 +197,10 @@ export async function startPublicationJob(p, operation, body) {
   const route = operation === 'update' ? 'publish' : operation;
   try {
     if (operation === 'publish' || operation === 'update') {
+      // publishFromPage has just read the app afresh and the panel checks the Run settings receipt this request carries,
+      // so only saves begun since are waited for; another fresh read would wait for every reload started meanwhile.
       await platformFlow.settled(p.id);
-      p = await freshProject(p);
+      await settingsSaved(p.id);
       if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
     }
     const send = (extra = {}) => api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : { ...body, ...extra });
@@ -257,8 +263,8 @@ export function finishPublicationJob(job) {
     state.releaseSelection.delete(key);
     renderProjects();
     if (selected()?.id === p.id) renderDetail(true);
-    for (const delay of [350, 1000, 2000]) setTimeout(() => loadProjects().catch(report), delay);
-    setTimeout(() => { if (state.publicationJobViews.get(p.id) === jobView) state.publicationJobViews.delete(p.id); loadProjects().catch(report); }, 2500);
+    for (const delay of [350, 1000, 2000]) setTimeout(() => reloadProjectsInBackground().catch(report), delay);
+    setTimeout(() => { if (state.publicationJobViews.get(p.id) === jobView) state.publicationJobViews.delete(p.id); reloadProjectsInBackground().catch(report); }, 2500);
     return;
   }
   // An activated version is live now: the inspection ends with it.
@@ -279,12 +285,12 @@ export function finishPublicationJob(job) {
   if (releaseOverride) state.releaseOverrides.set(key, releaseOverride);
   renderProjects();
   if (selected()?.id === p.id) renderDetail(true);
-  for (const delay of [350, 1000, 2000]) setTimeout(() => loadProjects().catch(report), delay);
+  for (const delay of [350, 1000, 2000]) setTimeout(() => reloadProjectsInBackground().catch(report), delay);
   setTimeout(() => {
     if (state.publicationOverrides.get(key) === override) state.publicationOverrides.delete(key);
     if (state.releaseOverrides.get(key) === releaseOverride) state.releaseOverrides.delete(key);
     if (state.publicationJobViews.get(p.id) === jobView) state.publicationJobViews.delete(p.id);
-    loadProjects().catch(report);
+    reloadProjectsInBackground().catch(report);
   }, 5000);
 }
 

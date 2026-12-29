@@ -11,6 +11,7 @@ import { renderPanelFreshness, renderRun } from './host-run.js';
 import { hydrateRunOverrides, platformFlow, presentProject, publicationJobTarget, representProject, selected, setPublicationJobView } from './detail.js';
 import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
 import { servicesOf, withKnownServices } from '../../shared/models/known-services.ts';
+import { serialReads } from '../../shared/models/serial-reads.ts';
 import { redrawSettingsCard } from './run-params.js';
 
 
@@ -133,17 +134,21 @@ export async function newProject() {
 
 let projectsLoadSequence = 0;
 
-/**
- * Loads the projects; a load that a newer one overtakes waits for that newer one, so whoever awaits loadProjects() sees
- * what the server holds now, not the overtaken answer (Publish reads the release list right after refreshing it).
- */
-let latestProjectsLoad = null;
+// One read at a time (shared/models/serial-reads.ts). A dropped read sees a newer sequence and shows nothing.
+const projectReads = serialReads(loadProjectsOnce, (queued, added) => queued || added, () => { projectsLoadSequence++; });
 
+/**
+ * Loads the projects after a change this page made, or for an action that needs the current list (Publish reads the
+ * release list right after refreshing it). Whoever awaits it sees a list read after it called; a read already under way
+ * shows nothing, as it may have been answered before the change.
+ */
 export async function loadProjects(afterDiscovery = false) {
-  let load = loadProjectsOnce(afterDiscovery);
-  latestProjectsLoad = load;
-  await load;
-  while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
+  await projectReads.afterChange(afterDiscovery);
+}
+
+/** Loads the projects again for an event or a timer; a read already under way still shows what it read. */
+export async function reloadProjectsInBackground(afterDiscovery = false) {
+  await projectReads.inBackground(afterDiscovery);
 }
 
 /** How long the first load waits for a panel that is still starting or restarting before it shows the failure. */
