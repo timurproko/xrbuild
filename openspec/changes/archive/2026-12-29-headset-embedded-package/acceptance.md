@@ -6,6 +6,7 @@ The maintainer integration decision accepts these scenarios:
 - Embedded Headset builds include the app and do not require publishing.
 - Published Headset builds continue to open the published app when Embedded is off.
 - Unpublished apps show publication guidance only when Embedded is off.
+- Build does not display settings re-publishing hints.
 - The device check covers launch, continued access and offline reopening on a headset.
 
 ```openspec-delivery
@@ -17,16 +18,17 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-29-headset-embedded-package/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-29-headset-embedded-package/acceptance.md",
   "finalizedDate": "2026-12-29",
-  "specBaseSha": "236d011783a57350e1258c549e1bc13735252f8f",
+  "specBaseSha": "b634633690564e76565fc996844016761a8efd73",
   "acceptanceScenarios": [
     "Embedded Headset builds include the app and do not require publishing.",
     "Published Headset builds continue to open the published app when Embedded is off.",
     "Unpublished apps show publication guidance only when Embedded is off.",
+    "Build does not display settings re-publishing hints.",
     "The device check covers launch, continued access and offline reopening on a headset."
   ],
-  "archiveDigest": "6c05d24c79104626acb9d68ccd79d79f2307ac7aaaf6cfa68828d1e10b85b630",
-  "specDigest": "cebe3f6d62bdd6b3fe6f1911b72c9f1afe63205cf83bec3d77acff8397185b2d",
-  "tasksDigest": "1d7ea8b6193978a964beca6be93edc404ae32d32cded21ea1a9b8eff8e123b13",
+  "archiveDigest": "2de7086d55c9e091158721a673fff8e84b26bc39fcb77dec3ff2c351b527ff5d",
+  "specDigest": "a1a2f407e83f072f632041783dc610471f8bd9a413610c57df5fa0998e15d9d8",
+  "tasksDigest": "6eb3556587f992e75accf36e2f50a2ef5e4a7b658001d9043aebf1b8202b65db",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
