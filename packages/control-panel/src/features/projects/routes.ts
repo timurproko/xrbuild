@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ARCHIVE, isArchivedId, liveId, projectManifest } from './projects.ts';
+import { ARCHIVE, isArchivedId, liveId, projectManifest } from '../../projects.ts';
 import { readJson, sendJson, HttpError } from '../../http.ts';
 import type { Job } from '../../jobs.ts';
 import { defineFeature } from '../../platform/routes.ts';
@@ -96,7 +96,7 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
       return routePaths.map(routePath => route(method, routePath, discovery, false, handle));
     }),
   ];
-  for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project', 'projects/workspace:archive/:project'])
+  for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project'])
     routes.push(route('GET', `${prefix}/icon`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: 'icon' } })));
   for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project'])
     routes.push(route('POST', `${prefix}/headset-run`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: 'headset-run' } })));

@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectFile, projectPath } from './embedded-projects.ts';
+import { packageIdentityOf } from './features/projects/projects.ts';
+export { packageIdentityOf };
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
 import { refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
@@ -202,26 +204,6 @@ function publicationTargetOf(m: Manifest): boolean {
   return m.kind === 'app';
 }
 
-/**
- * The package identity a packager validates and builds with: the platform's string plugin settings plus derived
- * defaults. For a published-only packager (Headset) the obsolete stored Embed choice is not part of it: an old
- * `plugins.<platform>.embed` stays in storage until the next explicit save, but never reaches the target.
- */
-export function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager = false): Record<string, string> {
-  const identity = Object.fromEntries(Object.entries(m.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !(publishedOnlyPackager && entry[0] === 'embed')));
-  if (fields.some((field) => field.key === 'title') && !identity.title) identity.title = m.name;
-  if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = '0.1.0';
-  const idField = fields.find((field) => field.key === 'id' && field.deriveStyle);
-  if (idField && (!identity.id || idField.followsTitle)) {
-    const title = identity.title ?? m.name;
-    if (idField.deriveStyle === 'filename') identity.id = `${idField.prefix ?? ''}${title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
-    else {
-      const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'app';
-      identity.id = `${idField.prefix ?? ''}${/^[a-z]/.test(name) ? name : `app_${name}`}`;
-    }
-  }
-  return identity;
-}
 
 /** Whether and how a project can be packaged (shown by the UI, enforced by packageBuild). */
 export interface Packaging {

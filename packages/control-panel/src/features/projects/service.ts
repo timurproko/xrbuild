@@ -8,7 +8,7 @@ import type { Job, JobContext, JobKind } from '../../jobs.ts';
 import { log } from '../../env.ts';
 import { assertEditableProject, assertWritablePath } from '../../project-access.ts';
 import { prepareEmbeddedProject, projectWritableRoot, withEmbeddedProjectLock } from '../../embedded-project-state.ts';
-import { ARCHIVE, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, PROJECTS, saveManifest, UNSORTED, validateManifest, type Manifest, type Project } from './projects.ts';
+import { ARCHIVE, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, PROJECTS, saveManifest, UNSORTED, validateManifest, type Manifest, type Project } from '../../projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from '../../layout.ts';
 import { discoverProjectCatalog } from '../../extension-catalog.ts';
 
