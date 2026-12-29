@@ -1317,7 +1317,18 @@ export class Panel {
       // Keep the control panel available for explicit setup/recovery; never activate the previous source.
       this.servicesPending = true; this.servicesProblem = (error as Error).message;
       this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
+      // No usable copy and no keeper to notice it: the one rebuild that gives the panel its services starts by itself.
+      const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
+      if (state?.needsBuild && !state.usable) { this.coldRecoveryOwed = true; this.scheduleOwedRetry(2_000); }
     }
+  }
+  private coldRecoveryOwed = false;
+  private async recoverColdStart(): Promise<void> {
+    if (!this.coldRecoveryOwed || this.recovering || this.recoveryOwed || this.disposing) return;
+    this.recovering = true;
+    const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }).catch(() => null).finally(() => { this.recovering = false; });
+    if (outcome?.state === 'refused' || outcome === null) { this.scheduleOwedRetry(); return; }
+    this.coldRecoveryOwed = false;
   }
 
   pluginDiscoveryRunning(): boolean { return this.servicesSync !== null || this.changingPlugins; }
@@ -1548,12 +1559,17 @@ export class Panel {
       // Every service the previous generation offered must load again from the new one; otherwise only a restart
       // shows the person a clean state (and the same problem lines when the new code is broken).
       const loaded = new Set([...packagers.found.map(f => `packager\0${f.packager.name}`), ...publishers.found.map(f => `publisher\0${f.publisher.name}`)]);
-      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.name}`));
+      // A plugin the new generation no longer declares is an intended removal, not a failed load: only declared owners count.
+      const declared = new Set(after.catalog?.selected.map(plugin => plugin.meta?.title ?? plugin.key) ?? []);
+      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.name}`) && declared.has(entry.owner));
       if (lost.length) {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
         // The degraded view is this generation's: the next scan finds nothing new and keeps it, never retrying as a plain refresh that would empty the lists.
         this.servicesRevision = after.revision; this.servicesRuntime = after.runtime ?? null; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null;
+        // The degraded view commits at the same status boundary as a complete swap: nothing read from the closed generation outlives it.
+        await this.extensions.refresh(prepared?.catalog).catch(() => {});
+        this.publicationStatuses.clear(); this.headsetStatusRead = null; this.headsetStatusByConnection.clear();
         throw this.swapFallback(`${[...new Set(lost.map(entry => `${entry.kind} ${entry.name}`))].sort().join(', ')} did not load from the new generation${problems.length ? `: ${problems.join('; ')}` : ''}`, true);
       }
     }
@@ -2523,23 +2539,31 @@ export class Panel {
   private restartIgnoresActivation = false;
   private owedRetry: NodeJS.Timeout | null = null;
   /** An owed restart or recovery that found the panel busy is tried again by itself, also when the background keeper is off. */
-  private scheduleOwedRetry(): void {
+  private scheduleOwedRetry(delayMs = 15_000): void {
     if (this.owedRetry || this.disposing) return;
     this.owedRetry = setTimeout(() => {
       this.owedRetry = null;
+      if (this.coldRecoveryOwed) void this.recoverColdStart();
       if (this.recoveryOwed) void this.rebuildThenRestart();
       if (this.restartOwed) void this.startOwedRestart();
-    }, 15_000);
+    }, delayMs);
     this.owedRetry.unref();
   }
   /** A finished Rebuild that left newer panel code owes the restart only once the components are ready too. */
   private async oweRestartWhenReady(): Promise<void> {
     if (!this.panelCodeOutdated()) return;
-    const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
-    if (!state || state.needsBuild) return;
+    if (!await this.componentsReady()) return;
+    this.restartNeedsReadyCopy = true;
     this.restartOwed = true;
     await this.startOwedRestart();
   }
+  /** The components a replacement panel would start from are installed and current: checked again whenever an owed restart is admitted. */
+  private async componentsReady(): Promise<boolean> {
+    const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
+    return !!state && state.installed && !state.needsBuild;
+  }
+  /** Set when the restart is owed for newer panel code: it is admitted only while that code and a ready copy still stand. */
+  private restartNeedsReadyCopy = false;
   private async startOwedRestart(): Promise<void> {
     const options = { ignoreActivation: this.restartIgnoresActivation };
     if (!this.restartOwed) return;
@@ -2549,8 +2573,10 @@ export class Panel {
     // A person may have started something while the marker was written: the restart is owed again, never forced on them.
     // Desktop setup is awaited first so the synchronous activity read is the last one before the restart begins.
     const desktopBusy = await this.desktopSetup.isBusy();
+    // The version that made the restart owed may have been overtaken by newer sources while the panel was busy.
+    if (!desktopBusy && this.restartNeedsReadyCopy && !options.ignoreActivation && !(this.panelCodeOutdated() && await this.componentsReady())) { this.restartNeedsReadyCopy = false; return; }
     if (desktopBusy || this.backgroundBusy(options)) { this.restartOwed = true; this.scheduleOwedRetry(); return; }
-    this.restartIgnoresActivation = false;
+    this.restartIgnoresActivation = false; this.restartNeedsReadyCopy = false;
     this.activity.append({ source: 'panel', text: 'Background rebuild: the panel restarts to load the changed code.' });
     this.beginRestart();
   }

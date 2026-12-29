@@ -274,6 +274,10 @@ test('changed sources keep the last good copy listed and loaded while Build, Pub
   await fs.rename(path.join(f.embedded, 'plugins/publisher'), path.join(f.embedded, 'plugins/publisher-renamed'));
   assert.deepEqual(await listed(f), { labels: [GOOD], problems: [], loadedFrom: [first.runtime] }, 'the copy still has the plugin the sources renamed');
   await fs.rename(path.join(f.embedded, 'plugins/publisher-renamed'), path.join(f.embedded, 'plugins/publisher'));
+  // A bundled declaration the sources cannot supply (here oversized) is answered by the copy; it never empties the list.
+  await f.write('core/embedded/plugins/publisher/package.json', { ...declared, padding: 'x'.repeat(5 * 1024 * 1024) });
+  assert.deepEqual(await listed(f), { labels: [GOOD], problems: [], loadedFrom: [first.runtime] }, 'an unreadable live declaration leaves the copy listed');
+  await f.write('core/embedded/plugins/publisher/package.json', declared);
   // A plugin added to the sources after the copy was built is not in the copy: it must not fail the others.
   await f.write('core/embedded/plugins/added/xrb-plugin.json', { title: 'Added', type: 'publisher', version: '1.0.0' });
   const withAdded = await pluginDiscoverySnapshot(f.core, f.user);
@@ -422,4 +426,16 @@ test('one plugin whose module fails to load never removes the others while compo
   assert.deepEqual(found.found.map(item => [item.publisher.label, item.loaded?.runtimeRoot]), [[GOOD, first.runtime]]);
   assert.equal(found.problems.length, 1);
   assert.match(found.problems[0], /second/i);
+});
+
+test('a panel that cold-starts with no usable copy starts the one rebuild it needs, with no keeper running', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  try {
+    await assert.rejects(server.panel.prepareInitialServices(), /choose Rebuild/);
+    await server.panel.loadInitialServices();
+    for (let i = 0; i < 200 && !server.panel.jobs.list().some(job => job.kind === 'host-rebuild'); i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(server.panel.jobs.list().some(job => job.kind === 'host-rebuild'), 'startup queued the components rebuild by itself');
+  } finally { await server.close(); }
 });

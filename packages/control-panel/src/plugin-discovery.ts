@@ -34,7 +34,9 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     for (const dir of await pluginPackageDirs(plugin)) {
       const file = await containedPath(plugin.sourceRoot, path.relative(plugin.sourceRoot, path.join(dir, 'package.json')).split(path.sep).join('/')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
       if (!file) continue;
-      const text = await metadataText(file);
+      // A bundled declaration the sources can no longer supply (oversized, unreadable) is not a reason to list nothing: the verified copy answers for it.
+      const text = await metadataText(file).catch(error => { if (plugin.origin === 'bundled') return null; throw error; });
+      if (text === null) { needsRuntime = true; continue; }
       if (plugin.origin === 'bundled' && catalog.selected.some(item => item.key === plugin.key) && pluginEnabled(plugin, catalog.prefs)) {
         let pkg: any; try { pkg = JSON.parse(text); } catch { continue; }
         needsRuntime ||= !!(pkg.xrBuild?.packager || pkg.xrBuild?.publisher || pkg.xrBuild?.publishers);
