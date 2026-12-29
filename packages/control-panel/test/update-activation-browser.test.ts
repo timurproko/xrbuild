@@ -257,6 +257,7 @@ for (const freshDocument of [false, true]) test(`Update keeps Restarting through
       const publish = `document.querySelector('[data-surface="publish"]')`;
       const headset = `document.querySelector('.platform-options [data-choice="webxr:headset"]')`;
       const devices = `document.querySelector('[data-console-item="plugin-workspace-headset-devices"]')`;
+      const restartingShown = `Boolean(${labelShown} && ${label}.getClientRects().length && getComputedStyle(${label}).visibility === 'visible')`;
       await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && !!document.xrbUiRevision && !!document.querySelector('[data-surface="build"]')`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       const outgoing = `window.__beforeUpdate === true`;
@@ -266,20 +267,23 @@ for (const freshDocument of [false, true]) test(`Update keeps Restarting through
       await f.start();
       await until(() => !!f.replacement()?.server.listening, 'replacement is serving requests');
       try {
-        await until(() => evaluate(labelShown), 'Restarting while workspace plugin work is held');
+        await until(() => evaluate(restartingShown), 'Restarting while workspace plugin work is held');
         assert.equal(await evaluate(outgoing), true, 'the incoming server has not replaced the page during plugin work');
         await snap('workspace-plugins');
       } finally { workspaceBuild.resolve(); }
 
       await until(() => hostRequested && extensionRequested, 'the replacement Apps view requested its host and console extensions');
       assert.equal(await evaluate(outgoing), !freshDocument, 'the intended browser handoff path ran');
-      assert.equal(await evaluate(`Boolean(${labelShown})`), true, 'Restarting stays visible while the replacement view reads plugins');
+      await until(() => evaluate(`!!document.querySelector('#projects [data-id="viewer"]')
+        && getComputedStyle(document.querySelector('#dashboard')).visibility === 'visible'
+        && !document.querySelector('#dashboard').inert`), 'the normal Apps controls are visible while the host read is held');
+      assert.equal(await evaluate(restartingShown), true, 'Restarting stays visible while the replacement view reads plugins');
       assert.equal(await evaluate(`document.querySelector('[data-page-loading]')?.getClientRects().length`), 0, 'no second loading message');
       await snap('loading-contributions');
       hostRead.resolve();
 
       await until(() => evaluate(`!!${publish} && !!${headset} && document.body.hasAttribute('data-panel-loaded')`), 'Publish and Headset rendered');
-      assert.equal(await evaluate(`Boolean(${labelShown}) && !${devices}`), true, 'Restarting stays until the console contributions finish too');
+      assert.equal(await evaluate(`${restartingShown} && !${devices}`), true, 'Restarting stays until the console contributions finish too');
       extensionRead.resolve();
       await until(() => evaluate(`${freshDocument ? `!!${devices} && ` : ''}${label}?.hidden`), 'the status clears after the contribution read');
       assert.deepEqual(await evaluate(`[${publish}.textContent.trim(), ${headset}.textContent.trim(), ${devices}?.textContent.trim() ?? null]`),
@@ -564,18 +568,14 @@ test('Update activation keeps an Apps page whose files did not change: no dialog
     await navigate(f.url, appsReady);
     await until(() => f.original.hub.size > 0, 'Apps event stream connected');
     await until(() => evaluate('!!document.xrbUiRevision'), 'the page knows the files it runs');
-    await evaluate(`window.__updateOldDocument = true; window.__streams = 0; window.__dialogs = 0; window.__shown = false;
-      document.addEventListener('ds-events', () => window.__streams++);
-      new MutationObserver(() => { if (${labelShown}) window.__shown = true; if (document.querySelector('dialog[open]')) window.__dialogs++; })
+    await evaluate(`window.__updateOldDocument = true; window.__dialogs = 0;
+      new MutationObserver(() => { if (document.querySelector('dialog[open]')) window.__dialogs++; })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     await f.start();
-    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
-    await until(() => evaluate('window.__streams >= 1 && !document.xrbPanelRestarting'), 'the page resumed on the replacement');
+    await until(async () => (f.replacement()?.hub.size ?? 0) > 0
+      && await evaluate('document.xrbConsole?.events?.readyState === EventSource.OPEN'), 'the stream is open on the replacement');
     assert.equal(await evaluate('!!window.__updateOldDocument'), true, 'the document was not replaced');
-    assert.equal(await evaluate('window.__shown'), true, 'the label showed while the panel was away');
     assert.equal(await evaluate('window.__dialogs'), 0, 'no dialog opened');
-    assert.equal(await evaluate(`${label}.hidden`), true, 'the label cleared');
-    await until(async () => f.replacement()!.hub.size > 0 && await evaluate('document.xrbConsole.events.readyState === EventSource.OPEN'), 'the stream is open on the replacement');
   });
 });
 

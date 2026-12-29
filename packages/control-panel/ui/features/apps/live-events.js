@@ -247,8 +247,10 @@ void Promise.all([projectToolsReady, freshnessReady]).then(async () => {
 
 initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
 
-if (pageLoading.updateRestart) {
-  await Promise.all([initialContentReady, navigationReady, initialPage === 'projects' ? projectToolsReady : null]);
+const updateContent = pageLoading.updateRestart
+  ? Promise.all([navigationReady, initialPage === 'projects' ? projectToolsReady : null]) : undefined;
+if (updateContent) {
+  await initialContentReady;
 } else {
   await Promise.race([initialContentReady, legacyDiscovery]);
   // A legacy discovery refusal must not hide an ordinary startup while its initial reads retry.
@@ -259,7 +261,7 @@ if (pageLoading.updateRestart) {
     $('#dashboard').removeAttribute('data-loading');
   });
 }
-void pageLoading.finish().then(() => document.body.classList.remove('workspace-pending'));
+void pageLoading.finish(updateContent).then(() => document.body.classList.remove('workspace-pending'));
 
 document.body.removeAttribute('data-ds-scrollbar');
 

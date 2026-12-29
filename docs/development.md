@@ -720,8 +720,9 @@ background tab, DevTools attached to the page, or no start within 3 seconds), th
 startup reads settle (`page-loading.js`); when the browser supports a same-origin view transition, it keeps the outgoing
 frame and **Restarting** status visible until then, without a fade. If the browser skips the transition or the view
 still is not ready after 20 seconds, the replacement shows loading feedback without a dialog. For Update, that
-feedback is the same **Restarting** status, not a Loading card. It clears after the active view's project and platform
-reads and console contributions finish, including when the page resumes without a reload. This only applies to reloads
+feedback is the same **Restarting** status, not a Loading card. Without a retained frame, the active view can show its
+normal controls while plugin reads finish. The status clears after the active view's project and platform reads and
+console contributions finish, including when the page resumes without a reload. This only applies to reloads
 the panel initiates; it does not intercept the browser’s Refresh command.
 While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
 Hands, Cameras and Debug, other than the page in view and sections the page switches to in place, at most four) out of sight with a speculation rule

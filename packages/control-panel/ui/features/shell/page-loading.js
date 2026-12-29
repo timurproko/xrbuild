@@ -82,7 +82,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
     if (!applyView(saved, doc)) view.setTimeout(() => applyView(saved, doc), 600);
   };
   let disposed = false, active = 1, cycle = 1, timer = null, initialFinished = false;
-  let loadListener = null;
+  let loadListener = null, updateContent;
   const documentReady = doc.readyState === 'complete' ? Promise.resolve() : new Promise(resolve => { loadListener = resolve; view.addEventListener('load', loadListener, { once: true }); });
   const resources = resourcesReady ?? documentReady;
   indicator ??= doc.querySelector('[data-page-loading]');
@@ -93,11 +93,14 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
     const card = indicator;
     void import('./page-loading-view.tsx').then(({ drawLoadingCard }) => { if (!disposed) drawLoadingCard(card); }).catch(() => {});
   }
-  const reveal = () => {
-    dropHandoff();
+  const revealContent = () => {
     doc.body?.removeAttribute('data-page-shell-pending');
     for (const target of targets) { target.removeAttribute('data-page-pending'); target.removeAttribute('aria-busy'); target.inert = false; }
     restoreView();
+  };
+  const reveal = () => {
+    dropHandoff();
+    revealContent();
     doc.xrbReleaseReloadFrame?.();
   };
   const start = elapsed => {
@@ -116,7 +119,11 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   });
   const ready = async () => {
     await resources;
-    if (handoff && updateRestart) await doc.xrbStatusBar?.refreshExtensions();
+    if (handoff && updateRestart && !disposed) {
+      // A replacement without a retained frame can already show its normal content while plugin reads finish.
+      revealContent();
+      await Promise.all([updateContent, doc.xrbStatusBar?.refreshExtensions()]);
+    }
     // Include replacement images rather than waiting forever for detached, cancelled requests.
     do { await Promise.all([...pendingImages().map(imageReady),Promise.resolve(doc.fonts?.ready).catch(()=>{})]); } while(!disposed&&pendingImages().length);
   };
@@ -130,7 +137,11 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   start(sinceNavigation ? view.performance.now() : 0);
   return {
     updateRestart,
-    finish() { if (initialFinished) return Promise.resolve(); initialFinished = true; return release(); },
+    finish(remainingContent) {
+      if (initialFinished) return Promise.resolve();
+      initialFinished = true; updateContent = remainingContent;
+      return release();
+    },
     async track(work) {
       if (disposed) return work();
       if (active++ === 0) { cycle++; start(0); }

@@ -356,12 +356,10 @@ export const loadPlugins = async ({ quiet = false, required = false } = {}) => {
   if (!quiet) pluginRequests++;
   if (state.pluginsLoaded && !quiet) redrawSettingsCard();
   try {
-    // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
+    // Ordinary refreshes keep the last known plugins on refusal; Update resume needs a fresh read before declaring readiness.
     const shown = state.plugins;
-    state.plugins = await api('GET', '/api/plugins').catch(error => {
-      if (required) throw error;
-      return state.plugins ?? null;
-    });
+    if (required) state.plugins = await api('GET', '/api/plugins');
+    else state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
     // So does an answer made while the panel reloads its plugin services, which lists none of their platforms.
     if (state.plugins?.servicesAbsent) {
       const known = (shown && !shown.servicesAbsent ? shown : readServicesCache().plugins) ?? state.plugins;
