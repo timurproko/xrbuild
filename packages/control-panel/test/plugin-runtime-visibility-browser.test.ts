@@ -19,7 +19,7 @@ test('additive runtime settings show below their controller and retain the saved
   const port = await freePort(), panel = createServer({ repo: core, workspace: root, port });
   onTeardown(t, () => panel.close());
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, on, send }) => {
     const form = 'document.querySelector("form[data-plugin-settings$=tracker]")';
     const engine = `${form}?.querySelector('[name=engine]')`;
     const button = `${engine}?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
@@ -35,15 +35,35 @@ test('additive runtime settings show below their controller and retain the saved
         update();
       })`), true, problem);
     };
-    const choose = async (label: string) => {
-      assert.equal(await evaluate(`(() => {
-        (${button}).click();
-        const option = [...document.querySelectorAll('.dropdown-list [role=option]')].find(item => item.textContent.trim() === ${JSON.stringify(label)});
-        if (!option) return false;
-        option.click();
-        return true;
-      })()`), true, `${label} can be picked from the normal menu`);
+    // A catalog redraw can re-enable the form before the previous mutation releases the server's write guard.
+    const save = async (description: string, click: string) => {
+      await send('Network.enable');
+      const writes = new Set<string>();
+      const stopRequests = on<{ requestId: string; request: { url: string; method: string } }>('Network.requestWillBeSent', ({ requestId, request }) => {
+        if (request.method === 'PUT' && request.url === `${panel.url}api/plugins/manage/tracker`) writes.add(requestId);
+      });
+      const { promise, resolve } = Promise.withResolvers<number | null>();
+      const stopResponses = on<{ requestId: string; response: { status: number } }>('Network.responseReceived', ({ requestId, response }) => {
+        if (writes.has(requestId)) resolve(response.status);
+      });
+      const deadline = setTimeout(() => resolve(null), 8000);
+      try {
+        assert.equal(await evaluate(click), true, `${description} is actionable`);
+        assert.equal(await promise, 200, `${description} completed its save`);
+      } finally {
+        clearTimeout(deadline);
+        stopRequests();
+        stopResponses();
+        await send('Network.disable');
+      }
     };
+    const choose = (label: string) => save(`Choosing ${label}`, `(() => {
+      (${button}).click();
+      const option = [...document.querySelectorAll('.dropdown-list [role=option]')].find(item => item.textContent.trim() === ${JSON.stringify(label)});
+      if (!option) return false;
+      option.click();
+      return true;
+    })()`);
 
     await navigate(panel.url + 'settings/', ready);
     assert.equal(await evaluate(switchIs(null)), true, 'the default engine does not show a fallback');
@@ -55,7 +75,12 @@ test('additive runtime settings show below their controller and retain the saved
         && Boolean(control.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING)
         && advanced.nextElementSibling?.textContent === 'Cameras';
     })()`), true, 'the switch belongs below the model engine and before Tracking Advanced');
-    await evaluate(`(${fallback}).click()`);
+    await save('Turning on fallback', `(() => {
+      const control = (${fallback});
+      if (!control || control.disabled) return false;
+      control.click();
+      return true;
+    })()`);
     await waitFor(switchIs(true), 'turning on fallback did not complete its save');
     assert.deepEqual(await saved(), { engine: 'accelerated', fallback: true });
     await choose('Standard');
