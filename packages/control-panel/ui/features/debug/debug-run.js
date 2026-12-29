@@ -60,6 +60,8 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
   void whenShown().then(() => {
     if (disposed) return;
     events = new EventSource('/api/events');
+    const refreshTest = () => window.dispatchEvent(new Event('debug-test-changed'));
+    events.addEventListener('debug-test', refreshTest); events.addEventListener('open', refreshTest);
     events.addEventListener('debug-session', onSession); events.addEventListener('run', onRun);
     // The session may have changed since the hidden page read it.
     if (loadedHidden) onFocus();

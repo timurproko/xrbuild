@@ -1385,7 +1385,7 @@ test('headset Render check records startup 0, live 1, live 0 and a fresh startup
     const body = async () => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString()); };
     switch (`${req.method} ${req.url}`) {
       case 'GET /api/run/state': return send({ phase, projectId: 'ui-kit', startedMs });
-      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true } } });
+      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true, frameDocument: `document-${startedMs}` } } });
       case 'GET /api/projects/ui-kit/portable-run': return send({ platform: 'headset', workingRevision: 'render-variant', receipt: {} });
       case 'PUT /api/projects/ui-kit/portable-run': saved = (await body()).values.render.foveation; return send({});
       case 'GET /api/headset/device?connection=cable': return send({ quest: { transport: 'usb' } });

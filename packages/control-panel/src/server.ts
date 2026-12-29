@@ -650,7 +650,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   };
   const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(dataDir(), 'diagnostics')),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
-    hold: () => panel.acquireTestCapture(), log: text => panel.activity.append({ source: 'panel', text }) });
+    hold: () => panel.acquireTestCapture(), changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) });
   const debugRoutePort: PanelFeaturePorts['debug'] = {
     tests: ({ req, res, url }) => debugTests.handle(req, res, url.pathname.slice('/api/debug/tests'.length)),
     status: () => debugTools.status(),

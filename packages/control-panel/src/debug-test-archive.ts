@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { HttpError } from './http.ts';
 import { plainDirectoryParents, takeExclusiveLock } from './private-storage.ts';
 import type { CheckRun, RunFile } from '../ui/shared/models/debug-tests.ts';
 
@@ -107,7 +108,13 @@ export class TestArchive {
     await plainDirectoryParents(path.dirname(full));
     const stat = await fs.lstat(full);
     if (!stat.isFile() || stat.nlink !== 1) throw new Error('The exact file is no longer available.');
-    if (content && artifact !== 'report') throw new Error('Raw captures are local only.');
-    return { full, ...(content ? { text: await textFile(full) } : {}) };
+    if (content && artifact !== 'report') throw new HttpError(403,'Raw captures are local only.');
+    if (artifact === 'report') {
+      const manifest = (await this.index()).find(row=>row.run===run.id)?.manifest?.find(item=>item.id==='report');
+      const text = await textFile(full);
+      if (!manifest || manifest.bytes !== Buffer.byteLength(text) || createHash('sha256').update(text).digest('hex') !== manifest.sha256) throw new HttpError(409,'The report no longer matches the saved manifest.');
+      return {full, ...(content ? {text} : {})};
+    }
+    return { full };
   }
 }

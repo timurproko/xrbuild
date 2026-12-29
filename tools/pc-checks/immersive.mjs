@@ -1,10 +1,11 @@
 // An Android launch or a loaded page is not a draw. Keep the document lease with the reading so a replacement document cannot answer for this attempt.
 export async function freshImmersion(run, job, api, sleep, instruction, previous) {
   const deadline = Date.now() + 240000;
-  let enteredAt = 0;
+  let enteredAt = 0, admitted = false;
   for (;;) {
     const { state } = await api(run.port, 'GET', '/api/run');
     if (state.projectId === run.project.id && state.phase !== 'idle') {
+      admitted = true;
       const head = state.headset;
       if (head?.stage === 'enter' && !head.automatic && !enteredAt) {
         enteredAt = Date.now(); instruction('Press Enter in Meta Browser on the headset.');
@@ -14,6 +15,7 @@ export async function freshImmersion(run, job, api, sleep, instruction, previous
         return head;
       }
     }
+    if (state.phase === 'idle' && (admitted || !job?.id)) throw new Error('The launch ended without an immersive frame.');
     if (state.phase === 'idle' && job?.id) {
       const status = await api(run.port, 'GET', `/api/jobs/${job.id}`);
       if (['failed','cancelled','done'].includes(status.state)) throw new Error(status.error || 'The launch ended without an immersive frame.');

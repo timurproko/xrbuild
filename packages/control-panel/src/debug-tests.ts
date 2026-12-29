@@ -14,7 +14,7 @@ import type { CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.t
 const exec = promisify(execFile);
 const choices = catalog();
 const picker = "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) }; $d.Dispose()";
-type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; log(text: string): void; available(): Promise<boolean>; hold(): () => void };
+type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>; hold(): () => void };
 export class DebugTests {
   private readonly ports: Ports;
   private active: CheckRun | null = null;
@@ -69,7 +69,7 @@ export class DebugTests {
       const cancel = new AbortController(); this.active = run; this.cancel = cancel; this.leaseHeader = randomUUID(); this.saveError = null;
       this.work = this.execute(run, exe?.file ?? null, cancel.signal).catch(error => { this.saveError = 'Could not save the finalized report.'; this.ports.log(`${this.saveError} ${(error as Error).message}`); }).finally(async () => {
         this.respond = null; this.leaseHeader = null; this.cancel = null; this.active = null;
-        try { await lease!.release(); } finally { release!(); }
+        try { await lease!.release(); } finally { release!(); this.ports.changed(run.id); }
       });
       return run;
     } catch (error) { await lease?.release(); release?.(); throw error; }
@@ -83,7 +83,7 @@ export class DebugTests {
       if (events.length < 1000) events.push({ at: Date.now(), stage });
       const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events);
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
-      this.ports.log(`${run.check}: ${run.instruction}`);
+      this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
     const question = async (text: string, options: string[], recovery = false) => {
       signal.throwIfAborted();
@@ -95,6 +95,11 @@ export class DebugTests {
     };
     const io: CheckIO = {
       ownedOnly:true, signal, sessionHeader:this.leaseHeader!,
+      recover: async reason => {
+        run.instruction = reason; update('stalled');
+        if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true) !== 'Relaunch step') return false;
+        run.attempt++; run.instruction = 'Preparing a fresh launch for this step.'; update('relaunch'); return true;
+      },
       part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (run.current && run.current !== id && !run.completed.includes(run.current)) run.completed.push(run.current); run.current = id; update('part:'+id); },
       instruction: text => { if (!signal.aborted) { run.instruction = text; update(stageOf(text)); } },
       answer: async (text, options) => {
@@ -108,11 +113,16 @@ export class DebugTests {
       reading: value => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
+        if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
+        if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
         observations.push({part:run.current,attempt:run.attempt,...evidence}); update('measurement');
       },
       measurements: outcome => {
-        for (const [index,phase] of (outcome.phases ?? []).entries()) observations.push({ part:startedParts[index] ?? run.current, samples: phase.samples.map(sample => Object.fromEntries(Object.entries(sample).filter(([key,value]) => ['t','pageFps','frameMs','handsHz','hands','eyeW','eyeH'].includes(key) && typeof value === 'number' && Number.isFinite(value)))) });
+        for (const [index,phase] of (outcome.phases ?? []).entries()) {
+          if (!phase.samples.some(s => Number.isFinite(s.pageFps))) incomplete = true;
+          observations.push({ part:startedParts[index] ?? run.current, samples: phase.samples.map(sample => Object.fromEntries(Object.entries(sample).filter(([key,value]) => ['t','pageFps','frameMs','handsHz','hands','eyeW','eyeH'].includes(key) && typeof value === 'number' && Number.isFinite(value)))) });
+        }
       },
       createLog: file => {
         fs.writeFileSync(file, '', { flag:'wx', mode:0o600 });
@@ -132,10 +142,8 @@ export class DebugTests {
         } catch (error) {
           signal.throwIfAborted();
           const reason = (error as Error).message; run.instruction = reason; update('failed');
-          const stalled = /did not (draw|confirm)|without an immersive frame|did not report a fresh|without a fresh|manual entry did not/i.test(reason);
-          if (run.attempt > 1 || run.current && !stalled || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
-          const retry = stalled ? 'Relaunch step' : 'Retry preparation';
-          if (await question(reason, [retry,'Save failure'], true) !== retry) throw error;
+          if (run.attempt > 1 || run.current || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
+          if (await question(reason, ['Retry preparation','Save failure'], true) !== 'Retry preparation') throw error;
           run.attempt++; run.current = null; run.instruction = 'Checking prerequisites again.'; update('retry');
         }
       }

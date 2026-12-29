@@ -2,6 +2,7 @@ import type { CheckItem } from '../../packages/control-panel/ui/shared/models/de
 export function catalog(): CheckItem[];
 export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
+  recover(reason: string): Promise<boolean>;
   part(id: string): void; instruction(text: string): void;
   answer(question: string, choices: string[], signal: AbortSignal): Promise<string>;
   reading(value: Record<string, unknown>): void;

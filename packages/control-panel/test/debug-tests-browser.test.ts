@@ -23,7 +23,9 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(`document.querySelectorAll('[aria-label="Test catalog"] .ds-sidebar-list-item').length===1`);
     await evaluate(`document.querySelector('.ds-sidebar-list-item').click()`);
     await evaluate(`${button('History')}.click()`);assert.equal(await evaluate(`document.querySelector('#test-results .empty-note').textContent`),'Run this test to see its history.');
-    await evaluate(`${button('Test steps')}.click();${button('Open with Wi-Fi off')}.click();`);
+    await evaluate(`${button('Test steps')}.click()`);
+    await wait(`!!${button('Open with Wi-Fi off')}`);
+    await evaluate(`${button('Open with Wi-Fi off')}.click()`);
     assert.equal(await evaluate(`${button('Open with Wi-Fi off')}.getAttribute('aria-pressed')`),'true');
     await evaluate(`document.querySelector('button[aria-label="Play"]').click()`);
     await wait(`!!document.querySelector('dialog[open]') && !!${button('Retry preparation')}`);
@@ -32,7 +34,9 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.ok(await evaluate(`document.querySelector('dialog').open`));
     await evaluate(`document.querySelector('dialog .ds-dialog-close-corner').click()`);
     await wait(`!document.querySelector('dialog[open]') && !!document.querySelector('.test-header-run [role=status]') && document.querySelector('.test-header-run [role=status]').textContent==='Done'`);
-    await evaluate(`${button('History')}.click();document.querySelector('#test-results summary').click()`);
+    await evaluate(`${button('History')}.click()`);
+    await wait(`!!document.querySelector('#test-results summary')`);
+    await evaluate(`document.querySelector('#test-results summary').click()`);
     await wait(`!!document.querySelector('[aria-label="Expand report.json"]')`);
     await evaluate(`document.querySelector('[aria-label="Expand report.json"]').click()`);
     await wait(`!!document.querySelector('#test-results pre')`);

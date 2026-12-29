@@ -29,6 +29,7 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
     } else if (platform === 'headset' && spec.platforms.includes('headset')) {
       if (app && !app.manifest?.scripts?.dev) warnings.push('Choose an app with a Dev server script.');
       steps.push('Prepare a disposable Dev server copy.','Verify the headset connection before launch.');
+      if (spec.id === 'handlook') steps.push('Use the named Hands preset for each selected appearance. A missing preset stops that comparison.');
     } else if (spec.id === 'scene' && app && !app.manifest?.appSettings?.some(v=>v.id==='sceneDetail' && v.type==='enum')) warnings.push('Select an app with the Scene detail setting.');
   }
   return {steps,warnings};
@@ -57,7 +58,12 @@ function Workspace({initial,projects,overlay,controls,notify}:Props) {
   const recent = history.find(r=>r.part===part && r.platform===platform && r.app===app);
   const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?'Running':recent?'Done':'Ready';
   const refresh=async()=>{const v=++revision.current;const next=await testApi<TestState>();if(v===revision.current){setState(next);setLinkError('');}};
-  useEffect(()=>{let disposed=false,timer:ReturnType<typeof setTimeout>;const poll=async()=>{try{await refresh();}catch(e){if(!disposed)setLinkError((e as Error).message);}finally{if(!disposed)timer=setTimeout(poll,run?500:2500);}};timer=setTimeout(poll,run?250:2500);return()=>{disposed=true;clearTimeout(timer);revision.current++;};},[run?.id]);
+  useEffect(()=>{
+    let disposed=false;
+    const sync=()=>{void refresh().catch(e=>{if(!disposed)setLinkError(e.message);});};
+    window.addEventListener('debug-test-changed',sync);window.addEventListener('focus',sync);sync();
+    return ()=>{disposed=true;revision.current++;window.removeEventListener('debug-test-changed',sync);window.removeEventListener('focus',sync);};
+  },[]);
   useEffect(()=>{if(run){setMode('test');choose(run.check);setPlatform(run.platform);setApp(run.app);setPart(run.part);consoleDrawer()?.hide();}},[run?.id]);
   useEffect(()=>{overlay.hidden=showing;controls.hidden=showing;},[showing]);
   useEffect(()=>{if(badge.current)setRunStatus(badge.current,stateLabel);},[stateLabel,showing]);

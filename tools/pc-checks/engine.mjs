@@ -133,10 +133,12 @@ function begin(options, part) {
   return true;
 }
 const sleep = ms => delay(ms, undefined, { signal: context().signal });
-const ask = (question, choices) => {
-  const { answer, signal } = context();
+const ask = async (question, choices) => {
+  const { answer, signal, log } = context();
   if (!answer) throw new Error(`Wearer observation required: ${question}`);
-  return answer(question, choices, signal);
+  const observation = await answer(question, choices, signal);
+  log?.record(`${question} ${observation}`);
+  return observation;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -475,11 +477,6 @@ export class AppRun {
       const after = [];
       let previous = before;
       for (const foveation of live) {
-        if (!before) {
-          step(`skipping live Foveation ${foveation}: startup sent no active-layer readback.`);
-          after.push(null);
-          continue;
-        }
         step(`changing Foveation to ${foveation} while the app runs.`);
         await this.setRendering({ foveation });
         let observed = null;
@@ -1124,7 +1121,22 @@ const MOVE = 'Sit in front of the display and keep one hand moving in front of t
 
 // How long an unattended run waits for the cable to be unplugged, and a person at the window.
 const UNPLUG_WAIT_S = 120, UNPLUG_ASKED_S = 30;
-const observationIO = (run, step) => ({ step, api, sleep, ask, reading: value => {
+async function withRelaunch(run, launch) {
+  try { return await launch(); }
+  catch (error) {
+    const {recover,signal,jobs} = context();
+    if (!recover || signal?.aborted || !/did not (draw|confirm|become ready)|without an immersive frame|did not report a fresh|manual entry did not/i.test(error.message)) throw error;
+    for (const [id,port] of jobs) {
+      const job = await api(port,'GET',`/api/jobs/${id}`);
+      if (['queued','running'].includes(job.state)) throw error;
+    }
+    if (run.started) { await run.stopRun(); run.started = false; }
+    if ((await run.state()).phase !== 'idle' || !await recover(error.message)) throw error;
+    signal?.throwIfAborted();
+    return launch();
+  }
+}
+const observationIO = (run, step) => ({ step, api, sleep, ask, relaunch: action=>withRelaunch(run, action), reading: value => {
   run.log.record(JSON.stringify(value)); context().reading?.(value);
 } });
 const RUNNERS = {
@@ -1175,7 +1187,8 @@ const RUNNERS = {
         if (!run.started) { step('Preparing an owned launch to relaunch.'); await launch(); }
         await run.stopRun(); run.started = false;
       }
-      begin(options, part.id); step(`${part.name} on ${platform}.`); await launch();
+      begin(options, part.id); step(`${part.name} on ${platform}.`); await withRelaunch(run, launch);
+      context().reading?.({label:part.id === 'open'?'Open':'Relaunch',document:String(previous)});
       results.push(`${part.name}: confirmed a new ${platform} run.`);
     }
     return { results };
@@ -1183,12 +1196,12 @@ const RUNNERS = {
   async headset(run, options, step) {
     const seconds = secondsOf('headset', options), results = [];
     if (begin(options, 'cable')) {
-    const cable = await run.runOnHeadset('cable', seconds, run.headsetSource, () => step('checking immersive entry and a full reload over the cable.'));
+    const cable = await withRelaunch(run, () => run.runOnHeadset('cable', seconds, run.headsetSource, () => step('checking immersive entry and a full reload over the cable.')));
     results.push(`Cable: ${cable.quest.name} confirmed startup, reload and Stop.`);
     }
     if (!begin(options, 'wifi')) return { results };
     step('starting Dev server on the Wi-Fi link while the USB cable is still connected.');
-    const wifi = await run.runOnHeadset('wifi', seconds, run.headsetSource, async () => {
+    const wifi = await withRelaunch(run, () => run.runOnHeadset('wifi', seconds, run.headsetSource, async () => {
       step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
       if (context().answer) {
         await ask('Unplug the cable, then continue.', ['Continue']);
@@ -1201,7 +1214,7 @@ const RUNNERS = {
         await sleep(2000);
       }
       step('checking a full immersive reload over Wi-Fi with the cable unplugged.');
-    });
+    }));
     results.push(`Wi-Fi: ${wifi.quest.name} confirmed startup, reload without the cable and Stop.`);
     return { phases: [], results };
   },
@@ -1300,7 +1313,7 @@ const RUNNERS = {
     for (const variant of RENDER_VARIANTS) {
       if (!begin(options, partsFor('render')[RENDER_VARIANTS.indexOf(variant)].id)) continue;
       step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at edges, then at the whole view.`);
-      variants.push({ ...variant, ...await run.runHeadsetRender(variant.render, variant.live, seconds, step) });
+      variants.push({ ...variant, ...await withRelaunch(run, () => run.runHeadsetRender(variant.render, variant.live, seconds, step)) });
     }
     return { phases: [], results: renderResults(variants) };
   },
@@ -1311,7 +1324,7 @@ const RUNNERS = {
     for (const variant of MODE_VARIANTS) {
       if (!begin(options, variant.mode)) continue;
       step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at whether the room or the app's own background is behind it.`);
-      variants.push({ ...variant, reading: await run.runHeadsetMode(variant.mode, seconds, step) });
+      variants.push({ ...variant, reading: await withRelaunch(run, () => run.runHeadsetMode(variant.mode, seconds, step)) });
     }
     return { phases: [], results: modeResults(variants) };
   },
@@ -1859,6 +1872,9 @@ async function recordStep(run, options, step) {
     if (fs.existsSync(folder) && !fs.readdirSync(folder).length) fs.rmdirSync(folder);
     throw new Error(`The camera recorder stopped with code ${recorder.code}: ${recorder.lines.slice(-3).join(' | ')}`);
   }
+  const {files,bytes} = folderSize(folder);
+  context().reading?.({label:'Camera recording',files,bytes});
+  if (!files || !bytes) throw new Error('No camera recording was saved.');
   return folder;
 }
 
@@ -1966,7 +1982,11 @@ async function replayComparison(run, command, { args, total, tag, engine }) {
   });
   if (bench.code !== 0) throw new Error(`bench:hands ${command} stopped with code ${bench.code}: ${bench.lines.slice(-6).join(' | ')}`);
   const table = bench.lines.filter(line => line.trim().startsWith('|'));
-  if (command === 'sweep') return { table, lines: bench.lines, runs: sweepRuns(bench.lines, engine) };
+  if (command === 'sweep') {
+    const runs = sweepRuns(bench.lines, engine);
+    for (const r of runs) context().reading?.({label:'Benchmark replay',engine,command,trackingRate:r.result?.metrics?.trackingHz?.p50});
+    return { table, lines: bench.lines, runs };
+  }
   const saved = bench.lines.map(line => /^saved (.+\.json)\s*$/.exec(line.trim())?.[1]).filter(Boolean).at(-1);
   const comparison = saved && readJson(saved);
   if (!comparison?.entries) throw new Error(`bench:hands ${command} finished without a readable comparison file${saved ? ` (${saved})` : ''}.`);
@@ -1974,6 +1994,7 @@ async function replayComparison(run, command, { args, total, tag, engine }) {
     const file = path.join(path.dirname(saved), entry.resultFile);
     return { ...entry, engine: entry.inference, result: readJson(file), report: readText(file.replace(/\.json$/, '.md')) };
   });
+  for (const r of runs) context().reading?.({label:'Benchmark replay',engine:r.engine,command,pageRate:r.result?.metrics?.pageFps?.p50,trackingRate:r.result?.metrics?.trackingHz?.p50});
   return { table, lines: bench.lines, saved, runs };
 }
 
@@ -2077,7 +2098,9 @@ async function captureCheck(options) {
   if (options.platform && !platformsFor(check.id).includes(options.platform)) throw new Error('This check cannot use the selected platform.');
   const startedAt = new Date();
   options.logFile = logFileFor(check.id, options.out, startedAt);
+  if (Number.isSafeInteger(options.attempt) && options.attempt > 1) options.logFile = options.logFile.replace(/\.txt$/, `-attempt-${options.attempt}.txt`);
   const log = context().createLog?.(options.logFile) ?? new RunLog(options.logFile);
+  context().log = log;
   const total = STEP_COUNTS[check.id] ?? selectedParts(check.id, options.part).length;
   let n = 0;
   const step = text => { context().instruction?.(text); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
@@ -2113,20 +2136,23 @@ async function captureCheck(options) {
     const needApp = !['record', 'turn', 'tune'].includes(check.id);
     // Only an app with a Scene detail App setting can be compared, and Ascendis is the one that has it.
     let panel = check.id === 'headset-package' ? await findHeadsetPackagePanel(options.port ?? envPort) : await findPanel(ports, options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
-    if (needApp && !panel.project) panel = { ...panel, ...await context().chooseApp(panel.projects) };
+    if (needApp && !panel.project) {
+      if (!context().chooseApp) throw new Error('The selected workspace app is unavailable.');
+      panel = { ...panel, ...await context().chooseApp(panel.projects) };
+    }
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
+    const packageAdb = check.id === 'headset-package' ? await headsetPackageAdb(panel.workspace) : null;
     const frozen = context().ownedOnly && needApp ? await api(panel.port, 'GET', `/api/projects/${panel.project.id.split('/').map(encodeURIComponent).join('/')}/portable-run/platform/${options.platform}`) : null;
     if (check.id === 'headset-package') {
       if (context().ownedOnly && options.app !== panel.project.id) throw new Error('Select the bundled UI Kit for the embedded package check.');
-      const adb = await headsetPackageAdb(panel.workspace);
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'Embedded Check';
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
-      run.packageAdb = adb;
+      run.packageAdb = packageAdb;
     } else if (['headset','render','mode','inputs','handlook'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');

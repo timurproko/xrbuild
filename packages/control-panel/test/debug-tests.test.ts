@@ -34,7 +34,7 @@ test('Debug Test: an offline package part without Headset Setup can stop and pub
   assert.equal(completed.outcome,'stopped'); assert.deepEqual(completed.completed,[]);
   assert.equal(app.panel.runner.state().phase,'idle'); assert.equal(app.panel.jobs.list().length,0);
   const artifact=completed.files.find(f=>f.reference)!, raw=completed.files.find(f=>!f.reference)!;
-  assert.ok(raw.name.endsWith('.txt')); assert.equal((await post('file',{run:id,artifact:raw.id})).status,500);
+  assert.ok(raw.name.endsWith('.txt')); assert.equal((await post('file',{run:id,artifact:raw.id})).status,403);
   const read=(key:string)=>fs.readFile(path.join(diagnosticsDir,'test-runs',key));
   const bytes=await resolveReport(read,artifact.reference), report=JSON.parse(bytes.toString());
   assert.equal(report.run,id);assert.equal(report.scope,'offline');assert.equal(report.outcome,'stopped');
@@ -46,4 +46,5 @@ test('Debug Test: an offline package part without Headset Setup can stop and pub
   await assert.rejects(resolveReport(read,artifact.reference!.replace(/\/report$/,'/'+raw.id)),/Invalid/);
   await fs.appendFile(path.join(diagnosticsDir,'test-runs',id,'report.json'),' ');
   await assert.rejects(resolveReport(read,artifact.reference),/manifest/);
+  assert.equal((await post('file',{run:id,artifact:'report'})).status,409);
 });
