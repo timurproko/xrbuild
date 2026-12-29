@@ -1212,6 +1212,46 @@ test('realistic: the model shows at the grip in the controller pass, moves its t
   assert.equal((s.models!.children.at(-1) as THREE.Group).children.length, 0, 'the session end removes the models');
 });
 
+// Quest report: turning Controller models Off during a Controllers-only Run must leave a round hit dot.
+test('a live Controllers-only Run replaces the Realistic model and beam with a round hit dot', { timeout: 5000 }, async t => {
+  const inputs = { hands: false, controllers: true, live: true };
+  const s = await modelSession(t, 'realistic', inputs);
+  t.after(async () => { await s.runtime.exitXR(); s.runtime.dispose(); });
+  const button = s.place(new Button({ title: 'Apply', shape: 'pill', text: 'Apply' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const pointer = { ...DEFAULT_POINTER_LOOK, rayDot: false };
+  s.runtime.applyHeadsetPointer({ controllerModels: 'realistic', handRay: false, pointer });
+
+  const holder = s.models?.children.at(-1);
+  assert.ok(holder);
+  const loaded = new Promise<THREE.Object3D>(resolve => {
+    const added = ({ child }: { child: THREE.Object3D }) => { holder.removeEventListener('childadded', added); resolve(child); };
+    holder.addEventListener('childadded', added);
+  });
+  const controller = s.modelController();
+  controller.aim(0);
+  s.frame();
+  const model = await loaded;
+
+  const drawn = new Set<THREE.Object3D>();
+  s.renderer.render = scene => scene.traverseVisible(object => drawn.add(object));
+  s.frame();
+  const [beam, dot] = s.runtime.controllersObject.children;
+  assert.ok(drawn.has(model) && drawn.has(beam), 'Realistic submits the model and beam to the renderer');
+  assert.equal(drawn.has(dot), false, 'the beam has no dot with Ray Dot disabled');
+
+  drawn.clear();
+  s.runtime.applyHeadsetPointer({ controllerModels: 'off', handRay: false, pointer });
+  s.frame();
+  assert.ok(!drawn.has(model) && !drawn.has(beam), 'Off submits neither the model nor the beam');
+  assert.ok(dot instanceof THREE.Mesh && dot.geometry instanceof THREE.CircleGeometry && drawn.has(dot), 'Off still submits the round dot over the button');
+  controller.press(0, true); s.frame();
+  controller.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'Off changes appearance without disabling input');
+  assert.equal(s.renderer.xr.getSession(), s.session, 'the session did not restart');
+});
+
 test('a ray passes through another controller\'s model to its Button', async (t) => {
   const s = await modelSession(t, 'realistic');
   const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
