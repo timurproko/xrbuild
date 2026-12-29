@@ -162,6 +162,12 @@ test('with Hands off a Run needs the receipt\'s preset stamp, Publish survives a
   assert.ok(stamp, 'the Run view stamps the preset it read');
   await f.capture('headset-run', receipt);
   await assert.rejects(f.capture('headset-run', bare), status(409, /changed/), 'a receipt without the stamp is old');
+  // Every read of the app moves the Hands library on, so no two consecutive reads agree on the Run-only stamp.
+  let turn = 0;
+  const flapping = { ...f.sources, app: async () => { turn++; await f.hands(presets => { presets[0].profile.sizeFactor = 1 + turn / 100; }); return f.sources.app(); } };
+  const flappingView = await readRunIntentView(flapping, 'run');
+  assert.equal((await captureRunOperation(flapping, 'publish', flappingView.receipt)).hands, undefined, 'cold receipt acquisition and Publish succeed while the Hands library keeps changing');
+  await assert.rejects(captureRunOperation(flapping, 'headset-run', flappingView.receipt), status(409, /changed/), 'a Headset Run still needs a stable matching stamp');
   await fs.writeFile(path.join(f.workspace, 'config', 'hands', 'presets.json'), '{ not json');
   assert.equal((await f.capture('publish', receipt)).hands, undefined, 'Publish never reads the Hands store');
   const cold = await f.view(), damaged = handsProblem(cold)!;

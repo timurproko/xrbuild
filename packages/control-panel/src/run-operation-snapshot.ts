@@ -77,7 +77,7 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
     // A Headset Run can turn Hands on while it plays, so it admits its preset whatever Input was saved; Build and Publish admit it only for a saved Hands.
     const savedHands = general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands;
     if (headsetRun || savedHands) {
-      // With Hands saved off the preset is read for a Run only: it stays out of the receipt, so Publish ignores the Hands store.
+      // With Hands saved off the preset is read for a Headset Run only. Its stamp rides in the receipt beside the shared revision, never inside it.
       try { hands = await resolveOperationHands(core, workspace, (values as PortableRunValuesByPlatform['headset']).hands?.presetId); } catch (error) { if (savedHands) throw error; runHands = { error }; }
       if (!savedHands && !runHands) runHands = { revision: hands ? `${hands.libraryRevision}:${hands.baseRevision ?? ''}` : 'missing-preset' };
       if (savedHands) references.hands = hands ? { libraryRevision: hands.libraryRevision, ...(hands.baseRevision ? { baseRevision: hands.baseRevision } : {}) } : { libraryRevision: 'missing-preset' };
@@ -286,7 +286,7 @@ const throwing: Check = async (_field, work) => work();
 export async function captureRunOperation(sources: RunOperationSources, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> {
   const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run', undefined, operation === 'headset-run', true), { platform } = intent;
   if (receipt && (receipt.platform !== platform || receipt.revision !== intent.revision)) throw stale();
-  // Only a Headset Run depends on a preset it never saved, so its receipt must name that preset's state; Publish never reads that store.
+  // Only a Headset Run depends on a preset it never saved, so its receipt must name that preset's state; with saved Hands off, Publish skips that store.
   if (operation === 'headset-run' && receipt && handsStamp(intent) !== undefined && receipt.hands !== handsStamp(intent)) throw stale();
   const runs = { 'native-run': 'desktop', 'browser-preview': 'browser', 'headset-run': 'headset' } as const;
   if (operation in runs && platform !== runs[operation as keyof typeof runs]) throw new HttpError(409, `The app's Run platform is ${platform[0].toUpperCase() + platform.slice(1)}; start it there or change the platform`);
