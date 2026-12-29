@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fastForward, runUpdate, runUpdateCommand, workspaceUpdateStatus, WORKSPACE_MARKER, type GitRunner } from '../src/update.ts';
@@ -639,8 +639,7 @@ test('a recovery that resumes after the branch moved skips an owed file under a 
     };
     await assert.rejects(forward(f, 'full', flaky, 'core'), /simulated crash|Update checkout/);
     assert.ok(dropped, 'the crash came after the branch moved');
-    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-outside-'));
-    t.after(() => fs.rm(outside, { recursive: true, force: true }));
+    const outside = await temporaryDirectory(t, { prefix: 'outside' });
     await fs.writeFile(path.join(outside, 'inner.txt'), 'A-unsaved\nb\nc\nd\ne\n');
     await fs.rm(path.join(dir, folder), { recursive: true });
     await fs.symlink(outside, path.join(dir, folder), 'junction');
