@@ -612,3 +612,61 @@ test('a swap to a copy whose plugin no longer declares its publisher on purpose 
     assert.equal((await embeddedServiceReadiness(f.core, f.user)).root, second.runtime);
   } finally { await server.close(); }
 });
+
+test('the background keeper rebuilds a first, stale or owned copy, and never replaces a record that is not the product\'s own', { timeout: 120000 }, async t => {
+  const f = await fixture(t), record = path.join(serviceStateRoot(f.core, f.user), SERVICE_RECEIPT);
+  // First copy: no record exists yet, so there is nothing to protect.
+  const first = await setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: 'automatic' });
+  assert.ok(first.runtime, 'a first copy is built');
+  const original = JSON.parse(await fs.readFile(record, 'utf8'));
+  // A stale copy: a complete owned record is rebuilt although its output is intact.
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { ...JSON.parse(await fs.readFile(path.join(f.embedded, 'plugins/publisher/xrb-plugin.json'), 'utf8')), description: 'changed after the first copy' });
+  assert.ok((await setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: 'automatic' })).runtime, 'a stale copy is rebuilt');
+  // Another producer replaced the record between the keeper's reading and its lock.
+  const foreign = JSON.stringify({ ...original, status: 'complete', core: 'foreign' });
+  await fs.writeFile(record, foreign);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: 'automatic' }), /record changed before automatic recovery/);
+  assert.equal(await fs.readFile(record, 'utf8'), foreign, 'the foreign record is left as found');
+  await fs.writeFile(record, '{ not json');
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: 'automatic' }), /record changed before automatic recovery/);
+  assert.equal(await fs.readFile(record, 'utf8'), '{ not json', 'a malformed record is left as found');
+});
+
+test('a save made from fields the Plugins list no longer shows is refused before it writes', { timeout: 120000 }, async t => {
+  const f = await fixture(t), meta = path.join(f.embedded, 'plugins/publisher/xrb-plugin.json');
+  const declared = JSON.parse(await fs.readFile(meta, 'utf8'));
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { ...declared, settings: [{ key: 'mode', label: 'Mode', type: 'boolean', default: true }] });
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  try {
+    await server.panel.prepareInitialServices(); await server.panel.loadInitialServices();
+    await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+    const url = `${server.url}api/plugins/manage/publisher`, headers = { origin: new URL(server.url).origin, 'content-type': 'application/json' };
+    const listed = (await (await fetch(`${server.url}api/plugins/manage`)).json()).plugins.find((plugin: { id: string; key: string }) => plugin.id === 'publisher' || plugin.key.endsWith(':publisher'));
+    assert.match(listed.schemaRevision, /^[a-f0-9]{64}$/, 'the list names the fields it shows');
+    const stale = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { mode: false }, schema: '0'.repeat(64) }) });
+    assert.equal(stale.status, 409, 'fields other than the shown ones are refused');
+    assert.equal((await (await fetch(`${url}/settings`)).json()).runtime.mode, true, 'the refused save wrote nothing');
+    const current = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { mode: false }, schema: listed.schemaRevision }) });
+    assert.equal(current.status, 200, await current.clone().text());
+    assert.equal((await (await fetch(`${url}/settings`)).json()).runtime.mode, false, 'the save made from the shown fields lands');
+  } finally { await server.close(); }
+});
+
+test('an invalid packager declaration beside a publisher removed on purpose does not turn the removal into a fault', { timeout: 120000 }, async t => {
+  const f = await fixture(t), manifest = JSON.parse(await fs.readFile(path.join(f.embedded, 'plugins/publisher/package.json'), 'utf8'));
+  await f.write('core/embedded/plugins/publisher/package.json', { ...manifest, xrBuild: { ...manifest.xrBuild, reload: 'in-place' } });
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  await server.panel.loadInitialServices();
+  try {
+    assert.equal(server.panel.publishers.found.length, 1);
+    server.panel.discoveryMaxAgeMs = 0;
+    // The new copy drops the publisher and carries a packager declaration that cannot load: the second says nothing about the first.
+    await f.write('core/embedded/plugins/publisher/package.json', { ...manifest, xrBuild: { packager: 42, reload: 'in-place' } });
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    await server.panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(server.panel.publishers.found.length, 0, 'the publisher the new copy no longer declares is gone');
+    assert.equal((server.panel as any).reloadFallback, null, 'a removal on purpose asks for no restart, whatever its folder-mate declares');
+  } finally { await server.close(); }
+});
