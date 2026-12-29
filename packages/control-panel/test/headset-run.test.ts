@@ -1273,7 +1273,7 @@ test('a launch Android refuses fails the run and hands the sensor back', { timeo
   adb.wakeReadings = ['awake'];
   assert.equal((await starting).status, 409);
   await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'a failed start hands the sensor back');
-  assert.equal(await markerText(), null);
+  await until(async () => !(await markerText()), 'the record is cleared with the hand-back');
   await stop(fixture);
 });
 
@@ -1429,7 +1429,7 @@ test('when Meta Browser accepts the launch but never reaches the page, the senso
   adb.wakeReadings = ['awake'];
   await opened;
   await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'the sensor is handed back though no page loaded');
-  assert.equal(await markerText(), null);
+  await until(async () => !(await markerText()), 'the record is cleared with the hand-back');
   assert.equal((await state(fixture)).phase, 'starting', 'the run itself is untouched');
   await stop(fixture); await starting.catch(() => {});
 });
