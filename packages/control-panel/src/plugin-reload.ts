@@ -37,6 +37,8 @@ export interface LoadedService {
   name: string;
   /** plugin title or key, for log lines */
   owner: string;
+  /** the plugin's stable key: titles may change or repeat, so identity is never judged by `owner` */
+  ownerKey?: string;
   /** the generation it was loaded from; null when loaded from source */
   runtimeRoot: string | null;
   inPlace: boolean;

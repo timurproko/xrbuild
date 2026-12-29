@@ -99,7 +99,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
  * generation the panel may list and load from while components are out of date, being rebuilt or failed to rebuild: that
  * one, else the last complete one still on disk. Build, Publish and Run read `needsBuild`, never `usable`.
  */
-export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean; usable?: string | null }
+export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean; usable?: string | null; /** an owned receipt with no lock: the one state automatic recovery may rebuild without replacing anything it does not own */ recoverable?: true }
 export class ServiceRebuildRequired extends Error {
   readonly code = 'rebuild-required';
 }
@@ -143,10 +143,10 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   if (!await fs.lstat(state).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) return { root: null, installed: false, needsBuild: false };
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
-  const outdated = async (saved: any): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true,
+  const outdated = async (saved: any, locked = false): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true, ...(!locked && ownedReceipt(saved, core) ? { recoverable: true as const } : {}),
     usable: await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.status === 'failed' || saved.status === 'building' ? saved.lastGood : null : null).catch(() => null) });
   if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK)))
-    return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null));
+    return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null), true);
   const receipt = await containedPath(state, SERVICE_RECEIPT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!receipt) return { root: null, installed: false, needsBuild: false };
   const saved = await buildJson(receipt);

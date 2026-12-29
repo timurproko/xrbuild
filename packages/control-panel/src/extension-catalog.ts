@@ -33,6 +33,8 @@ export interface PluginCatalog {
   prefs: PluginPrefs;
   /** Lowercase ids whose source could not be read: another origin never stands in for them. */
   invalid?: string[];
+  /** The same claims as `origin:id`, so a projection can replace one origin's without erasing another's. */
+  invalidClaims?: string[];
 }
 export interface CatalogProject {
   key: string;
@@ -97,7 +99,7 @@ function roots(core: string | undefined, workspace: string): Array<{ origin: Ext
 /** No source wins by directory order. An explicit preference selects the entire plugin record. */
 export async function resolvePluginCatalog(workspace: string, core?: string, includeDisabled = false, preferences?: PluginPrefs, origins?: ReadonlyArray<ExtensionOrigin>): Promise<PluginCatalog> {
   const prefs = preferences ?? await readPluginPrefs(workspace), plugins: ResolvedPlugin[] = [], problems: string[] = [];
-  const seenRoots = new Set<string>(), invalid = new Set<string>();
+  const seenRoots = new Set<string>(), invalid = new Set<string>(), invalidClaims = new Set<string>();
   let embeddedRoot: string | null = null;
   if (core && origins && !origins.includes('bundled')) {
     // A scoped source scan must not bypass the global product/user storage boundary.
@@ -133,11 +135,11 @@ export async function resolvePluginCatalog(workspace: string, core?: string, inc
           plugins.push({ ...artifacts, id, key, origin, workspaceRoot, sourceRoot, installRoot: workspaceRoot,
             dependencyRoot: origin === 'bundled' ? coreNativeDepsDir(core!) : path.join(workspaceRoot, 'third_party'),
             configDir: path.resolve(workspace, 'config', 'plugins', id), readOnly: origin === 'bundled', legacyPreferences: false, meta });
-        } catch (error) { invalid.add(id.toLowerCase()); problems.push(`${key}: ${(error as Error).message}`); }
+        } catch (error) { invalid.add(id.toLowerCase()); invalidClaims.add(`${origin}:${id.toLowerCase()}`); problems.push(`${key}: ${(error as Error).message}`); }
       }
     } catch (error) { problems.push(`${origin}: ${(error as Error).message}`); }
   }
-  return { plugins, selected: selectPlugins(plugins, invalid, prefs, includeDisabled, origins, problems), problems, prefs, invalid: [...invalid] };
+  return { plugins, selected: selectPlugins(plugins, invalid, prefs, includeDisabled, origins, problems), problems, prefs, invalid: [...invalid], invalidClaims: [...invalidClaims] };
 }
 
 /** Picks one origin per plugin id: the user's choice, else the only one; conflicts and invalid sources are problems, never guesses. */
@@ -217,11 +219,11 @@ export async function catalogFromGeneration(catalog: PluginCatalog, runtimeRoot:
     } catch (error) { problems.push(`bundled:${id}: ${(error as Error).message}`); }
   }
   const others = catalog.plugins.filter(plugin => plugin.origin !== 'bundled'), all = [...plugins, ...others];
-  const invalid = new Set(catalog.invalid ?? []);
-  for (const id of live.keys()) invalid.delete(id.toLowerCase());
+  // The copy answers for the bundled origin: only claims of other origins stay invalid.
+  const invalid = new Set((catalog.invalidClaims ?? (catalog.invalid ?? []).map(id => `unknown:${id}`)).filter(claim => !claim.startsWith('bundled:')).map(claim => claim.slice(claim.indexOf(':') + 1)));
   const selected = selectPlugins(all, invalid, catalog.prefs, includeDisabled, undefined, problems);
   for (const plugin of all) plugin.legacyPreferences = all.filter(item => item.id.toLowerCase() === plugin.id.toLowerCase()).length === 1 && !invalid.has(plugin.id.toLowerCase());
-  return { ...catalog, plugins: all, selected, problems, invalid: [...invalid] };
+  return { ...catalog, plugins: all, selected, problems, invalid: [...invalid], invalidClaims: (catalog.invalidClaims ?? []).filter(claim => !claim.startsWith('bundled:')) };
 }
 
 /** A scoped lookup still reads every live/archived, accepted/rejected claim to this exact folder name. */

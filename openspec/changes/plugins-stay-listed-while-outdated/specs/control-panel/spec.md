@@ -27,3 +27,11 @@ While application components are out of date, Build, Publish and Run SHALL NOT u
 #### Scenario: Publish while out of date
 - **WHEN** the person publishes while components are out of date
 - **THEN** Publish is refused with the reason to Rebuild, although the plugins stay listed
+
+### Requirement: A newer panel restarts by itself only when its replacement is ready and nothing runs
+
+When the panel's own code is newer than the running process, the panel SHALL restart by itself only while the application components are installed and current and no work is running. The panel SHALL check both again when the restart is admitted and SHALL drop the restart if the sources moved on, and a refused restart SHALL NOT delay the rebuild it still needs. A panel that starts with no usable copy and a receipt of its own SHALL start the one rebuild by itself; state it does not own SHALL be left for recovery.
+
+#### Scenario: Sources move on while the panel is busy
+- **WHEN** a newer version is ready but a project is running, and the sources change again before the project stops
+- **THEN** no restart happens for the older version and the next rebuild owes its own restart

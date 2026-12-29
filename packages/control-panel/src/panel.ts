@@ -7,6 +7,7 @@ import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderInten
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
 import { HandSessions } from './hand-session.ts';
@@ -596,7 +597,7 @@ export class Panel {
     for (const item of found) {
       if (!item.service || typeof item.service !== 'object') continue;
       const runtimeRoot = item.loaded?.runtimeRoot ?? null;
-      this.retainedServices.set(`${kind}\0${item.name}\0${runtimeRoot ?? ''}`, { kind, name: item.name, owner: item.owner, runtimeRoot, inPlace: !!item.loaded?.inPlace, service: item.service as LoadedService['service'] });
+      this.retainedServices.set(`${kind}\0${item.name}\0${runtimeRoot ?? ''}`, { kind, name: item.name, owner: item.owner, ownerKey: (item.entry as { plugin?: { key?: string } }).plugin?.key, runtimeRoot, inPlace: !!item.loaded?.inPlace, service: item.service as LoadedService['service'] });
       if (runtimeRoot) this.serviceLoadedMs.set(item.entry, now);
     }
   }
@@ -1251,7 +1252,8 @@ export class Panel {
       const declarations = await Promise.all((await pluginPackageDirs(plugin)).map(async dir => {
         const relative = path.relative(plugin.sourceRoot, path.join(dir, 'package.json')).split(path.sep).join('/');
         const file = await containedPath(plugin.sourceRoot, relative).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-        return [relative, file ? await metadataText(file) : null];
+        // A bundled declaration the sources cannot supply is answered by the verified copy: it must not stop the listing.
+        return [relative, file ? await metadataText(file).catch(error => { if (plugin.origin === 'bundled') return 'unreadable'; throw error; }) : null];
       }));
       return [plugin.key, plugin.sourceRoot, plugin.meta, declarations];
     }));
@@ -1319,7 +1321,7 @@ export class Panel {
       this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
       // No usable copy and no keeper to notice it: the one rebuild that gives the panel its services starts by itself.
       const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
-      if (state?.needsBuild && !state.usable) { this.coldRecoveryOwed = true; this.scheduleOwedRetry(2_000); }
+      if (state?.needsBuild && !state.usable && state.recoverable) { this.coldRecoveryOwed = true; this.scheduleOwedRetry(2_000); }
     }
   }
   private coldRecoveryOwed = false;
@@ -1560,8 +1562,8 @@ export class Panel {
       // shows the person a clean state (and the same problem lines when the new code is broken).
       const loaded = new Set([...packagers.found.map(f => `packager\0${f.packager.name}`), ...publishers.found.map(f => `publisher\0${f.publisher.name}`)]);
       // A plugin the new generation no longer declares is an intended removal, not a failed load: only declared owners count.
-      const declared = new Set(after.catalog?.selected.map(plugin => plugin.meta?.title ?? plugin.key) ?? []);
-      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.name}`) && declared.has(entry.owner));
+      const declared = new Set(after.catalog?.selected.map(plugin => plugin.key) ?? []);
+      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.name}`) && (!entry.ownerKey || declared.has(entry.ownerKey)));
       if (lost.length) {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
@@ -2569,13 +2571,14 @@ export class Panel {
     if (!this.restartOwed) return;
     if (!await this.backgroundIdle(options)) { this.scheduleOwedRetry(); return; }
     this.restartOwed = false;
-    await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).then(() => fs.writeFile(this.backgroundMarkerFile(), String(Date.now()))).catch(() => {});
-    // A person may have started something while the marker was written: the restart is owed again, never forced on them.
-    // Desktop setup is awaited first so the synchronous activity read is the last one before the restart begins.
+    await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).catch(() => {});
+    // The last activity read comes after every await, desktop setup and readiness included, and right before the restart: a person who started something meanwhile keeps the restart owed.
     const desktopBusy = await this.desktopSetup.isBusy();
     // The version that made the restart owed may have been overtaken by newer sources while the panel was busy.
     if (!desktopBusy && this.restartNeedsReadyCopy && !options.ignoreActivation && !(this.panelCodeOutdated() && await this.componentsReady())) { this.restartNeedsReadyCopy = false; return; }
     if (desktopBusy || this.backgroundBusy(options)) { this.restartOwed = true; this.scheduleOwedRetry(); return; }
+    // The cooldown marks a restart that is really starting; a refused one must not hold back the rebuild it still needs.
+    try { writeFileSync(this.backgroundMarkerFile(), String(Date.now())); } catch { /* the marker only damps repeats */ }
     this.restartIgnoresActivation = false; this.restartNeedsReadyCopy = false;
     this.activity.append({ source: 'panel', text: 'Background rebuild: the panel restarts to load the changed code.' });
     this.beginRestart();

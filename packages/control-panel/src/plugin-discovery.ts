@@ -57,7 +57,7 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     }
   }
   // Sources that no longer declare a service must not hide the copy that still has it: look for an out-of-date copy anyway.
-  if (!needsRuntime && catalog.plugins.some(plugin => plugin.origin === 'bundled')) {
+  if (!needsRuntime) {
     const peek = await embeddedServiceRuntime(core, workspace, readiness, { stale: 'allow' }).catch(() => null);
     if (peek?.outdated && peek.root) { runtime = peek.root; outdated = true; hash.update(runtime); }
   }

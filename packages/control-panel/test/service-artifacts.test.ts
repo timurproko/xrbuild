@@ -439,3 +439,30 @@ test('a panel that cold-starts with no usable copy starts the one rebuild it nee
     assert.ok(server.panel.jobs.list().some(job => job.kind === 'host-rebuild'), 'startup queued the components rebuild by itself');
   } finally { await server.close(); }
 });
+
+test('a cold start with a foreign receipt is never rebuilt by itself, and the Plugins list survives an oversized live declaration', { timeout: 120000 }, async t => {
+  const f = await fixture(t), first = await setupEmbeddedServices(f.core, f.user, f.ctx), record = path.join(serviceStateRoot(f.core, f.user), SERVICE_RECEIPT);
+  const declared = JSON.parse(await fs.readFile(path.join(f.embedded, 'plugins/publisher/package.json'), 'utf8'));
+  await f.write('core/embedded/plugins/publisher/package.json', { ...declared, padding: 'x'.repeat(5 * 1024 * 1024) });
+  await f.write('core/embedded/plugins/library/changed.mjs', 'export const changed = 1;');
+  const live = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  try {
+    await live.panel.prepareInitialServices(); await live.panel.loadInitialServices();
+    await new Promise<void>(resolve => live.server.listen(live.port, '127.0.0.1', resolve));
+    const response = await fetch(live.url + 'api/plugins/manage');
+    assert.equal(response.status, 200, 'the sources cannot supply the declaration; the copy still answers the list');
+    assert.ok((await response.json()).plugins.some((plugin: { logicalId: string }) => plugin.logicalId === 'publisher'));
+  } finally { await live.close(); }
+  await f.write('core/embedded/plugins/publisher/package.json', declared);
+  const original = await fs.readFile(record, 'utf8');
+  await fs.writeFile(record, JSON.stringify({ ...JSON.parse(original), core: 'foreign' }));
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  try {
+    await server.panel.loadInitialServices();
+    await new Promise(resolve => setTimeout(resolve, 3500));
+    assert.equal(server.panel.jobs.list().some(job => job.kind === 'host-rebuild'), false, 'state that is not the product\'s own is preserved for recovery');
+    assert.equal(await fs.readFile(record, 'utf8'), JSON.stringify({ ...JSON.parse(original), core: 'foreign' }));
+  } finally { await server.close(); }
+  assert.ok(first.runtime);
+});
+
