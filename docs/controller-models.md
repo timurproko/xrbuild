@@ -39,7 +39,7 @@ origin. An app that has its own `xr-controllers/` folder cannot be packaged with
 
 ## Headset Run
 
-With Controllers enabled, Headset Run stages the verified vendored files into run-owned temporary storage and serves them at the page's `xr-controllers/` base in both built and dev modes, including a prewarmed dev server. Stop or a failed start removes the staged files; the project is not changed. The hit dot faces each eye and draws above scene depth, keeping its existing 5 mm radius and colours.
+Every Headset Run stages the verified vendored files into run-owned temporary storage and serves them at the page's `xr-controllers/` base in both built and dev modes, including a prewarmed dev server. Stop or a failed start removes the staged files; the project is not changed. The hit dot faces each eye and draws above scene depth, keeping its existing 5 mm radius and colours.
 
 ## In the session
 

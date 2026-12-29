@@ -1196,12 +1196,18 @@ test('the Headset Run settings show a deleted Hands preset as a problem even wit
   assert.match(view.problems[0].message, /Selected Hands preset.*deleted/);
 });
 // Source: part live-input: a Run started with Hands and Controllers off must already carry the correction and models they need once turned on.
-test('a Built Headset page started with Hands and Controllers off carries the Hands preset and serves the controller models', { timeout: 30_000 }, async t => {
-  const fixture = await headsetFixture(t), { adb, client } = fixture;
+test('a Built Headset page started with Hands and Controllers off prepares the preset correction and serves a usable controller model', { timeout: 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb, client, panel } = fixture;
   const devtools = await standInDevTools(adb);
   onTeardown(t, () => devtools.close());
-  await chooseBigPreset(fixture);
-  await client.choose('launcher', { general: { inputs: [], handRay: false, controllerModels: 'realistic' }, hands: { presetId: 'p-big' } });
+  const state = await readHandPresetsState(fixture.f.core, fixture.f.workspace), refiner = { owner: 'core', id: 'experimental-refiner' };
+  await writeHandPresetsState(fixture.f.core, fixture.f.workspace, state.revision, next => {
+    next.presets.push({ id: 'p-fix', name: 'Corrected hands', provider: { owner: 'workspace:trackers', id: 'camera' }, profile: handProfile({ sizeFactor: 1.25 }), postprocessing: meshChoice(undefined),
+      correction: { version: 2, layers: [{ key: refiner, enabled: true, settings: null }] } } as any);
+  });
+  await client.choose('launcher', { general: { inputs: [], handRay: false, controllerModels: 'realistic' }, hands: { presetId: 'p-fix' } });
+  const prepared: unknown[] = [], prepare = panel.correctionArtifacts.prepare.bind(panel.correctionArtifacts);
+  panel.correctionArtifacts.prepare = async (...args: any[]) => { prepared.push(args[2]); return prepare(...args); };
   assert.deepEqual(await device(fixture), readyQuest);
   adb.reversed.add(49999);
   const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened;
@@ -1209,7 +1215,11 @@ test('a Built Headset page started with Hands and Controllers off carries the Ha
   const html = await (await fetch(page)).text(), doc = randomUUID();
   assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":false,/);
   assert.equal(pageProfile(html).sizeFactor, 1.25);
-  assert.equal((await fetch(new URL('xr-controllers/manifest.json', page))).status, 200);
+  assert.deepEqual(prepared.map((choice: any) => choice.layers.map((layer: any) => `${layer.key.owner}/${layer.key.id}`)), [['core/experimental-refiner']], 'the preset\'s correction is prepared for the Run');
+  const manifestUrl = new URL('xr-controllers/manifest.json', page), manifest = await (await fetch(manifestUrl)).json() as { profiles: { path: string; hands: string[] }[] };
+  const model = await fetch(new URL(`${manifest.profiles[0]!.path}/${manifest.profiles[0]!.hands[0]}.glb`, manifestUrl));
+  assert.equal(model.status, 200);
+  assert.equal(Buffer.from(await model.arrayBuffer()).subarray(0, 4).toString(), 'glTF', 'a listed model is a glTF file');
   assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
   const stopping = stop(fixture);
   await until(async () => (await frame(fixture, page, 'lease', doc)).status === 404, 'Stop retires the run');

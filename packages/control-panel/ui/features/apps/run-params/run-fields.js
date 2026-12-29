@@ -30,7 +30,7 @@ export function runFacts(p, m = p.manifest) {
     running, busy: !!run && run.phase !== 'idle', runReady: started,
     governorSwitchable: started && !!run.capture?.epoch && typeof run.status?.frameGovernor === 'boolean' && pendingGovernor?.runEpoch !== run.capture.epoch,
     viewSwitchable: started && !!run.channelUrl && (!run.switchView || !!run.switchable),
-    handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m), displayUnavailable: displayProviderOff(m),
+    handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m), displayUnavailable: displayProviderOff(m), handsPresetMissing: !!p.runSettingsView?.problems?.some((problem) => problem.field === 'hand'),
     devAvailable: !!p.canDev, debugAvailable: !!activity.debug.available, buildsForHeadset: buildsForHeadset({ ...p, manifest: m }),
     testProject: m?.kind !== 'app',
     // The tab the settings are drawn on, named as the slot table names it (Run's internal surface is 'display').
@@ -157,6 +157,9 @@ export function runParameterFields(p, view = projectRunView(p), { dialog = false
   }
   return fields;
 }
+
+/** The Headset Run's missing-preset blocker (a Run needs the selected Hands preset even with Hands off), shown at Start; the Hands tab opens so the preset can be chosen without ticking Hands. */
+export const headsetRunBlocker = (p) => p?.manifest && runFacts(p).handsPresetMissing ? 'The selected Hands preset was deleted: choose another one in Runtime > Hands to run' : null;
 
 /**
  * Why Start cannot run the app now: a selected display or screen that is not available, once the displays and screens are

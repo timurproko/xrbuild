@@ -38,7 +38,7 @@ export const RUN_DECLARATION = Object.freeze({
     // A headset's hands come from WebXR, so the Hands tab holds the preset's appearance, drawing and correction, not a tracker.
     // Rays and the dot where a ray meets a control: shown whenever a hand or a controller points.
     { feature: 'pointer', visibleWhen: { any: [HANDS, CONTROLLERS] } },
-    { feature: 'hands', visibleWhen: HANDS },
+    { feature: 'hands', visibleWhen: { any: [HANDS, { equals: [{ fact: 'handsPresetMissing' }, true] }] } },
     { feature: 'controller-left', visibleWhen: CONTROLLERS },
     { feature: 'controller-right', visibleWhen: CONTROLLERS },
   ],

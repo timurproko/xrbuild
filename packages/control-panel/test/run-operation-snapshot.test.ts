@@ -144,10 +144,9 @@ test('a Headset takes the chosen Hands preset\'s layers through WebXR, whatever 
 // Source: part live-input: a Headset Run can turn Hands on while it plays, so only it admits the Hands preset whatever Input was saved.
 test('a Headset with Hands off reads no Hands preset for Build or Publish, a Headset Run does, and the Debug library never matters', async t => {
   const f = await fixture(t, { target: 'webxr', platform: 'headset', inputs: ['hand'], headset: { hands: false } }); await f.choose('headset');
-  const built = (await f.view('build')).receipt;
+  const { receipt } = await f.view(), built = (await f.view('build')).receipt;
   await f.hands(presets => { presets.push(f.preset('p-one', 'native-a')); }); f.world.debug!.libraryRevision = 'd2'; f.world.hands = [];
-  const { receipt } = await f.view();
-  const admitted = await f.capture('publish', receipt); assert.equal(admitted.hands, undefined);
+  const admitted = await f.capture('publish', receipt); assert.equal(admitted.hands, undefined); assert.deepEqual(admitted.references, {});
   assert.equal((await f.capture('headset-run', receipt)).hands?.presetId, 'p-one');
   f.world.debug = null; await f.capture('build', built); assert.deepEqual((await f.capture('build', built)).references, {});
   f.world.packagers = []; await assert.rejects(f.capture('build', built), status(409, /not available/));

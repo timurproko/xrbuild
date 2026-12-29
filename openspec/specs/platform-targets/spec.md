@@ -807,7 +807,7 @@ While a Headset app runs, Input SHALL stay editable and a change SHALL apply to 
 - **THEN** tracked hands drive the app within about a second, the Pointer tab shows Hand ray, the saved Hands preset's correction applies, and after Stop Input shows the saved values again
 
 #### Scenario: Controllers turned off and on while the app runs
-- **WHEN** the saved Input is Controllers only, a controller points at a control, and the person unticks then ticks Controllers while the app runs
+- **WHEN** the saved Input is Controllers only, a controller's ray and Realistic model are visible, and the person unticks then ticks Controllers while the app runs
 - **THEN** its ray and model disappear and then return with Realistic models available, and a press made while it was off does nothing
 
 #### Scenario: Build keeps the saved Input

@@ -32,7 +32,7 @@ export const HEADSET_RUN = {
   ],
   tabs: [
     { feature: 'pointer', visibleWhen: { any: [HANDS, CONTROLLERS] } },
-    { feature: 'hands', visibleWhen: HANDS },
+    { feature: 'hands', visibleWhen: { any: [HANDS, { equals: [{ fact: 'handsPresetMissing' }, true] }] } },
     { feature: 'controller-left', visibleWhen: CONTROLLERS },
     { feature: 'controller-right', visibleWhen: CONTROLLERS },
   ],

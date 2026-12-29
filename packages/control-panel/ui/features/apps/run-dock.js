@@ -3,7 +3,7 @@ import { platformChoiceOf } from '../../shared/models/platform-choice.ts';
 import { $, state } from './core.js';
 import { renderStatsDock } from './debug.js';
 import { choicesForSurface, headsetChoice, isHeadset, isPackagedHeadset, platformFlow, projectRunning, projectSurface, selected, slotChoice, startProjectRun } from './detail.js';
-import { devMode, runBlocker, stopManagedRun } from './run-params.js';
+import { devMode, headsetRunBlocker, runBlocker, stopManagedRun } from './run-params.js';
 import { api, updateRunDock } from './api.js';
 import { headsetBlocker, headsetConnection, watchHeadset } from './headset-link.ts';
 import { runHasFrames } from './app-run-header.js';
@@ -66,7 +66,7 @@ export function syncRunDock(p) {
   steerHeadsetWarm(headsetRun && m?.kind === 'app' ? p : null, busy);
   const runnable = m?.kind === 'app' && displayChoices.length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
-  const blocker = running || headsetRun ? null : runBlocker(p);
+  const blocker = running ? null : headsetRun ? headsetRunBlocker(p) : runBlocker(p);
   const title = running ? 'Stop' : noQuest ?? blocker ?? 'Start';
   updateRunDock({ running, hidden: !running && !runnable, title,
     disabled: pending || (!running && (busy || !runnable || !available || !!noQuest || !!blocker)),

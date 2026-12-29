@@ -526,11 +526,12 @@ export class XrControllers {
     return false;
   }
 
+  /** A controller first seen after Controllers was ever switched off starts behind the epoch, so what it already holds is carried. */
   private recordOf(source: object): ControllerRecord {
     let r = this.records.get(source);
     if (!r) {
       r = { id: this.nextId--, eventDown: { trigger: false, squeeze: false }, started: { trigger: false, squeeze: false }, taps: { trigger: 0, squeeze: 0 },
-        endedHeld: { trigger: false, squeeze: false }, repressed: { trigger: false, squeeze: false }, epoch: this.epoch, carried: {} };
+        endedHeld: { trigger: false, squeeze: false }, repressed: { trigger: false, squeeze: false }, epoch: this.epoch > 0 ? -1 : this.epoch, carried: {} };
       this.records.set(source, r);
     }
     return r;

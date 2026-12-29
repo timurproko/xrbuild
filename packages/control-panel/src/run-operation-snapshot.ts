@@ -72,9 +72,11 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
     // A headset's hands come from WebXR: the chosen preset still supplies its appearance, drawing and correction layers.
     const general = (values as PortableRunValuesByPlatform['headset']).general;
     // A Run can turn Hands on while it plays, so its preset is admitted whatever Input was saved; Build and Publish admit it only for a saved Hands.
-    if (surface === 'run' || (general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands)) {
-      hands = await resolveOperationHands(core, workspace, (values as PortableRunValuesByPlatform['headset']).hands?.presetId);
-      references.hands = hands ? { libraryRevision: hands.libraryRevision, ...(hands.baseRevision ? { baseRevision: hands.baseRevision } : {}) } : { libraryRevision: 'missing-preset' };
+    const savedHands = general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands;
+    if (surface === 'run' || savedHands) {
+      // With Hands saved off the preset is read for a Run only: it stays out of the receipt, so Publish ignores the Hands store.
+      try { hands = await resolveOperationHands(core, workspace, (values as PortableRunValuesByPlatform['headset']).hands?.presetId); } catch (error) { if (savedHands) throw error; }
+      if (savedHands) references.hands = hands ? { libraryRevision: hands.libraryRevision, ...(hands.baseRevision ? { baseRevision: hands.baseRevision } : {}) } : { libraryRevision: 'missing-preset' };
     }
   } else {
     const delivered = (surface === 'build' ? [buildChoice(manifest)] : [runSettingsChoice(manifest, platform)]).map(choice => manifestOn(manifest, choice));

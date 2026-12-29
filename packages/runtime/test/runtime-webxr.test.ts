@@ -832,6 +832,28 @@ test('a tap queued before Controllers goes off, or a button held across it, does
   await s.runtime.exitXR();
 });
 
+// Source: part live-input review finding: a controller first seen while a Run has Controllers off holds nothing that presses on turn-on.
+test('a controller that appears holding its trigger while Controllers is off does not click when Controllers turns on', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession();
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); c.press(0, true); c.press(4, true); s.frame();
+  s.session.dispatchEvent(Object.assign(new Event('selectstart'), { inputSource: c.source }));
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: true });
+  s.frame(); s.frame();
+  c.press(0, false); s.frame(); s.session.dispatchEvent(Object.assign(new Event('selectend'), { inputSource: c.source })); s.frame();
+  assert.equal(clicks, 0, 'what the new controller already held is not a press');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'a new press clicks');
+  await s.runtime.exitXR();
+});
+
 // Source: part live-input review finding: the page's poll reaches the Runtime, not only the setter.
 test('a Run page applies Input the panel serves, through its own poll, with no new session', async (t) => {
   const savedFetch = g.fetch, savedLocation = g.location;
@@ -840,14 +862,22 @@ test('a Run page applies Input the panel serves, through its own poll, with no n
   g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
   g.location = { href: 'https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5173&app-project=launcher&app-hand-profile-run=run-1' };
   const body = JSON.stringify({ hands: true, controllers: true, controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK });
-  g.fetch = async () => new Response(body, { status: 200 });
+  const off = JSON.stringify({ hands: false, controllers: false, controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK });
+  const urls: string[] = [];
+  let entered = false;
+  // The panel serves Input off until the session is entered, then on, for this run's own project only.
+  g.fetch = async (input: unknown) => { const url = new URL(String(input)); urls.push(url.pathname + url.search); return new Response(url.pathname === '/api/headset-pointer' && url.searchParams.get('project') === 'launcher' ? (entered ? body : off) : null, { status: url.pathname === '/api/headset-pointer' ? 200 : 404 }); };
   const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
-  for (let i = 0; i < 100 && !s.runtime.xrInputs.hands; i++) await wait(10);
+  t.after(() => s.runtime.dispose());
+  assert.equal(s.runtime.xrInputs.hands, false, 'Input is still off after the session is entered');
+  entered = true;
+  for (let i = 0; i < 300 && !s.runtime.xrInputs.hands; i++) await wait(10);
+  const polled = urls.filter((u) => u.startsWith('/api/headset-pointer'));
+  assert.ok(polled.length > 1 && polled.every((u) => new URLSearchParams(u.split('?')[1]).get('project') === 'launcher'), 'the poll reads the run\'s own scope');
   assert.equal(s.runtime.xrInputs.hands, true);
   assert.equal(s.runtime.xrInputs.controllers, true);
   assert.equal(currentXr!.requests.length, 1, 'one session');
   await s.runtime.exitXR();
-  s.runtime.dispose();
 });
 
 test('a page that is not a Run ignores Input from the live channel and asks for nothing it was not built with', async (t) => {

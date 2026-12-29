@@ -167,6 +167,9 @@ test('feature sections follow the declarations: Mouse, Hands, Debug, Left/Right 
   assert.deepEqual(features(BROWSER, { debugAvailable: true }), ['mouse']);
   assert.deepEqual(features(HEADSET, { debugAvailable: true, handsRun: true }), ['pointer', 'hands', 'controller-left', 'controller-right']);
   assert.deepEqual(features({ ...HEADSET, headset: { controllers: false } }, {}), ['pointer', 'hands']);
+  // Source: part live-input: a Run needs the Hands preset even with Hands off, so a deleted one opens the Hands tab to repair it.
+  assert.deepEqual(features({ ...HEADSET, headset: { hands: false } }, { handsPresetMissing: true }), ['pointer', 'hands', 'controller-left', 'controller-right']);
+  assert.deepEqual(features({ ...HEADSET, headset: { hands: false } }, {}), ['pointer', 'controller-left', 'controller-right']);
   assert.deepEqual(runSettingsFeatures(null), []);
 });
 
