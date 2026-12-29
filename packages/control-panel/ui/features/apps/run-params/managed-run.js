@@ -30,6 +30,8 @@ export async function startManagedRun(p, mode, flat, request) {
   const previousRun = state.run;
   const startedMs = Date.now();
   state.run = { projectId: p.id, mode, flat, phase: 'starting', startedMs };
+  // A new run starts from blank meters, as the run event does: the ended run's last status line said it drew frames.
+  state.status = null; state.statsSince = null;
   renderDetail(true);
   renderRun();
   try {

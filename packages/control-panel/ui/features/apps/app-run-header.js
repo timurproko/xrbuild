@@ -6,12 +6,18 @@ import { setRunControlTarget } from '../../design-system/run-control-target.ts';
 /** Debug's background scene uses the same runner but belongs to the Debug page, which stops it on leave. */
 export const DEBUG_RUN_ID = 'debug:background';
 
+/** A native host (Desktop or a station platform) reports its page's frame rate; Browser and Headset previews report none. */
+const reportsPageFrames = run => run?.platform === 'desktop' || run?.platform === 'station';
+
 /**
  * The run status caption of a runner state, for the Apps page and this header alike so every page reads the same word.
- * A native run still starting whose page already draws reads Running. Headset reports when its page loads, separately from XR.
+ * A native run reads Launching until its page draws, even once its host process is up (phase running), and Running as
+ * soon as the host reports the page's frame rate, which is what the fps meter shows. Headset reports when its page
+ * loads, separately from XR.
  */
 export function appRunStatusLabel(run, status = run?.status) {
-  if (run?.phase === 'starting' && status?.pageFps == null && !run.paused) return run.step || 'Launching';
+  const launching = run?.phase === 'starting' || run?.phase === 'running' && reportsPageFrames(run);
+  if (launching && status?.pageFps == null && !run.paused) return run.step || 'Launching';
   return lifecycleStatusLabel(run?.phase, { startedMs: run?.startedMs, pageFps: status?.pageFps, paused: run?.paused });
 }
 
