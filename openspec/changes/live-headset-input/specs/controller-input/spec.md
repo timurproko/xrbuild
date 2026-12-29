@@ -2,7 +2,7 @@
 
 ### Requirement: Live Input gates hands and controllers
 
-A page stamped for a Run SHALL ask its session for hand tracking as an optional feature and attach controller events whatever Input it started with, and SHALL act on hands and controllers only as its live Input allows. This is the Run-only exception to the rule that a page declaring controllers false reads none: a fixed Build or Publish page still reads no controller. A press that starts while Controllers is off SHALL be ignored when it happens, and turning Hands off SHALL release what a hand holds at once.
+A page stamped for a Run SHALL ask its session for hand tracking and attach controller events whatever Input it started with, and SHALL act on hands and controllers only as its live Input allows. This Run-only exception leaves a fixed Build or Publish page reading no controller it declared off.
 
 #### Scenario: Hands on mid-session
 - **WHEN** a Run page started with Hands off receives Hands on
