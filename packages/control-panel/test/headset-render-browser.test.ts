@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -7,15 +7,23 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
-// The captain's ask (XR2-763, part f-headset-render): a Headset app gets the Render tab with only what a headset session takes.
-test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, and saves only what differs from their defaults', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
+interface HeadsetRenderPage {
+  evaluate(expression: string): Promise<any>;
+  until(expression: string): Promise<void>;
+  saved(expected: object | undefined): Promise<void>;
+  pick(field: string, value: string): Promise<unknown>;
+  type(field: string, value: string): Promise<unknown>;
+}
+
+/** The launcher app as a Headset app with `extra` in its manifest, its Render tab open in a browser. */
+async function withHeadsetRender(t: TestContext, extra: object, run: (page: HeadsetRenderPage) => Promise<void>) {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const packager = { name: 'headset', label: 'Headset', target: 'webxr', standalone: false, needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } };
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager as any, run: HEADSET_DECLARATION }], problems: [] };
   f.server.panel.publishers = { found: [], problems: [] };
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const p = await f.get();
-  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', scripts: { dev: 'dev' } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
+  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', scripts: { dev: 'dev' }, ...extra }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
   await client.platform('launcher', 'headset');
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
@@ -44,6 +52,13 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
     // The page redraws the settings once more as the project's runtime data arrives, which closes a list opened meanwhile.
     await evaluate(`window.__quiet = performance.now(); new MutationObserver(() => { window.__quiet = performance.now(); }).observe(document.querySelector('#detail'), { childList: true, subtree: true })`);
     await until(`performance.now() - window.__quiet > 600`);
+    await run({ evaluate, until, saved, pick, type });
+  });
+}
+
+// The captain's ask (XR2-763, part f-headset-render): a Headset app gets the Render tab with only what a headset session takes.
+test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, and saves only what differs from their defaults', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
+  await withHeadsetRender(t, {}, async ({ evaluate, until, saved, pick, type }) => {
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).sort()`),
       ['rendering.antialias', 'rendering.foveation', 'rendering.renderScale'], 'no Quality, Ambient Occlusion, Eye width or Resolution controls');
     await evaluate(`document.querySelector('[name="rendering.antialias"]').closest('.dropdown').querySelector('button').click()`);
@@ -62,5 +77,22 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
     await saved({ foveation: 0.2 });
     await type('foveation', '0.5');
     await saved(undefined);
+  });
+});
+
+// The captain's ask: an app whose own Anti-aliasing exists only on a desktop (MSAA 4x) shows on a headset as the Off its session
+// runs with, never an unlisted value, and a headset choice over it holds.
+test('a Headset app whose own Anti-aliasing is MSAA 4x shows Off, and Auto chosen over it is saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
+  await withHeadsetRender(t, { rendering: { antialias: 'msaa-4' } }, async ({ evaluate, until, saved, pick }) => {
+    const shown = () => evaluate(`document.querySelector('[name="rendering.antialias"]').closest('.dropdown').querySelector('button').textContent.trim()`);
+    assert.equal(await shown(), 'Off');
+    await pick('antialias', 'Auto');
+    await saved({ antialias: 'auto' });
+    await until(`performance.now() - window.__quiet > 600`);
+    assert.equal(await shown(), 'Auto');
+    await pick('antialias', 'Off');
+    await saved(undefined);
+    await until(`performance.now() - window.__quiet > 600`);
+    assert.equal(await shown(), 'Off');
   });
 });
