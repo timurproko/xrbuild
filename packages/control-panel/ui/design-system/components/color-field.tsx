@@ -8,7 +8,7 @@ export function ColorField({ label, name, value, error, disabled }: { label: str
       <span className="component-color-row">
         <input type="hidden" name={name} defaultValue={value ?? ''} aria-invalid={error ? true : undefined} />
         <button type="button" className="ds-swatch component-color" data-component-color={name} data-color-value={value ?? ''}
-          aria-label={`Choose ${label.toLowerCase()}`} aria-haspopup="dialog" disabled={disabled} {...tip(value)} />
+          aria-label={`Choose ${label.toLowerCase()}`} aria-haspopup="dialog" disabled={disabled} style={{ backgroundColor: value }} {...tip(value)} />
       </span>
     </Field>
   );

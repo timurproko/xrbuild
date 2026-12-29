@@ -8,6 +8,7 @@ import { pluginsView } from '../loading.js';
 import { buildSettingsModel, handsModel } from './settings-models.js';
 import { runPresetMenu } from './presets.js';
 import { projectRunView } from './run-fields.js';
+import { pointerSavePending } from './pointer-saves.ts';
 import { settingsView } from '../run-params.js';
 
 /**
@@ -20,7 +21,8 @@ export function showSettings(el, p, rp, focused) {
   settingsHost ??= Object.assign(document.createElement('div'), { className: 'settings-host' });
   if (el.lastElementChild !== settingsHost) el.append(settingsHost);
   const model = buildSettingsModel(p, rp);
-  showSettingsCard(settingsHost, model);
+  const sameScope = settingsHost.querySelector('#component-settings')?.dataset.dropdownScope === model.scope;
+  showSettingsCard(settingsHost, model, { remount: !sameScope || !pointerSavePending(p.id) });
   restoreSettingsFocus(focused);
 }
 

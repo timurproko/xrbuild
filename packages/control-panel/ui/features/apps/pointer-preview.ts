@@ -1,98 +1,123 @@
-// The Pointer tab's preview: a small three.js view of what a headset shows, drawn by the runtime's own ControllerRays (the
-// beam and the dot) and ControllerModels (the vendored controller model, from this panel's /controller-preview/ route). A
-// press on the view presses the controller's trigger, so the beam brightens, the dot dips and the model's trigger moves.
-// The background is transparent: the card behind it shows through.
-import * as THREE from 'three';
-import { ControllerRays } from '/sdk/xr-controller-rays.js';
-import { ControllerModels } from '/sdk/xr-controller-models.js';
+import type { PointerPreviewState } from '../../state/types.ts';
 
-/** Positions in the panel's frame, metres: the glass at z = 0, the viewer on +z. */
-const GLASS = { width: 0.2, height: 0.12 };
-const BUTTON = { x: 0.025, y: -0.005, width: 0.07, height: 0.035 };
-const GRIP = new THREE.Vector3(0.12, -0.09, 0.17);
-const TRIGGER = 0;
-const PROFILES = ['meta-quest-touch-plus', 'oculus-touch-v3', 'generic-trigger-squeeze-thumbstick'];
+type Context = CanvasRenderingContext2D;
+type Point = { x: number; y: number };
+export const POINTER_PREVIEW_SIZE = { width: 720, height: 405 };
 
-async function gltfScene(url: string): Promise<THREE.Object3D> {
-  // A variable specifier: the panel serves this vendored loader by URL, so no folder of ours holds its types.
-  const loaderUrl = '/vendor/three-addons/loaders/GLTFLoader.js';
-  const { GLTFLoader } = await import(loaderUrl) as { GLTFLoader: new () => { loadAsync(url: string): Promise<{ scene: THREE.Object3D }> } };
-  return (await new GLTFLoader().loadAsync(url)).scene;
+const rr = (ctx: Context, x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
+const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+const disc = (ctx: Context, x: number, y: number, r: number, color: string | CanvasGradient) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+
+function drawDot(ctx: Context, size: number, style: PointerPreviewState['look']['dotStyle'], color: string) {
+  const c = size / 2, outer = size * 0.42;
+  ctx.clearRect(0, 0, size, size); ctx.save(); ctx.globalAlpha = 0.9; ctx.fillStyle = color; ctx.beginPath();
+  ctx.arc(c, c, outer, 0, Math.PI * 2);
+  if (style !== 'dot') {
+    ctx.arc(c, c, outer * 0.72, 0, Math.PI * 2, true);
+    ctx.fill();
+    if (style === 'ring-dot') { ctx.beginPath(); ctx.arc(c, c, outer * 0.22, 0, Math.PI * 2); }
+  }
+  // The prototype overpaints the plain ring, giving it a stronger rim than Ring with dot.
+  ctx.fill(); ctx.restore();
 }
 
-const glassMaterial = (opacity: number) => new THREE.MeshBasicMaterial({ color: '#8a94ab', transparent: true, opacity, depthWrite: false });
-const box = (width: number, height: number, opacity: number, z: number) => {
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), glassMaterial(opacity));
-  mesh.position.z = z; mesh.renderOrder = 1;
-  return mesh;
-};
-
-export interface PointerPreviewState {
-  models: 'off' | 'simple' | 'realistic';
-  beam: boolean;
-  look: { rayColor: string; rayDot: boolean; dotStyle: 'dot' | 'ring' | 'ring-dot'; dotScale: number; dotColor: string };
+function controller(ctx: Context, x: number, y: number, angle: number, down: boolean) {
+  const face = () => { ctx.beginPath(); ctx.moveTo(-27, -2); ctx.bezierCurveTo(-28, -20, -14, -30, 2, -30); ctx.bezierCurveTo(18, -30, 29, -19, 29, -3); ctx.bezierCurveTo(29, 13, 18, 24, 3, 25); ctx.bezierCurveTo(-13, 26, -26, 15, -27, -2); ctx.closePath(); };
+  const grip = () => { ctx.beginPath(); ctx.moveTo(-16, 6); ctx.bezierCurveTo(-19, 40, -15, 74, -8, 96); ctx.quadraticCurveTo(2, 104, 11, 95); ctx.bezierCurveTo(17, 74, 20, 40, 18, 6); ctx.closePath(); };
+  const knob = (cx: number, cy: number, r: number) => {
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+    g.addColorStop(0, '#6b717d'); g.addColorStop(1, '#2f333a');
+    disc(ctx, cx, cy, r + 1.2, '#15171b'); disc(ctx, cx, cy, r, g);
+  };
+  ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(1.15, 1.15);
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6; ctx.fillStyle = '#1c1e22'; grip(); ctx.fill(); face(); ctx.fill(); ctx.restore();
+  // Draw the trigger before the head so the rim masks its travel.
+  const t = down ? 3 : 0, tg = ctx.createLinearGradient(0, -38, 0, -24);
+  tg.addColorStop(0, down ? '#a9bbff' : '#4a4f59'); tg.addColorStop(1, down ? '#5c76de' : '#25282e');
+  ctx.fillStyle = tg; rr(ctx, -11, -37 + t, 22, 14, 7); ctx.fill();
+  const hg = ctx.createLinearGradient(-19, 0, 20, 0);
+  hg.addColorStop(0, '#16181c'); hg.addColorStop(0.3, '#3a3e46'); hg.addColorStop(0.6, '#2a2d33'); hg.addColorStop(1, '#131417');
+  ctx.fillStyle = hg; grip(); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.moveTo(-12, 40); ctx.quadraticCurveTo(1, 46, 14, 40); ctx.stroke();
+  const fg = ctx.createLinearGradient(-22, -28, 20, 24); fg.addColorStop(0, '#565c67'); fg.addColorStop(1, '#2a2d34');
+  ctx.fillStyle = fg; face(); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1.1; ctx.stroke();
+  ctx.save(); ctx.translate(1, -2); ctx.scale(0.84, 0.84); face(); ctx.restore();
+  const pg = ctx.createLinearGradient(0, -26, 0, 22); pg.addColorStop(0, '#3d424b'); pg.addColorStop(1, '#25282e');
+  ctx.fillStyle = pg; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(1, -1, 22, Math.PI * 1.1, Math.PI * 1.55); ctx.stroke();
+  disc(ctx, -9, -4, 11.5, '#111316');
+  const sg = ctx.createRadialGradient(-11.5, -7.5, 1, -9, -4, 8.5); sg.addColorStop(0, '#6a707c'); sg.addColorStop(1, '#2c3036');
+  disc(ctx, -9, -4, 8.5, sg); ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(-9, -4, 6, 0, Math.PI * 2); ctx.stroke();
+  knob(13, 6, 5); knob(15, -9, 5);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '600 5px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('A', 13, 6.3); ctx.fillText('B', 15, -8.7); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  disc(ctx, -1, 14, 2.8, '#15171b'); disc(ctx, -1, 14, 1.8, '#4a4f59');
+  ctx.restore();
 }
 
-export function createPointerPreview(canvas: HTMLCanvasElement): { show(state: PointerPreviewState): void; dispose(): void } {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setClearColor(0x000000, 0);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 0.02, 5);
-  camera.position.set(0.06, -0.005, 0.5); camera.lookAt(0.06, -0.07, 0);
-  const glass = box(GLASS.width, GLASS.height, 0.2, 0), button = box(BUTTON.width, BUTTON.height, 0.45, 0.0005);
-  button.position.set(BUTTON.x, BUTTON.y, 0.0005);
-  scene.add(glass, button, new THREE.HemisphereLight('#ffffff', '#445', 2.4));
-  const rays = new ControllerRays(), models = new ControllerModels({
-    base: `${location.origin}/controller-preview/`, loadModel: gltfScene, warn: () => {}, debug: () => {},
-  });
-  scene.add(rays, models);
-
-  const aim = new THREE.Vector3(BUTTON.x, BUTTON.y, 0), origin = GRIP.clone();
-  const grip = new THREE.Matrix4().lookAt(origin, aim, new THREE.Vector3(0, 1, 0)), orientation = new THREE.Quaternion().setFromRotationMatrix(grip);
-  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(orientation);
-  const ray = new THREE.Ray(origin.clone().addScaledVector(forward, 0.03), aim.clone().sub(origin).normalize());
-  const hit = new THREE.Vector3();
-  ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit);
-  const onButton = Math.abs(hit.x - BUTTON.x) < BUTTON.width / 2 && Math.abs(hit.y - BUTTON.y) < BUTTON.height / 2;
-  const pointer = { hit, target: onButton ? {} : null, down: false };
-  const interaction = { rayPointer: () => pointer, surfaceUnder: () => null } as never;
-  const buttons = Array.from({ length: 6 }, () => ({ value: 0, pressed: false, touched: false }));
-  const controller = { id: 1, handedness: 'right' as const, profiles: PROFILES, grip: { position: [origin.x, origin.y, origin.z] as [number, number, number], orientation: [orientation.x, orientation.y, orientation.z, orientation.w] as [number, number, number, number] }, gamepad: { buttons, axes: [0, 0, 0, 0] } };
-  const identity = new THREE.Matrix4();
-  let state: PointerPreviewState = { models: 'off', beam: false, look: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } }, frame = 0, disposed = false;
-
-  const press = (down: boolean) => { pointer.down = down; buttons[TRIGGER] = { value: down ? 1 : 0, pressed: down, touched: down }; };
-  const onDown = (event: PointerEvent) => { canvas.setPointerCapture?.(event.pointerId); press(true); };
+export function createPointerPreview(canvas: HTMLCanvasElement, initial: PointerPreviewState) {
+  const ctx = canvas.getContext('2d');
+  const art = canvas.ownerDocument.createElement('canvas');
+  art.width = art.height = 128;
+  const dotArt = art.getContext('2d');
+  let state = initial, pressed = false;
+  const paint = () => {
+    if (!ctx) return;
+    const { width, height } = POINTER_PREVIEW_SIZE, dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (dotArt) drawDot(dotArt, art.width, state.look.dotStyle, state.look.dotColor);
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+    ctx.fillStyle = '#1b2230'; rr(ctx, 170, 20, 380, 200, 14); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1; rr(ctx, 170, 20, 380, 200, 14); ctx.stroke();
+    ctx.fillStyle = 'rgba(230,236,245,0.85)'; ctx.font = '600 15px system-ui, sans-serif'; ctx.fillText('UI Kit', 190, 52);
+    ctx.fillStyle = 'rgba(230,236,245,0.45)'; ctx.font = '12px system-ui, sans-serif'; ctx.fillText('Point at a button and press the trigger', 190, 72);
+    const ctl = state.models !== null, rightHit = { x: 502, y: 148 }, leftHit = { x: 220, y: 146 };
+    const button = (x: number, text: string, hover: boolean, down: boolean) => {
+      ctx.fillStyle = down ? '#4d6bd6' : hover ? '#33405e' : '#283247'; rr(ctx, x, 124 + (down ? 2 : 0), 140, 44, 10); ctx.fill();
+      ctx.fillStyle = '#e6ecf5'; ctx.font = '500 14px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(text, x + 70, 151 + (down ? 2 : 0)); ctx.textAlign = 'left';
+    };
+    button(200, 'Start', state.handRay, false); button(380, 'Settings', ctl, ctl && pressed);
+    // A faint shadow keeps a white beam readable on the light card.
+    const beam = (a: Point, b: Point) => { ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 3; const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y); g.addColorStop(0, rgba(state.look.rayColor, 0.85)); g.addColorStop(1, rgba(state.look.rayColor, 0.55)); ctx.strokeStyle = g; ctx.lineCap = 'round'; ctx.lineWidth = 3.2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore(); };
+    const dot = (at: Point, down: boolean) => {
+      if (!dotArt) return;
+      const size = Math.round(16 * state.look.dotScale * (down ? 0.6 : 0.85)) * 2 + 2;
+      ctx.drawImage(dotArt.canvas, at.x - size / 2, at.y - size / 2, size, size);
+    };
+    if (ctl) {
+      // The right controller points at Settings; its ray leaves the front of the controller.
+      const at = { x: 590, y: 270 }, angle = Math.atan2(rightHit.x - at.x, at.y - rightHit.y), front = 40;
+      const tipAt = { x: at.x + Math.sin(angle) * front, y: at.y - Math.cos(angle) * front };
+      if (state.models !== 'off') beam(tipAt, rightHit);
+      if (state.models === 'realistic') controller(ctx, at.x, at.y, angle, pressed);
+      else if (state.models === 'simple') disc(ctx, tipAt.x, tipAt.y, 3, 'rgba(255,255,255,0.6)');
+      if (state.models === 'off' || state.look.rayDot) dot(rightHit, pressed);
+    }
+    if (state.hands && (state.handRay || state.models !== 'off')) {
+      ctx.save(); ctx.translate(150, 326); ctx.rotate(0.35); ctx.fillStyle = 'rgba(222,196,170,0.75)';
+      rr(ctx, -18, -10, 36, 40, 12); ctx.fill();
+      for (const [x, y, len] of [[-14, -34, 26], [-5, -42, 34], [4, -40, 32], [13, -32, 24], [20, -2, 22]]) { rr(ctx, x - 4, y, 8, len, 4); ctx.fill(); }
+      ctx.restore();
+      if (state.handRay) { beam({ x: 176, y: 292 }, leftHit); if (state.look.rayDot) dot(leftHit, false); }
+    }
+  };
+  const press = (down: boolean) => { if (pressed !== down) { pressed = down; paint(); } };
+  const onDown = (event: PointerEvent) => { canvas.setPointerCapture(event.pointerId); press(true); };
   const onUp = () => press(false);
-  canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp);
-
-  const resize = () => {
-    const { clientWidth: w, clientHeight: h } = canvas;
-    if (!w || !h) return;
-    if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) renderer.setSize(w, h, false);
-    const aspect = w / h;
-    if (camera.aspect !== aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
-  };
-  const watch = new ResizeObserver(resize); watch.observe(canvas);
-
-  const draw = () => {
-    if (disposed) return;
-    frame = requestAnimationFrame(draw);
-    if (!canvas.isConnected || !canvas.clientWidth) return;
-    models.setEnabled(state.models === 'realistic');
-    rays.setLook(state.look);
-    models.update(state.models === 'realistic' ? [controller] : [], identity);
-    rays.update([{ id: 1, ray, beam: state.beam }], interaction, 1);
-    renderer.render(scene, camera);
-  };
-  draw();
-
+  canvas.addEventListener('pointerdown', onDown);
+  const releaseEvents = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
+  for (const event of releaseEvents) canvas.addEventListener(event, onUp);
+  paint();
   return {
-    show(next: PointerPreviewState) { state = next; },
+    show(next: PointerPreviewState) { state = next; paint(); },
     dispose() {
-      disposed = true; cancelAnimationFrame(frame); watch.disconnect();
-      canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onUp);
-      rays.dispose(); models.dispose(); glass.geometry.dispose(); button.geometry.dispose(); renderer.dispose();
+      canvas.removeEventListener('pointerdown', onDown);
+      for (const event of releaseEvents) canvas.removeEventListener(event, onUp);
     },
   };
 }
