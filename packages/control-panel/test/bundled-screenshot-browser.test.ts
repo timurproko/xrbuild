@@ -27,8 +27,14 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
   // Use Chrome to encode each bundled icon as a real JPEG in place of collecting a room image from a Quest.
   t.mock.method(link, 'captureScreenshot', async (_serial: string, file: string) => fs.writeFile(file, jpeg));
 
+  const proof = process.env.XRB_PROOF_DIR;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1900, deviceScaleFactor: 1, mobile: false });
+    if (proof) {
+      await send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `localStorage.setItem('panel.theme', 'dark'); localStorage.setItem('panel.activityHeight', '480');`,
+      });
+    }
     const camera = `document.querySelector('#run-dock button[aria-label="Take screenshot"]')`;
     const drawer = `document.querySelector('[data-console-item="screenshots"]')`;
     const failure = `document.querySelector('[data-toast-id="screenshots-error"]')`;
@@ -67,7 +73,6 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         const shot = (await server.panel.screenshots.list()).find(shot => shot.appName === name);
         assert.ok(shot, `${name} screenshot was saved in the workspace`);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), jpeg);
-        const proof = process.env.XRB_PROOF_DIR;
         if (proof) {
           await fs.mkdir(proof, { recursive: true });
           const { data } = await send('Page.captureScreenshot', { format: 'png' });
