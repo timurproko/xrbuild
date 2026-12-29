@@ -405,6 +405,29 @@ test('active consumers prevent replacement and changed in-place code makes Rebui
   assert.ok(done.lines.some(line => /restarts after the rebuild/.test(line)));
 });
 
+test('a Rebuild started from its route that leaves newer panel code owes its restart while a job runs, and takes it once the job ends', { timeout: 120000 }, async t => {
+  const f = await components(t);
+  const panel = f.server.panel as any;
+  let restarts = 0, finish!: () => void;
+  panel.onRestart = () => { restarts++; };
+  const busy = panel.jobs.start('web-build', null, 'a person\'s running job', () => new Promise<void>(resolve => { finish = resolve; }));
+  t.after(() => finish?.());
+  const source = path.join(f.core, 'packages/control-panel/src');
+  await fs.mkdir(source, { recursive: true });
+  await fs.writeFile(path.join(source, 'newer.ts'), 'export {};');
+  assert.equal(panel.panelCodeOutdated(), true, 'the panel code on disk is newer than the running panel');
+  const started = await f.request('/api/host/rebuild');
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const done = await panel.jobs.wait(panel.jobs.get(started.body.id)!);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(restarts, 0, 'the running job holds the restart back');
+  assert.equal(panel.restartOwed, true, 'the Rebuild owes the restart');
+  finish(); await panel.jobs.wait(busy);
+  for (let i = 0; i < 250 && !restarts; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(restarts, 1, 'the retry takes the restart once nothing runs');
+});
+
 test('Update refreshes services after its pull and retries failed preparation at unchanged HEAD', async t => {
   const f = await components(t), lines: string[] = [];
   await f.write('embedded/plugins/demo/publisher.mjs', "export const publisher={name:'new'};");

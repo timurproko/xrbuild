@@ -938,7 +938,7 @@ test('a save already past its first check is refused when the displayed fields c
     let armed = true;
     panel.withPluginMutation = async (work: any) => { if (armed) { armed = false; arrived(); await gate; } return mutation(work); };
     const saving = fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { first: false }, schema: row.schemaRevision }) });
-    await reached;
+    await Promise.race([reached, saving.then(response => { throw new Error(`the save answered ${response.status} before it reached its gate`); })]);
     await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('2.0.0', 'second'));
     await setupEmbeddedServices(f.core, f.user, f.ctx);
     panel.discoveryMaxAgeMs = 0;
@@ -951,7 +951,7 @@ test('a save already past its first check is refused when the displayed fields c
   } finally { release(); await server.close(); }
 });
 
-test('a panel-settings write paused after its in-lock check is refused when the displayed generation changes before it commits', { timeout: 180000 }, async t => {
+test('a panel-settings write paused after its in-lock check is refused when the display commits before it writes, whatever the internal revision says', { timeout: 180000 }, async t => {
   const f = await fixture(t);
   const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
   const meta = (version: string, key: string) => ({ title: 'Publisher', type: 'publisher', version, panel: { settings: [{ key, label: key, type: 'boolean', default: true }] } });
@@ -959,42 +959,46 @@ test('a panel-settings write paused after its in-lock check is refused when the 
   await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0', 'first'));
   await setupEmbeddedServices(f.core, f.user, f.ctx);
   const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
-  let release!: () => void, arrived!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; }), reached = new Promise<void>(resolve => { arrived = resolve; });
-  t.after(() => release());
+  let releaseSwap!: () => void, releaseWrite!: () => void, swapHeld!: () => void, writeHeld!: () => void;
+  const swapGate = new Promise<void>(resolve => { releaseSwap = resolve; }), swapReached = new Promise<void>(resolve => { swapHeld = resolve; });
+  const writeGate = new Promise<void>(resolve => { releaseWrite = resolve; }), writeReached = new Promise<void>(resolve => { writeHeld = resolve; });
+  const extensions = panel.extensions, refresh = extensions.refresh.bind(extensions), lstat = fs.lstat.bind(fs);
+  let scanning: Promise<unknown> = Promise.resolve();
   try {
     await panel.loadInitialServices();
     await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
     const url = `${server.url}api/plugins/manage/publisher`, headers = { origin: new URL(server.url).origin, 'content-type': 'application/json' };
     const rowOf = async () => ((await (await fetch(`${server.url}api/plugins/manage`)).json()) as any).plugins.find((plugin: any) => plugin.key.endsWith(':publisher'));
     const row = await rowOf();
-    // The write is held after its in-lock check of the displayed fields has passed: at its next read of the preferences file, before it commits.
-    const listed = panel.listedCatalog.bind(panel), lstat = fs.lstat.bind(fs);
-    let calls = 0, armed = false, checked = false;
-    t.after(() => { fs.lstat = lstat; });
-    panel.listedCatalog = async (...args: unknown[]) => {
-      const answer = await listed(...args);
-      if (armed && ++calls === 2) checked = true;
-      return answer;
-    };
-    fs.lstat = (async (file: any, ...rest: any[]) => {
-      if (checked && String(file).endsWith('xrb-plugins.json')) { checked = false; arrived(); await gate; }
-      return (lstat as any)(file, ...rest);
-    }) as typeof fs.lstat;
-    armed = true;
-    const saving = fetch(url, { method: 'PUT', headers, body: JSON.stringify({ panelSettings: { first: false }, schema: row.schemaRevision }) });
-    await reached;
-    armed = false;
+    // The swap is held at its last step: the internal revision already names the new copy while the page still shows the old one.
     await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('2.0.0', 'second'));
     await setupEmbeddedServices(f.core, f.user, f.ctx);
+    extensions.refresh = async (...args: unknown[]) => { swapHeld(); await swapGate; return refresh(...args); };
     panel.discoveryMaxAgeMs = 0;
-    await panel.synchronizePluginServices(true);
-    assert.notEqual((await rowOf()).schemaRevision, row.schemaRevision, 'the swap committed other fields while the write waited');
-    release();
+    scanning = panel.synchronizePluginServices(true).catch(() => {});
+    await swapReached;
+    assert.equal((await rowOf()).schemaRevision, row.schemaRevision, 'the old copy is still displayed');
+    // The write starts now, passes both checks against the displayed fields, and is held at its next read of the preferences file.
+    const listed = panel.listedCatalog.bind(panel);
+    let calls = 0, armed = true, checked = false, preferences = '';
+    panel.listedCatalog = async (...args: unknown[]) => { const answer = await listed(...args); if (armed && ++calls === 2) checked = true; return answer; };
+    fs.lstat = (async (file: any, ...rest: any[]) => {
+      if (checked && String(file).endsWith('xrb-plugins.json')) { checked = false; preferences = String(file); writeHeld(); await writeGate; }
+      return (lstat as any)(file, ...rest);
+    }) as typeof fs.lstat;
+    const saving = fetch(url, { method: 'PUT', headers, body: JSON.stringify({ panelSettings: { first: false }, schema: row.schemaRevision }) });
+    await Promise.race([writeReached, saving.then(response => { throw new Error(`the write answered ${response.status} before it reached its gate`); })]);
+    armed = false;
+    const bytes = () => fs.readFile(preferences, 'utf8').catch(() => null);
+    const stored = await bytes();
+    releaseSwap(); await scanning;
+    assert.notEqual((await rowOf()).schemaRevision, row.schemaRevision, 'the display committed other fields while the write waited');
+    releaseWrite();
     assert.equal((await saving).status, 409, 'the write made from the previous fields is refused at its commit');
+    assert.equal(await bytes(), stored, 'the preferences file holds the same bytes as before the write');
     const settings = await (await fetch(`${url}/settings`)).json() as any;
-    assert.deepEqual(Object.keys(settings.panel), ['second'], 'nothing of the refused write was stored');
-  } finally { release(); await server.close(); }
+    assert.deepEqual(Object.keys(settings.panel), ['second']);
+  } finally { fs.lstat = lstat; releaseWrite(); releaseSwap(); await scanning; await server.close(); }
 });
 
 test('a failed swap and the recovery after it never put services the swap closed back on the page', { timeout: 180000 }, async t => {
@@ -1079,7 +1083,7 @@ test('a newer valid scan never ends the recovery warning while the lists a faile
   } finally { finish?.(); await server.close(); }
 });
 
-test('a failure after a restart-only refusal never brings the lists it emptied back as a verified view', { timeout: 180000 }, async t => {
+test('a restart-only refusal keeps its warning and its open services through every later scan', { timeout: 180000 }, async t => {
   const f = await fixture(t);
   const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
   await f.write('core/embedded/plugins/publisher/package.json', manifest);
@@ -1091,24 +1095,30 @@ test('a failure after a restart-only refusal never brings the lists it emptied b
     await panel.loadInitialServices();
     panel.discoveryMaxAgeMs = 0;
     const discover = panel.discoverPluginServices.bind(panel), codeChanged = panel.codeChanged.bind(panel);
+    const loadedRevision = panel.servicesRevision, open = [...panel.retainedServices.values()];
+    assert.equal(open.length > 0, true);
     const busy = panel.jobs.start('cache-cleanup', null, 'a person\'s running job', () => new Promise<void>(resolve => { finish = resolve; }));
-    // Sources that moved on and need a restart: the lists are emptied without a swap.
-    const loadedRevision = panel.servicesRevision;
-    panel.codeChanged = () => true;
-    panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: 'moved-on' });
-    await panel.synchronizePluginServices(true).catch(() => {});
-    panel.codeChanged = codeChanged;
+    const scan = async (snapshot: (value: any) => any, changed = false) => {
+      panel.codeChanged = changed ? () => true : codeChanged;
+      panel.discoverPluginServices = async (...args: unknown[]) => snapshot(await discover(...args));
+      await panel.synchronizePluginServices(true).catch(() => {});
+    };
+    // Sources moved on and the loaded code cannot follow: only a restart ends this.
+    await scan(value => ({ ...value, revision: 'moved-on' }), true);
     assert.equal(panel.publishers.found.length, 0);
+    assert.equal(panel.pluginServiceStatus().recovery, 'restart');
     assert.equal(panel.pluginServicesAbsent(), true, 'a restart-only refusal is answered as absent, so the page keeps drawing the last known platforms and tabs');
-    panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: loadedRevision, problem: 'Metadata is unreadable' });
-    await panel.synchronizePluginServices(true).catch(() => {});
-    panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: loadedRevision });
-    await panel.synchronizePluginServices(true).catch(() => {});
-    assert.equal(panel.publishers.found.length, 0, 'the unchanged scan loads nothing while the work runs');
-    assert.notEqual(panel.pluginServiceStatus().problem, null, 'and the warning stands: the empty lists are no view to restore');
+    const warning = panel.pluginServiceStatus().problem;
+    // A failed scan, a second valid scan of other sources and a scan of the loaded sources change neither the warning nor the services.
+    await scan(value => ({ ...value, revision: loadedRevision, problem: 'Metadata is unreadable' }));
+    await scan(value => ({ ...value, revision: 'moved-on-again' }));
+    await scan(value => ({ ...value, revision: loadedRevision }));
     finish(); await panel.jobs.wait(busy);
-    await panel.synchronizePluginServices(true).catch(() => {});
-    assert.equal(panel.publishers.found.length > 0, true, 'once the work ends the reload lists the plugins');
+    await scan(value => ({ ...value, revision: loadedRevision }));
+    await scan(value => ({ ...value, revision: 'moved-on-again' }));
+    assert.deepEqual([panel.pluginServiceStatus().problem, panel.pluginServiceStatus().recovery], [warning, 'restart'], 'only a restart clears the warning');
+    assert.equal(panel.publishers.found.length, 0, 'the lists stay off until the restart');
+    assert.deepEqual([...panel.retainedServices.values()], open, 'the open services are still the ones the panel closes at shutdown: none was built beside them');
   } finally { finish?.(); await server.close(); }
 });
 
