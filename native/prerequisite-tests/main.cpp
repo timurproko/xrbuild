@@ -3,8 +3,10 @@
 #include "prerequisite_lifecycle.h"
 #include "prerequisite_picker.h"
 #include "verified_runtime.h"
+#include <exception>
 #include <iostream>
 #include <fstream>
+#include <string_view>
 #include <thread>
 #include <tlhelp32.h>
 #include <userenv.h>
@@ -150,9 +152,51 @@ int wmain(int argc, wchar_t** argv) {
     op.declaration = declared();
     op.packageInventory = Json::array({{{"file", "fixture.exe"}, {"sha256", hash(tool)}}});
     std::atomic<bool> cancel = false;
-    auto perform = [&](Operation value) {
-      value.scratch = root / wide(randomId().substr(0, 16));
-      return run(value, cancel);
+    const std::atomic<bool> recoverWithoutCancel = false;
+    auto runnerUser = root / L"runner-user";
+    fs::create_directory(runnerUser);
+    Store recovery(op.packageRoot, {{"prerequisite", op.declaration}, {"files", op.packageInventory}});
+    recovery.testParent = runnerUser;
+    require(recovery.check(recoverWithoutCancel).at("state") == "missing", "isolated runner store starts empty");
+    const auto transactionEntry = fs::directory_iterator(runnerUser);
+    require(transactionEntry != fs::directory_iterator(), "runner recovery has a transaction directory");
+    const auto runnerTransaction = transactionEntry->path();
+    const auto runnerJournal = runnerTransaction / L"operation.json";
+    auto perform = [&](Operation value, std::exception_ptr* refusal = nullptr, bool cancelWhileOpen = false) {
+      // Direct runner probes need the same ownership record as Store::transact: Windows can defer scratch deletion.
+      const auto work = "work-" + randomId().substr(0, 16);
+      value.scratch = runnerTransaction / wide(work);
+      auto record = Json{{"version", 1}, {"work", work}}.dump();
+      writeFile(runnerJournal, Bytes(record.begin(), record.end()));
+      Handle reader;
+      const auto profileMarker = value.scratch / L"sandbox-profile";
+      Result result;
+      std::exception_ptr failure;
+      try {
+        result = run(value, cancel, [&](const Json&) {
+          if (!cancelWhileOpen || cancel) return;
+          // A metadata-only handle does not impose a Windows delete-sharing check.
+          reader.reset(CreateFileW(profileMarker.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+          cancel = true;
+        });
+      } catch (...) {
+        failure = std::current_exception();
+      }
+      if (cancelWhileOpen) {
+        require(bool(reader), "cancellation probe opened the profile marker for reading");
+        require(fs::exists(profileMarker), "cancelled worker leaves scratch while a reader denies deletion");
+        reader.reset();
+        cancel = false;
+      }
+      const auto recovered = recovery.check(recoverWithoutCancel);
+      if (recovered.at("state") != "missing")
+        std::cerr << "runner scratch recovery: " << recovered.dump() << std::endl;
+      require(recovered.at("state") == "missing" && !fs::exists(value.scratch) && !fs::exists(runnerJournal),
+              "owned operation scratch and journal cleaned by the next check");
+      if (refusal) *refusal = failure;
+      else if (failure) std::rethrow_exception(failure);
+      return result;
     };
     int count = 0;
     const auto legacy = declared();
@@ -160,14 +204,15 @@ int wmain(int argc, wchar_t** argv) {
     require(declaration(legacy) == legacy && GetModuleHandleW(L"icu.dll") == beforeIcu,
             "no-help declaration is unchanged and does not load help-specific IDNA support");
     ++count;
-    auto rejects = [&](Operation value, const char* what) {
-      bool refused = false;
+    auto rejects = [&](Operation value, const char* what, const char* code = nullptr, bool cancelWhileOpen = false) {
+      std::exception_ptr refusal;
+      perform(value, &refusal, cancelWhileOpen);
+      require(bool(refusal), what);
       try {
-        perform(value);
-      } catch (const std::exception&) {
-        refused = true;
+        std::rethrow_exception(refusal);
+      } catch (const std::exception& e) {
+        if (code) require(std::string_view(e.what()) == code, what);
       }
-      require(refused, what);
       ++count;
     };
     {
@@ -308,18 +353,12 @@ int wmain(int argc, wchar_t** argv) {
     auto timeout = op;
     timeout.declaration["check"]["args"][0] = "hang";
     timeout.declaration["limits"]["checkMs"] = 100;
-    rejects(timeout, "wall deadline");
+    rejects(timeout, "wall deadline", "limit");
     auto cancelled = op;
     cancelled.declaration["check"]["args"][0] = "hang";
-    std::thread stopper([&] {
-      Sleep(100);
-      cancel = true;
-    });
-    rejects(cancelled, "cancellation");
-    stopper.join();
-    cancel = false;
-    require(std::distance(fs::directory_iterator(root), fs::directory_iterator()) == 1,
-            "owned operation scratch cleaned");
+    rejects(cancelled, "cancellation after worker progress", "interrupted", true);
+    std::cout << "wall deadline and cancellation cleaned owned scratch; the next check recovered the held directory"
+              << std::endl;
     std::wstring deathCommand =
         L"\"" + std::wstring(executable) + L"\" --owner-death \"" + root.wstring() + L"\"";
     STARTUPINFOW start{};
