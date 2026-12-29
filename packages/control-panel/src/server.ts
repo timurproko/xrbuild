@@ -403,8 +403,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const url = `http://127.0.0.1:${port}/`;
   const workspaceKind = opts.workspaceKind ?? 'explicit';
   const hub = new EventHub();
-  const events = new EventBus();
+  const events = opts.panel?.events ?? new EventBus();
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository', events);
+  if (opts.panel) hub.forward(events);
   panel.panelUrl = url;
   panel.designSetupHelp = opts.developerMode === true ? async () => {
     const { prerequisiteSetupFixture } = await import('../ui/gallery/fixtures/prerequisite-setup-fixture.js');
