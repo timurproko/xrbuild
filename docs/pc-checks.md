@@ -82,7 +82,13 @@ turns them on while it shows them. Close every Cameras card before the check: th
 images during the view off run. Each camera's
 frames a second come from the last 30 s of each run's hand timeline. Before it starts the app, the check stops and
 says to press **Rebuild** when the host or the hand tracker is not built from the current source.
-When no panel answers, the script opens XR Build with its Start menu shortcut.
+When no panel answers, the script opens XR Build with its Start menu shortcut, except for `headset-package`.
+
+For check 16, open **XR Build Dev** first. The check looks for the development panel from this checkout on port 5181
+or 5192 and never opens the installed app. If both answer, or your panel uses another port, type `16 --port` followed
+by the port in the intended panel's address. The check logs the selected port and workspace. If Headset Setup is
+missing or has no usable Android platform-tools in that workspace, it stops before copying UI Kit. Finish or repair
+**Build → Headset → Setup** in the selected panel, then rerun the check. Setup in another workspace does not count.
 
 Once the app runs, a panel hand check waits for its hand tracking to run before it records, and the window shows what the hand
 tracker reports meanwhile. The first start on TensorRT after an update builds the hand models for 1.5 to 4 minutes:
@@ -108,7 +114,7 @@ Options, typed after the number or after `pc-checks.cmd`:
 | `--exe <path>` | The installed package's `.exe`, for `installed-package` only. Put quotes around paths with spaces |
 | `--seconds <n>` | How long `hands` or `installed-package` (default 60), or `record`, `turn` or `tune` (default 20) records, 10 to 600 |
 | `--render <fps> --tracking <hz> --step <fps>` | Sync render with tracking values for `sync`; default: the app's saved ones |
-| `--port <n>` | Only the panel on this port, and never open XR Build; default `XRB_PANEL_PORT`, then 5180, 5181, 5192 |
+| `--port <n>` | Only the panel on this port, and never open XR Build. Other checks try `XRB_PANEL_PORT`, then 5180, 5181, 5192. Check 16 uses only `XRB_PANEL_PORT` when set; otherwise it looks for the development panel on 5181 or 5192. |
 | `--out <folder>` | Write the log elsewhere; default: the script's own folder |
 | `--file <export.json>` | Print the summary of a saved hand timeline export, then stop |
 
