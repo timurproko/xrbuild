@@ -1,7 +1,7 @@
 // Apps page script: host-run.
 import { restartReason } from '../console/status-bar.js';
 import { appRunStatusLabel, runHasFrames } from './app-run-header.js';
-import { setRunControlTarget } from '../../shared/models/run-control-target.js';
+import { setRunControlTarget } from '../../design-system/run-control-target.ts';
 import { runStatusTone, setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
 import { $, state } from './core.js';
 import { action, activity, api, statusBar } from './api.js';

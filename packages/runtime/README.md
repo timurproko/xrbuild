@@ -83,12 +83,13 @@ app that never chose keeps rendering exactly as before.
   per eye (window shows 1920 of 3840)` when Panel starts and `[render] eye width full` when it stops, and reports page and
   shown width to the panel. It is not part of the Low, Medium or High presets.
 - **Upscale** (`upscale`: `off`, `75`, `67`, `50`, `40`, `33` or `25`, percent of each eye's output; default Off) and **Upscaler**
-  (`upscaler`: `linear`, the only type so far): the 3D scene is drawn at the Upscale share of each eye's output and then
+  (`upscaler`: `linear` or `fsr1`; default FSR1): the 3D scene is drawn at the Upscale share of each eye's output and then
   enlarged. `runtime.sceneSize` gives one eye's scene size (the eye's drawing size, output times Render scale, times
   Upscale) and `upscaledSceneSize(eye, upscale)` computes it for any size; both equal the eye size while Upscale is Off
   or nothing applies it. A standard app needs nothing: the runtime hides the overlays (Kit UI, hands, scene cursor, controller
   rays, return control, debug close), draws the scene through the chosen anti-aliasing and ambient occlusion into a
-  reduced colour and depth target per eye, enlarges it into the eye with linear filtering (writing the reduced depth),
+  reduced colour and depth target per eye, enlarges it into the eye with the Upscaler type (writing the reduced depth): Linear texture filtering, or FSR1, whose EASU
+  and RCAS shaders work per eye in WebGL 2 and carry AMD's MIT notice, with the post-processing grain added after RCAS,
   then draws only the overlays at full output with the scene's lights and environment. WebXR, the icon view and
   Upscale Off draw each eye directly. An app that applies Upscale itself declares `rendering: { upscale: 'app' }` (or calls
   `runtime.reportUpscale('app', ['linear'])` for the types it runs); the runtime reports to the panel whether Upscale is

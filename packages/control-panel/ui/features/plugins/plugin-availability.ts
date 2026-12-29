@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { Plugin } from '../../shared/models/plugin-model.js';
-import { pluginIssue } from '../../shared/models/plugin-model.js';
+import type { Plugin } from '../../shared/models/plugin-model.ts';
+import { pluginIssue } from '../../shared/models/plugin-model.ts';
 import { extensionGap, watchExtensionGaps } from '../../shared/extension-availability.js';
 
 const SHOW_AFTER = 5_000;

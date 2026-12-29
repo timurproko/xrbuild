@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import test from 'node:test';
-import { handAvailability, handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.js';
+import { handAvailability, handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.ts';
 import { resolveHandInput, type HandsState } from '../src/hands-state.ts';
 import { HostRunner } from '../src/host-runner.ts';
 import type { HandProvider, HandRegistry } from '../src/hand-providers.ts';

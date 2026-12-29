@@ -4767,7 +4767,7 @@ For a Desktop app, Render SHALL show a section headed FPS after its dropdowns: t
 
 ### Requirement: Apps choose Upscale down to 25% in Render
 
-The Render section of the Runtime card SHALL show an Upscaler section after its other fields and before FPS, holding Resolution (Upscale: Off, 75%, 67%, 50%, 40%, 33%, 25% of each eye's output, default Off) and Type (Upscaler: Linear, default Linear) for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Type SHALL be disabled while Resolution is Off.
+The Render section of the Runtime card SHALL show an Upscaler section after its other fields and before FPS, holding Resolution (Upscale: Off, 75%, 67%, 50%, 40%, 33%, 25% of each eye's output, default Off) and Type (Upscaler: Linear or FSR1, default FSR1) for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Type SHALL be disabled while Resolution is Off.
 
 #### Scenario: The Upscaler section
 
@@ -4787,7 +4787,7 @@ The Render section of the Runtime card SHALL show an Upscaler section after its 
 #### Scenario: Upscaler types the app cannot run
 
 - **GIVEN** a running app whose baseline report lists the Upscaler types it runs
-- **THEN** a type outside that list is disabled in Type
+- **THEN** a type outside that list is disabled in Type, so an app that runs only Linear disables FSR1
 
 #### Scenario: Upscale round trip
 
@@ -4802,7 +4802,7 @@ The Render section of the Runtime card SHALL show an Upscaler section after its 
 #### Scenario: Upscaler waits for Upscale
 
 - **WHEN** Resolution is Off
-- **THEN** Type shows Linear disabled
+- **THEN** Type shows FSR1 disabled
 
 #### Scenario: A run that does not use Upscale shows no label
 
@@ -4813,6 +4813,12 @@ The Render section of the Runtime card SHALL show an Upscaler section after its 
 
 - **WHEN** a save, live update or Run preset carries an Upscale of 60% or an unknown Upscaler
 - **THEN** the panel refuses it and keeps the existing choices
+
+#### Scenario: A saved Linear stays Linear
+
+- **GIVEN** an app whose saved `rendering.upscaler` is `linear`
+- **WHEN** it runs, or Type is shown for it
+- **THEN** it uses and shows Linear, and choosing FSR1 clears the saved value because FSR1 is the default
 
 ### Requirement: React Plugins and Settings pages
 

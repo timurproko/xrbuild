@@ -7,8 +7,8 @@ import { handMeshRegistry } from '../src/hand-mesh-plugins.ts';
 import type { PluginCatalog } from '../src/extension-catalog.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshDeclarationFingerprint, meshRuntimeReceipt, meshSourceFingerprint, resolveMeshRuntime, meshUserRoot, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
-import { handMeshDisplayName } from '../ui/shared/hand-mesh-name.js';
-import { managerName } from '../ui/shared/models/plugin-model.js';
+import { handMeshDisplayName } from '../ui/shared/models/hand-mesh-name.ts';
+import { managerName } from '../ui/shared/models/plugin-model.ts';
 import { MESH_CAPABILITIES } from '@app/runtime/core';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 async function fixture(t: any) {

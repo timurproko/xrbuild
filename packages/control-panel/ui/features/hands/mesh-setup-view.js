@@ -1,7 +1,7 @@
 // One authored setup view. Adapters own transport/jobs; removing this DOM never owns or stops a job.
 import { iconSvg, setProgressTitle } from '../../design-system/design-system.js';
 import { followLog, installJobLogCopy } from '../../design-system/enhancers/job-log.js';
-import { setupHelpLink } from '../../shared/models/setup-help.js';
+import { setupHelpLink } from '../../shared/models/setup-help.ts';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 
 /**

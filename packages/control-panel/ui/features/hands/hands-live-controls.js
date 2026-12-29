@@ -5,7 +5,7 @@ import { isPanelUnavailable } from '../shell/navigation.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
 import { setRunButtonLabel, setPauseButton, lifecycleStatusLabel } from '../../design-system/design-system.js';
 import { setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
-import { setRunControlTarget } from '../../shared/models/run-control-target.js';
+import { setRunControlTarget } from '../../design-system/run-control-target.ts';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
 /**

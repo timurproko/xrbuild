@@ -19,6 +19,7 @@ import { nativeInputDocumentPolicy } from '../src/recorded-input-policy.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
 import { PanelExtensions } from '../src/panel-extensions.ts';
+import { PLUGIN_PREFS } from '../src/plugin-manager.ts';
 import { randomUUID } from 'node:crypto';
 import { finishRecordedInputFixture, waitForFileRelease } from './recorded-input-fixture-cleanup.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -758,6 +759,8 @@ function mouseClip(events: [number, string, object, string?][], complete: boolea
 }
 async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: ReturnType<typeof mouseClip>, writer = false) {
   const home = await temporaryDirectory(t, { prefix: 'recorder' });
+  // This recorder host supplies no AI storage capability, and the bundled Agents plugin refuses to load without one.
+  await fs.writeFile(path.join(home, PLUGIN_PREFS), JSON.stringify({ disabled: ['agents'] }));
   if (writer) {
     const plan = path.join(f.root, 'writer-plan.json'); await fs.writeFile(plan, JSON.stringify(clip));
     await promisify(execFile)(process.execPath, [path.join(REPO, 'embedded/plugins/hand-recorder/test/write-v3-fixture.mjs'), home, plan]);

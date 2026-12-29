@@ -140,9 +140,9 @@ test('Upscale draws the scene reduced in both eyes while a Kit label and a hand 
     assert.deepEqual(result.errors, []);
     assert.equal(result.glError, 0);
     assert.equal(result.settled, true, 'the Off frame is stable before it is compared');
-    assert.deepEqual(result.report, { applied: 'runtime', types: ['linear'] });
+    assert.deepEqual(result.report, { applied: 'runtime', types: ['linear', 'fsr1'] });
     assert.deepEqual(result.sceneSize, { width: 160, height: 90 }, '50% of a 320x180 eye');
-    assert.deepEqual(result.logs, ['[render] upscale 50% linear: scene 160x90 of 320x180 per eye (runtime)', '[render] upscale off: scene 320x180 of 320x180 per eye (runtime)'],
+    assert.deepEqual(result.logs, ['[render] upscale 50% fsr1: scene 160x90 of 320x180 per eye (runtime)', '[render] upscale off: scene 320x180 of 320x180 per eye (runtime)'],
       'one line for the reduced size and one for the return to full size');
     result.eyes.forEach((eye: any, i: number) => {
       const name = i ? 'right eye' : 'left eye';

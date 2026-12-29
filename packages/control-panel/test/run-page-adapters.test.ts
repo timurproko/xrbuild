@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import * as pageModel from '../ui/shared/models/run-page-model.js';
-import * as runModel from '../ui/shared/models/run-model.js';
+import * as pageModel from '../ui/shared/models/run-page-model.ts';
+import * as runModel from '../ui/shared/models/run-model.ts';
 import { validateRunDeclaration } from '../ui/shared/models/run-declaration.js';
 import { runPlatformOn } from '../ui/shared/models/portable-run-adapter.js';
-import { logicalInputNames } from '../ui/shared/models/provider-choice.js';
+import { logicalInputNames } from '../ui/shared/models/provider-choice.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { appCode } from './app-source.ts';
 

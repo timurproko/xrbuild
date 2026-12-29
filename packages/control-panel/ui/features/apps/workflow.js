@@ -1,16 +1,16 @@
 // Apps page script: workflow.
-import { platformChoiceOf, selectPlatform, switchRunSettings } from '../../shared/models/platform-choice.js';
+import { platformChoiceOf, selectPlatform, switchRunSettings } from '../../shared/models/platform-choice.ts';
 import { hideWorkflowCard, showWorkflowCard, workflowStore } from './workflow-card.tsx';
-import { watchPairedPlatformSlotWidths } from '../../shared/models/platform-slot-width.js';
+import { watchPairedPlatformSlotWidths } from './platform-slot-width.ts';
 import { ApiError } from '../../shared/panel-api-error.js';
 import { openPackageSetupChecklist } from '../console/package-setup.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
 import { resumeAnimations, stabilizePanelHeight, transitionPanelHeight } from '../../design-system/design-system.js';
 import { packageEmbedded, withPackageEmbed } from '../../shared/models/package-embed.js';
-import { runFieldValues, runGroupValues } from '../../shared/models/run-settings-state.js';
+import { runFieldValues, runGroupValues } from '../../shared/models/run-settings-state.ts';
 import { patchSavedRender } from '../../shared/models/render-settings.js';
-import { GOVERNOR_TUNING, governorTuningPosition } from '../../shared/models/frame-governor-tuning.js';
-import { versionFieldProblem } from '../../shared/models/package-version.js';
+import { GOVERNOR_TUNING, governorTuningPosition } from '../../shared/models/frame-governor-tuning.ts';
+import { versionFieldProblem } from '../../shared/models/package-version.ts';
 import { $, projectUrl, state } from './core.js';
 import { allProjects, backgroundWorkOnly, componentsPending, loadProjects, quietJobs } from './loading.js';
 import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, representProject, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';

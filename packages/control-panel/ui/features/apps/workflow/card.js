@@ -3,7 +3,7 @@ import { componentsPending } from '../loading.js';
 import { action, busyFields, activity, report, ensureRunSettings, renderSettingsStatus } from '../api.js';
 import { runPin, packageModel, publicationModel, choicesForSurface, publishTabShown, platformModel, isPackagedHeadset, identityModels, liveRows, runProject, projectSurface, selected, lockSavedSettingsWhileRunning, openReleaseMenu, surfaceKey, reanchorProjectTools, syncPlatformSlotWidths, syncPackageId } from '../detail.js';
 import { settingsManifestFor, runRowToggles, wireNumberSlider, appSettingRun, clearAppSettingError, editRunParameter, currentNumberValue, discardNumberEdit, syncNumberSlider, settingsHost, dropSettings, settingsFocus, showSettings } from '../run-params.js';
-import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.js';
+import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.ts';
 import { showWorkflowCard, workflowStore, hideWorkflowCard } from '../workflow-card.tsx';
 import { wireVersionField, closeMenu, placeMenu } from '../menus.js';
 import { syncRunDock } from '../run-dock.js';

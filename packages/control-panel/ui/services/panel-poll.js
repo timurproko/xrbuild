@@ -1,6 +1,6 @@
 // Neutral contribution polling: no requests during explicit closure, quiet transport backoff,
 // and one report of a persistent operation error until a successful read resets it.
-import { isPanelUnavailable } from '../shared/panel-availability.js';
+import { isPanelUnavailable } from '../shared/models/panel-availability.ts';
 import { whenShown } from '../shared/prerender.js';
 
 export function pollPanel(win, { read, signal, isClosed, onError, interval = 750, maxDelay = 10000 }) {

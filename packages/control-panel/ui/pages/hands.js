@@ -8,7 +8,7 @@ import { openColorPopover, closeColorPopover, installNumberSteppers } from '../d
 import { mountHandsShell } from '../features/hands/hands-shell.js';
 import { mountProviderRecorder } from '../features/hands/hands-recorder.js';
 import { mountHandLayers } from '../features/hands/hands-layers.js';
-import { handMeshDisplayName } from '../shared/hand-mesh-name.js';
+import { handMeshDisplayName } from '../shared/models/hand-mesh-name.ts';
 import { LAYER_COLORS, layerColorKey } from '../features/hands/hands-layer-slots.js';
 import { handsWriteQueue, commitHandsFields } from '../features/hands/hands-commits.js';
 import { handsRuntimeRequests, movedPreset } from '../features/hands/hands-runtime-target.js';

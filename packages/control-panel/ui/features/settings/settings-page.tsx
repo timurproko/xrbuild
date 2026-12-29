@@ -2,7 +2,7 @@
 // filter shows, with the Theme under Apps. features/plugins/plugin-manager.js publishes both views; saving stays with it.
 import { Fragment, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import type { Plugin } from '../../shared/models/plugin-model.js';
+import type { Plugin } from '../../shared/models/plugin-model.ts';
 import { Glyph, SelectField } from '../../design-system/components/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { panelStore } from '../../state/panel-store.ts';

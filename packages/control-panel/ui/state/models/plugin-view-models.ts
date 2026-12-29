@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react';
-import type { Plugin, PluginSetting } from '../../shared/models/plugin-model.js';
+import type { Plugin, PluginSetting } from '../../shared/models/plugin-model.ts';
 
 /** Options a plugin lists for a `choice` field, as the controller has them loaded (or loading) for the current dependencies. */
 export type ChoiceEntry = { loading: boolean; options: Array<{ value: string; label: string; detail?: string }>; problem: string };

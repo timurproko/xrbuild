@@ -164,3 +164,38 @@ test('the App card folds to its own section tabs and keeps its tab, fold and ord
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers'], 'Runtime keeps its order');
   });
 });
+
+// Intent (a reported defect): selecting Headset in the panel logged React's removeChild NotFoundError from the controller
+// map. Each redraw of the Settings card (Headset selected, a hand tab, a saved binding) took the map's own React root away
+// inside the card's commit, and React then removed nodes its host no longer held. The map is drawn again with its bindings.
+test('a headset app\'s controller map is drawn again through Settings card redraws, with its bindings and no page error', { skip, timeout: 90000 }, async t => {
+  const base = await panelUrl(t);
+  await withBrowser(async browser => {
+    const { evaluate, send } = browser;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__pageErrors = [];
+      window.addEventListener('error', event => window.__pageErrors.push(String(event.error?.stack ?? event.message)));` });
+    await open(browser, `${base}/gallery/fixtures/controller-map.html?state=left`);
+    const until = async (expression: string) => {
+      for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); }
+      assert.fail(`${expression}\n${JSON.stringify(await evaluate('window.__pageErrors'))}`);
+    };
+    const shown = (slot: string) => `document.querySelector('[data-slot="${slot}"] .dropdown-btn')?.textContent.trim()`;
+    const settled = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    await until(`!!document.querySelector('.ds-controller-map [data-hand="left"]')`);
+
+    await evaluate(`[...document.querySelectorAll('.controller-settings-tabs [role=tab]')].find(tab => tab.textContent === 'Right').click()`);
+    await until(`!!document.querySelector('.ds-controller-map [data-hand="right"]') && !document.querySelector('.ds-controller-map [data-hand="left"]')`);
+    await settled();
+    assert.deepEqual(await evaluate('window.__pageErrors'), [], 'switching the hand tab raises no page error');
+
+    // The fixture saves a binding and draws the card again, as the panel does when a save or a platform change redraws it.
+    await evaluate(`document.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
+    await until(`!!document.querySelector('.dropdown-list [role=option]')`);
+    await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(option => option.textContent.trim() === 'Fire').click()`);
+    await until(`${shown('right.face-lower')} === 'Fire'`);
+    await settled();
+    assert.deepEqual(await evaluate('window.__pageErrors'), [], 'the redraw after a saved binding raises no page error');
+    assert.equal(await evaluate(shown('right.trigger')), 'Press / drag', 'the bindings not edited stay as they were');
+    assert.equal(await evaluate(`document.querySelectorAll('.ds-controller-map').length`), 1, 'one map shows after the redraw');
+  });
+});

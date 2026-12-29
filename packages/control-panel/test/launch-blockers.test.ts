@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { launchBlocker, restartBlocker, type LaunchState } from '../src/launch-blockers.ts';
 import { isRestartingResponse } from '../ui/features/shell/navigation.js';
-import { isPanelNetworkError, isPluginDiscoveryPending } from '../ui/shared/panel-availability.js';
+import { isPanelNetworkError, isPluginDiscoveryPending } from '../ui/shared/models/panel-availability.ts';
 import { appSource } from './app-source.ts';
 
 test('no blocker when the panel is idle', () => {

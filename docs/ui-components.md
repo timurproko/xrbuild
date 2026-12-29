@@ -227,7 +227,7 @@ Apps, Plugins and Settings are drawn only by React. Each page's controller in `u
 data, saves and keeps the selection; it builds a plain model and publishes it with `showPluginList`, `showPluginDetail`,
 `showSettingsFilters` and `showSettingsContent` (`ui/features/plugins/plugins-page.tsx`, `ui/features/settings/settings-page.tsx`). The sidebars of all three
 pages share `SidebarList`, `SidebarSection` and `SidebarItem` (`ui/design-system/composites/sidebar-list.tsx`). The pure rules (ordering, issues,
-configuration groups, drafts, which plugins Settings lists) are in `ui/shared/models/plugin-model.js`, which has no markup. A component asks `ui/features/plugins/plugin-view.ts` and `plugin-config-view.tsx` for what it shows and calls no rule itself.
+configuration groups, drafts, which plugins Settings lists) are in `ui/shared/models/plugin-model.ts`, which has no markup. A component asks `ui/features/plugins/plugin-view.ts` and `plugin-config-view.tsx` for what it shows and calls no rule itself.
 
 - A plugin's settings card (`PluginSettingsCard` in `ui/features/plugins/plugin-settings.tsx`) draws the same markup on both pages. Forms carry
   `data-plugin-settings` and `data-plugin-config`; the controller reads the forms by those attributes and saves through delegated

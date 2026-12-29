@@ -1,4 +1,4 @@
-import { isPanelNetworkError } from './panel-availability.js';
+import { isPanelNetworkError } from './models/panel-availability.ts';
 
 // A server reports retirement separately from a plugin's own 404 (such as a deleted key).
 export class ExtensionGap extends Error {

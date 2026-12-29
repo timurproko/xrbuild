@@ -76,7 +76,7 @@ of its device path that no page, log, package or command line ever gets. The sta
 Browser run (`src/preview-browser.ts`) opens on the empty `ui/pages/preview-hold.html`, which gets the app's address only once
 `src/preview-window.ps1` finds that window on the chosen screen. A host older than this cannot answer: rebuild it.
 
-On the page, `ui/shared/models/run-settings-state.js` holds the served view with the edits still being saved, writes them one at a time and
+On the page, `ui/shared/models/run-settings-state.ts` holds the served view with the edits still being saved, writes them one at a time and
 hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that
 with the shown platform and Run values over it. Save only what `savedManifest` returns, so shown Run values never enter the
 app's files. A tab or a run saves no platform: a press on Run saves the slot, a press on Build also saves the build target. A
@@ -86,19 +86,19 @@ platform a plugin declares with its own fields has no slot or presets; its field
 ### Fast Run/preset model tests
 
 Pure modules decide the panel's Run fields, preset choices, summary chips, feature tabs, per-surface platform choice/order
-and queued settings saves (`packages/control-panel/ui/shared/models/run-model.js`, `run-preset-model.js`,
-`platform-state.js`, `settings-save-state.js`, with `run-parameter-summary.js` and `platform-order.js`). They take
+and queued settings saves (`packages/control-panel/ui/shared/models/run-model.ts`, `run-preset-model.ts`,
+`platform-state.ts`, `settings-save-state.ts`, with `run-parameter-summary.ts` and `platform-order.ts`). They take
 supplied data and return data and effects. The page consumes them through thin adapters:
 
 - `settings-writer.js` performs queued settings saves.
-- `run-presets.js` is the one Run presets menu in the Runtime card header, over `run-settings-state.js`: choose, save,
+- `run-presets.js` is the one Run presets menu in the Runtime card header, over `run-settings-state.ts`: choose, save,
   overwrite, delete and reset. It opts the shared `preset-menu.js` into `bound`: a row or Save dialog acts on the list it
   showed, with that list's revision, even when a newer read lands first, so a list changed elsewhere is refused.
   The view lists the platform's built-in presets (`src/portable-run-builtins.ts`) first; the menu marks them
   `readOnly`, so they are chosen or duplicated only, and a reorder sends only the workspace's own.
   `test/run-preset-adapters.test.ts` drives it on a page stand-in; `test/run-preset-wiring-browser.test.ts` holds a
   refresh and changes the list from a second client. `test/run-settings-view.test.ts` covers which preset is checked.
-- `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
+- `run-page-model.ts` turns the platform's Run declaration (its registry owner comes from the served
   `platformRunOwners`) into the GENERAL fields, edits and their effects, and the settings sections (MOUSE, HANDS, DEBUG,
   RENDER) its tab conditions show; a switch with `placement: 'render'` (Sync render with tracking) sits in RENDER, or with GENERAL's
   switches where the platform shows no RENDER. `ui/pages/app.js` draws them into the Runtime card and the separate Application
@@ -106,13 +106,13 @@ supplied data and return data and effects. The page consumes them through thin a
   Dev server is the only Run choice the browser keeps. `test/run-page-adapters.test.ts` executes the actual page seams;
   browser wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Auto cursor
   preview reads the host/Browser backend's model values.
-- The page draws no Run summary chips: the Runtime header shows the checked preset instead, and `run-page-model.js` has no
-  summary composition. `run-parameter-summary.js` and the chip observations in `run-model.js` remain only for the
+- The page draws no Run summary chips: the Runtime header shows the checked preset instead, and `run-page-model.ts` has no
+  summary composition. `run-parameter-summary.ts` and the chip observations in `run-model.ts` remain only for the
   declaration parity tests.
-- `platform-adapters.js` performs the platform selection, save, Run pin and slot-order reducers' effects through
+- `platform-adapters.ts` performs the platform selection, save, Run pin and slot-order reducers' effects through
   page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
 
-`run-resolver.js` is the typed boundary for saved intent, availability by field and effective Run values. The page and
+`run-resolver.ts` is the typed boundary for saved intent, availability by field and effective Run values. The page and
 server supply observations and already-read settings; the resolver does not read or write stores. Run, Publish, Build and
 Export take the app's saved Run settings once, when they are accepted (`src/run-settings-api.ts`), and every later step
 uses that copy. `test/run-resolver.test.ts` covers the pure resolution; `test/package-run-parity.test.ts` checks Build

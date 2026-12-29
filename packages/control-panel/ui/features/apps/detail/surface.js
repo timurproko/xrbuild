@@ -1,14 +1,14 @@
 import { allProjects, componentsPending, keepKnownServices, pluginsView, loadProjects } from '../loading.js';
-import { platformChoiceOf, platformChoices } from '../../../shared/models/platform-choice.js';
+import { platformChoiceOf, platformChoices } from '../../../shared/models/platform-choice.ts';
 import { buildChoice, buildPlatformOf, runPlatformSeed, applicableValues, projectPortableValues, runPlatformOn } from '../../../shared/models/portable-run-adapter.js';
 import { ApiError } from '../../../shared/panel-api-error.js';
 import { settingsWriter, buildSettings, runSettings, api } from '../api.js';
 import { platformChoiceManifest, rebasePlatformChoice, renderDetail, workflowCtx, saveSettings } from '../workflow.js';
 import { state, projectUrl, $ } from '../core.js';
-import { surfacePlatformChoice, runPlatformChoice } from '../../../shared/models/platform-state.js';
-import { overlayManifest, enqueueEdits, emptySaveState } from '../../../shared/models/settings-save-state.js';
+import { surfacePlatformChoice, runPlatformChoice } from '../../../shared/models/platform-state.ts';
+import { overlayManifest, enqueueEdits, emptySaveState } from '../../../shared/models/settings-save-state.ts';
 import { toast } from '../../../design-system/enhancers/toast.js';
-import { hasProjectPublishers } from '../../../shared/models/project-workflow.js';
+import { hasProjectPublishers } from '../../../shared/models/project-workflow.ts';
 import { isPackagedHeadset, headsetChoice } from './run-overrides.js';
 import { platformFlow } from '../detail.js';
 import { appInputs } from './hand-adjust.js';

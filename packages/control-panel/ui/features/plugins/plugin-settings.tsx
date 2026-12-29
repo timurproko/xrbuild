@@ -8,9 +8,9 @@ import { PublisherAccess } from './publisher-access.tsx';
 import { usePluginAvailability } from './plugin-availability.ts';
 import { AgentsSection, type SettingsHeadingBusy } from './agents/agents-section.tsx';
 import { settingsSaving, SETTINGS_SAVING_DELAY_MS, usePluginUi } from './plugin-ui.ts';
-import { isAgentsPlugin, managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
+import { isAgentsPlugin, managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import { choiceProperty, configControlView, configForms, configGroupView, configUnsaved, isDestination, pluginProperty, sectionRuns } from './plugin-config-view.tsx';
-import { publisherAccessExplains } from '../../shared/models/publisher-account.js';
+import { publisherAccessExplains } from '../../shared/models/publisher-account.ts';
 import type { PluginContext } from '../../state/models/plugin-view-models.ts';
 
 

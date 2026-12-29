@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { isUiModule, serveUiModule } from '../src/ui-modules.ts';
 
 test('the setup dialog asks for a required file, waits for it, then copies it before starting the install', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 40000 }, async () => {
   const ui = path.resolve(import.meta.dirname, '../ui'), received: { headers: http.IncomingHttpHeaders; body: string }[] = [], installs: unknown[] = [];
@@ -18,6 +19,7 @@ test('the setup dialog asks for a required file, waits for it, then copies it be
     if (pathname === '/api/hands/postprocessing/setup-input') { received.push({ headers: req.headers, body }); return json({ input: 'input-1' }); }
     if (pathname === '/api/hands/postprocessing/setup') { installs.push(JSON.parse(body)); return json({ id: 'job-1', state: 'done', lines: ['done'] }); }
     if (pathname === '/api/jobs') return json({ jobs: [] });
+    if (isUiModule(pathname)) return serveUiModule(res, ui, pathname);
     const file = path.resolve(ui, '.' + pathname);
     if (!file.startsWith(ui + path.sep)) { res.writeHead(404).end(); return; }
     try { res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/css'); res.end(await fs.readFile(file)); } catch { res.writeHead(404).end(); }
@@ -58,6 +60,7 @@ test('Install starts at once when no file is needed, keeps the plan lines and sh
     // The list sends the last lines only; the job itself carries all of them.
     if (pathname === '/api/jobs') return json({ jobs: [{ id: 7, state: 'running', lines: lines.slice(-200) }] });
     if (pathname === '/api/jobs/7') { polls++; return json({ id: 7, state: polls > 2 ? 'done' : 'running', lines }); }
+    if (isUiModule(pathname)) return serveUiModule(res, ui, pathname);
     const file = path.resolve(ui, '.' + pathname);
     if (!file.startsWith(ui + path.sep)) { res.writeHead(404).end(); return; }
     try { res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/css'); res.end(await fs.readFile(file)); } catch { res.writeHead(404).end(); }
@@ -85,6 +88,7 @@ test('every log in a copy block follows its output, including one added later', 
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url!, 'http://localhost').pathname;
     if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system/design-system.css"><main><div class="ds-copy-block"><pre class="log" id="a" style="height:80px"></pre></div></main>'); return; }
+    if (isUiModule(pathname)) return serveUiModule(res, ui, pathname);
     const file = path.resolve(ui, '.' + pathname);
     if (!file.startsWith(ui + path.sep)) { res.writeHead(404).end(); return; }
     try { res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/css'); res.end(await fs.readFile(file)); } catch { res.writeHead(404).end(); }

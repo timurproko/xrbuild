@@ -13,12 +13,12 @@ export type AmbientOcclusionMode = typeof AMBIENT_OCCLUSION_MODES[number];
 export const UPSCALE_MODES = ['off', '75', '67', '50', '40', '33', '25'] as const;
 export type UpscaleMode = typeof UPSCALE_MODES[number];
 export const UPSCALE_LABELS: Readonly<Record<UpscaleMode, string>> = Object.freeze({ off: 'Off', '75': '75%', '67': '67%', '50': '50%', '40': '40%', '33': '33%', '25': '25%' });
-/** Linear is the only enlarging method so far; further types join this list. */
-export const UPSCALER_TYPES = ['linear'] as const;
+/** How the smaller scene is enlarged: Linear texture filtering, or FidelityFX Super Resolution 1 (EASU then RCAS). */
+export const UPSCALER_TYPES = ['linear', 'fsr1'] as const;
 export type UpscalerType = typeof UPSCALER_TYPES[number];
-export const UPSCALER_LABELS: Readonly<Record<UpscalerType, string>> = Object.freeze({ linear: 'Linear' });
+export const UPSCALER_LABELS: Readonly<Record<UpscalerType, string>> = Object.freeze({ linear: 'Linear', fsr1: 'FSR1' });
 export const UPSCALE_DEFAULT: UpscaleMode = 'off';
-export const UPSCALER_DEFAULT: UpscalerType = 'linear';
+export const UPSCALER_DEFAULT: UpscalerType = 'fsr1';
 const UPSCALE_FACTORS: Readonly<Record<UpscaleMode, number>> = Object.freeze({ off: 1, '75': .75, '67': .67, '50': .5, '40': .4, '33': .33, '25': .25 });
 /**
  * How wide each eye is drawn. Full draws the page's whole eye width. Panel draws only the width the display's window
