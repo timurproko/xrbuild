@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { createPackager } from '../src/packager.mjs';
-import { buildApk } from '../src/mobile-build.mjs';
+import { buildApk, useEmbeddedLauncher } from '../src/mobile-build.mjs';
 import { writeGeneratedProject, writeHelper } from './generated-project.mjs';
 import { META_HELPER } from '../src/meta-helper.mjs';
 import { platformSource } from './platform-source.ts';
@@ -67,7 +67,7 @@ test('headset pipeline embeds the source-export bytes before signing, through it
       await new Promise<void>((resolve, reject) => execFile(process.execPath, ['-e', `require('node:fs').writeFileSync(${JSON.stringify(unsigned)}, Buffer.from(${JSON.stringify(apk.toString('base64'))}, 'base64'))`], { cwd: dir, env, windowsHide: true }, error => error ? reject(error) : resolve()));
     }, async (o: any) => (await library.AndroidSdkTools.create()).apksigner(o.keystore, o.password, o.alias, o.password, o.aligned, o.signed)) });
   const options = { app, runtimeDir: '', plugins: [], selection: { input: 'none', display: 'desktop', platform: '' }, source, icon,
-    identity: { id: 'com.example.app', title: 'Headset fixture', version: '1.0.0' }, projectName: 'Headset fixture', content: 'published' as const, launchUrl: 'https://example.test/apps/fixture/',
+    identity: { id: 'com.example.app', title: 'Headset fixture', version: '1.0.0' }, projectName: 'Headset fixture', embed: false, launchUrl: 'https://example.test/apps/fixture/',
     out: path.join(workspace, 'output'), workDir: path.join(workspace, 'work'), log() {} };
   // Observe the canonical source at the published target boundary in a separate pipeline run.
   // Stop before any target work; no private source-staging API or alternate exporter is used.
@@ -78,12 +78,11 @@ test('headset pipeline embeds the source-export bytes before signing, through it
   assert.ok(exported!);
   const names = Object.keys(exported!.files);
   assert.deepEqual(names.filter(name => /^native\/|(^|\/)config\.json$|\.glb$|app-debug|portable-run|active-run-slot|run-local|presets\.json|signing|keystore/.test(name)), [], 'no host, overlay, models, panel files or keys in Headset source');
-  assert.equal(Object.hasOwn(targetProject, 'embed'), false, 'a published-only target input carries no Embedded member');
+  assert.equal(targetProject.embed, false, 'the published launch mode reaches the target');
   assert.equal(targetProject.launchUrl, 'https://example.test/apps/fixture/');
-  // An obsolete Embedded value from an old caller does not resurrect the member or the local app path.
-  await assert.rejects(buildDelivery({ name: 'legacy-probe', needs: { built: true, source: true },
-    async prepare(input: any) { assert.equal(Object.hasOwn(input.project, 'embed'), false); throw observed; }, async build() { throw observed; },
-  }, { ...options, embed: true }, path.join(root, 'legacy-probe')), (error: unknown) => error === observed);
+  await assert.rejects(buildDelivery({ name: 'embedded-probe', needs: { built: true, source: true },
+    async prepare(input: any) { assert.equal(input.project.embed, true); throw observed; }, async build() { throw observed; },
+  }, { ...options, embed: true, launchUrl: undefined }, path.join(root, 'embedded-probe')), (error: unknown) => error === observed);
   await assert.rejects(buildDelivery({ name: 'unpublished-probe', needs: { built: true, source: true }, async build() { throw observed; } },
     { ...options, launchUrl: undefined }, path.join(root, 'unpublished-probe')), /Publish the app first/);
   const result = await buildDelivery(packager, options, path.join(root, 'staged'));
@@ -108,6 +107,16 @@ test('headset pipeline embeds the source-export bytes before signing, through it
     await assert.rejects(fs.access(path.join(options.out, `com.example.app-${version}.apk`)));
   }
   assert.equal(await readZipEntry(result.file, 'assets/source/.hidden/required.js'), 'export const hidden = true;');
+  const embeddedPackager = await createPackager(context, { verifyMetaHelper: async () => helper, loadToolchain: async () => ({}), buildApk: async (o: any) => {
+    await writeGeneratedProject(o.projectDir, o.packageId);
+    await useEmbeddedLauncher(o.projectDir, o.packageId, 31723, '42:'.repeat(31) + '42');
+    const launcher = await fs.readFile(path.join(o.projectDir, 'app/src/main/java/com/example/app/EmbeddedLauncher.java'), 'utf8');
+    assert.match(launcher, /class EmbeddedLauncher/);
+    const file = path.join(o.projectDir, 'embedded.apk'); await fs.writeFile(file, await apkFixture(o.assets)); return file;
+  } });
+  const { launchUrl: _url, ...embeddedOptions } = options;
+  const embedded = await buildDelivery(embeddedPackager, { ...embeddedOptions, embed: true, identity: { ...options.identity, version: '1.0.3' } }, path.join(root, 'embedded-stage'));
+  assert.match(await readZipEntry(embedded.file, 'assets/app/index.html'), /Headset/);
   assert.equal(JSON.stringify(process.env), beforeEnv);
   assert.deepEqual(await Promise.all([fs.readFile(keystore), fs.readFile(secret)]), keysBefore);
   await assert.rejects(fs.access(path.join(keyDir, 'operation.lock')));

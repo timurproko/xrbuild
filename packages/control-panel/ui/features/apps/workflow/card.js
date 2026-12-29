@@ -1,7 +1,7 @@
 import { state, $ } from '../core.js';
 import { componentsPending } from '../loading.js';
 import { action, busyFields, activity, report, ensureRunSettings, renderSettingsStatus } from '../api.js';
-import { runPin, packageModel, publicationModel, choicesForSurface, publishTabShown, platformModel, isPackagedHeadset, identityModels, liveRows, runProject, projectSurface, selected, lockSavedSettingsWhileRunning, openReleaseMenu, surfaceKey, reanchorProjectTools, syncPlatformSlotWidths, syncPackageId } from '../detail.js';
+import { runPin, packageModel, publicationModel, choicesForSurface, publishTabShown, platformModel, identityModels, liveRows, runProject, projectSurface, selected, lockSavedSettingsWhileRunning, openReleaseMenu, surfaceKey, reanchorProjectTools, syncPlatformSlotWidths, syncPackageId } from '../detail.js';
 import { settingsManifestFor, runRowToggles, wireNumberSlider, appSettingRun, clearAppSettingError, editRunParameter, currentNumberValue, discardNumberEdit, syncNumberSlider, settingsHost, dropSettings, settingsFocus, showSettings } from '../run-params.js';
 import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.ts';
 import { showWorkflowCard, workflowStore, hideWorkflowCard } from '../workflow-card.tsx';
@@ -83,17 +83,11 @@ export function buildWorkflowModel(p, rp, surface) {
   if (packageFields && !model.buildPublicationText) {
     const saved = m.plugins?.[bp.packaging.platform] ?? {};
     const versionName = `plugins.${bp.packaging.platform}.version`;
-    const appPublicationHint = !!bp.manifest?.appSettings?.length;
-    const headsetPublicationHint = bp.packaging.publishedOnly && isPackagedHeadset(bp.manifest);
-    const opensPublishedPage = bp.packaging.publishedOnly || (bp.packaging.available && !shownPackageEmbed(bp, bp.manifest));
     packageForm = {
       title: identityModels(bp, true),
       version: { name: versionName, value: saved.version ?? '0.1.0', busy: busyFields.has(versionName), error: state.fieldErrors[versionName] ?? null },
       extra: identityModels(bp),
       details: packageControl.details,
-      hint: headsetPublicationHint
-        ? { text: `${appPublicationHint ? 'Input settings, controller mappings and App settings' : 'Input settings and controller mappings'} take effect after re-publishing; rebuilding the launcher alone does not apply them.`, headset: true, appSettings: appPublicationHint }
-        : appPublicationHint && opensPublishedPage ? { text: 'App settings take effect after re-publishing; rebuilding this package alone does not apply them.', headset: false, appSettings: true } : null,
     };
   }
   if (!displaySurface && (packageForm || publicationControl?.publication)) model.build = { package: packageForm, publication: publicationControl?.publication ?? null };

@@ -34,8 +34,8 @@ app/xr-controllers/
   dist/profiles/<id>/...   profile.json, left.glb, right.glb, byte for byte
 ```
 
-The files join the built app, so the published headset site that every Headset package opens serves them from its own
-origin. An app that has its own `xr-controllers/` folder cannot be packaged with `realistic`.
+The files join the built app. An Embedded Headset package serves them from its localhost origin; a published package
+loads them from the published site's origin. An app that has its own `xr-controllers/` folder cannot be packaged with `realistic`.
 
 ## Headset Run
 

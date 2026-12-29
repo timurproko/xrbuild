@@ -32,14 +32,16 @@ test('final APK verifier requires exact stored or deflated inventory bytes, incl
   assert.throws(()=>verifyApkAssets(zipFixture(entries.map(([entry,bytes])=>[entry,entry===name?Buffer.from('changed'):bytes])),f.assets),/hash mismatch/);
  }
  assert.throws(()=>verifyApkAssets(zipFixture([...entries,['assets/source/extra.js','unexpected']]),f.assets),/unexpected verified-tree asset/);
- // The app runs from its published page: executable app assets in the APK are rejected, and an inventory carrying
- // them is refused before anything is written or checked.
  for(const name of['assets/app/index.html','assets/app/_chunks/data.js'])assert.throws(()=>verifyApkAssets(zipFixture([...entries,[name,'<html>local</html>']]),f.assets),/unexpected verified-tree asset/);
- assert.throws(()=>verifyApkAssets(zipFixture(entries),{built:f.built,source:f.assets.source}),/no local app files/);
- await assert.rejects(embedAssets(path.join(f.root,'refused'),{built:f.built,source:f.assets.source}),/no local app files/);
- await assert.rejects(fs.access(path.join(f.root,'refused')));
- const written=path.join(f.root,'written');await embedAssets(written,{built:{root:f.built.root,files:{}},source:f.assets.source});
- assert.deepEqual(await fs.readdir(path.join(written,'app/src/main/assets')),['source'],'only the source archive is written');
+ const embedded={built:f.built,source:f.assets.source},embeddedEntries=await assetEntries(embedded);
+ assert.equal(verifyApkAssets(zipFixture(embeddedEntries),embedded),true);
+ const association=Buffer.from('[{"relation":["delegate_permission/common.handle_all_urls"]}]');
+ assert.equal(verifyApkAssets(zipFixture([...embeddedEntries,['assets/assetlinks.json',association]]),{...embedded,association}),true);
+ assert.throws(()=>verifyApkAssets(zipFixture([...embeddedEntries,['assets/assetlinks.json','changed']]),{...embedded,association}),/hash mismatch/);
+ assert.throws(()=>verifyApkAssets(zipFixture(entries),embedded),/missing verified asset assets\/app\/index.html/);
+ assert.throws(()=>verifyApkAssets(zipFixture(embeddedEntries.map(([name,bytes])=>[name,name==='assets/app/index.html'?'changed':bytes])),embedded),/hash mismatch/);
+ const written=path.join(f.root,'written');await embedAssets(written,embedded);
+ assert.equal(await fs.readFile(path.join(written,'app/src/main/assets/app/index.html'),'utf8'),'<html>test</html>');
  assert.throws(()=>verifyApkAssets(zipFixture([...entries,entries[0]]),f.assets),/ambiguous ZIP member/);
 });
 

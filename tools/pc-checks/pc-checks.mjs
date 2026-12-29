@@ -14,6 +14,15 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
+import { headsetPackageCheck } from './headset-package.mjs';
+
+export function prepareHeadsetPackageReadme(projectsRoot, project, folder) {
+  const root = fs.realpathSync(projectsRoot), readme = fs.realpathSync(path.resolve(root, project.dir, 'README.md'));
+  const relative = path.relative(root, readme);
+  if (relative.startsWith('..') || path.isAbsolute(relative) || path.basename(path.dirname(readme)) !== folder || fs.statSync(readme).nlink !== 1)
+    throw new Error('The headset package check’s disposable README is not inside the new project.');
+  fs.writeFileSync(readme, '# Embedded Check\n');
+}
 
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +60,7 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
+  { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
 ];
@@ -1107,6 +1117,7 @@ const MOVE = 'Sit in front of the display and keep one hand moving in front of t
 // How long an unattended run waits for the cable to be unplugged, and a person at the window.
 const UNPLUG_WAIT_S = 120, UNPLUG_ASKED_S = 30;
 const RUNNERS = {
+  async 'headset-package'(run, options, step) { return headsetPackageCheck(run, step, api, sleep); },
   async headset(run, options, step) {
     const seconds = secondsOf('headset', options), results = [];
     const cable = await run.runOnHeadset('cable', seconds, run.headsetSource, () => step('checking immersive entry and a full reload over the cable.'));
@@ -1934,7 +1945,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, mode: 8, inputs: 8 };
+const STEP_COUNTS = { 'headset-package': 7, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -1966,7 +1977,7 @@ export async function runCheck(options) {
   };
   const interrupted = signal => {
     log.record(`\n[${clock()}] The check was interrupted (${signal}).`);
-    const cleanup = sample && run?.started ? run.stopRun() : Promise.resolve();
+    const cleanup = run?.cleanup ? run.cleanup() : sample && run?.started ? run.stopRun() : Promise.resolve();
     cleanup.then(() => sample ? deleteSample(5000) : run?.restorePlatform(5000)).catch(error => log.record(error.message)).finally(() => process.exit(1));
   };
   for (const signal of INTERRUPTS) process.on(signal, interrupted);
@@ -1974,12 +1985,19 @@ export async function runCheck(options) {
     step('finding the XR Build control panel');
     const needApp = !['record', 'turn', 'tune'].includes(check.id);
     // Only an app with a Scene detail App setting can be compared, and Ascendis is the one that has it.
-    let panel = await findPanel(ports, options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
+    let panel = await findPanel(ports, check.id === 'headset-package' ? 'UI Kit' : options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
     if (needApp && !panel.project) panel = { ...panel, ...await askForApp(panel.projects) };
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
-    if (check.id === 'headset' || check.id === 'render' || check.id === 'mode' || check.id === 'inputs') {
+    if (check.id === 'headset-package') {
+      const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
+      const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'Embedded Check';
+      const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
+      sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
+      prepareHeadsetPackageReadme(panel.projectsRoot, project, folder);
+      run = new AppRun({ ...panel, project, label: name }, log);
+    } else if (check.id === 'headset' || check.id === 'render' || check.id === 'mode' || check.id === 'inputs') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;

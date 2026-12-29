@@ -60,7 +60,7 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   panel.nativeProviders = async () => list;
   onTeardown(t, () => panel.dispose());
   panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' },
-    packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
+    packager: { name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
   // What Publish stages for the app, from its admitted Run settings.
   const select = async (m: Manifest) => {
     const dir = path.join(workspace, 'projects/unsorted/fresh'), deliver = panel as any; await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(m));

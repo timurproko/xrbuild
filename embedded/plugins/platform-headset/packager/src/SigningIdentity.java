@@ -16,7 +16,8 @@ class SigningIdentity {
                 return;
             }
             boolean signing = args.length == 4 && args[0].equals("sign");
-            if (!signing && (args.length != 2 || !args[0].equals("verify"))) System.exit(2);
+            boolean certificate = args.length == 3 && args[0].equals("certificate");
+            if (!signing && !certificate && (args.length != 2 || !args[0].equals("verify"))) System.exit(2);
             DataInputStream input = new DataInputStream(System.in);
             int length = input.readInt();
             if (length < 1 || length > 1024) System.exit(2);
@@ -42,6 +43,7 @@ class SigningIdentity {
             byte[] proof = signature.sign();
             signature.initVerify(cert.getPublicKey()); signature.update(challenge);
             if (!signature.verify(proof)) System.exit(2);
+            if (certificate) Files.write(Path.of(args[2]), cert.getEncoded(), StandardOpenOption.CREATE_NEW);
             if (signing) {
                 // The provisioned signer library receives key objects in-process, never password arguments.
                 // Reflection keeps verification usable with only the provisioned JDK, without the signer jar.

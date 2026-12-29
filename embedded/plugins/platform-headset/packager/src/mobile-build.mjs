@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import {redacting} from './signing.mjs';
 import {plain,read} from './ownership.mjs';
 import {createHash} from 'node:crypto';
-import {sourceAssets,verifyApkAssets} from './apk-assets.mjs';
-import {signApk} from './apk-signing.mjs';
+import {assetInventory,verifyApkAssets} from './apk-assets.mjs';
+import {certificateFingerprint,signApk} from './apk-signing.mjs';
 import {stopChild} from './private-process.mjs';
 import {META_HELPER_DEPENDENCIES,metaHelperDigest} from './meta-helper.mjs';
 
@@ -22,14 +23,12 @@ export async function configureAssetPackaging(projectDir){
  await fs.appendFile(candidates[0],`\n// Preserve the complete verified source inventory, including dot and underscore paths.\nandroid {\n    aaptOptions {\n        ignoreAssetsPattern = "${ASSET_IGNORE_PATTERN}"\n    }\n}\n`);
 }
 
-/** Copy exactly the verified source inventory before native signing; never scan author/plugin folders. */
 export async function embedAssets(projectDir,assets){
- const tree=sourceAssets(assets),root=path.join(projectDir,'app/src/main/assets/source');
- for(const [relative,hash] of Object.entries(tree.files)){
-  if(!relative||path.isAbsolute(relative)||relative.includes('\\')||relative.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Invalid verified asset path');
+ const root=path.join(projectDir,'app/src/main');
+ for(const [name,{tree,relative,hash}] of assetInventory(assets)){
   const bytes=await read(path.join(tree.root,relative),256*1024*1024);
   if(createHash('sha256').update(bytes).digest('hex')!==hash)throw Error('Verified headset asset changed');
-  const target=path.join(root,relative);await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,bytes,{flag:'wx'});
+  const target=path.join(root,...name.split('/'));await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,bytes,{flag:'wx'});
  }
 }
 
@@ -37,7 +36,7 @@ const META_HELPER_FILE='androidbrowserhelper-meta.aar';
 async function patchOnce(file,pattern,replacement){
  const text=await fs.readFile(file,'utf8'),matches=text.match(new RegExp(pattern.source,pattern.flags.replace('g','')+'g'))??[];
  if(matches.length!==1)throw Error(`Headset generated project changed shape: ${path.basename(file)} needs exactly one ${pattern}`);
- await fs.writeFile(file,text.replace(pattern,()=>replacement));
+ await fs.writeFile(file,text.replace(pattern,match=>typeof replacement==='function'?replacement(match):replacement));
 }
 /**
  * Meta's browser opens a packaged app in its immersive WebXR tab only for apps built on Meta's fork of the Android
@@ -65,6 +64,28 @@ export async function useMetaLauncher(projectDir,helper,packageId){
   if(!text.includes('com.google.androidbrowserhelper.'))throw Error(`Headset generated project changed shape: ${path.basename(file)} names no browser helper class`);
   await fs.writeFile(file,text.replaceAll('com.google.androidbrowserhelper.','com.meta.androidbrowserhelper.'));
  }
+}
+export function embeddedPort(packageId){
+ return 20000+Number(BigInt('0x'+createHash('sha256').update(packageId).digest('hex'))%20000n);
+}
+export async function useEmbeddedLauncher(projectDir,packageId,port,fingerprint){
+ const main=path.join(projectDir,'app/src/main'),manifest=path.join(main,'AndroidManifest.xml');
+ const java=path.join(main,'java',...packageId.split('.'));
+ for(const name of ['EmbeddedServer','EmbeddedService','EmbeddedLauncher']){
+  const source=await fs.readFile(fileURLToPath(new URL(`./embedded/${name}.java`,import.meta.url)),'utf8');
+  await fs.writeFile(path.join(java,`${name}.java`),source.replaceAll('__PACKAGE__',packageId).replaceAll('__PORT__',String(port)),{flag:'wx'});
+ }
+ await fs.mkdir(path.join(main,'res/xml'),{recursive:true});
+ await fs.writeFile(path.join(main,'res/xml/embedded_network_security.xml'),'<network-security-config><base-config cleartextTrafficPermitted="false"/><domain-config cleartextTrafficPermitted="true"><domain>localhost</domain></domain-config></network-security-config>',{flag:'wx'});
+ await fs.mkdir(path.join(main,'assets'),{recursive:true});
+ const association=Buffer.from(JSON.stringify([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:packageId,sha256_cert_fingerprints:[fingerprint]}}]));
+ await fs.writeFile(path.join(main,'assets/assetlinks.json'),association,{flag:'wx'});
+ await patchOnce(manifest,/<manifest\b[^>]*>/,match=>`${match}<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>`);
+ await patchOnce(manifest,/<application\b/, '<application android:networkSecurityConfig="@xml/embedded_network_security"');
+ await patchOnce(manifest,/android:name="(?:\.\s*)?LauncherActivity"/, 'android:name=".EmbeddedLauncher"');
+ await patchOnce(manifest,/<\/application>/, '<service android:name=".EmbeddedService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Serve the embedded app while its browser task is open"/></service></application>');
+ await patchOnce(manifest,/<meta-data android:name="android\.support\.customtabs\.trusted\.DEFAULT_URL"\s+android:value="[^"]+"\s*\/>/, `<meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="http://localhost:${port}/?app-xr=enter" />`);
+ return association;
 }
 export function jobLog(log,secret){const scrub=m=>String(m).split(secret).join('***');return{verbose:false,debug(){},info:m=>log(scrub(m)),warn:m=>log('warning: '+scrub(m)),error:m=>log('error: '+scrub(m)),setVerbose(){}};}
 export function twaManifestData(o,options={}){return{
@@ -99,6 +120,10 @@ export async function buildApk(o,toolchain,runGradle=gradle,runSigner=signApk){
   await fs.writeFile(path.join(o.projectDir,'twa-manifest.json'),JSON.stringify(manifest.toJson(),null,2)+'\n',{flag:'wx'});
   await new c.TwaGenerator().createTwaProject(o.projectDir,manifest,log);
   await useMetaLauncher(o.projectDir,o.metaHelper,o.packageId);
+  if(o.embedded){
+   const fingerprint=await certificateFingerprint(o,toolchain,path.join(temp,'certificate.der'));
+   o.assets.association=await useEmbeddedLauncher(o.projectDir,o.packageId,embeddedPort(o.packageId),fingerprint);
+  }
   await embedAssets(o.projectDir,o.assets);
   await configureAssetPackaging(o.projectDir);
   await runGradle(toolchain.gradleCommand,o.projectDir,env,m=>log.info(m),o.signal);

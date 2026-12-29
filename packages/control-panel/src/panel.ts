@@ -2934,7 +2934,7 @@ ${target.identity.slug}`;
     // Publish follows the Run platform, on a copy: the app's Build platform, route and saved choices stay as they are.
     const published = projectRunOperation(own, settings), headset = settings.platform === 'headset';
     const packager = headset ? packagerFor(this.packagers, published.platform ?? '')?.packager : undefined;
-    if (headset && (!packager || !publishedOnly(packager))) throw new HttpError(409, 'Headset (not available): its platform plugin cannot use a published app', { reason: 'platform-unavailable' });
+    if (headset && (!packager || targetOf(packager) !== 'webxr')) throw new HttpError(409, 'Headset (not available): its platform plugin cannot use a published app', { reason: 'platform-unavailable' });
     const m = headset ? published : own;
     const errors = publisher.validate(identity);
     if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });

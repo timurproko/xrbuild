@@ -6,18 +6,20 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const crcTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
 const crc32=bytes=>{let crc=0xffffffff;for(const byte of bytes)crc=crcTable[(crc^byte)&255]^(crc>>>8);return(crc^0xffffffff)>>>0;};
 
-/** A Headset APK carries the verified source archive only: the app runs from its published page, never from local
- * app files, so any built inventory is refused rather than copied. */
 export function sourceAssets(assets){
  if(!assets?.source)throw Error('Headset build requires the verified source assets');
- if(Object.keys(assets.built?.files??{}).length)throw Error('Headset packages carry no local app files');
  return assets.source;
 }
 export function assetInventory(assets){
- const tree=sourceAssets(assets),files=new Map();
- for(const[relative,digest]of Object.entries(tree.files)){
+ const files=new Map(),source=sourceAssets(assets);
+ const add=(tree,relative,digest,target)=>{
   if(!relative||relative.includes('\\')||relative.includes('\0')||relative.includes(':')||relative.split('/').some(p=>!p||p==='.'||p==='..')||!/^[a-f0-9]{64}$/.test(digest))throw Error('Invalid verified asset path or digest');
-  files.set(`assets/source/${relative}`,{tree,relative,hash:digest});
+  files.set(target,{tree,relative,hash:digest});
+ };
+ for(const[relative,digest]of Object.entries(source.files))add(source,relative,digest,`assets/source/${relative}`);
+ if(assets.built){
+  for(const[relative,digest]of Object.entries(assets.built.files))if(relative.startsWith('app/'))add(assets.built,relative,digest,`assets/${relative}`);
+  if(!files.has('assets/app/index.html'))throw Error('Headset embedded build requires app/index.html');
  }
  return files;
 }
@@ -28,6 +30,7 @@ export function assetInventory(assets){
  */
 export function verifyApkAssets(bytes,assets){
  const expected=assetInventory(assets),seen=new Set();
+ if(assets.association)expected.set('assets/assetlinks.json',{hash:hash(assets.association)});
  const fail=reason=>{throw Error(`Headset APK: ${reason}`);};
  if(!Buffer.isBuffer(bytes)||bytes.length<22||bytes.length>MAX_ENTRY)fail('invalid or oversized ZIP');
  let end=-1;
@@ -46,7 +49,7 @@ export function verifyApkAssets(bytes,assets){
   if(!Buffer.from(name,'utf8').equals(rawName)||!name||name.includes('\\')||name.includes('\0')||name.startsWith('/')||name.split('/').some(p=>p==='.'||p==='..')||seen.has(name))fail(`ambiguous ZIP member ${name}`);
   seen.add(name);cursor=next;
   const entry=expected.get(name);
-  if(!entry){if((name.startsWith('assets/source/')||name.startsWith('assets/app/'))&&!name.endsWith('/'))fail(`unexpected verified-tree asset ${name}`);continue;}
+  if(!entry){if(((name.startsWith('assets/source/')||name.startsWith('assets/app/'))&&!name.endsWith('/'))||name==='assets/assetlinks.json')fail(`unexpected verified-tree asset ${name}`);continue;}
   if(flags&1||![0,8].includes(method)||length>MAX_ENTRY||compressed>MAX_ENTRY||local+30>offset||bytes.readUInt32LE(local)!==0x04034b50)fail(`unsupported ZIP member ${name}`);
   const localNameLength=bytes.readUInt16LE(local+26),localExtraLength=bytes.readUInt16LE(local+28),start=local+30+localNameLength+localExtraLength;
   if(start+compressed>offset||bytes.readUInt16LE(local+6)!==flags||bytes.readUInt16LE(local+8)!==method||!bytes.subarray(local+30,local+30+localNameLength).equals(rawName))fail(`inconsistent ZIP member ${name}`);

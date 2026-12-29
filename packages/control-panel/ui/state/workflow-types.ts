@@ -85,8 +85,6 @@ export interface BuildFormModel {
     version: { name: string; value: string; busy: boolean; error: string | null };
     extra: TextFieldModel[];
     details: PackageDetailsModel;
-    /** The republishing hint under the fields, worded for the headset or the app settings. */
-    hint: null | { text: string; headset: boolean; appSettings: boolean };
   };
   publication: PublicationModel | null;
 }

@@ -34,7 +34,7 @@ async function fixture(t: test.TestContext, versioned = false) {
     platformSettings: { 'webxr:headset': { display: 'desktop', inputs: ['keyboard'] } },
     headset: { hands: false, controllers: false, controllerModels: 'off' }, controllerMapping: mappingId,
     controllerActions: [{ id: 'fire', label: 'Fire', kind: 'button' }],
-    publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'sample' } };
+    plugins: { headset: { embed: 'false' } }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'sample' } };
   await write(path.join(dir, 'app.json'), manifest);
   await write(path.join(dir, 'dist/index.html'), '<html><head><script type="module" src="main.js"></script></head><body>sample</body></html>');
   await write(path.join(dir, 'dist/main.js'), 'export const app = true;');
@@ -58,7 +58,7 @@ async function fixture(t: test.TestContext, versioned = false) {
       publish, activate: async () => ({}), delete: async () => ({}) } } : {}) };
   server.panel.publishers = { found: [{ dir: workspace, publisher }], problems: [] };
   server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' },
-    packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
+    packager: { name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
   const client = runSettingsClient(server.url);
