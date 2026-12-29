@@ -162,6 +162,30 @@ Plugins must not put credentials, certificates, signing identities or live deplo
 Discovery does not generate keys or authorize publication. Production adapters must stay unavailable until explicitly
 configured and authorized. Configuration is separate from existing runtime/panel preferences in `xrb-plugins.json`.
 
+## Conditional runtime settings
+
+A field in `settings` can declare `shownWhen` to appear only for a particular value of another runtime setting in
+that same manifest. For example, a tracker's fallback switch can apply only to its accelerated engine:
+
+```json
+{
+  "settings": [
+    { "key": "engine", "label": "Model engine", "type": "select", "default": "standard", "options": [
+      { "value": "standard", "label": "Standard" },
+      { "value": "accelerated", "label": "Accelerated" }
+    ] },
+    { "key": "fallback", "label": "Use standard fallback", "type": "boolean", "default": false,
+      "shownWhen": { "key": "engine", "equals": "accelerated" } }
+  ]
+}
+```
+
+`key` names a different runtime field; `equals` must be a value valid for that field. For a select, use the
+option's `value`, not its label. The Plugins and Settings pages compare against the effective value (saved value or
+manifest default) without coercion. After a successful save, the dependent field appears or disappears in its own
+section. Hiding a field does not reset its preference or change what runs and builds receive. The plugin decides
+when to apply that preference. The config field's string form remains separate; `panelSettings` do not take a condition.
+
 ## Target-machine runtime settings
 
 A plugin can annotate an existing text field in its runtime `settings` with `targetMachinePath: true`:
