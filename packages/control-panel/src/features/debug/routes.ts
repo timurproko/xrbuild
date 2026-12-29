@@ -1,54 +1,35 @@
 import { HttpError } from '../../http.ts';
-import type { PanelFeature } from '../../platform/routes.ts';
-import { defineRoute as route } from '../../platform/define-route.ts';
+import { defineFeature, type RouteContext } from '../../platform/routes.ts';
 
-interface DebugPorts {
+export interface DebugRoutePorts {
   status(): Promise<unknown>;
   topics(): Promise<unknown>;
-  session(): Promise<boolean>;
-  overlay(): Promise<boolean>;
-  shortcut(): Promise<boolean>;
+  session(context: RouteContext): Promise<boolean>;
+  overlay(context: RouteContext): Promise<boolean>;
+  shortcut(context: RouteContext): Promise<boolean>;
+  tools(context: RouteContext): Promise<boolean>;
 }
 
-export const debug: PanelFeature = { id: 'debug', routes: [
-  route<DebugPorts>('GET', 'debug', 'debug', 'wait', false, async (_context, debug) => {
-    if (!debug) return undefined;
-    return { status: 200, body: await debug.status() };
-  }),
+async function handle(context: RouteContext, request: (context: RouteContext) => Promise<boolean>) {
+  if (!await request(context)) throw new HttpError(404, 'not found');
+  return { handled: true as const };
+}
+
+export const debug = defineFeature<DebugRoutePorts>('debug', (debug, route) => [
+  route('GET', 'debug', 'independent', false, async () => ({ status: 200, body: await debug.status() })),
   ...(['GET', 'POST'] as const).flatMap(method => [
-    route<DebugPorts>(method, 'debug/session', 'debug', method === 'GET' ? 'wait' : 'sync', false, async (_context, debug) => {
-      if (!debug) return undefined;
-      if (!await debug.session()) throw new HttpError(404, 'not found');
-      return { handled: true };
-    }),
-    route<DebugPorts>(method, 'debug/session/:session', 'debug', method === 'GET' ? 'wait' : 'sync', false, async (_context, debug) => {
-      if (!debug) return undefined;
-      if (!await debug.session()) throw new HttpError(404, 'not found');
-      return { handled: true };
-    }),
+    route(method, 'debug/session', 'independent', false, context => handle(context, debug.session)),
+    route(method, 'debug/session/:session', 'independent', false, context => handle(context, debug.session)),
   ]),
-  route<DebugPorts>('GET', 'debug/overlay', 'debug', 'wait', false, async (_context, debug) => {
-    if (!debug) return undefined;
-    if (!await debug.overlay()) throw new HttpError(404, 'not found');
-    return { handled: true };
-  }),
-  route<DebugPorts>('POST', 'debug/overlay', 'debug', 'sync', false, async (_context, debug) => {
-    if (!debug) return undefined;
-    if (!await debug.overlay()) throw new HttpError(404, 'not found');
-    return { handled: true };
-  }),
-  route<DebugPorts>('GET', 'debug/topics', 'debug', 'wait', false, async (_context, debug) => {
-    if (!debug) return undefined;
-    return { status: 200, body: await debug.topics() };
-  }),
-  route<DebugPorts>('GET', 'debug/shortcut', 'debug', 'wait', false, async (_context, debug) => {
-    if (!debug) return undefined;
-    if (!await debug.shortcut()) throw new HttpError(404, 'not found');
-    return { handled: true };
-  }),
-  route<DebugPorts>('PUT', 'debug/shortcut', 'debug', 'sync', false, async (_context, debug) => {
-    if (!debug) return undefined;
-    if (!await debug.shortcut()) throw new HttpError(404, 'not found');
-    return { handled: true };
-  }),
-] };
+  route('GET', 'debug/overlay', 'independent', false, context => handle(context, debug.overlay)),
+  route('POST', 'debug/overlay', 'independent', false, context => handle(context, debug.overlay)),
+  route('GET', 'debug/topics', 'independent', false, async () => ({ status: 200, body: await debug.topics() })),
+  route('GET', 'debug/shortcut', 'independent', false, context => handle(context, debug.shortcut)),
+  route('PUT', 'debug/shortcut', 'independent', false, context => handle(context, debug.shortcut)),
+  route('GET', 'debug/presets', 'independent', false, context => handle(context, debug.tools)),
+  route('PUT', 'debug/presets', 'independent', false, context => handle(context, debug.tools)),
+  route('POST', 'debug/presets/:path*', 'independent', false, context => handle(context, debug.tools)),
+  route('GET', 'debug/tools/:path*', 'independent', false, context => handle(context, debug.tools)),
+  route('HEAD', 'debug/tools/:path*', 'independent', false, context => handle(context, debug.tools)),
+
+]);

@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import type { PanelFeaturePorts } from '../../src/features/index.ts';
+
+const unused = async () => assert.fail('route inventory and policy tests must not invoke feature ports');
+
+export function testPanelFeaturePorts(): PanelFeaturePorts {
+  return {
+    debug: { status: unused, topics: unused, session: unused, overlay: unused, shortcut: unused, tools: unused },
+    calibration: { status: unused, handle: unused },
+    panelExtensions: { handle: unused },
+    browserPolicy: { openPolicy: unused, status: unused, allow: unused, disallow: unused },
+    navigation: { managedTools: { navigation: unused }, debugTools: { available: unused }, developerMode: false },
+    tools: { status: unused, retry: unused },
+    workspace: {
+      info: unused, monitors: unused, openFolder: unused, create: unused, createProject: unused, createManifest: unused,
+      platformSlots: unused, updatePlatformSlots: unused, updateLayout: unused, portablePresets: unused,
+    },
+  };
+}

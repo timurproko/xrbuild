@@ -1,28 +1,27 @@
-import type { PanelFeature } from '../../platform/routes.ts';
-import { defineRoute as route } from '../../platform/define-route.ts';
+import { defineFeature, type RouteContext } from '../../platform/routes.ts';
 
-interface WorkspacePorts {
+export interface WorkspaceRoutePorts {
   info(): Promise<unknown>;
   monitors(): Promise<unknown>;
   openFolder(): Promise<unknown>;
   create(): Promise<unknown>;
-  createProject(): Promise<unknown>;
-  createManifest(): Promise<unknown>;
+  createProject(context: RouteContext): Promise<unknown>;
+  createManifest(context: RouteContext): Promise<unknown>;
   platformSlots(): Promise<unknown>;
-  updatePlatformSlots(): Promise<unknown>;
-  updateLayout(): Promise<unknown>;
-  portablePresets(): Promise<unknown>;
+  updatePlatformSlots(context: RouteContext): Promise<unknown>;
+  updateLayout(context: RouteContext): Promise<unknown>;
+  portablePresets(context: RouteContext): Promise<unknown>;
 }
 
-export const workspace: PanelFeature = { id: 'workspace', routes: [
-  route<WorkspacePorts>('GET', 'workspace', 'workspace', 'independent', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.info() } : undefined),
-  route<WorkspacePorts>('GET', 'monitors', 'workspace', 'independent', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.monitors() } : undefined),
-  route<WorkspacePorts>('POST', 'workspace/open-folder', 'workspace', 'independent', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.openFolder() } : undefined),
-  route<WorkspacePorts>('POST', 'workspace/create', 'workspace', 'sync', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.create() } : undefined),
-  route<WorkspacePorts>('POST', 'projects/new', 'workspace', 'sync', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.createProject() } : undefined),
-  route<WorkspacePorts>('POST', 'projects/create', 'workspace', 'sync', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.createManifest() } : undefined),
-  route<WorkspacePorts>('GET', 'layout/platform-slots', 'workspace', 'wait', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.platformSlots() } : undefined),
-  route<WorkspacePorts>('PATCH', 'layout/platform-slots', 'workspace', 'sync', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.updatePlatformSlots() } : undefined),
-  route<WorkspacePorts>('PUT', 'layout', 'workspace', 'sync', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.updateLayout() } : undefined),
-  route<WorkspacePorts>('PUT', 'portable-presets', 'workspace', 'sync', false, async (_context, workspace) => workspace ? { status: 200, body: await workspace.portablePresets() } : undefined),
-] };
+export const workspace = defineFeature<WorkspaceRoutePorts>('workspace', (workspace, route) => [
+  route('GET', 'workspace', 'independent', false, async () => ({ status: 200, body: await workspace.info() })),
+  route('GET', 'monitors', 'independent', false, async () => ({ status: 200, body: await workspace.monitors() })),
+  route('POST', 'workspace/open-folder', 'independent', false, async () => ({ status: 200, body: await workspace.openFolder() })),
+  route('POST', 'workspace/create', 'sync', false, async () => ({ status: 200, body: await workspace.create() })),
+  route('POST', 'projects/new', 'sync', false, async context => ({ status: 200, body: await workspace.createProject(context) })),
+  route('POST', 'projects/create', 'sync', false, async context => ({ status: 200, body: await workspace.createManifest(context) })),
+  route('GET', 'layout/platform-slots', 'wait', false, async () => ({ status: 200, body: await workspace.platformSlots() })),
+  route('PATCH', 'layout/platform-slots', 'sync', false, async context => ({ status: 200, body: await workspace.updatePlatformSlots(context) })),
+  route('PUT', 'layout', 'sync', false, async context => ({ status: 200, body: await workspace.updateLayout(context) })),
+  route('PUT', 'portable-presets', 'sync', false, async context => ({ status: 200, body: await workspace.portablePresets(context) })),
+]);

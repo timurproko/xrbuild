@@ -1,23 +1,20 @@
 import { HttpError } from '../../http.ts';
-import type { PanelFeature } from '../../platform/routes.ts';
-import { defineRoute as route } from '../../platform/define-route.ts';
+import { defineFeature } from '../../platform/routes.ts';
 
-interface ManagedToolsPorts {
+export interface ManagedToolsRoutePorts {
   status(id: string): Promise<{ state: string; error: string } | null>;
   retry(id: string): Promise<{ state: string; error: string } | null>;
 }
 
-export const tools: PanelFeature = { id: 'tools', routes: [
-  route<ManagedToolsPorts>('GET', 'tools/:tool/status', 'tools', 'wait', false, async ({ params }, managedTools) => {
-    if (!managedTools) return undefined;
+export const tools = defineFeature<ManagedToolsRoutePorts>('tools', (managedTools, route) => [
+  route('GET', 'tools/:tool/status', 'wait', false, async ({ params }) => {
     const status = await managedTools.status(params.tool!);
     if (!status) throw new HttpError(404, `no managed tool ${params.tool}`);
     return { status: 200, body: status };
   }),
-  route<ManagedToolsPorts>('POST', 'tools/:tool/retry', 'tools', 'sync', false, async ({ params }, managedTools) => {
-    if (!managedTools) return undefined;
+  route('POST', 'tools/:tool/retry', 'sync', false, async ({ params }) => {
     const status = await managedTools.retry(params.tool!);
     if (!status) throw new HttpError(404, `no managed tool ${params.tool}`);
     return { status: 202, body: status };
   }),
-] };
+]);

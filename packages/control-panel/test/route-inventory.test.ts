@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import inventory from './fixtures/panel-routes.json' with { type: 'json' };
 import { createDispatcher, match, type Route } from '../src/platform/routes.ts';
-import { routes } from '../src/features/index.ts';
+import { createPanelRoutes } from '../src/features/index.ts';
+import { testPanelFeaturePorts } from './fixtures/panel-route-ports.ts';
+
+const routes = createPanelRoutes(testPanelFeaturePorts());
 
 // Source: the approved server-feature split requires literal-first dispatch and a side-effect-free route inventory.
 test('approved panel route inventory resolves registered features without invoking handlers', () => {
-  const dispatcher = createDispatcher(routes);
+  const matchOnlyRoutes = routes.map(route => ({ ...route, handle: () => assert.fail('route inventory must not invoke handlers') }));
+  const dispatcher = createDispatcher(matchOnlyRoutes);
   const registeredFeatures = new Set(routes.map(route => route.feature));
   const routeKeys = routes.map(route => `${route.method} ${route.path}`);
   assert.equal(new Set(routeKeys).size, routes.length, 'the table has one owner per method and path');
@@ -23,25 +27,21 @@ test('approved panel route inventory resolves registered features without invoki
     }
     assert.ok(result, `${row.method} ${row.path} should match`);
     assert.equal(result.route.feature, row.feature, `${row.method} ${row.path} owner`);
+    assert.equal(result.route.discovery, row.discovery, `${row.method} ${row.path} discovery policy`);
   }
   for (const route of routes) {
     assert.ok(inventory.some(row => row.method === route.method && match([route], row.method, row.path)), `${route.method} ${route.path} needs an inventory row`);
   }
 });
 
-test('approved panel route metadata preserves discovery classifications', () => {
-  const dispatcher = createDispatcher(routes);
-  const workspace = dispatcher.match('GET', 'workspace')?.route;
-  assert.equal(workspace?.discovery, 'independent');
-  assert.equal(dispatcher.match('GET', 'navigation')?.route.discovery, 'wait');
-  assert.equal(dispatcher.match('GET', 'debug')?.route.discovery, 'wait');
-  assert.equal(dispatcher.match('POST', 'debug/session')?.route.discovery, 'sync');
-  assert.equal(dispatcher.match('GET', 'calibration')?.route.discovery, 'wait');
-  assert.equal(dispatcher.match('POST', 'calibration/capture')?.route.discovery, 'sync');
-  assert.equal(dispatcher.match('GET', 'browser/auto-fullscreen')?.route.discovery, 'wait');
-  assert.equal(dispatcher.match('POST', 'browser/auto-fullscreen')?.route.discovery, 'sync');
-  assert.equal(dispatcher.match('POST', 'workspace/open-folder')?.route.discovery, 'independent');
-  assert.equal(dispatcher.match('POST', 'workspace/create')?.route.discovery, 'sync');
+test('approved panel route matcher captures nested rest paths after literals and requires a tail', () => {
+  const nested: Route = { method: 'GET', path: 'projects/:project/assets/:file*', feature: 'projects', discovery: 'wait', handle: () => assert.fail('matching must not invoke handlers') };
+  assert.deepEqual(match([nested], 'GET', 'projects/sample/assets/icons/preview.svg')?.params, { project: 'sample', file: 'icons/preview.svg' });
+  assert.equal(match([nested], 'GET', 'projects/sample/assets'), undefined);
+  const broad: Route = { method: 'GET', path: 'calibration/:path*', feature: 'calibration', discovery: 'independent', handle: () => assert.fail('matching must not invoke handlers') };
+  const tools: Route = { method: 'GET', path: 'calibration/tools/:path*', feature: 'calibration', discovery: 'independent', handle: () => assert.fail('matching must not invoke handlers') };
+  assert.equal(match([broad, tools], 'GET', 'calibration/tools/assets/tag36h11-0.svg')?.route, tools);
+  assert.equal(match([tools], 'GET', 'calibration/tools'), undefined);
 });
 
 test('approved panel route matching gives literal segments precedence over parameters', () => {

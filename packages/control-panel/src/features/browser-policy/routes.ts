@@ -1,31 +1,24 @@
-import type { PanelFeature } from '../../platform/routes.ts';
-import { defineRoute as route } from '../../platform/define-route.ts';
+import { defineFeature } from '../../platform/routes.ts';
 
-interface BrowserPolicyPorts {
+export interface BrowserPolicyRoutePorts {
   openPolicy(): Promise<void>;
   status(): Promise<object>;
   allow(): Promise<object>;
   disallow(): Promise<object>;
 }
 
-export const browserPolicy: PanelFeature = { id: 'browser-policy', routes: [
-  route<BrowserPolicyPorts>('POST', 'browser/chrome-policy', 'browser-policy', 'sync', false, async (_context, policy) => {
-    if (!policy) return undefined;
+export const browserPolicy = defineFeature<BrowserPolicyRoutePorts>('browser-policy', (policy, route) => [
+  route('POST', 'browser/chrome-policy', 'independent', false, async () => {
     await policy.openPolicy();
     return { status: 200, body: { opened: true } };
   }),
-  route<BrowserPolicyPorts>('GET', 'browser/auto-fullscreen', 'browser-policy', 'wait', false, async (_context, policy) => {
-    if (!policy) return undefined;
-    return { status: 200, body: await policy.status() };
-  }),
-  route<BrowserPolicyPorts>('POST', 'browser/auto-fullscreen', 'browser-policy', 'sync', false, async (_context, policy) => {
-    if (!policy) return undefined;
+  route('GET', 'browser/auto-fullscreen', 'independent', false, async () => ({ status: 200, body: await policy.status() })),
+  route('POST', 'browser/auto-fullscreen', 'independent', false, async () => {
     const result = await policy.allow();
     return { status: 200, body: { ...result, ...await policy.status() } };
   }),
-  route<BrowserPolicyPorts>('DELETE', 'browser/auto-fullscreen', 'browser-policy', 'sync', false, async (_context, policy) => {
-    if (!policy) return undefined;
+  route('DELETE', 'browser/auto-fullscreen', 'independent', false, async () => {
     const result = await policy.disallow();
     return { status: 200, body: { ...result, ...await policy.status() } };
   }),
-] };
+]);

@@ -63,7 +63,7 @@ function importProblem(file: string, from: number, to: string, line: number): st
   const toRank = serverRank(to);
   if (toRank < 0) return `${file}:${line} imports ${to}, which sits in no layer`;
   if (from === 3 && toRank === 3) {
-    if (file === 'src/features/index.ts') return null;
+    if (file === 'src/features/index.ts' && /\/routes\.ts$/.test(to)) return null;
     const own = featureOf(file), other = featureOf(to);
     if (own === other || /\/contracts\.ts$/.test(to)) return null;
     return `${file}:${line} (features) imports ${to} (features): reach feature ${other} through its contracts.ts`;
@@ -122,7 +122,7 @@ test('a broken import names its file, line and both layers, and a stale allowanc
     'src/features/runs/service.ts': "import { jobs } from '../jobs/service.ts';\nimport { api } from '../projects/contracts.ts';",
     'src/features/projects/contracts.ts': "import { run } from '../runs/service.ts';",
     'src/features/projects/index.ts': "import { shortcut } from '../../../ui/shared/shortcut.js';\nimport { list } from '../../../ui/shared/models/projects.js';",
-    'src/features/index.ts': "export { workspace } from './workspace/routes.ts';",
+    'src/features/index.ts': "export { workspace } from './workspace/routes.ts';\nimport './workspace/service.ts';",
     'src/navigation.ts': "const late = import('./server.ts');",
     'src/server.ts': "import { x } from '../ui/shared/models/run-model.js';",
     'ui/shared/models/run-model.js': "import { y } from '../../../src/platform/ports.ts';",
@@ -133,6 +133,7 @@ test('a broken import names its file, line and both layers, and a stale allowanc
     'src/features/runs/service.ts:1 (features) imports src/features/jobs/service.ts (features): reach feature jobs through its contracts.ts',
     'src/features/projects/contracts.ts:1 (features) imports src/features/runs/service.ts (features): reach feature runs through its contracts.ts',
     'src/features/projects/index.ts:1 (features) imports ui/shared/shortcut.js (ui outside ui/shared/models)',
+    'src/features/index.ts:2 (features) imports src/features/workspace/service.ts (features): reach feature workspace through its contracts.ts',
     'src/navigation.ts:1 (helpers) imports src/server.ts (app)',
     'ui/shared/models/run-model.js:1 (model) imports src/platform/ports.ts (platform)',
     'allowance entry src/navigation.ts -> ui/services/hands-routes.js matches no import; remove the entry',
