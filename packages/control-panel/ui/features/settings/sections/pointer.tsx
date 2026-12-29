@@ -51,7 +51,7 @@ function Pointer({ model }: SectionProps) {
               </Grid>
               <Field as="div" label={<span id="settings-pointer-dot-scale-label">Scale</span>}>
                 <NumberSlider className="cursor-scale-row" label="Scale" name={dot.fields.scale.name} min={dot.fields.scale.min} max={dot.fields.scale.max}
-                  step={dot.fields.scale.step} defaultValue={dot.fields.scale.value} disabled={dot.fields.scale.disabled} required fill={false}
+                  step={dot.fields.scale.step} defaultValue={dot.fields.scale.value} disabled={dot.fields.scale.disabled} required
                   numberProps={{ id: 'settings-pointer-dot-scale', 'aria-labelledby': 'settings-pointer-dot-scale-label', 'aria-label': undefined }}
                   sliderProps={{ 'aria-label': 'Dot scale slider', 'data-pointer-dot-scale-preview': '' }} />
               </Field>
