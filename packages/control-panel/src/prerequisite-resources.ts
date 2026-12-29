@@ -247,7 +247,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Job identity checks changed minifier names only; the two bundles without identifier minification are byte-identical.
   // Re-pinned (dropdown scroll ordering): captures ancestor scroll offsets after focus and ignores delayed scroll reports
   // for unchanged containers. The bundled bytes change (same length); no visible text or branded markers are added.
-  'setup.mjs': ['02aa83411a5733ad10ec9784de668820af3d24ab5cbed87155ab848bc2adcdc3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned after the tooltip redraw fix: the tooltip code is tree-shaken from setup. Only minified local names
+  // change; the bundle has the same length and no marker, visible text, import or URL changes.
+  'setup.mjs': ['798e84672456e8ce41504a1b54ee50ed94cde6aa3d617f963779f713295ba140', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.

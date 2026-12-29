@@ -21,7 +21,8 @@ import { readActiveRunSlot, readRunLocalSettings, runSlotSeed } from './run-loca
 export type RunOperation = 'native-run' | 'browser-preview' | 'headset-run' | 'publish' | 'build' | 'export';
 export type RunChoice = { kind: 'preset'; id: string; name: string } | { kind: 'custom' };
 /** What a page sends with an action: the platform and the opaque revision of the settings it showed. */
-export interface RunSettingsReceipt { platform: RunPlatform; revision: string }
+/** `hands`: the Hands preset a Headset Run reads while saved Hands is off, which Build and Publish never read, so only a Run checks it. */
+export interface RunSettingsReceipt { platform: RunPlatform; revision: string; hands?: string }
 /** Revisions of the libraries the shown settings refer to. Absent: that library does not matter here. */
 export interface ReferenceRevisions {
   hands?: { libraryRevision: string; baseRevision?: string };
@@ -47,6 +48,8 @@ interface RunIntent {
   values: PortableRunValues; effective: PortableRunValues; previousPresetId?: string;
   presets: PortableRunPreset[]; presetMatchOrder: string[]; choice: RunChoice; overlayEnabled: boolean;
   hands?: OperationHands | null; debug: DebugOperationState | null; binding?: MonitorBinding;
+  /** The Run-only Hands dependency of a Headset with Hands saved off: its preset's revisions, or why it could not be read. */
+  runHands?: { revision: string } | { error: unknown };
 }
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 /** The app's own defaults that a Run setting falls back to, and the target they belong to. */
@@ -60,20 +63,24 @@ const takesHand = (m: Manifest) => !!selectionOf(m).inputs?.includes('hand');
 /** Which saved platform an admission reads: the app's Run platform, or the one Build and Export package. */
 export type RunSurface = 'run' | 'build';
 
-async function readOnce(sources: RunOperationSources, surface: RunSurface, previewPlatform?: RunPlatform): Promise<RunIntent> {
+async function readOnce(sources: RunOperationSources, surface: RunSurface, previewPlatform: RunPlatform | undefined, headsetRun: boolean): Promise<RunIntent> {
   const { core, workspace } = sources, { scope, key, project } = await sources.app(), manifest = project.manifest;
   if (!manifest) throw new HttpError(409, 'The app needs a valid manifest');
   const slot = await readActiveRunSlot(workspace, scope, runSlotSeed(manifest)), platform = surface === 'build' ? buildPlatform(manifest) : previewPlatform ?? slot.platform;
   const working = await readPortableRunWorkingCopy(workspace, scope), library = await readPortableRunLibrary(core, workspace), local = await readRunLocalSettings(workspace, scope);
   const entry = working.entries[platform], values: PortableRunValues = entry?.values ?? {}, references: ReferenceRevisions = {};
   const host = values as PortableRunValuesByPlatform['desktop'];
-  let hands: OperationHands | null | undefined, debug: DebugOperationState | null = null, binding: MonitorBinding | undefined;
+  let hands: OperationHands | null | undefined, debug: DebugOperationState | null = null, binding: MonitorBinding | undefined, runHands: RunIntent['runHands'];
   if (platform === 'headset') {
     // A headset's hands come from WebXR: the chosen preset still supplies its appearance, drawing and correction layers.
     const general = (values as PortableRunValuesByPlatform['headset']).general;
-    if (general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands) {
-      hands = await resolveOperationHands(core, workspace, (values as PortableRunValuesByPlatform['headset']).hands?.presetId);
-      references.hands = hands ? { libraryRevision: hands.libraryRevision, ...(hands.baseRevision ? { baseRevision: hands.baseRevision } : {}) } : { libraryRevision: 'missing-preset' };
+    // A Headset Run can turn Hands on while it plays, so it admits its preset whatever Input was saved; Build and Publish admit it only for a saved Hands.
+    const savedHands = general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands;
+    if (headsetRun || savedHands) {
+      // With Hands saved off the preset is read for a Headset Run only. Its stamp rides in the receipt beside the shared revision, never inside it.
+      try { hands = await resolveOperationHands(core, workspace, (values as PortableRunValuesByPlatform['headset']).hands?.presetId); } catch (error) { if (savedHands) throw error; runHands = { error }; }
+      if (!savedHands && !runHands) runHands = { revision: hands ? `${hands.libraryRevision}:${hands.baseRevision ?? ''}` : 'missing-preset' };
+      if (savedHands) references.hands = hands ? { libraryRevision: hands.libraryRevision, ...(hands.baseRevision ? { baseRevision: hands.baseRevision } : {}) } : { libraryRevision: 'missing-preset' };
     }
   } else {
     const delivered = (surface === 'build' ? [buildChoice(manifest)] : [runSettingsChoice(manifest, platform)]).map(choice => manifestOn(manifest, choice));
@@ -94,15 +101,20 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
   const revision = digest(['run-settings-receipt/v1', key, surface, platform, surface === 'build' ? buildChoice(manifest) : slot.revision, working.revision, library.revision, local.revision, authoredDefaults({ project, manifest }), references, binding?.targetKey ?? null]);
   return { key, project, manifest, platform, revision, slotRevision: slot.revision, workingRevision: working.revision, libraryRevision: library.revision, localRevision: local.revision, references,
     values, effective: effectivePortableValues(values, known), ...(entry?.previousPresetId ? { previousPresetId: entry.previousPresetId } : {}),
-    presets, presetMatchOrder, choice: match ? { kind: 'preset', id: match.id, name: match.name } : { kind: 'custom' }, overlayEnabled: local.debugOverlayEnabled, hands, debug, ...(binding ? { binding } : {}) };
+    presets, presetMatchOrder, choice: match ? { kind: 'preset', id: match.id, name: match.name } : { kind: 'custom' }, overlayEnabled: local.debugOverlayEnabled, hands, debug, ...(binding ? { binding } : {}), ...(runHands ? { runHands } : {}) };
 }
+const handsStamp = (intent: RunIntent) => intent.runHands ? 'revision' in intent.runHands ? intent.runHands.revision : 'unreadable' : undefined;
 const stale = () => new HttpError(409, 'The app\'s Run settings changed since they were shown; reload them and try again', { stale: 'run-settings' });
 /** The stores have no common lock: only two equal reads in a row are one state. */
-async function readRunIntent(sources: RunOperationSources, surface: RunSurface, previewPlatform?: RunPlatform): Promise<RunIntent> {
-  let last = await readOnce(sources, surface, previewPlatform);
+/**
+ * Only an admission waits for the Run-only Hands preset to hold still: the settings view, which every Publish and Update receipt
+ * may come from, reports whatever that store says and never fails because of it.
+ */
+async function readRunIntent(sources: RunOperationSources, surface: RunSurface, previewPlatform: RunPlatform | undefined, headsetRun: boolean, admitting = false): Promise<RunIntent> {
+  let last = await readOnce(sources, surface, previewPlatform, headsetRun);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await readOnce(sources, surface, previewPlatform);
-    if (next.revision === last.revision) return next;
+    const next = await readOnce(sources, surface, previewPlatform, headsetRun);
+    if (next.revision === last.revision && (!admitting || handsStamp(next) === handsStamp(last))) return next;
     last = next;
   }
   throw stale();
@@ -184,7 +196,8 @@ async function resolveOperation(sources: RunOperationSources, intent: RunIntent,
     selection.inputs = selection.inputs.filter(input => input !== 'hand');
     notices.push(managed ? `Hands: ${found.reason}; running without hand input.` : `Hand is off in the published page: ${found.reason}.`);
   });
-  if (platform === 'headset' && headsetInputsOf(manifest).hands) await check('hand', async () => {
+  if (platform === 'headset' && (operation === 'headset-run' || headsetInputsOf(manifest).hands)) await check('hand', async () => {
+    if (intent.runHands && 'error' in intent.runHands) { const { error } = intent.runHands; throw error instanceof HttpError ? error : new HttpError(409, `The Hands presets could not be read: ${(error as Error)?.message ?? error}`, { reason: 'hands-unavailable' }); }
     const reference = intent.hands;
     if (!reference) throw unavailable('Selected Hands preset', 'it was deleted; choose another one in Runtime > Hands', 'hands');
     hands = { ...reference, ...handSource(webxrHandProvider()) };
@@ -235,13 +248,13 @@ export interface RunSettingsView {
   problems: Array<{ field: string; message: string }>;
 }
 export async function readRunIntentView(sources: RunOperationSources, surface: RunSurface = 'run', previewPlatform?: RunPlatform): Promise<RunSettingsView> {
-  const intent = await readRunIntent(sources, surface, previewPlatform), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
+  const intent = await readRunIntent(sources, surface, previewPlatform, surface === 'run'), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
   const host = values as PortableRunValuesByPlatform['desktop'], own = manifestOn(intent.manifest, runSettingsChoice(intent.manifest, platform)), selection = selectionOf(own);
-  await resolveOperation(sources, intent, surface === 'build' ? 'build' : platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : 'publish', async (field, work) => {
+  await resolveOperation(sources, intent, surface === 'build' ? 'build' : platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : surface === 'run' ? 'headset-run' : 'publish', async (field, work) => {
     try { return await work(); } catch (error) { if (!(error instanceof HttpError)) throw error; problems.push({ field, message: error.message }); return undefined; }
   });
   const slot = host.general?.monitor, layouts = host.debug?.layoutIds ?? [], { debug } = intent;
-  return { platform, receipt: { platform, revision: intent.revision }, slotRevision: intent.slotRevision, workingRevision: intent.workingRevision, libraryRevision: intent.libraryRevision, localRevision: intent.localRevision,
+  return { platform, receipt: { platform, revision: intent.revision, ...(handsStamp(intent) ? { hands: handsStamp(intent) } : {}) }, slotRevision: intent.slotRevision, workingRevision: intent.workingRevision, libraryRevision: intent.libraryRevision, localRevision: intent.localRevision,
     values, ...(intent.previousPresetId ? { previousPresetId: intent.previousPresetId } : {}), presets: intent.presets, presetMatchOrder: intent.presetMatchOrder, choice: intent.choice, debugOverlayEnabled: intent.overlayEnabled,
     defaults: { inputs: [...selection.inputs ?? []], display: logicalDisplay(selection.display), flat: intent.project.runDefaults?.flat ?? false, fullscreen: own.plugins?.desktop?.fullscreen === true, ...(platform === 'headset' ? { headset: headsetInputsOf(own) } : {}) },
     ...(slot?.startsWith('slot:') ? { monitor: { slot, label: intent.binding?.lastLabel ?? 'Selected monitor' } } : {}),
@@ -260,9 +273,10 @@ export async function readSavedRunManifest({ workspace, app }: Pick<RunOperation
 
 /** The receipt of a request, and nothing else: a preset id, raw values or an old record is never authority. */
 export function parseRunReceipt(raw: unknown): RunSettingsReceipt {
-  const { platform, revision, ...rest } = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const { platform, revision, hands, ...rest } = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   if (!isRunPlatform(platform) || typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision) || Object.keys(rest).length) throw new HttpError(400, 'Send the app\'s current Run settings receipt: its platform and revision');
-  return { platform, revision };
+  if (hands !== undefined && typeof hands !== 'string') throw new HttpError(400, 'Send the app\'s current Run settings receipt: its platform and revision');
+  return { platform, revision, ...(hands !== undefined ? { hands } : {}) };
 }
 const throwing: Check = async (_field, work) => work();
 /**
@@ -270,8 +284,10 @@ const throwing: Check = async (_field, work) => work();
  * current settings once. The result is detached and frozen, so no later edit or deletion reaches it.
  */
 export async function captureRunOperation(sources: RunOperationSources, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> {
-  const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run'), { platform } = intent;
+  const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run', undefined, operation === 'headset-run', true), { platform } = intent;
   if (receipt && (receipt.platform !== platform || receipt.revision !== intent.revision)) throw stale();
+  // Only a Headset Run depends on a preset it never saved, so its receipt must name that preset's state; with saved Hands off, Publish skips that store.
+  if (operation === 'headset-run' && receipt && handsStamp(intent) !== undefined && receipt.hands !== handsStamp(intent)) throw stale();
   const runs = { 'native-run': 'desktop', 'browser-preview': 'browser', 'headset-run': 'headset' } as const;
   if (operation in runs && platform !== runs[operation as keyof typeof runs]) throw new HttpError(409, `The app's Run platform is ${platform[0].toUpperCase() + platform.slice(1)}; start it there or change the platform`);
   const { owner, ...resolved } = await resolveOperation(sources, intent, operation, throwing);

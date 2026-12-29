@@ -21,15 +21,15 @@ test('the headset pointer poller applies each new choice once and stops when the
   const endpoint = headsetPointerEndpoint(href)!;
   assert.equal(endpoint.pathname, '/api/headset-pointer');
   assert.equal(endpoint.searchParams.get('project'), 'launcher');
-  const choice = (controllerModels: string, dotScale = 1) => ({ controllerModels, handRay: false, pointer: { ...DEFAULT_POINTER_LOOK, dotScale } });
-  const answers: Array<{ status: number; body?: unknown }> = [{ status: 200, body: choice('realistic') }, { status: 200, body: choice('realistic') }, { status: 200, body: { controllerModels: 'cdn' } }, { status: 200, body: choice('off', 3) }, { status: 404 }];
+  const choice = (controllerModels: string, dotScale = 1, input: object = {}) => ({ controllerModels, handRay: false, pointer: { ...DEFAULT_POINTER_LOOK, dotScale }, ...input });
+  const answers: Array<{ status: number; body?: unknown }> = [{ status: 200, body: choice('realistic') }, { status: 200, body: choice('realistic') }, { status: 200, body: { controllerModels: 'cdn' } }, { status: 200, body: choice('off', 3, { hands: false, controllers: true }) }, { status: 200, body: choice('off', 3, { hands: 'no' }) }, { status: 404 }];
   let calls = 0;
   const seen: any[] = [];
   const fetcher = (async () => { const a = answers[Math.min(calls++, answers.length - 1)]; return new Response(a.body === undefined ? null : JSON.stringify(a.body), { status: a.status }); }) as typeof fetch;
   const stop = watchHeadsetPointer({ href, intervalMs: 5, fetch: fetcher, apply: c => seen.push(c) })!;
   for (let i = 0; i < 100 && calls < answers.length; i++) await new Promise(r => setTimeout(r, 5));
   stop();
-  assert.deepEqual(seen, [choice('realistic'), choice('off', 3)], 'repeats and a malformed answer apply nothing');
+  assert.deepEqual(seen, [choice('realistic'), choice('off', 3, { hands: false, controllers: true })], 'Input arrives with the rest; repeats and malformed answers apply nothing');
   const after = calls; await new Promise(r => setTimeout(r, 30));
   assert.equal(calls, after, 'no further reads after the run is over');
 });

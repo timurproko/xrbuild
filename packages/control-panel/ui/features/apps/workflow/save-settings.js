@@ -1,5 +1,5 @@
 import { projectRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected } from '../detail.js';
-import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, HEADSET_RENDER_DEFAULTS, headsetRender, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
+import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, headsetUnsavedRender, headsetRender, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
 import { shownSettings, api, settingsWriter, busyFields, renderSettingsStatus, ask, action } from '../api.js';
 import { patchSavedRender } from '../../../shared/models/render-settings.js';
 import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.ts';
@@ -108,9 +108,10 @@ export async function saveSettings(p, form, changedName, field = null) {
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);
     if (!raw) return;
-    // A headset's Auto, 100% and default Foveation are what it runs with when nothing is saved, so choosing one clears the saved value.
+    // Choosing what a headset runs with when nothing is saved clears the saved value: the app's own choice as a headset applies
+    // it (MSAA 4x runs as Off), else Auto, 100% and the default Foveation. Any other pick is saved, so Auto over an app's MSAA 4x holds.
     const headset = headsetRender(p), number = key === 'renderScale' || key === 'foveation';
-    const value = raw === FOLLOW_RENDERING || headset && String(HEADSET_RENDER_DEFAULTS[key]) === raw ? null : number ? Number(raw) : raw;
+    const value = raw === FOLLOW_RENDERING || headset && String(headsetUnsavedRender(p)[key]) === raw ? null : number ? Number(raw) : raw;
     return saveRenderEdit(p, key === 'quality' ? { preset: raw } : { [key]: value });
   }
   if (changedName?.startsWith('appSettings.')) {

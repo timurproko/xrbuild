@@ -36,3 +36,6 @@ export function withControllerModels(manifest, mode) {
   if (!Object.keys(headset).length) delete next.headset;
   return next;
 }
+
+/** What stops a Headset Run on its Hands preset, as the panel worded it for that failure (a deleted preset and a damaged library need different repairs), or null. */
+export const handsProblem = (settingsView) => settingsView?.problems?.find((problem) => problem.field === 'hand')?.message ?? null;

@@ -720,11 +720,197 @@ test('a headset page asks for hand tracking, and tracked sources with both input
     const requests = setXr(['immersive-ar']);
     const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
     await tick();
-    assert.deepEqual(runtime.xrInputs, { ...inputs, pointer: DEFAULT_POINTER_LOOK });
+    assert.deepEqual(runtime.xrInputs, { ...inputs, live: false, pointer: DEFAULT_POINTER_LOOK });
     await runtime.enterXR();
     assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: features } }], `${policy} ${JSON.stringify(declared)}`);
     await runtime.exitXR();
   }
+});
+
+// Source: part live-input of the controller pointer plan: Input changes while a Run plays, with no new session.
+test('a Run page asks for hand tracking and tracked sources even with Hands off, and Hands and Controllers turned on mid-session work at once', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
+  const requests = currentXr!.requests;
+  assert.deepEqual(requests, [{ mode: 'immersive-vr', init: { optionalFeatures: ['hand-tracking', 'tracked-sources'] } }], 'one session, hand tracking and tracked sources optional');
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const c = s.controller();
+  c.aim(0.005);
+  s.frame();
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(s.runtime.controllers.length, 0, 'Controllers off: the controller is not an input');
+  assert.equal(clicks, 0);
+  const h = s.hand(0.005, 0, 0.003);
+  h.set(false); s.frame(); s.frame();
+  assert.equal(s.runtime.currentHands.length, 0, 'Hands off: a tracked hand is not an input');
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: true, controllers: true });
+  s.frame();
+  s.frame();
+  assert.equal(s.runtime.currentHands.length, 1, 'Hands on: the hand is an input in the same session');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(s.runtime.controllers.length, 1, 'Controllers on: the controller is an input');
+  assert.equal(clicks, 1, 'the controller trigger clicks');
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: false, controllers: false });
+  // The hand input keeps a hand that stops arriving for a short hold before it is gone.
+  for (let i = 0; i < 60; i++) s.frame();
+  assert.equal(s.runtime.currentHands.length, 0, 'Hands off again releases the hand');
+  assert.equal(s.runtime.controllers.length, 0, 'Controllers off again releases the controller');
+  assert.equal(requests.length, 1, 'no new session was asked for');
+  await s.runtime.exitXR();
+});
+
+// Source: part live-input review findings: a tap made while Controllers is off never fires, and Hands off releases a hold at once.
+test('a tap made while Controllers is off does not click after it turns on, and Hands off releases a held slider within a frame', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: true, controllers: true, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); s.frame(); s.frame();
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: true, controllers: false });
+  // A whole tap between two frames, wholly while Controllers is off, with the ray already over the button.
+  for (const type of ['selectstart', 'selectend']) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source }));
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: true, controllers: true });
+  s.frame(); s.frame();
+  assert.equal(clicks, 0, 'the tap made while off is gone');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'a press made while on still clicks');
+
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0.2);
+  const h = s.hand(0.2, 0, 0.003);
+  h.set(true); s.frame(); s.frame();
+  const ends: string[] = [];
+  for (const part of ['pinch', 'touch'] as const) (slider as unknown as Record<string, { on(fn: (e: { type: string; reason?: string }) => void): void }>)[part].on((e) => { if (e.type === 'end') ends.push(e.reason!); });
+  assert.ok(s.runtime.currentHands.length === 1);
+  const holders = () => ['pinch', 'touch'].map((part) => (slider as unknown as Record<string, HoldState>)[part]!.state.holder);
+  assert.ok(holders().some((h) => h !== null), 'the hand holds the slider before it is switched off');
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: false, controllers: true });
+  s.frame();
+  assert.equal(s.runtime.currentHands.length, 0, 'the hand is gone on the next frame, not after the dropout grace');
+  assert.deepEqual(holders(), [null, null], 'what the hand held is released on that frame');
+  assert.ok(ends.length > 0, 'the hold ended');
+  await s.runtime.exitXR();
+});
+
+// Source: part live-input review findings: nothing queued or held before Controllers went off acts when it turns back on.
+test('a tap queued before Controllers goes off, or a button held across it, does not press after it turns back on', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: true, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession();
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); s.frame(); s.frame();
+  // A whole tap made while on, before the frame that would read it, then Controllers goes off and back on.
+  for (const type of ['selectstart', 'selectend']) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source }));
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: false });
+  s.frame();
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: true });
+  s.frame(); s.frame();
+  assert.equal(clicks, 0, 'the queued tap is gone');
+  // The trigger goes down while off and is still down when Controllers turns on: not a new press.
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: false });
+  c.press(0, true); s.frame();
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: true });
+  s.frame(); s.frame();
+  c.press(0, false); s.frame(); s.frame();
+  assert.equal(clicks, 0, 'a button already down at turn-on is not a press');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'a new press clicks');
+  await s.runtime.exitXR();
+});
+
+// Source: part live-input review finding: a thumbstick held across Controllers off is not a new direction on turn-on.
+test('a thumbstick held across Controllers off reads as centred until it returns, then reads again', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: true, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession();
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const c = s.controller();
+  const stick = () => (s.runtime as unknown as { xrControllerStates: { axes: { x: number; y: number } }[] }).xrControllerStates[0]!.axes;
+  const gamepad = c.source.gamepad as { axes: number[] };
+  c.aim(0.005); gamepad.axes[2] = 1; s.frame();
+  assert.equal(stick().x, 1, 'a held direction reads while Controllers is on');
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: false }); s.frame();
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: true }); s.frame(); s.frame();
+  assert.deepEqual(stick(), { x: 0, y: 0 }, 'the direction held through the switch is not read');
+  gamepad.axes[2] = 0; s.frame();
+  gamepad.axes[2] = -1; s.frame();
+  assert.equal(stick().x, -1, 'a new deflection after it centred reads');
+  await s.runtime.exitXR();
+});
+
+// Source: part live-input review finding: a controller first seen while a Run has Controllers off holds nothing that presses on turn-on.
+test('a controller that appears holding its trigger while Controllers is off does not click when Controllers turns on', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession();
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); c.press(0, true); c.press(4, true); s.frame();
+  s.session.dispatchEvent(Object.assign(new Event('selectstart'), { inputSource: c.source }));
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: true });
+  s.frame(); s.frame();
+  c.press(0, false); s.frame(); s.session.dispatchEvent(Object.assign(new Event('selectend'), { inputSource: c.source })); s.frame();
+  assert.equal(clicks, 0, 'what the new controller already held is not a press');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'a new press clicks');
+  await s.runtime.exitXR();
+});
+
+// Source: part live-input review finding: the page's poll reaches the Runtime, not only the setter.
+test('a Run page applies Input the panel serves, through its own poll, with no new session', async (t) => {
+  const savedFetch = g.fetch, savedLocation = g.location;
+  t.after(() => { g.fetch = savedFetch; g.location = savedLocation; delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
+  g.location = { href: 'https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5173&app-project=launcher&app-preview-token=tok-1&app-preview-session=ses-1&app-preview-route=%2Fpreview%2Frun-1' };
+  const body = JSON.stringify({ hands: true, controllers: true, controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK });
+  const off = JSON.stringify({ hands: false, controllers: false, controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK });
+  const urls: string[] = [];
+  let entered = false;
+  // The panel serves Input off until the session is entered, then on, for this run's own project only.
+  g.fetch = async (input: unknown) => { const url = new URL(String(input)); urls.push(url.pathname + url.search); return new Response(url.pathname === '/api/headset-pointer' && ['project=launcher', 'token=tok-1', 'session=ses-1', 'route=/preview/run-1'].every((pair) => url.searchParams.get(pair.split('=')[0]!) === pair.split('=')[1]) ? (entered ? body : off) : null, { status: url.pathname === '/api/headset-pointer' ? 200 : 404 }); };
+  const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
+  t.after(() => s.runtime.dispose());
+  assert.equal(s.runtime.xrInputs.hands, false, 'Input is still off after the session is entered');
+  entered = true;
+  for (let i = 0; i < 300 && !s.runtime.xrInputs.hands; i++) await wait(10);
+  const polled = urls.filter((u) => u.startsWith('/api/headset-pointer'));
+  assert.ok(polled.length > 1, 'the poll reads with the run\'s preview token, session and route, and keeps reading after entry');
+  assert.equal(s.runtime.xrInputs.hands, true);
+  assert.equal(s.runtime.xrInputs.controllers, true);
+  assert.equal(currentXr!.requests.length, 1, 'one session');
+  await s.runtime.exitXR();
+});
+
+test('a page that is not a Run ignores Input from the live channel and asks for nothing it was not built with', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: true, handRay: false, controllerModels: 'simple' };
+  const s = await controllerSession();
+  assert.deepEqual(currentXr!.requests, [{ mode: 'immersive-vr', init: { optionalFeatures: [] } }]);
+  s.runtime.applyHeadsetPointer({ controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK, hands: true, controllers: false });
+  assert.equal(s.runtime.xrInputs.hands, false);
+  assert.equal(s.runtime.xrInputs.controllers, true);
+  await s.runtime.exitXR();
 });
 
 test('a baked controller mapping applies before the first frame and names its schema', async (t) => {
@@ -976,6 +1162,24 @@ async function modelSession(t: { after(fn: () => void): void }, controllerModels
   const modelController = (handedness: 'left' | 'right' = 'right') => { const c = s.controller(handedness); c.source.profiles = ['maker-pad-2', 'maker-pad']; return c; };
   return { ...s, models, fetched, settle, modelController };
 }
+
+// Source: part live-input review finding: Realistic must work after Controllers is turned on from off, in the same session.
+test('realistic: a Run started with Controllers off loads and shows the model once Controllers is turned on', async (t) => {
+  g.__APP_HAND_POLICY__ = 'webxr';
+  t.after(() => { delete g.__APP_HAND_POLICY__; });
+  const s = await modelSession(t, 'realistic', { hands: false, controllers: false, live: true } as { hands: boolean; controllers: boolean });
+  assert.ok(s.models, 'a live Run keeps a models group even with Controllers off');
+  const c = s.modelController();
+  c.aim(0.005);
+  s.frame(); await s.settle();
+  assert.equal(s.models!.showing, false, 'no model while Controllers is off');
+  assert.deepEqual(s.fetched, [], 'and nothing is requested');
+  s.runtime.applyHeadsetPointer({ controllerModels: 'realistic', handRay: false, pointer: DEFAULT_POINTER_LOOK, controllers: true });
+  s.frame(); await s.settle(); s.frame(); await s.settle();
+  assert.ok(s.models!.showing, 'the model shows in the same session');
+  assert.ok(s.fetched.length > 0, 'its files are requested then');
+  await s.runtime.exitXR();
+});
 
 test('realistic: the model shows at the grip in the controller pass, moves its trigger and hides while a hand is tracked', async (t) => {
   const s = await modelSession(t, 'realistic');

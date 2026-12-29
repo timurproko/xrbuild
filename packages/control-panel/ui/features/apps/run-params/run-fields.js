@@ -1,12 +1,13 @@
 import { pluginsView } from '../loading.js';
 import { pageRunRegistry, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.ts';
 import { state } from '../core.js';
-import { projectRunning, handsOffered, handsRunOnPlatform, projectSurface, runProject } from '../detail.js';
+import { projectRunning, headsetRunning, runOverrides, handsOffered, handsRunOnPlatform, presentProject, projectSurface, runProject } from '../detail.js';
 import { activity, busyFields } from '../api.js';
 import { runEntryFor } from '../../../shared/models/run-model.ts';
 import { renderDetail } from '../workflow.js';
 import { buildsForHeadset } from './settings-models.js';
 import { devPreference } from './preferences.js';
+import { handsProblem, withHeadsetInput } from '../../../shared/models/headset-inputs.js';
 import { pendingRunValues } from '../run-params.js';
 
 // ---- Run parameters: one renderer for every platform's declaration (run-page-model.js decides, this draws) ----
@@ -29,7 +30,7 @@ export function runFacts(p, m = p.manifest) {
     running, busy: !!run && run.phase !== 'idle', runReady: started,
     governorSwitchable: started && !!run.capture?.epoch && typeof run.status?.frameGovernor === 'boolean' && pendingGovernor?.runEpoch !== run.capture.epoch,
     viewSwitchable: started && !!run.channelUrl && (!run.switchView || !!run.switchable),
-    handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m), displayUnavailable: displayProviderOff(m),
+    handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m), displayUnavailable: displayProviderOff(m), handsPresetMissing: !!p.runSettingsView?.problems?.some((problem) => problem.field === 'hand'),
     devAvailable: !!p.canDev, debugAvailable: !!activity.debug.available, buildsForHeadset: buildsForHeadset({ ...p, manifest: m }),
     testProject: m?.kind !== 'app',
     // The tab the settings are drawn on, named as the slot table names it (Run's internal surface is 'display').
@@ -52,6 +53,9 @@ export function pickedMonitor(p) {
 /** The app's Run declaration, the facts it judges and its values (stored, as run, effective), or null. */
 export function projectRunView(p, m = p?.manifest) {
   if (!p || !m) return null;
+  // Input changes while a headset app runs: its field and the tabs it shows follow this run's choice over the saved one.
+  const live = headsetRunning(p) ? runOverrides(p)?.headset : undefined;
+  if (live) for (const [key, on] of [['hands', live.hands], ['controllers', live.controllers]]) if (typeof on === 'boolean') m = withHeadsetInput(m, key, on);
   const registry = panelRunRegistry(), facts = runFacts(p, m);
   const entry = runEntryFor(registry, m);
   if (!entry) return null;
@@ -153,6 +157,10 @@ export function runParameterFields(p, view = projectRunView(p), { dialog = false
   }
   return fields;
 }
+
+/** The Headset Run's Hands blocker (a Run reads the selected Hands preset even with Hands off), shown at Start with the panel's own message for it: a deleted preset and a damaged library need different repairs. The Hands tab opens so it can be repaired without ticking Hands. */
+/** It reads the Run tab's own view, as Start launches that one, whichever tab Start is pressed from. */
+export const headsetRunBlocker = (p) => (p?.served && handsProblem(presentProject(p.served, 'display').runSettingsView)) || null;
 
 /**
  * Why Start cannot run the app now: a selected display or screen that is not available, once the displays and screens are
