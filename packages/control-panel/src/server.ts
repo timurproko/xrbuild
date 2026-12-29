@@ -55,6 +55,7 @@ import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embe
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
 import { discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder } from './extension-catalog.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
+import { readAppAiBody } from './app-ai.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
 import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
 import { projectIconSource } from './project-icons.ts';
@@ -728,8 +729,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       runtimeSettings: projectId => panel.runtimeSettings(projectId),
       appCursor: project => panel.appCursor(project),
       appRendering: project => panel.appRendering(project),
-      reportRenderingBaseline: (query, body) => panel.reportRenderingBaseline(query, body),
-      appAi: panel.appAi,
     }, id => findProject(id), {
       runSettingsRoute: (method, project, rest, read) => panel.runSettings.projectRoute(method, project, rest, read),
       readProjectRunSettings: project => readProjectRunSettings(core, workspace, project),
@@ -812,6 +811,23 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const result = await panelRouteDispatcher.dispatch(method, routePath, routeContext);
       if (result && 'handled' in result) return;
       if (result) { sendJson(res, result.status, result.body); return; }
+    }
+
+    if (report) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
+      const raw = await readBody(req, 1024);
+      let body: unknown;
+      try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid rendering baseline'); }
+      panel.reportRenderingBaseline(url.searchParams, body);
+      res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      return;
+    }
+
+    if (aiCall) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
+      const body = await readAppAiBody(req);
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
+      return panel.appAi.handle(url.searchParams.get('project')!, body, res);
     }
 
     if (isRetiredHandsPath(url.pathname) || /^\/__(?:handtracking|xrbuild)(?:\/|$)/.test(url.pathname)) throw new HttpError(404, 'not found');

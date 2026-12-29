@@ -4,8 +4,9 @@ import type { RuntimeSettings, RuntimeSettingsPort } from './contracts.ts';
 /** Keeps live values bound to the exact run that admitted them. */
 export class RuntimeSettingsStore {
   private held: { projectId: string; startedMs: number; values: RuntimeSettings } | null = null;
+  private readonly port: RuntimeSettingsPort;
 
-  constructor(private readonly port: RuntimeSettingsPort) {}
+  constructor(port: RuntimeSettingsPort) { this.port = port; }
 
   read(projectId: string): RuntimeSettings | null {
     const run = this.port.run(), held = this.held;

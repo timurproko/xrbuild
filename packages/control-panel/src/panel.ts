@@ -47,7 +47,7 @@ import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedC
 import { BackgroundKeeper, backgroundRebuildEnabled, readBackgroundRebuildSetting, writeBackgroundRebuildSetting, type KeeperHost, type Piece, type PieceOutcome, type WatchRoot } from './background-rebuild.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
-import { resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
+import { controllerMappingsPayload, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 
@@ -56,7 +56,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { appLogDir, dataDir, log } from './env.ts';
-import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
+import { readAppDataFolder } from './app-data-folder.ts';
 import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
@@ -5003,16 +5003,8 @@ ${target.identity.slug}`;
       sendJson(res, 200, { deleted: file });
       return true;
     }
-    if (api[0] === 'app-data-folder' && api.length === 1) {
-      if (method === 'GET') { sendJson(res, 200, { folder: await readAppDataFolder(this.workspace) }); return true; }
-      if (method === 'PUT') {
-        const body = await readJson<{ folder?: unknown }>(req);
-        let folder: string;
-        try { folder = checkedAppDataFolder(body.folder); } catch (error) { throw new HttpError(400, (error as Error).message); }
-        assertWritablePath(this.repo, this.workspace, path.join(this.workspace, APP_DATA_FILE));
-        sendJson(res, 200, { folder: await writeAppDataFolder(this.workspace, folder) });
-        return true;
-      }
+    if (api[0] === 'controllers' && api[1] === 'mappings') {
+      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace)); return true; }
       return false;
     }
     if (api[0] === 'hands' && api[1] === 'presets') {

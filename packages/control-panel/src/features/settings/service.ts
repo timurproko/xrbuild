@@ -1,11 +1,11 @@
 import {
-  CURSOR_SCALE, CONTROLLER_MODES, appSettingValueErrors, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors,
+  CURSOR_SCALE, appSettingValueErrors, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors,
   selectRendering, isUpscalerType, isEyeWidthReport, isFoveationReport, UPSCALE_APPLIED, resolveCursorStyle,
   type RenderingChoice, type AppSettingValues,
 } from '@app/runtime';
 import path from 'node:path';
 import { patchRenderIntent, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../../../ui/shared/models/render-settings.js';
-import { buildTargetOf, ManifestConflictError, pointerErrors, projectManifest, readProject, saveManifest, type ControllerModelsMode, type Manifest, type Project } from '../../projects.ts';
+import { CONTROLLER_MODES, buildTargetOf, ManifestConflictError, pointerErrors, projectManifest, readProject, saveManifest, type ControllerModelsMode, type Manifest, type Project } from '../../projects.ts';
 import { readProjectRunSettings, saveProjectRunSettings, withRunSettings, type ProjectRunSettings } from '../../project-run-settings.ts';
 import { withEmbeddedProjectLock } from '../../embedded-project-state.ts';
 import { assertEditableProject, assertWritablePath } from '../../project-access.ts';
@@ -51,9 +51,11 @@ export function renderEdit(body: unknown): RenderEdit {
 }
 
 export class SettingsService {
+  private readonly ports: SettingsServicePorts;
   private readonly runtime: RuntimeSettingsStore;
 
-  constructor(private readonly ports: SettingsServicePorts) {
+  constructor(ports: SettingsServicePorts) {
+    this.ports = ports;
     this.runtime = new RuntimeSettingsStore({ run: () => ports.run(), running: () => ports.run().busy });
   }
 

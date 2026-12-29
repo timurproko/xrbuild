@@ -1,10 +1,11 @@
 import type { ServerResponse } from 'node:http';
+import path from 'node:path';
 import { resolveAppSettings } from '@app/runtime';
 import { defineFeature, type RouteContext } from '../../platform/routes.ts';
-import { HttpError, readBody, sendJson } from '../../http.ts';
-import { readAppAiBody } from '../../app-ai.ts';
+import { HttpError, readJson, sendJson } from '../../http.ts';
 import { projectComponentGroups } from '../../component-settings.ts';
-import { controllerMappingsPayload } from '../../controller-mappings-state.ts';
+import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from '../../app-data-folder.ts';
+import { assertWritablePath } from '../../project-access.ts';
 import type { Project } from '../../projects.ts';
 import type { RuntimeSettings } from './contracts.ts';
 
@@ -13,19 +14,18 @@ export interface SettingsServicePort {
   runtimeSettings(projectId: string): RuntimeSettings | null;
   appCursor(project: Project): Promise<{ cursor?: string; cursorScale?: number }>;
   appRendering(project: Project): unknown;
-  reportRenderingBaseline(query: URLSearchParams, body: unknown): void;
-  appAi: { handle(projectId: string, text: string, res: ServerResponse): Promise<void> };
 }
 
 export interface SettingsRoutePort {
   core: string;
   workspace: string;
+  readAppDataFolder(): Promise<string>;
+  saveAppDataFolder(folder: unknown): Promise<string>;
   projects: string;
   service: SettingsServicePort;
   findProject(id: string): Promise<Project>;
   componentGroups(project: Project): Promise<Array<{ id: string; values: Record<string, unknown> }>>;
   appSettings(project: Project): unknown;
-  controllerMappings(): Promise<unknown>;
   runSettingsRoute(method: string, project: Project, rest: string[], readBody: () => Promise<unknown>): Promise<unknown>;
   readProjectRunSettings(project: Project): Promise<unknown>;
   saveRunSettings(project: Project, overrides: unknown, revision: unknown): Promise<unknown>;
@@ -34,6 +34,16 @@ export interface SettingsRoutePort {
   setRunSettings(project: Project, run: unknown, body: Record<string, unknown>): Promise<unknown>;
   validateComponentSettings(project: Project, values: unknown): Promise<unknown[]>;
   assertCursorWritable(project: Project): void;
+}
+
+async function appDataFolder({ method, req, res }: RouteContext, port: SettingsRoutePort): Promise<{ handled: true }> {
+  if (method === 'GET') {
+    sendJson(res, 200, { folder: await port.readAppDataFolder() });
+    return { handled: true };
+  }
+  const body = await readJson<{ folder?: unknown }>(req);
+  sendJson(res, 200, { folder: await port.saveAppDataFolder(body.folder) });
+  return { handled: true };
 }
 
 async function componentSettings({ url, res }: RouteContext, port: SettingsRoutePort): Promise<{ handled: true }> {
@@ -62,24 +72,6 @@ async function appRendering({ url, res }: RouteContext, port: SettingsRoutePort)
   if (!port.service.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
   res.setHeader('cache-control', 'no-store');
   sendJson(res, 200, rendering);
-  return { handled: true };
-}
-
-async function renderingReport({ url, req, res }: RouteContext, port: SettingsRoutePort): Promise<{ handled: true }> {
-  if (!port.service.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
-  const raw = await readBody(req, 1024);
-  let body: unknown;
-  try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid rendering baseline'); }
-  port.service.reportRenderingBaseline(url.searchParams, body);
-  res.writeHead(204, { 'cache-control': 'no-store' }).end();
-  return { handled: true };
-}
-
-async function appAi({ url, req, res }: RouteContext, port: SettingsRoutePort): Promise<{ handled: true }> {
-  if (!port.service.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
-  const body = await readAppAiBody(req);
-  if (!port.service.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
-  await port.service.appAi.handle(url.searchParams.get('project')!, body, res);
   return { handled: true };
 }
 
@@ -139,16 +131,12 @@ export async function projectSettingsRoute(port: SettingsRoutePort, method: stri
 }
 
 export const settings = defineFeature<SettingsRoutePort>('settings', (port, route) => [
+  route('GET', 'app-data-folder', 'wait', true, context => appDataFolder(context, port)),
+  route('PUT', 'app-data-folder', 'sync', true, context => appDataFolder(context, port)),
   route('GET', 'component-settings', 'wait', true, context => componentSettings(context, port)),
   route('GET', 'app-cursor', 'wait', true, context => appCursor(context, port)),
-  route('POST', 'app-rendering', 'independent', true, context => renderingReport(context, port)),
-  route('POST', 'app-ai', 'independent', true, context => appAi(context, port)),
   route('GET', 'app-rendering', 'wait', true, context => appRendering(context, port)),
   route('GET', 'app-settings', 'wait', true, context => appSettings(context, port)),
-  route('GET', 'controllers/mappings', 'independent', true, async ({ res }) => {
-    sendJson(res, 200, await port.controllerMappings());
-    return { handled: true };
-  }),
 ]);
 
 export function defaultSettingsPort(
@@ -157,8 +145,14 @@ export function defaultSettingsPort(
 ): SettingsRoutePort {
   return {
     core, workspace, projects, service, findProject, ...projectRoutes,
+    readAppDataFolder: () => readAppDataFolder(workspace),
+    saveAppDataFolder: folder => {
+      let checked: string;
+      try { checked = checkedAppDataFolder(folder); } catch (error) { throw new HttpError(400, (error as Error).message); }
+      assertWritablePath(core, workspace, path.join(workspace, APP_DATA_FILE));
+      return writeAppDataFolder(workspace, checked);
+    },
     componentGroups: project => projectComponentGroups(core, workspace, projects, project.manifest!),
     appSettings: project => resolveAppSettings(project.manifest!.appSettings, service.runtimeSettings(project.id)?.appSettings, project.manifest!.appSettingValues),
-    controllerMappings: () => controllerMappingsPayload(core, workspace),
   };
 }
