@@ -1,7 +1,52 @@
-import type { UpdateStatus } from '../../update.ts';
+import type { UpdateStatus, UpdateDeps, UpdateResult, LoadedUpdateRevisions } from '../../update.ts';
+import type { Job, JobContext, JobRunner } from '../../jobs.ts';
 
 export interface UpdateRoutePort {
   available(): unknown;
-  status(): Promise<UpdateStatus & { updating: boolean; queued: boolean }>;
+  status(): Promise<Partial<UpdateStatus> & { updating: boolean; queued: boolean }>;
   start(): Promise<{ status: number; body: unknown }>;
 }
+
+export interface UpdateFeaturePorts {
+  repo: string;
+  workspace: string;
+  deps(): Partial<UpdateDeps>;
+  panelOrigin(): { instanceId: string; endpoint: string } | undefined;
+  instanceId(): string;
+  remoteStatus(): unknown;
+  restartPreparing(): boolean;
+  log(text: string): void;
+  queuedRetryMs(): number;
+  activationState(): { restarting: boolean; restartPreparing: boolean; restartFailure: string | null; restartFailureCode: 'rebuild-required' | null; appRun: number | null };
+  maintenanceActivity(): string[];
+  beginRestart(): void;
+  emit(type: 'update-activation' | 'update-queued', payload: unknown): void;
+  startJob(...args: Parameters<JobRunner['start']>): Job;
+  jobs: Pick<JobRunner, 'active' | 'wait'>;
+  isDisposing(): boolean;
+  waitForServices(): Promise<void>;
+  checkServices(): Promise<void>;
+  refuseCaptureConflict(): void;
+  restartPending(): boolean;
+  handsBusy(): boolean;
+  appHoldsHost(): boolean;
+  quitPending(): boolean;
+  desktopSetupBusy(): Promise<boolean>;
+  fetchSources(): void;
+}
+
+export interface UpdateActivation {
+  instanceId: string;
+  jobId: number;
+  message: string;
+  restarting: boolean;
+  restartPreparing: boolean;
+  restartFailure: string | null;
+  restartFailureCode: 'rebuild-required' | null;
+  appRun: number | null;
+}
+
+export interface UpdateActivationState { jobId: number; message: string; notBefore: number }
+export type UpdatePortsLoaded = LoadedUpdateRevisions;
+export type UpdatePortsResult = UpdateResult;
+export type UpdateJobContext = JobContext;
