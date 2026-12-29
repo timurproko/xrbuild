@@ -178,6 +178,21 @@ When a pull request is proven, Update SHALL replay each commit outside it onto t
 - **WHEN** Update made a merge commit and an unsaved edit clashes with the incoming change on the same line
 - **THEN** the core refusal names the file and asks to save or undo that line, and no merge commit is kept
 
+#### Scenario: Unsaved lines in a separate core
+
+- **WHEN** a separate core moves past merged commits or takes a merge commit and an unsaved edit sits on other lines of a changed file
+- **THEN** the edit is merged with the incoming lines
+
+#### Scenario: Unsaved clash in a separate core
+
+- **WHEN** a separate core moves past merged commits or takes a merge commit and an unsaved edit clashes on the same line, or an untracked or deleted file meets an incoming path
+- **THEN** the core refusal names the file and asks to save or undo that line, and nothing moves; an ordinary fast-forward keeps the checkout's own refusal
+
+#### Scenario: A link in the way during recovery
+
+- **WHEN** a resumed move finds an owed file, or a folder above it, replaced by a link
+- **THEN** that file is left as it is, what the link points to is not written, and the other owed files still merge
+
 #### Scenario: Unsaved lines on an adopted move
 
 - **WHEN** an adopted move meets unsaved or staged edits

@@ -58,6 +58,22 @@ export function commands(dir: string, git: GitRunner, index?: string) {
 }
 const exists = (file: string) => fs.lstat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
 
+/**
+ * How a working path can take a text merge: `plain` is a regular file whose parent folders are all real folders inside the checkout,
+ * `other` a link, folder or special file at the path or in any parent (a text merge would follow or replace it), `absent` nothing there.
+ */
+async function workingKind(dir: string, file: string): Promise<'plain' | 'other' | 'absent'> {
+  const parts = file.split(/[\\/]/).filter(Boolean);
+  let current = dir;
+  for (const [index, part] of parts.entries()) {
+    current = path.join(current, part);
+    const stat = await fs.lstat(current).catch(error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null; throw error; });
+    if (!stat) return 'absent';
+    if (index === parts.length - 1) return stat.isFile() ? 'plain' : 'other';
+    if (!stat.isDirectory()) return 'other';
+  }
+  return 'absent';
+}
 export const regularModes = new Set(['100644', '100755']);
 export interface MergeResult { merged: string[]; clashed: string[]; staged: Entry[] }
 /**
@@ -72,10 +88,9 @@ export async function mergeIntoWorkingCopy(dir: string, git: GitRunner, base: st
   const result: MergeResult = { merged: [], clashed: [], staged: [] };
   const present: string[] = [];
   for (const file of files) {
-    const stat = await fs.lstat(path.join(dir, file)).catch(error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null; throw error; });
-    // A link or directory that took the file's place since planning is the person's own change of type: a text merge would follow or replace it.
-    if (stat && !stat.isFile()) result.clashed.push(file);
-    else if (stat) present.push(file);
+    const kind = await workingKind(dir, file);
+    if (kind === 'other') result.clashed.push(file);
+    else if (kind === 'plain') present.push(file);
   }
   if (!present.length) return result;
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-update-merge-'));
@@ -92,6 +107,7 @@ export async function mergeIntoWorkingCopy(dir: string, git: GitRunner, base: st
     let count = 0;
     for (const file of present) {
       const ours = path.join(scratch, 'ours', file), target = path.join(dir, file);
+      if (await workingKind(dir, file) !== 'plain') { result.clashed.push(file); continue; }
       await fs.mkdir(path.dirname(ours), { recursive: true });
       await fs.copyFile(target, ours);
       const merge = (mine: string) => commands(dir, git).run(['merge-file', mine, path.join(baseDir, file), path.join(theirsDir, file)]);
@@ -105,6 +121,8 @@ export async function mergeIntoWorkingCopy(dir: string, git: GitRunner, base: st
         result.staged.push({ mode: entry.mode, oid, file });
       }
       if (write) {
+        // Rechecked at publication: a parent that became a link while the merge ran must not receive the rename.
+        if (await workingKind(dir, file) !== 'plain') { result.clashed.push(file); continue; }
         const next = `${target}.xrb-merge-${process.pid}`, mode = (await fs.stat(target)).mode;
         try { await fs.copyFile(ours, next); await fs.chmod(next, mode); await fs.rename(next, target); } finally { await fs.rm(next, { force: true }); }
       }
@@ -272,7 +290,9 @@ export async function resumeProtectedCheckout(dir: string, git: GitRunner, line:
   line('Resuming protected-data fast-forward from its immutable checkout journal.');
   const merged = await finishTransaction(dir, git, index, root, journal, line);
   const changed = records(await commands(dir, git).checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', journal.before, journal.target]));
-  return changed.filter(protectedBy(journal)).filter(file => !merged.includes(file));
+  // A source file that stayed as it is was named by the reconciliation line; only workspace defaults count as retained.
+  const owed = new Set((journal.merged ?? []).map(key));
+  return changed.filter(protectedBy(journal)).filter(file => !merged.includes(file) && !(owed.has(key(file)) && !keptWorkspacePath(file)));
 }
 
 // Source progress is derived from immutable old/new snapshots, not a mutable phase or a leftover Git lock file.

@@ -590,7 +590,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const counts = await checked(['rev-list', '--left-right', '--count', `${before}...${landing}`], 'fetch');
   if (!/^\d+\s+\d+$/.test(counts)) throw fail('fetch', 'Cannot compare local and fetched history; inspect Git history before retrying Update.');
   let [ahead = 0, behind = 0] = counts.split(/\s+/).map(Number);
-  // A live branch was already moved past its merged commits above; they are no longer ahead of anything.
+  // Commits a merged pull request carries are not ahead of anything: the checkout below moves the branch past them.
   if (taken.adopted) ahead = 0;
   if (ahead > 0 && behind > 0 && !plan && !held && !taken.adopted && landing === target) {
     const found = await adoptFirst();
