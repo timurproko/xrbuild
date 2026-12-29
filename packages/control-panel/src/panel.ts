@@ -89,7 +89,7 @@ import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
-import { packageIdentityOf, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+import { checkHandPackageSupport as checkPackagingHandSupport, packageIdentityOf, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
 export { packageIdentityOf };
 import type { Packaging, PackagingSetupPort } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
@@ -3066,12 +3066,8 @@ ${target.identity.slug}`;
   }
 
   /** Hand processing chosen for this delivery can be packaged; a web page never processes hands. */
-  private async checkHandPackageSupport({ target, hands }: AdmittedRunSettings) {
-    if (!target.startsWith('host:') || !hands) return;
-    const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-    const support = handPackageSupport(hands.postprocessing, catalog.selected.flatMap(p => p.meta.handMesh ? [{ owner: p.key, id: p.meta.handMesh.id, declaration: p.meta.handMesh }] : []));
-    const reason = support.reason;
-    if (reason) throw new HttpError(409, reason);
+  private checkHandPackageSupport(settings: AdmittedRunSettings): Promise<void> {
+    return checkPackagingHandSupport(settings, () => resolvePluginCatalog(this.workspace, this.repo));
   }
 
   /** The settings a delivery uses, taken once before it waits or prepares anything. */

@@ -6,6 +6,9 @@ import type { Packaging, PackagingSetupPort } from './contracts.ts';
 import type { Job } from '../../jobs.ts';
 import { throwIfJobCancelled } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
+import type { AdmittedRunSettings } from '../../run-operation-snapshot.ts';
+import { handPackageSupport } from '../../hand-package-support.ts';
+import type { PluginCatalog } from '../../extension-catalog.ts';
 
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
@@ -62,6 +65,14 @@ export function packagingChoicesOf(manifest: Manifest | null, registry: Packager
     if (platform) candidate.platform = platform; else delete candidate.platform;
     return [`${target}:${platform}`, packagingOf(candidate, registry, identityOf, metadataOnly)];
   }));
+}
+
+export async function checkHandPackageSupport(settings: Pick<AdmittedRunSettings, 'target' | 'hands'>, loadCatalog: () => Promise<PluginCatalog>): Promise<void> {
+  if (!settings.target.startsWith('host:') || !settings.hands) return;
+  const catalog = await loadCatalog();
+  const support = handPackageSupport(settings.hands.postprocessing, catalog.selected.flatMap(plugin => plugin.meta.handMesh
+    ? [{ owner: plugin.key, id: plugin.meta.handMesh.id, declaration: plugin.meta.handMesh }] : []));
+  if (support.reason) throw new HttpError(409, support.reason);
 }
 
 export async function preparePackageSetup(port: PackagingSetupPort, project: import('../../projects.ts').Project, acceptTerms: boolean, step?: string): Promise<Job> {
