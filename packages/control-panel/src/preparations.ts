@@ -12,6 +12,8 @@ export interface PreparationRequest<D = unknown> {
   native?: boolean;
   /** Rebuild all: prepare every entry it can, even when its inputs look current. Plain Rebuild prepares only what is stale. */
   force?: boolean;
+  /** Automatic recovery of a missing copy: the producer rewrites only a receipt it still finds owned and undamaged under its lock. */
+  recovery?: boolean;
   /** What the package being built needs, when a Build has resolved it. */
   delivery?: D;
 }

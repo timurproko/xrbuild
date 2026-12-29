@@ -59,7 +59,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // Bounded reads preserve source and installed receipt bytes; check-only HTML finalization emits nothing.
 // embedded-inputs.ts (screenshots) skips a workspace `screenshots` folder when hashing inputs, as it does `recordings`, so captures never change a fingerprint. No component keeps sources there, so built output cannot differ and the recipe stays 1.
 // service-artifacts.ts (plugins stay listed) keeps the last complete generation in a failed receipt and reads readiness for listing. Only receipt bookkeeping and reads change, so built output cannot differ and the recipe stays 1.
-const RECORDED = { recipe: 1, files: '224d2942e5b53535d1d95992aa7353f79755f9fec9c004c795391ccb924cfb04' };
+const RECORDED = { recipe: 1, files: 'f20b6372aa1b34a957a703c5906f81187260361764f09a2eacb230c9501dca1c' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

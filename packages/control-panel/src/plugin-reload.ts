@@ -31,6 +31,16 @@ export function pluginReloadMode(env: NodeJS.ProcessEnv = process.env): 'in-plac
   return env.XRB_PLUGIN_RELOAD?.trim().toLowerCase() === 'restart' ? 'restart' : 'in-place';
 }
 
+/** What a loader made of one declaration: loaded, left out on purpose by a setting, or failed to load. A declaration that is gone has no outcome. */
+export interface DeclarationOutcome { key: string; outcome: 'loaded' | 'disabled' | 'failed' }
+/** The declaration a service came from: plugin, package folder inside the plugin and, for a publisher, its module; '*' stands for the whole folder. */
+export const declarationKey = (plugin: { key: string; workspaceRoot: string }, dir: string, module = '*'): string => `${plugin.key}\0${path.relative(plugin.workspaceRoot, dir).split(path.sep).join('/')}\0${module}`;
+/** A retiring service is lost, not removed, when the new generation's loader reports its declaration (or its whole folder's) failed. */
+export function declarationFailed(declaration: string, outcomes: readonly DeclarationOutcome[]): boolean {
+  const folder = `${declaration.slice(0, declaration.lastIndexOf('\0'))}\0*`;
+  return outcomes.some(item => item.outcome === 'failed' && (item.key === declaration || item.key === folder));
+}
+
 /** One loaded service instance, as the swap needs to know it. */
 export interface LoadedService {
   kind: 'packager' | 'publisher';
@@ -39,6 +49,8 @@ export interface LoadedService {
   owner: string;
   /** the plugin's stable key: titles may change or repeat, so identity is never judged by `owner` */
   ownerKey?: string;
+  /** the declaration it was loaded from (declarationKey) */
+  declaration?: string;
   /** the generation it was loaded from; null when loaded from source */
   runtimeRoot: string | null;
   inPlace: boolean;

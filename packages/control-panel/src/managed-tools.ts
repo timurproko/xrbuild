@@ -44,6 +44,7 @@ export class ManagedTools {
   private readonly options: { core: string; workspace: string; projects: string; port: number; server: () => http.Server; prepare?: () => Promise<void>; available?: () => string | null };
   private loaded: Promise<ToolLink[]> | null = null;
   private loadError = '';
+  private toolCatalog: PluginCatalog | null = null;
   private runtimes = new Map<string, Runtime>();
   private prepareWork: Promise<void> | null = null;
   private closing = false;
@@ -51,7 +52,8 @@ export class ManagedTools {
   constructor(options: { core: string; workspace: string; projects: string; port: number; server: () => http.Server; prepare?: () => Promise<void>; available?: () => string | null }) { this.options = options; }
 
   private async tools(prepared?: PluginCatalog): Promise<ToolLink[]> {
-    if (!this.loaded) this.loaded = readToolLinks(this.options.workspace, this.options.core, prepared).catch((error) => {
+    // The links and every module path come from one installed catalog, so a rebuild between the two cannot point a tool at a module its copy lacks.
+    if (!this.loaded) this.loaded = (async () => { this.toolCatalog = prepared ?? await installedCatalog(this.options.workspace, this.options.core); return readToolLinks(this.options.workspace, this.options.core, this.toolCatalog); })().catch((error) => {
       this.loadError = error instanceof Error ? error.message : 'Tool configuration is unavailable';
       return [];
     });
@@ -67,7 +69,7 @@ export class ManagedTools {
 
   async navigation(): Promise<{ tools: Array<ToolLink | { id: string; label: string; route: string }>; error?: string }> {
     if (this.closing) return { tools: [] };
-    this.loaded = null;
+    this.loaded = null; this.toolCatalog = null;
     this.loadError = '';
     const current = await this.tools();
     for (const runtime of this.runtimes.values()) {
@@ -135,7 +137,7 @@ export class ManagedTools {
       if (runtime.state === 'idle' && !runtime.instance && !runtime.work) this.runtimes.delete(id);
       else this.invalidate(runtime);
     }
-    this.loaded = null;
+    this.loaded = null; this.toolCatalog = null;
   }
 
   private invalidate(runtime: Runtime): void {
@@ -167,7 +169,7 @@ export class ManagedTools {
   private async toolModule(tool: ManagedToolLink, prepared?: PluginCatalog): Promise<{ file: string; modified: number; size: number; context?: PluginServiceContext }> {
     let file: string, context: PluginServiceContext | undefined;
     if (tool.owner) {
-      const catalog = prepared ?? await installedCatalog(this.options.workspace, this.options.core);
+      const catalog = prepared ?? this.toolCatalog ?? await installedCatalog(this.options.workspace, this.options.core);
       const plugin = catalog.selected.find(plugin => plugin.key === tool.owner!.key && plugin.sourceRoot === tool.owner!.root);
       if (!plugin) throw new Error('Managed tool plugin is no longer selected');
       const resolved = await resolvePluginModule(plugin, plugin.sourceRoot, tool.owner.module, this.options.workspace, this.options.core, catalog);

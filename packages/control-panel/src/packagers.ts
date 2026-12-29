@@ -4,6 +4,7 @@
 // "xrBuild": { "packager": "./src/packager.ts" }. Without one the panel still builds and runs every
 // project and shows packaging as unavailable.
 import { installedCatalog } from './service-artifacts.ts';
+import { declarationKey, type DeclarationOutcome } from './plugin-reload.ts';
 import { existsSync, readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -281,6 +282,8 @@ export type Packager = PackagerMetadata & DeliveryTarget & { context?: PluginSer
 
 export interface FoundPackager {
   packager: Packager;
+  /** The declaration that produced it (see declarationKey). */
+  declaration?: string;
   /** folder of the package.json that declared it */
   dir: string;
   plugin?: ResolvedPlugin;
@@ -292,6 +295,8 @@ export interface FoundPackager {
 
 export interface PackagerDiscovery {
   found: FoundPackager[];
+  /** What became of each declaration the plugins made, so a swap tells a failed load from a removed declaration. */
+  declarations?: DeclarationOutcome[];
   /** declared packagers that failed to load: shown, never fatal */
   problems: string[];
 }
@@ -344,7 +349,7 @@ export async function discoverPackagersWithCatalog(repo: string, workspace: stri
     ...coreDirs.map(dir => ({ dir })),
     ...(await Promise.all(catalog.selected.map(async plugin => (await pluginPackageDirs(plugin)).map(dir => ({ dir, plugin }))))).flat(),
   ];
-  const conflicts = new Set<string>(), standaloneConflicts = new Set<BuildTarget>();
+  const conflicts = new Set<string>(), standaloneConflicts = new Set<BuildTarget>(), declarations: DeclarationOutcome[] = [];
   for (const { dir, plugin } of candidates) {
     let decl: unknown, xrBuild: unknown;
     try {
@@ -355,8 +360,10 @@ export async function discoverPackagersWithCatalog(repo: string, workspace: stri
     }
     if (decl === undefined) continue;
     const where = plugin ? `${plugin.origin}:${path.relative(plugin.workspaceRoot, dir)}` : path.relative(repo, dir);
+    const declaration = plugin ? declarationKey(plugin, dir) : undefined;
     if (typeof decl !== 'string') {
       problems.push(`${where}: xrBuild.packager must be a module path`);
+      if (declaration) declarations.push({ key: declaration, outcome: 'failed' });
       continue;
     }
     try {
@@ -372,9 +379,10 @@ export async function discoverPackagersWithCatalog(repo: string, workspace: stri
       if (!useFactory && plugin) p.context = await pluginServiceContext(plugin, workspace, repo, resolved.runtimeRoot);
       const run = admitRunDeclaration(p.run, { pluginKey: plugin?.key ?? null, platform: p.name, where }, p);
       if (run.problem) problems.push(run.problem);
-      found.push({ packager: p, dir, ...(run.declaration ? { run: run.declaration } : {}), ...(plugin ? { plugin, loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, xrBuild) } : {}) });
+      found.push({ packager: p, dir, ...(declaration ? { declaration } : {}), ...(run.declaration ? { run: run.declaration } : {}), ...(plugin ? { plugin, loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, xrBuild) } : {}) });
     } catch (e) {
       problems.push(`${where}: ${(e as Error).message}`);
+      if (declaration) declarations.push({ key: declaration, outcome: 'failed' });
     }
   }
   for (const { packager } of found) {
@@ -383,7 +391,9 @@ export async function discoverPackagersWithCatalog(repo: string, workspace: stri
   }
   for (const name of conflicts) problems.push(`conflicting packagers named "${name}": all implementations are unavailable`);
   for (const target of standaloneConflicts) problems.push(`conflicting standalone ${target} packagers: all implementations are unavailable`);
-  return { found: found.filter(item => !conflicts.has(item.packager.name) && !(item.packager.standalone && standaloneConflicts.has(targetOf(item.packager)))), problems };
+  const kept = found.filter(item => !conflicts.has(item.packager.name) && !(item.packager.standalone && standaloneConflicts.has(targetOf(item.packager))));
+  for (const item of found) if (item.declaration) declarations.push({ key: item.declaration, outcome: kept.includes(item) ? 'loaded' : 'failed' });
+  return { found: kept, declarations, problems };
 }
 
 /** The packager for a platform; null when the project runs standalone or no plugin packages for it. */

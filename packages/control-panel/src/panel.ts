@@ -67,7 +67,7 @@ import { rebuildHostInWorker } from './host-build-worker.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
-import { closeServices, pluginReloadMode, STATUS_DRAIN_MS, within, type LoadedFrom, type LoadedService } from './plugin-reload.ts';
+import { closeServices, declarationFailed, pluginReloadMode, STATUS_DRAIN_MS, within, type LoadedFrom, type LoadedService } from './plugin-reload.ts';
 import { openSetupHelp } from './setup-help.ts';
 import { setupHelpLink, type SetupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
@@ -597,7 +597,7 @@ export class Panel {
     for (const item of found) {
       if (!item.service || typeof item.service !== 'object') continue;
       const runtimeRoot = item.loaded?.runtimeRoot ?? null;
-      this.retainedServices.set(`${kind}\0${item.name}\0${runtimeRoot ?? ''}`, { kind, name: item.name, owner: item.owner, ownerKey: (item.entry as { plugin?: { key?: string } }).plugin?.key, runtimeRoot, inPlace: !!item.loaded?.inPlace, service: item.service as LoadedService['service'] });
+      this.retainedServices.set(`${kind}\0${item.name}\0${runtimeRoot ?? ''}`, { kind, name: item.name, owner: item.owner, ownerKey: (item.entry as { plugin?: { key?: string } }).plugin?.key, declaration: (item.entry as { declaration?: string }).declaration, runtimeRoot, inPlace: !!item.loaded?.inPlace, service: item.service as LoadedService['service'] });
       if (runtimeRoot) this.serviceLoadedMs.set(item.entry, now);
     }
   }
@@ -951,7 +951,7 @@ export class Panel {
           ctx.line('Rebuild: prepare application components…');
           this.markWarmActivity('plugin-change'); this.changingPlugins = true;
           try {
-            if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
+            if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx, request.recovery ? { recovery: true } : undefined);
             throwIfJobCancelled(ctx);
             // A new generation's services replace the old ones in place (refreshPluginServices). Code that cannot be
             // swapped is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
@@ -1241,7 +1241,7 @@ export class Panel {
       return;
     }
     this.recovering = true;
-    const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }, { ignoreActivation: true }).catch(() => null).finally(() => { this.recovering = false; });
+    const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }, { ignoreActivation: true, recovery: true }).catch(() => null).finally(() => { this.recovering = false; });
     // A refusal (real activity is running) keeps the recovery owed until the panel is idle; a waiting Update handoff does not count as activity here.
     if (outcome?.state === 'refused' || outcome === null) { this.scheduleOwedRetry(); return; }
     this.recoveryOwed = false;
@@ -1353,7 +1353,7 @@ export class Panel {
     if (answer === 'wait') { this.scheduleOwedRetry(); return; }
     if (answer === 'no') { this.coldRecoveryOwed = false; return; }
     this.recovering = true;
-    const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }).catch(() => null).finally(() => { this.recovering = false; });
+    const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }, { recovery: true }).catch(() => null).finally(() => { this.recovering = false; });
     if (outcome?.state === 'refused' || outcome === null) { this.scheduleOwedRetry(); return; }
     this.coldRecoveryOwed = false;
   }
@@ -1545,7 +1545,7 @@ export class Panel {
       const undeclared = [...new Set(retiring.filter(entry => !entry.inPlace).map(entry => entry.owner))].sort();
       if (undeclared.length) throw this.swapFallback(`${undeclared.join(', ')} ${undeclared.length === 1 ? 'does' : 'do'} not declare xrBuild.reload "in-place"`);
     }
-    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
+    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []).concat([...this.headsetStatusReads]);
     // Only a swap to a new generation of the same plugins keeps showing their descriptions; after a selection change the
     // previous source is never retained as a fallback.
     if (!swap) this.swapView = null;
@@ -1572,8 +1572,8 @@ export class Panel {
       throw this.servicesRefusal();
     }
     this.rememberPluginCode(snapshot);
-    // Listing from a copy that is out of date offers only the plugins that copy contains, never ones added to the sources since.
-    const catalog = prepared?.catalog ?? (snapshot.outdated ? snapshot.catalog : undefined);
+    // Both loaders list from the catalog this snapshot verified, so they cannot pick different copies, and an out-of-date copy offers only the plugins it contains.
+    const catalog = prepared?.catalog ?? snapshot.catalog;
     const [packagers, publishers] = await Promise.all([discoverPackagersWithCatalog(this.repo, this.workspace, catalog), discoverPublishersWithCatalog(this.workspace, this.repo, catalog)]);
     if (!prepared && before !== await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true))) throw new HttpError(409, 'Plugin sources changed during refresh; reload and select the source again');
     const after = prepared ?? await this.discoverPluginServices(this.repo, this.workspace);
@@ -1587,13 +1587,9 @@ export class Panel {
       // Every service the previous generation offered must load again from the new one; otherwise only a restart
       // shows the person a clean state (and the same problem lines when the new code is broken).
       const loaded = new Set([...packagers.found.map(f => `packager\0${f.plugin?.key}\0${f.packager.name}`), ...publishers.found.map(f => `publisher\0${f.plugin?.key}\0${f.publisher.name}`)]);
-      // What each owner's new declarations promise, against what loaded: a shortfall is a failed load, an owner that declares fewer or none is an intended removal.
-      const promised = await this.declaredServiceCounts(after.catalog);
-      const delivered = new Map<string, number>();
-      for (const [kind, found] of [['packager', packagers.found], ['publisher', publishers.found]] as const)
-        for (const item of found) { const key = `${kind}\0${item.plugin?.key}`; delivered.set(key, (delivered.get(key) ?? 0) + 1); }
-      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.ownerKey}\0${entry.name}`)
-        && (!entry.ownerKey || (promised.get(`${entry.kind}\0${entry.ownerKey}`) ?? 0) > (delivered.get(`${entry.kind}\0${entry.ownerKey}`) ?? 0)));
+      // Lost means the new generation's loader reported the service's declaration failed; a declaration that is gone or switched off is an intended removal.
+      const outcomes = [...(packagers.declarations ?? []), ...(publishers.declarations ?? [])];
+      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.ownerKey}\0${entry.name}`) && (!entry.declaration || declarationFailed(entry.declaration, outcomes)));
       if (lost.length) {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
@@ -1612,21 +1608,6 @@ export class Panel {
     // Statuses read through the previous generation are dropped only now, at the same boundary as the list.
     this.publicationStatuses.clear(); this.headsetStatusRead = null; this.headsetStatusByConnection.clear();
     this.servicesCheckedMs = Date.now();
-  }
-  /** How many packagers and publishers each selected plugin's own declarations offer, read from the generation it is listed from. */
-  private async declaredServiceCounts(catalog: PluginCatalog | undefined): Promise<Map<string, number>> {
-    const counts = new Map<string, number>();
-    for (const plugin of catalog?.selected ?? []) {
-      for (const dir of await pluginPackageDirs(plugin)) {
-        let xr: { packager?: unknown; publisher?: unknown; publishers?: unknown } | undefined;
-        try { xr = JSON.parse(await fs.readFile(path.join(pluginDeclarationDir(plugin, dir), 'package.json'), 'utf8')).xrBuild; } catch { continue; }
-        const add = (kind: string, n: number) => counts.set(`${kind}\0${plugin.key}`, (counts.get(`${kind}\0${plugin.key}`) ?? 0) + n);
-        if (xr?.packager !== undefined) add('packager', 1);
-        if (xr?.publisher !== undefined) add('publisher', 1);
-        if (Array.isArray(xr?.publishers)) add('publisher', xr.publishers.length);
-      }
-    }
-    return counts;
   }
   /** Owners of the services the last refresh replaced with a new generation's; empty when it replaced none. */
   private pluginsSwapped: string[] = [];
@@ -2550,7 +2531,7 @@ export class Panel {
     }
   }
 
-  private async rebuildInBackground(piece: Piece, options: { ignoreActivation?: boolean } = {}): Promise<PieceOutcome> {
+  private async rebuildInBackground(piece: Piece, options: { ignoreActivation?: boolean; recovery?: boolean } = {}): Promise<PieceOutcome> {
     let job: Job;
     // The staleness check took seconds: a person may have started something since idle was read.
     if (this.backgroundBusy(options)) return { state: 'refused' };
@@ -2564,7 +2545,7 @@ export class Panel {
           return result;
         }, null, null, null, background);
       } else {
-        job = this.admitJob({ action: 'rebuild', native: true }, [piece.key], 'host-rebuild', null, `Background: ${piece.label}`, async () => ({}), null, null, null, background);
+        job = this.admitJob({ action: 'rebuild', native: true, ...(options.recovery ? { recovery: true } : {}) }, [piece.key], 'host-rebuild', null, `Background: ${piece.label}`, async () => ({}), null, null, null, background);
       }
     } catch { return { state: 'refused' }; }
     this.activity.append({ source: 'panel', text: `Background rebuild started: ${piece.label}.` });
@@ -2733,6 +2714,8 @@ export class Panel {
 
   /** All workspace plugins, including disabled and packager-only plugins. */
   async managedPlugins() {
+    // One view for the whole response: a swap committing during the reads below cannot pair old settings with new platforms.
+    const shownPackagers = this.shownPackagers, shownPublishers = this.shownPublishers;
     const live = await resolvePluginCatalog(this.workspace, this.repo, true), catalog = await this.listedCatalog(true, live), prefs = catalog.prefs;
     const providers = await this.nativeProviders(this.repo, this.workspace, false);
     const presentation = await this.nativeProviders(this.repo, this.workspace, true);
@@ -2761,7 +2744,7 @@ export class Panel {
       }));
       const packager = packages.find(pkg => pkg?.xrBuild?.packager !== undefined);
       const isPackager = !!packager;
-      const ownPublishers = this.shownPublishers.found.filter(item => item.plugin?.key === plugin.key);
+      const ownPublishers = shownPublishers.found.filter(item => item.plugin?.key === plugin.key);
       const publisher = ownPublishers[0]?.publisher;
       // Identity for presentation can also be declared as package data; never import a disabled publisher for its icon.
       const publisherNames = [...new Set([...ownPublishers.map(item => item.publisher.name), ...packages.flatMap(pkg => {
@@ -2769,7 +2752,7 @@ export class Panel {
         return Array.isArray(config?.publishers) ? config.publishers.map((item: { name?: string }) => item?.name)
           : typeof config?.publisher === 'string' ? [config.publisherName] : [];
       })].filter((name): name is string => typeof name === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test(name)))];
-      const loadedPackager = this.shownPackagers.found.find(item => item.plugin?.key === plugin.key);
+      const loadedPackager = shownPackagers.found.find(item => item.plugin?.key === plugin.key);
       const packagerLabel = loadedPackager?.packager.label;
       const declaredPackager = packager?.xrBuild?.packagerName;
       const packagerName = loadedPackager?.packager.name ?? (typeof declaredPackager === 'string' ? declaredPackager
@@ -4067,6 +4050,7 @@ ${target.identity.slug}`;
     return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });
   };
   private headsetStatusByConnection = new Map<string, Promise<HeadsetStatus>>();
+  private headsetStatusReads = new Set<Promise<void>>();
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
@@ -4092,6 +4076,9 @@ ${target.identity.slug}`;
     });
     this.headsetStatusRead = { connection, availability, at: Date.now(), status };
     this.headsetStatusByConnection.set(key, status);
+    // A swap lets a read that already started end before the packager it called closes.
+    const open = status.then(() => {}, () => {}).finally(() => this.headsetStatusReads.delete(open));
+    this.headsetStatusReads.add(open);
     return status;
   }
 
@@ -5270,8 +5257,13 @@ ${target.identity.slug}`;
     }
     if (api[0] === 'plugins' && api[1] === 'manage' && api.length >= 3) {
       const id = api[2];
-      const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), plugin = pluginByReference(catalog, id);
+      const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), generation = this.servicesRevision;
+      // Settings and configuration follow the fields the Plugins list shows; origin and folder actions stay on the live sources.
+      const shown = pluginByReference(await this.listedCatalog(true, catalog), id), plugin = pluginByReference(catalog, id) ?? shown;
       if (!plugin) throw new HttpError(404, `no unambiguous plugin ${id}`);
+      const schema = shown?.meta ?? plugin.meta;
+      // Checked again where the write commits: a swap since the fields were shown means they may no longer be the ones accepted.
+      const assertShown = () => { if (this.servicesRevision !== generation) throw new HttpError(409, 'Plugins changed while saving; reload and save again', { stale: 'plugins' }); };
       const preferenceKey = id.includes(':') || !plugin.legacyPreferences ? plugin.key : plugin.id;
       if (method === 'PUT' && api.length === 4 && api[3] === 'origin') {
         const body = await readJson<{ origin?: unknown; revision?: unknown }>(req);
@@ -5280,7 +5272,7 @@ ${target.identity.slug}`;
         sendJson(res, 200, { saved: true }); return true;
       }
       if (method === 'GET' && api.length === 4 && api[3] === 'settings') {
-        const meta = plugin.meta, prefs = catalog.prefs;
+        const meta = schema, prefs = catalog.prefs;
         sendJson(res, 200, {
           enabled: pluginEnabled(plugin, prefs),
           runtime: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
@@ -5295,13 +5287,13 @@ ${target.identity.slug}`;
         sendJson(res, 202, jobSummary(job)); return true;
       }
       if (method === 'POST' && api.length === 5 && api[3] === 'config' && api[4] === 'choices') {
-        const fields = plugin.meta.config ?? [];
+        const fields = schema.config ?? [];
         const body = await readJson<{ key?: unknown; values?: unknown }>(req);
         if (Object.keys(body).some(key => !['key', 'values'].includes(key))) throw new HttpError(400, 'Only key and values are accepted');
         sendJson(res, 200, await this.withPluginServices(() => this.pluginConfigChoices(plugin.key, fields, body.key, body.values))); return true;
       }
       if (api.length === 4 && api[3] === 'config' && (method === 'GET' || method === 'PUT')) {
-        const fields = plugin.meta.config;
+        const fields = schema.config;
         if (!fields?.length) throw new HttpError(404, `plugin ${id} declares no configuration`);
         if (method === 'GET') { sendJson(res, 200, await readUserPluginConfigState(this.workspace, plugin.id, fields)); return true; }
         const body = await readJson<{ values?: unknown; revision?: unknown }>(req);
@@ -5311,6 +5303,7 @@ ${target.identity.slug}`;
         try {
           // Publishers and packagers read this file when services load: change it only while they are idle.
           await this.withPluginMutation(async check => {
+            assertShown();
             saved = await writeUserPluginConfigAtCommit(this.workspace, plugin.id, fields, body.values, body.revision, check);
             await this.refreshPluginServices();
           });
@@ -5356,8 +5349,9 @@ ${target.identity.slug}`;
       if (method === 'PUT' && api.length === 3) {
         const body = await readJson<{ enabled?: boolean; settings?: unknown; panelSettings?: unknown }>(req);
         if (typeof body.enabled !== 'boolean' && body.settings === undefined && body.panelSettings === undefined) throw new HttpError(400, 'enabled or settings required');
-        const meta = plugin.meta, runtimeChange = body.enabled !== undefined || body.settings !== undefined;
+        const meta = schema, runtimeChange = body.enabled !== undefined || body.settings !== undefined;
         const update = (check: () => void) => updatePluginPrefs(this.workspace, prefs => {
+          assertShown();
           if (body.enabled !== undefined) {
             if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
             const other = (item: string) => item !== plugin.id && item !== plugin.key;
@@ -5690,6 +5684,8 @@ ${target.identity.slug}`;
       }
       case 'GET plugins': {
         // Host providers and packagers are independent; disabled plugins are excluded from both.
+        // One view for the whole response: a swap committing during the reads below cannot pair old metadata with new platforms.
+        const view = this.shownPackagers;
         const catalog = await this.listedCatalog(), prefs = catalog.prefs;
         const activePlugins = catalog.selected.filter(plugin => pluginEnabled(plugin, prefs));
         const activeMeta = activePlugins.map(plugin => plugin.meta);
@@ -5734,21 +5730,21 @@ ${target.identity.slug}`;
           agentsEnabled: activePlugins.some(plugin => plugin.key === 'bundled:agents' && !!plugin.meta.exports?.['panel-extension']),
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
-          packagers: platformsFor(this.shownPackagers, 'host'), headsetPlatforms: platformsFor(this.shownPackagers, 'webxr'), standaloneTargets,
-          packagerLabels: Object.fromEntries(this.shownPackagers.found.filter(({ packager }) => packager.label)
+          packagers: platformsFor(view, 'host'), headsetPlatforms: platformsFor(view, 'webxr'), standaloneTargets,
+          packagerLabels: Object.fromEntries(view.found.filter(({ packager }) => packager.label)
             .map(({ packager }) => [packager.name, packager.label])),
           // Declared platform capabilities only (booleans); a platform that declares none has its target's.
-          platformCapabilities: Object.fromEntries(this.shownPackagers.found.flatMap(({ packager, run }) => {
+          platformCapabilities: Object.fromEntries(view.found.flatMap(({ packager, run }) => {
             const capabilities = declaredCapabilities(packager, run ?? null);
             return capabilities ? [[packager.name, capabilities]] : [];
           })),
           // Checked Run declarations only: never the packager's own object, so nothing unchecked reaches the panel.
-          platformRuns: Object.fromEntries(this.shownPackagers.found.flatMap(({ packager, run }) => run ? [[packager.name, run]] : [])),
+          platformRuns: Object.fromEntries(view.found.flatMap(({ packager, run }) => run ? [[packager.name, run]] : [])),
           // Each declared platform's owner identity and the builds its values apply to, from the server's own registry: the
           // panel builds the same registry from these and the declarations above, never choosing an owner itself.
-          platformRunOwners: Object.fromEntries(this.runRegistry().entries.filter((entry) => !entry.runPlatform.startsWith('core:'))
+          platformRunOwners: Object.fromEntries(runRegistryOf(view.found).entries.filter((entry) => !entry.runPlatform.startsWith('core:'))
             .map((entry) => [entry.ownerKey, { runPlatform: entry.runPlatform, builds: entry.builds ?? null }])),
-          packagerProblems: this.shownPackagers.problems, pluginProblems: catalog.problems });
+          packagerProblems: view.problems, pluginProblems: catalog.problems });
         return true;
       }
       case 'GET plugins/cache':
@@ -6037,7 +6033,7 @@ ${target.identity.slug}`;
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
     await Promise.all([hands, mesh, extensions, recorded, this.updateStatusRead?.catch(() => {})]);
-    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
+    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []).concat([...this.headsetStatusReads]);
     await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
     if (closeFailure) throw new Error(closeFailure);

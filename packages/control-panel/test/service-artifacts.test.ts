@@ -555,3 +555,60 @@ test('an owed handoff restart waits out a live producer lock and restarts by its
     assert.equal(owed.restartIgnoresActivation, false, 'the activation override ends with its handoff');
   } finally { await server.close(); }
 });
+
+test('automatic recovery rewrites only a receipt it still finds owned and undamaged once it holds the producer lock', { timeout: 120000 }, async t => {
+  const f = await fixture(t), first = await setupEmbeddedServices(f.core, f.user, f.ctx), record = path.join(serviceStateRoot(f.core, f.user), SERVICE_RECEIPT);
+  const original = JSON.parse(await fs.readFile(record, 'utf8'));
+  // The panel authorized recovery from an owned failed receipt; another producer then replaced it before this rebuild took the lock.
+  const foreign = JSON.stringify({ ...original, status: 'failed', core: 'foreign' });
+  await fs.writeFile(record, foreign);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: true }), /record changed before automatic recovery/);
+  assert.equal(await fs.readFile(record, 'utf8'), foreign, 'the receipt it did not own is left as found');
+  assert.equal(await fs.access(path.join(serviceStateRoot(f.core, f.user), SERVICE_LOCK)).then(() => true, () => false), false, 'the refused rebuild releases its lock');
+  // Still owned and failed: recovery goes ahead, as does an explicit Rebuild over any receipt.
+  await fs.writeFile(record, JSON.stringify({ ...original, status: 'failed' }));
+  assert.ok((await setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: true })).runtime);
+  await fs.writeFile(record, foreign);
+  assert.ok((await setupEmbeddedServices(f.core, f.user, f.ctx)).runtime, 'an explicit Rebuild replaces a receipt the person chose to rebuild');
+  assert.ok(first.runtime);
+});
+
+test('plugin settings follow the fields the Plugins list shows until the replacement copy is ready', { timeout: 120000 }, async t => {
+  const f = await fixture(t), meta = path.join(f.embedded, 'plugins/publisher/xrb-plugin.json');
+  const declared = JSON.parse(await fs.readFile(meta, 'utf8'));
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { ...declared, settings: [{ key: 'mode', label: 'Mode', type: 'boolean', default: true }] });
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  // The sources rename the setting before the copy that has the rename is complete.
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { ...declared, settings: [{ key: 'renamed', label: 'Mode', type: 'boolean', default: true }] });
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  try {
+    await server.panel.prepareInitialServices(); await server.panel.loadInitialServices();
+    await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+    const url = `${server.url}api/plugins/manage/publisher`;
+    const shown = await (await fetch(`${url}/settings`)).json();
+    assert.deepEqual(Object.keys(shown.runtime), ['mode'], 'the settings read offers the field the list shows');
+    const saved = await fetch(url, { method: 'PUT', headers: { origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify({ settings: { mode: false } }) });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    assert.equal((await (await fetch(`${url}/settings`)).json()).runtime.mode, false, 'the shown field saved and reads back');
+  } finally { await server.close(); }
+});
+
+test('a swap to a copy whose plugin no longer declares its publisher on purpose needs no restart', { timeout: 120000 }, async t => {
+  const f = await fixture(t), manifest = JSON.parse(await fs.readFile(path.join(f.embedded, 'plugins/publisher/package.json'), 'utf8'));
+  await f.write('core/embedded/plugins/publisher/package.json', { ...manifest, xrBuild: { ...manifest.xrBuild, reload: 'in-place' } });
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  await server.panel.loadInitialServices();
+  try {
+    assert.equal(server.panel.publishers.found.length, 1);
+    server.panel.discoveryMaxAgeMs = 0;
+    const declared = JSON.parse(await fs.readFile(path.join(f.embedded, 'plugins/publisher/package.json'), 'utf8'));
+    await f.write('core/embedded/plugins/publisher/package.json', { ...declared, xrBuild: { reload: 'in-place' } });
+    const second = await setupEmbeddedServices(f.core, f.user, f.ctx);
+    await server.panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(server.panel.publishers.found.length, 0, 'the service the new copy no longer declares is gone');
+    assert.equal(server.panel.pluginServiceStatus().problem, null, 'a removal on purpose is not a fault');
+    assert.equal((server.panel as any).reloadFallback, null, 'no restart is asked for');
+    assert.equal((await embeddedServiceReadiness(f.core, f.user)).root, second.runtime);
+  } finally { await server.close(); }
+});

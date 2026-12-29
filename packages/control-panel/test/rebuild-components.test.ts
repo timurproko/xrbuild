@@ -45,7 +45,7 @@ async function components(t: TestContext, options: { reload?: string | null; pub
   onTeardown(t, () => server.close());
   await server.panel.loadInitialServices();
   server.panel.desktopSetup.isBusy = async () => false;
-  server.panel.rebuildDeps.setupServices = (c, w, job) => setupEmbeddedServices(c, w, { ...ctx, line: job.line });
+  server.panel.rebuildDeps.setupServices = (c, w, job, options) => setupEmbeddedServices(c, w, { ...ctx, line: job.line }, options);
   let nativeBuilds = 0, launches = 0;
   server.panel.rebuildDeps.rebuildNative = async () => { nativeBuilds++; return {} as never; };
   server.panel.desktopSetup.deps.tools = async () => ({ cmake: 'checked', generator: 'checked' } as never);

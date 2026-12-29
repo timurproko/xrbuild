@@ -1,4 +1,5 @@
 import { installedCatalog } from './service-artifacts.ts';
+import { declarationKey, type DeclarationOutcome } from './plugin-reload.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -244,7 +245,9 @@ export function normalizeReleaseCatalog(value: unknown): PublisherReleaseCatalog
 }
 /** `setting` is the plugin runtime setting that enables this publisher, when its declaration names one. */
 export interface PublisherDiscovery {
-  found: Array<{ publisher: Publisher; dir: string; plugin?: ResolvedPlugin; setting?: string;
+  /** What became of each declaration the plugins made, so a swap tells a failed load from a removed or disabled declaration. */
+  declarations?: DeclarationOutcome[];
+  found: Array<{ publisher: Publisher; dir: string; plugin?: ResolvedPlugin; setting?: string; declaration?: string;
     /** Where it was loaded from: the plugin folder inside an application component generation, or null from source. */
     loaded?: LoadedFrom;
     /** Prerequisite and sign-in as read at discovery; the panel discovers again after Install, Sign in or Sign out. */
@@ -277,24 +280,27 @@ export async function discoverPublishersWithCatalog(workspace: string, core: str
   const catalog = prepared ?? await installedCatalog(workspace, core);
   const found: PublisherDiscovery['found'] = [], problems = [...catalog.problems], prefs = catalog.prefs;
   const candidates = (await Promise.all(catalog.selected.map(async plugin => (await pluginPackageDirs(plugin)).map(dir => ({ plugin, dir }))))).flat();
-  const conflicts = new Set<string>();
+  const conflicts = new Set<string>(), declarations: DeclarationOutcome[] = [];
   for (const { plugin, dir } of candidates) {
     let config: { publisher?: unknown; publishers?: unknown; reload?: unknown };
     try { config = (JSON.parse(await fs.readFile(await containedPath(pluginDeclarationDir(plugin, dir), 'package.json'), 'utf8')) as { xrBuild?: { publisher?: unknown; publishers?: unknown } }).xrBuild ?? {}; }
     catch { continue; }
     if (config.publisher === undefined && config.publishers === undefined) continue;
     const where = `${plugin.origin}:${path.relative(plugin.workspaceRoot, dir)}`;
-    if (config.publisher !== undefined && config.publishers !== undefined) { problems.push(`${where}: declare publisher or publishers, not both`); continue; }
-    let declarations: Array<{ module: string; setting?: string }>;
+    // A declaration that cannot be read as a list of modules cannot be told apart from its services: it fails for the whole folder.
+    const invalid = () => declarations.push({ key: declarationKey(plugin, dir), outcome: 'failed' });
+    if (config.publisher !== undefined && config.publishers !== undefined) { invalid(); problems.push(`${where}: declare publisher or publishers, not both`); continue; }
+    let modules: Array<{ module: string; setting?: string }>;
     if (config.publisher !== undefined) {
-      if (typeof config.publisher !== 'string') { problems.push(`${where}: xrBuild.publisher must be a module path`); continue; }
-      declarations = [{ module: config.publisher }];
+      if (typeof config.publisher !== 'string') { invalid(); problems.push(`${where}: xrBuild.publisher must be a module path`); continue; }
+      modules = [{ module: config.publisher }];
     } else if (!Array.isArray(config.publishers) || !config.publishers.length || config.publishers.length > 8 || !config.publishers.every(isPublisherDeclaration)) {
-      problems.push(`${where}: xrBuild.publishers must contain 1–8 {module, setting?} entries`); continue;
-    } else declarations = config.publishers;
+      invalid(); problems.push(`${where}: xrBuild.publishers must contain 1–8 {module, setting?} entries`); continue;
+    } else modules = config.publishers;
     const settings = effectiveSettings(plugin.meta.settings ?? [], pluginPreferenceValues(plugin, prefs));
-    for (const declaration of declarations) {
-      if (declaration.setting && settings[declaration.setting] === false) continue;
+    for (const declaration of modules) {
+      const key = declarationKey(plugin, dir, declaration.module);
+      if (declaration.setting && settings[declaration.setting] === false) { declarations.push({ key, outcome: 'disabled' }); continue; }
       try {
         const resolved = await resolvePluginModule(plugin, dir, declaration.module, workspace, core, catalog), file = resolved.file;
         const mod = await import(pathToFileURL(file).href) as { publisher?: unknown; default?: unknown; createPublisher?: (context: PluginServiceContext) => unknown; configChoices?: (context: PluginServiceContext, key: string, values: Record<string, SettingValue>) => unknown };
@@ -314,14 +320,16 @@ export async function discoverPublishersWithCatalog(workspace: string, core: str
         const setup = await readSetupStatus(publisher);
         const account = await readAccountStatus(publisher);
         const choices = typeof mod.configChoices === 'function' ? mod.configChoices : null;
-        found.push({ publisher: withReadiness(publisher, setup, account), dir, plugin, ...(declaration.setting ? { setting: declaration.setting } : {}),
+        found.push({ publisher: withReadiness(publisher, setup, account), dir, plugin, declaration: key, ...(declaration.setting ? { setting: declaration.setting } : {}),
           loaded: loadedFrom(plugin, dir, resolved.runtimeRoot, config),
           ...(setup ? { setup } : {}), ...(account ? { account } : {}),
           ...(choices ? { configChoices: async (key: string, values: Record<string, SettingValue>) => choices(await pluginServiceContext(plugin, workspace, core, resolved.runtimeRoot), key, values) } : {}) });
-      } catch (error) { problems.push(`${where}: ${(error as Error).message}`); }
+      } catch (error) { problems.push(`${where}: ${(error as Error).message}`); declarations.push({ key, outcome: 'failed' }); }
     }
   }
-  return { found: found.filter(item => !conflicts.has(item.publisher.name)), problems };
+  const kept = found.filter(item => !conflicts.has(item.publisher.name));
+  for (const item of found) declarations.push({ key: item.declaration!, outcome: kept.includes(item) ? 'loaded' : 'failed' });
+  return { found: kept, declarations, problems };
 }
 /** A publisher that reports it still needs configuration; publishers omitting the field are configured. */
 export const publisherUnconfigured = (publisher: Pick<Publisher, 'configured' | 'configurationProblem'>): string | null =>

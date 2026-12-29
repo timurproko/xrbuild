@@ -35,3 +35,13 @@ describe('build receipts', () => {
   it('rejects setting changes and links', async (t) => { const w = await root(t), app = path.join(w, 'dist'); await mkdir(app); await writeFile(path.join(app, 'index.html'), 'one'); await writeBuildReceipt(w, 'p', 10, app); await assert.rejects(verifyBuildReceipt(w, 'p', 11, app), /settings changed/); try { await symlink(path.join(app, 'index.html'), path.join(app, 'link')); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EPERM') return t.skip('symlink privilege unavailable'); throw error; } await assert.rejects(writeBuildReceipt(w, 'p2', 10, app), /contains a link/); });
   it('invalidates a legacy context-bearing receipt once and keeps new receipts context-free', async t => { const w = await root(t), app = path.join(w, 'dist'), legacy = { distributionChoice: 'host:', cameraProjection: 'orthographic' }; await mkdir(app); await writeFile(path.join(app, 'index.html'), 'one'); await writeBuildReceipt(w, 'p', 10, app, legacy); await assert.rejects(verifyBuildReceipt(w, 'p', 10, app), /build context changed/); const receipt = await writeBuildReceipt(w, 'p', 10, app); assert.equal(receipt.context, undefined); assert.equal((await verifyBuildReceipt(w, 'p', 10, app)).context, undefined); });
 });
+describe('publisher declaration outcomes', () => {
+  it('reports each declaration as loaded, switched off or failed, so a swap can tell a removal from a fault', async t => {
+    const w = await root(t), dir = path.join(w, 'plugins', 'webxr'); await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'package.json'), JSON.stringify({ xrBuild: { publishers: [{ module: './local.mjs', setting: 'localhost' }, { module: './production.mjs', setting: 'production' }, { module: './missing.mjs' }] } }));
+    await writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'WebXR', type: 'publisher', version: '0.1.0', settings: [{ key: 'localhost', label: 'Localhost', type: 'boolean', default: true }, { key: 'production', label: 'Production', type: 'boolean', default: false }] }));
+    await writeFile(path.join(dir, 'local.mjs'), valid('local-test')); await writeFile(path.join(dir, 'production.mjs'), valid('production-web'));
+    const outcomes = Object.fromEntries((await discoverPublishers(w)).declarations!.map(item => [item.key.split('\0').at(-1), item.outcome]));
+    assert.deepEqual(outcomes, { './local.mjs': 'loaded', './production.mjs': 'disabled', './missing.mjs': 'failed' });
+  });
+});
