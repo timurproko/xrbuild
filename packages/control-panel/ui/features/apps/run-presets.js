@@ -23,8 +23,9 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
   };
   const unlocked = () => { if (locked()) throw new Error('Stop the app to change its Run values'); };
   async function mutate(operation, args, { presets, revision, platform: expected, scope: opened }) {
-    if (opened !== scopeKey() || settings.view(projectId)?.platform !== expected) throw new Error('The Run platform changed; make the change again');
-    const library = edit => settings.library(projectId, edit, revision, expected), values = () => settings.view(projectId).values;
+    const sameScope = () => opened === scopeKey() && settings.view(projectId)?.platform === expected;
+    if (!sameScope()) throw new Error('The Run platform changed; make the change again');
+    const library = edit => settings.library(projectId, edit, revision, expected);
     const preset = args.id === undefined ? null : presets.find(item => item.id === args.id);
     if (args.id !== undefined && !preset) throw new Error('Run preset is missing');
     if (operation === 'select') { unlocked(); await settings.apply(projectId, preset.id, revision, undefined, expected); }
@@ -33,8 +34,18 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     else if (operation === 'reorder') await library({ action: 'reorder', order: args.order });
     else if (operation === 'duplicate') await library({ action: 'add', name: args.name, values: preset.values });
     else if (operation === 'save') {
-      const saved = await library(preset ? { action: 'overwrite', id: preset.id, values: values() } : { action: 'add', name: args.name, values: values() });
-      const id = preset?.id ?? saved.createdId, working = settings.workingRevision(projectId);
+      const owner = scope()?.store ?? settings;
+      // A preview can show the menu before the active read. Let field edits waiting on that read enter the queue first.
+      if (owner.view(projectId)?.platform !== expected) {
+        await owner.settled(projectId);
+        if (!sameScope() || owner.view(projectId)?.platform !== expected) throw new Error('The Run platform changed; make the change again');
+      }
+      let working;
+      const saved = await library(({ values, workingRevision }) => {
+        working = workingRevision;
+        return preset ? { action: 'overwrite', id: preset.id, values } : { action: 'add', name: args.name, values };
+      });
+      const id = preset?.id ?? saved.createdId;
       // Another preset may hold the same values: the one just saved is the one in use. The Apply is decided on the values the
       // Save stored, so it is fenced by the working revision read with them: an edit queued or saved meanwhile wins, never undone.
       // Only a queued change of the values skips it; an overlay switch or another library write does not.
