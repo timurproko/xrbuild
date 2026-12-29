@@ -1,6 +1,6 @@
 # UI kit showcase
 
-Authored spatial UI controls and icon, consuming the core SDK/UI kit directly through `XRB_CORE`. Mouse interaction works without optional hardware; compatible hand input is an explicit user choice. The product manifest defaults to desktop/no input and contains no deployment, package/signing identity or machine settings.
+Authored spatial UI controls and icon, built against the core SDK through `@app/runtime`. The bundled workspace links this package to the SDK; Copy to workspace puts a local copy of the runtime alongside the app. Mouse interaction works without optional hardware; compatible hand input is an explicit user choice. The product manifest defaults to desktop/no input and contains no deployment, package/signing identity or machine settings.
 
 The run entry is `src/main.tsx`; `src/index.ts` exports `UiKitScene` and the React controls without mounting anything. The standalone icon entry remains `src/icon.ts`. Launcher aliases `@app/ui-components` to this public entry and bundles its controls into its own SDK runtime:
 
