@@ -136,6 +136,10 @@ import { recordReleaseRetention } from './release-retention.ts';
 /** How long Run and Preview wait for a plugin services update already in flight before refusing. */
 export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 /** What Build and Publish tell a person while components are out of date; the words a failed discovery used. */
+/** Names the fields a plugin's settings and configuration forms are made of, so a save can say which ones it was made from. */
+function schemaRevision(meta: { settings?: unknown; panelSettings?: unknown; config?: unknown }): string {
+  return createHash('sha256').update(JSON.stringify([meta.settings ?? null, meta.panelSettings ?? null, meta.config ?? null])).digest('hex');
+}
 const OUTDATED_COMPONENTS = 'Application components changed or their rebuild failed or is unfinished; choose Rebuild to prepare them';
 const PENDING_DISCOVERY_MAX_AGE_MS = 1000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
@@ -951,7 +955,7 @@ export class Panel {
           ctx.line('Rebuild: prepare application components…');
           this.markWarmActivity('plugin-change'); this.changingPlugins = true;
           try {
-            if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx, request.recovery ? { recovery: true } : undefined);
+            if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx, request.recovery ? { recovery: request.recovery } : undefined);
             throwIfJobCancelled(ctx);
             // A new generation's services replace the old ones in place (refreshPluginServices). Code that cannot be
             // swapped is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
@@ -1261,9 +1265,14 @@ export class Panel {
   /** The built copy whose plugins are listed while components are out of date; null when the live sources are what is listed. */
   private servicesRuntime: string | null = null;
   /** The plugin catalog as the Plugins page and Settings show it: bundled plugins as the listed copy knows them, preferences live. */
-  private async listedCatalog(includeDisabled = true, resolved?: PluginCatalog): Promise<PluginCatalog> {
+  /** What a response shows, taken in one synchronous step before it awaits anything: a swap committing meanwhile cannot mix two generations in it. */
+  private presentedView() {
+    return { packagers: this.shownPackagers, publishers: this.shownPublishers, runtime: this.swapView ? this.swapView.runtime : this.servicesRuntime,
+      status: this.pluginServiceStatus(), absent: this.pluginServicesAbsent() };
+  }
+  private async listedCatalog(includeDisabled = true, resolved?: PluginCatalog, view?: { runtime: string | null }): Promise<PluginCatalog> {
     const live = resolved ?? await resolvePluginCatalog(this.workspace, this.repo, includeDisabled);
-    const runtime = this.swapView ? this.swapView.runtime : this.servicesRuntime;
+    const runtime = view ? view.runtime : this.swapView ? this.swapView.runtime : this.servicesRuntime;
     return runtime ? catalogFromGeneration(live, runtime, this.repo, this.workspace, includeDisabled) : live;
   }
 
@@ -1588,8 +1597,8 @@ export class Panel {
       // shows the person a clean state (and the same problem lines when the new code is broken).
       const loaded = new Set([...packagers.found.map(f => `packager\0${f.plugin?.key}\0${f.packager.name}`), ...publishers.found.map(f => `publisher\0${f.plugin?.key}\0${f.publisher.name}`)]);
       // Lost means the new generation's loader reported the service's declaration failed; a declaration that is gone or switched off is an intended removal.
-      const outcomes = [...(packagers.declarations ?? []), ...(publishers.declarations ?? [])];
-      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.ownerKey}\0${entry.name}`) && (!entry.declaration || declarationFailed(entry.declaration, outcomes)));
+      // Each service is judged by its own loader's outcomes: a folder-wide failure of one kind says nothing about the other kind.
+      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.ownerKey}\0${entry.name}`) && (!entry.declaration || declarationFailed(entry.declaration, (entry.kind === 'packager' ? packagers : publishers).declarations ?? [])));
       if (lost.length) {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
@@ -2545,7 +2554,7 @@ export class Panel {
           return result;
         }, null, null, null, background);
       } else {
-        job = this.admitJob({ action: 'rebuild', native: true, ...(options.recovery ? { recovery: true } : {}) }, [piece.key], 'host-rebuild', null, `Background: ${piece.label}`, async () => ({}), null, null, null, background);
+        job = this.admitJob({ action: 'rebuild', native: true, recovery: options.recovery ? 'missing-copy' : 'automatic' }, [piece.key], 'host-rebuild', null, `Background: ${piece.label}`, async () => ({}), null, null, null, background);
       }
     } catch { return { state: 'refused' }; }
     this.activity.append({ source: 'panel', text: `Background rebuild started: ${piece.label}.` });
@@ -2713,10 +2722,9 @@ export class Panel {
   }
 
   /** All workspace plugins, including disabled and packager-only plugins. */
-  async managedPlugins() {
-    // One view for the whole response: a swap committing during the reads below cannot pair old settings with new platforms.
-    const shownPackagers = this.shownPackagers, shownPublishers = this.shownPublishers;
-    const live = await resolvePluginCatalog(this.workspace, this.repo, true), catalog = await this.listedCatalog(true, live), prefs = catalog.prefs;
+  async managedPlugins(view = this.presentedView()) {
+    const shownPackagers = view.packagers, shownPublishers = view.publishers;
+    const live = await resolvePluginCatalog(this.workspace, this.repo, true), catalog = await this.listedCatalog(true, live, view), prefs = catalog.prefs;
     const providers = await this.nativeProviders(this.repo, this.workspace, false);
     const presentation = await this.nativeProviders(this.repo, this.workspace, true);
     const freshness = (await resolvedHostFreshness(this.repo, this.workspace)).plugins;
@@ -2768,7 +2776,7 @@ export class Panel {
       });
       const needsService = panelPart || isPackager || publisherPart;
       const unavailable = panelPart && !this.extensions.has(plugin.key) || isPackager && !loadedPackager || publisherPart && !publisher;
-      const restart = unavailable && ((panelPart && this.extensions.needsRestart(plugin.key)) || this.pluginServiceStatus().recovery === 'restart');
+      const restart = unavailable && ((panelPart && this.extensions.needsRestart(plugin.key)) || view.status.recovery === 'restart');
       const availability = enabled && !problem && built && needsService ? unavailable
         ? { state: 'unavailable' as const, recovery: restart ? 'restart' as const : null, reason: restart ? 'Restart the panel to use this plugin.' : 'Reconnecting.' }
         : { state: 'ready' as const } : undefined;
@@ -2788,6 +2796,7 @@ export class Panel {
         problem, providers: presentedProviders,
         debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
         packager: isPackager, packagerName, publisherNames, built,
+        schemaRevision: schemaRevision(meta),
         settings: meta.settings?.map(field => field.inUse ? { ...field, inUseText: this.settingsInUse.get(`${plugin.key}\u0000${field.key}`) ?? null } : field), values,
         ...await this.pluginConfigView(plugin),
         // Per enabling setting: whether the publisher it turns on still needs configuration.
@@ -4060,13 +4069,13 @@ ${target.identity.slug}`;
     // During a swap the previous generation's last status of this connection stands; none cached means adb alone is asked, never a retiring service's callback.
     if (this.swapView) return this.headsetStatusByConnection.get(key) ?? this.headsetAdb().then(link => link.status(connection));
     const runtime = this.headsetRuntime();
-    const status = this.headsetAdb().then(link => link.status(connection, runtime ? async serial => {
+    const status = this.headsetAdb().then(link => link.status(connection, runtime ? serial => this.headsetPackagerCall(async () => {
       const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);
       // Only a copy whose build number differs from this PC's runtime is outdated; an unreadable build number is not.
       const build = state?.identity && state.remote ? await link.runtimeVersion(serial, state.remote).catch(() => null) : null;
       const outdated = !!state?.identity && headsetRuntimeOutdated(state.identity.version, build);
       return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
-    } : undefined)).then(async found => {
+    }) : undefined)).then(async found => {
       if (runtime && !found.runtime) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
@@ -4076,17 +4085,20 @@ ${target.identity.slug}`;
     });
     this.headsetStatusRead = { connection, availability, at: Date.now(), status };
     this.headsetStatusByConnection.set(key, status);
-    // A swap lets a read that already started end before the packager it called closes.
-    const open = status.then(() => {}, () => {}).finally(() => this.headsetStatusReads.delete(open));
-    this.headsetStatusReads.add(open);
     return status;
+  }
+  /** A swap lets a call already made on the Headset packager end before that packager closes. Only such calls are drained: the rest of a read may wait for the swap itself. */
+  private headsetPackagerCall<T>(call: () => Promise<T>): Promise<T> {
+    const running = call(), open = running.then(() => {}, () => {}).finally(() => this.headsetStatusReads.delete(open));
+    this.headsetStatusReads.add(open);
+    return running;
   }
 
   /** Headset setup's platform-tools step as the Headset packager reports it; undefined without that packager. */
   private headsetToolsStep(): Promise<PackagerSetupStep | undefined> {
     return this.withPluginServices(async () => {
       const packager = packagerFor(this.packagers, 'headset')?.packager;
-      const status = await packager?.setupStatus?.();
+      const status = packager?.setupStatus ? await this.headsetPackagerCall(async () => packager.setupStatus!()) : undefined;
       return validSetupStatus(status) ? status.steps?.find(step => step.id === HEADSET_TOOLS_STEP) : undefined;
     });
   }
@@ -5262,8 +5274,14 @@ ${target.identity.slug}`;
       const shown = pluginByReference(await this.listedCatalog(true, catalog), id), plugin = pluginByReference(catalog, id) ?? shown;
       if (!plugin) throw new HttpError(404, `no unambiguous plugin ${id}`);
       const schema = shown?.meta ?? plugin.meta;
-      // Checked again where the write commits: a swap since the fields were shown means they may no longer be the ones accepted.
-      const assertShown = () => { if (this.servicesRevision !== generation) throw new HttpError(409, 'Plugins changed while saving; reload and save again', { stale: 'plugins' }); };
+      const staleFields = () => new HttpError(409, 'Plugins changed while saving; reload and save again', { stale: 'plugins' });
+      // A save names the fields it was made from. They are checked against the fields now shown on arrival, again under the write's lock, and the swap generation once more where the write commits.
+      const assertGeneration = () => { if (this.servicesRevision !== generation) throw staleFields(); };
+      const assertShown = async (displayed: unknown, now = schema) => {
+        assertGeneration();
+        if (displayed !== undefined && displayed !== schemaRevision(now)) throw staleFields();
+      };
+      const shownNow = async () => { const latest = await resolvePluginCatalog(this.workspace, this.repo, true); return (pluginByReference(await this.listedCatalog(true, latest), id) ?? shown)?.meta ?? plugin.meta; };
       const preferenceKey = id.includes(':') || !plugin.legacyPreferences ? plugin.key : plugin.id;
       if (method === 'PUT' && api.length === 4 && api[3] === 'origin') {
         const body = await readJson<{ origin?: unknown; revision?: unknown }>(req);
@@ -5296,15 +5314,16 @@ ${target.identity.slug}`;
         const fields = schema.config;
         if (!fields?.length) throw new HttpError(404, `plugin ${id} declares no configuration`);
         if (method === 'GET') { sendJson(res, 200, await readUserPluginConfigState(this.workspace, plugin.id, fields)); return true; }
-        const body = await readJson<{ values?: unknown; revision?: unknown }>(req);
-        if (Object.keys(body).some(key => !['values', 'revision'].includes(key))) throw new HttpError(400, 'Only values and revision are accepted');
+        const body = await readJson<{ values?: unknown; revision?: unknown; schema?: unknown }>(req);
+        if (Object.keys(body).some(key => !['values', 'revision', 'schema'].includes(key))) throw new HttpError(400, 'Only values, revision and schema are accepted');
+        await assertShown(body.schema);
         await this.checkChoiceValues(plugin, fields, body.values, body.revision);
         let saved: UserPluginConfigState | undefined;
         try {
           // Publishers and packagers read this file when services load: change it only while they are idle.
           await this.withPluginMutation(async check => {
-            assertShown();
-            saved = await writeUserPluginConfigAtCommit(this.workspace, plugin.id, fields, body.values, body.revision, check);
+            await assertShown(body.schema, await shownNow());
+            saved = await writeUserPluginConfigAtCommit(this.workspace, plugin.id, fields, body.values, body.revision, () => { check(); assertGeneration(); });
             await this.refreshPluginServices();
           });
         } catch (error) {
@@ -5347,11 +5366,12 @@ ${target.identity.slug}`;
         return true;
       }
       if (method === 'PUT' && api.length === 3) {
-        const body = await readJson<{ enabled?: boolean; settings?: unknown; panelSettings?: unknown }>(req);
+        const body = await readJson<{ enabled?: boolean; settings?: unknown; panelSettings?: unknown; schema?: unknown }>(req);
         if (typeof body.enabled !== 'boolean' && body.settings === undefined && body.panelSettings === undefined) throw new HttpError(400, 'enabled or settings required');
+        await assertShown(body.schema);
         const meta = schema, runtimeChange = body.enabled !== undefined || body.settings !== undefined;
-        const update = (check: () => void) => updatePluginPrefs(this.workspace, prefs => {
-          assertShown();
+        const update = (check: () => void) => updatePluginPrefs(this.workspace, async prefs => {
+          await assertShown(body.schema, await shownNow());
           if (body.enabled !== undefined) {
             if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
             const other = (item: string) => item !== plugin.id && item !== plugin.key;
@@ -5368,7 +5388,7 @@ ${target.identity.slug}`;
             try { prefs.panelSettings[preferenceKey] = storedSettings(meta.panelSettings ?? [], body.panelSettings); }
             catch (e) { throw new HttpError(400, (e as Error).message); }
           }
-        }, this.repo, runtimeChange ? () => this.refreshPluginServices() : undefined, check);
+        }, this.repo, runtimeChange ? () => this.refreshPluginServices() : undefined, () => { check(); assertGeneration(); });
         if (runtimeChange) await this.withPluginMutation(update); else await this.withRestartFileWrite(update);
         this.hub.send('plugins-changed', { id });
         this.hub.send('projects-changed', {});
@@ -5685,8 +5705,8 @@ ${target.identity.slug}`;
       case 'GET plugins': {
         // Host providers and packagers are independent; disabled plugins are excluded from both.
         // One view for the whole response: a swap committing during the reads below cannot pair old metadata with new platforms.
-        const view = this.shownPackagers;
-        const catalog = await this.listedCatalog(), prefs = catalog.prefs;
+        const shownView = this.presentedView(), view = shownView.packagers;
+        const catalog = await this.listedCatalog(true, undefined, shownView), prefs = catalog.prefs;
         const activePlugins = catalog.selected.filter(plugin => pluginEnabled(plugin, prefs));
         const activeMeta = activePlugins.map(plugin => plugin.meta);
         const standaloneTargets = [...new Set(activeMeta.flatMap((meta) => meta?.panelTargets ?? []))];
@@ -5711,7 +5731,7 @@ ${target.identity.slug}`;
           else for (const candidate of ['input', 'display', 'platform']) if (id.startsWith(`${candidate}-`)) disabledNames.push({ name: id.slice(candidate.length + 1), role: candidate });
         }
         // Packager-only folders need not have a role prefix or a native provider.
-        if (offReferences.length) for (const plugin of await this.managedPlugins()) {
+        if (offReferences.length) for (const plugin of await this.managedPlugins(shownView)) {
           if (!plugin.enabled && plugin.packager) disabledNames.push({ name: plugin.name, role: 'platform' });
         }
         const available = await this.nativeProviders(this.repo, this.workspace, false);
@@ -5726,7 +5746,7 @@ ${target.identity.slug}`;
         }))).flat());
         // What the last run reported its enabled plugins actually use (`inUse`), shown in the app's Hands section.
         const handsInUse = this.handsInUse(catalog);
-        sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse, servicesAbsent: this.pluginServicesAbsent(),
+        sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse, servicesAbsent: shownView.absent,
           agentsEnabled: activePlugins.some(plugin => plugin.key === 'bundled:agents' && !!plugin.meta.exports?.['panel-extension']),
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
@@ -5758,9 +5778,11 @@ ${target.identity.slug}`;
         catch (error) { sendJson(res, 200, { available: false, installed: true, problem: (error as Error).message }); }
         return true;
       }
-      case 'GET plugins/manage':
-        sendJson(res, 200, { plugins: await this.managedPlugins(), services: this.pluginServiceStatus(), problems: (await this.listedCatalog(false)).problems });
+      case 'GET plugins/manage': {
+        const view = this.presentedView();
+        sendJson(res, 200, { plugins: await this.managedPlugins(view), services: view.status, problems: (await this.listedCatalog(false, undefined, view)).problems });
         return true;
+      }
       case 'GET background-rebuild':
         sendJson(res, 200, this.backgroundRebuildState()); return true;
       case 'POST background-rebuild': {

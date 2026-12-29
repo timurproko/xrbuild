@@ -42,43 +42,43 @@ const bounded = (work: unknown, ms: number): Promise<void> => new Promise((resol
 
 export class ManagedTools {
   private readonly options: { core: string; workspace: string; projects: string; port: number; server: () => http.Server; prepare?: () => Promise<void>; available?: () => string | null };
-  private loaded: Promise<ToolLink[]> | null = null;
+  /** The tool links with the installed catalog they were read from: module checks and starts use that catalog, never another read. */
+  private loaded: Promise<{ links: ToolLink[]; catalog: PluginCatalog | null }> | null = null;
   private loadError = '';
-  private toolCatalog: PluginCatalog | null = null;
   private runtimes = new Map<string, Runtime>();
   private prepareWork: Promise<void> | null = null;
   private closing = false;
 
   constructor(options: { core: string; workspace: string; projects: string; port: number; server: () => http.Server; prepare?: () => Promise<void>; available?: () => string | null }) { this.options = options; }
 
-  private async tools(prepared?: PluginCatalog): Promise<ToolLink[]> {
+  private async tools(prepared?: PluginCatalog): Promise<{ links: ToolLink[]; catalog: PluginCatalog | null }> {
     // The links and every module path come from one installed catalog, so a rebuild between the two cannot point a tool at a module its copy lacks.
-    if (!this.loaded) this.loaded = (async () => { this.toolCatalog = prepared ?? await installedCatalog(this.options.workspace, this.options.core); return readToolLinks(this.options.workspace, this.options.core, this.toolCatalog); })().catch((error) => {
+    if (!this.loaded) this.loaded = (async () => { const catalog = prepared ?? await installedCatalog(this.options.workspace, this.options.core); return { links: await readToolLinks(this.options.workspace, this.options.core, catalog), catalog }; })().catch((error) => {
       this.loadError = error instanceof Error ? error.message : 'Tool configuration is unavailable';
-      return [];
+      return { links: [], catalog: null };
     });
     return this.loaded;
   }
 
   async prepareConfigured(prepared?: PluginCatalog): Promise<void> {
-    const tools = (await this.tools(prepared)).filter((tool): tool is ManagedToolLink => isManagedTool(tool));
+    const snapshot = await this.tools(prepared), tools = snapshot.links.filter((tool): tool is ManagedToolLink => isManagedTool(tool));
     if (!tools.length) return;
-    for (const tool of tools) this.start(this.runtime(tool), prepared);
+    for (const tool of tools) this.start(this.runtime(tool), snapshot.catalog ?? undefined);
     await Promise.all(tools.map((tool) => this.runtime(tool).work));
   }
 
   async navigation(): Promise<{ tools: Array<ToolLink | { id: string; label: string; route: string }>; error?: string }> {
     if (this.closing) return { tools: [] };
-    this.loaded = null; this.toolCatalog = null;
+    this.loaded = null;
     this.loadError = '';
-    const current = await this.tools();
+    const snapshot = await this.tools(), current = snapshot.links;
     for (const runtime of this.runtimes.values()) {
       if (this.closing) break;
       const selected = current.find(tool => tool.id === runtime.tool.id);
       if (!selected || JSON.stringify(selected) !== JSON.stringify(runtime.tool)) this.invalidate(runtime);
       else if (isManagedTool(selected) && runtime.identity && !runtime.sourceChanged) {
         try {
-          const identity = this.moduleIdentity(await this.toolModule(selected));
+          const identity = this.moduleIdentity(await this.toolModule(selected, snapshot.catalog ?? undefined));
           if (this.closing) break;
           if (identity !== runtime.identity) { if (this.movedGeneration(runtime, identity)) this.replace(runtime); else this.invalidate(runtime); }
         } catch (error) {
@@ -137,7 +137,7 @@ export class ManagedTools {
       if (runtime.state === 'idle' && !runtime.instance && !runtime.work) this.runtimes.delete(id);
       else this.invalidate(runtime);
     }
-    this.loaded = null; this.toolCatalog = null;
+    this.loaded = null;
   }
 
   private invalidate(runtime: Runtime): void {
@@ -169,7 +169,7 @@ export class ManagedTools {
   private async toolModule(tool: ManagedToolLink, prepared?: PluginCatalog): Promise<{ file: string; modified: number; size: number; context?: PluginServiceContext }> {
     let file: string, context: PluginServiceContext | undefined;
     if (tool.owner) {
-      const catalog = prepared ?? this.toolCatalog ?? await installedCatalog(this.options.workspace, this.options.core);
+      const catalog = prepared ?? await installedCatalog(this.options.workspace, this.options.core);
       const plugin = catalog.selected.find(plugin => plugin.key === tool.owner!.key && plugin.sourceRoot === tool.owner!.root);
       if (!plugin) throw new Error('Managed tool plugin is no longer selected');
       const resolved = await resolvePluginModule(plugin, plugin.sourceRoot, tool.owner.module, this.options.workspace, this.options.core, catalog);
@@ -246,22 +246,22 @@ export class ManagedTools {
   }
 
   async status(id: string): Promise<{ state: ToolState; error: string; restartRequired?: boolean } | null> {
-    const tool = (await this.tools()).find((candidate): candidate is ManagedToolLink => isManagedTool(candidate) && candidate.id === id);
+    const tool = (await this.tools()).links.find((candidate): candidate is ManagedToolLink => isManagedTool(candidate) && candidate.id === id);
     if (!tool) return null;
     const runtime = this.runtime(tool), blocked = this.options.available?.();
     return { state: blocked || this.pluginRestartRequired ? 'error' : runtime.state, error: blocked ?? runtime.error, ...(runtime.sourceChanged || this.pluginRestartRequired ? { restartRequired: true } : {}) };
   }
 
   async retry(id: string): Promise<{ state: ToolState; error: string; restartRequired?: boolean } | null> {
-    const tool = (await this.tools()).find((candidate): candidate is ManagedToolLink => isManagedTool(candidate) && candidate.id === id);
+    const snapshot = await this.tools(), tool = snapshot.links.find((candidate): candidate is ManagedToolLink => isManagedTool(candidate) && candidate.id === id);
     if (!tool) return null;
     const runtime = this.runtime(tool), blocked = this.options.available?.();
-    if (!blocked && (runtime.state === 'error' || runtime.state === 'idle')) this.start(runtime);
+    if (!blocked && (runtime.state === 'error' || runtime.state === 'idle')) this.start(runtime, snapshot.catalog ?? undefined);
     return { state: blocked || this.pluginRestartRequired ? 'error' : runtime.state, error: blocked ?? runtime.error, ...(runtime.sourceChanged || this.pluginRestartRequired ? { restartRequired: true } : {}) };
   }
 
   async handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
-    const tool = (await this.tools()).find((candidate): candidate is ManagedToolLink => isManagedTool(candidate)
+    const snapshot = await this.tools(), tool = snapshot.links.find((candidate): candidate is ManagedToolLink => isManagedTool(candidate)
       && (owns(candidate.route, pathname) || candidate.endpoints.some((endpoint) => owns(endpoint, pathname)) || !!candidate.aliases?.some(alias => owns(alias, pathname))));
     if (!tool) {
       const previous = [...this.runtimes.values()].find(runtime => runtime.sourceChanged && (pathname === runtime.tool.route || pathname === `${runtime.tool.route}index.html`));
@@ -284,7 +284,7 @@ export class ManagedTools {
     }
     if (runtime.state !== 'ready' || !runtime.instance) {
       if (isPage && rootPage && ['GET', 'HEAD'].includes(req.method ?? 'GET')) {
-        if (runtime.state === 'idle' || runtime.state === 'error') this.start(runtime);
+        if (runtime.state === 'idle' || runtime.state === 'error') this.start(runtime, snapshot.catalog ?? undefined);
         await runtime.work;
         if (runtime.state !== 'ready' || !runtime.instance) { this.failurePage(res, runtime); return true; }
       } else {

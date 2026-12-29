@@ -59,7 +59,7 @@ export async function preparedWithOneFingerprint(file: string, current: { finger
   if (current.fingerprint === current.whole) return false;
   return (await buildJson(file).catch(() => null))?.inputs === current.whole;
 }
-export async function setupEmbeddedServices(core: string, workspace: string, ctx: JobContext, options: { recovery?: boolean } = {}) {
+export async function setupEmbeddedServices(core: string, workspace: string, ctx: JobContext, options: { recovery?: 'missing-copy' | 'automatic' } = {}) {
   throwIfJobCancelled(ctx);
   const line = (text: string) => ctx.line(text);
   const current = await timed(line, 'component inputs', () => componentInputs(core)), inputs = current.fingerprint, root = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace), true);
@@ -68,7 +68,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
   let started = false, committed = false;
   try {
     // Automatic recovery was authorized from a reading taken before this lock: the receipt may have changed hands since.
-    if (options.recovery && !await recoveryStillSafe(root, core, workspace)) throw new JobIssue('Application component record changed before automatic recovery; choose Rebuild to prepare them', 'inputs-changed');
+    if (options.recovery && !await recoveryStillSafe(root, core, workspace, options.recovery)) throw new JobIssue('Application component record changed before automatic recovery; choose Rebuild to prepare them', 'inputs-changed');
     if (await preparedWithOneFingerprint(path.join(root, SERVICE_RECEIPT), current)) ctx.line(`Application components were ${UPGRADE_NOTE}`);
     throwIfJobCancelled(ctx);
     // The setup lock excludes readers that run or build code; the panel's listing reads the last published runtime, so keep it intact until its replacement commits.
@@ -114,9 +114,10 @@ const OUTPUT_HASH = /^[a-f0-9]{64}$/;
 async function outputMissing(saved: any, workspace: string): Promise<boolean> {
   return await containedPath(canonicalFuturePath(workspace), saved.runtime).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
 }
-/** Under the producer lock: the receipt is still one automatic recovery may replace (owned, well-formed, its output absent rather than damaged). */
-async function recoveryStillSafe(root: string, core: string, workspace: string): Promise<boolean> {
+/** Under the producer lock: the receipt is still one an automatic write may replace (owned and well-formed). Recovery of a missing copy also needs a complete receipt's output absent rather than damaged; the keeper also rebuilds where no receipt exists yet. */
+async function recoveryStillSafe(root: string, core: string, workspace: string, mode: 'missing-copy' | 'automatic'): Promise<boolean> {
   const saved = await containedPath(root, SERVICE_RECEIPT).then(buildJson).catch(() => null);
+  if (mode === 'automatic') return recoverableReceipt(saved, core) || (saved === null && !await fs.lstat(path.join(root, SERVICE_RECEIPT)).then(() => true, () => false));
   return recoverableReceipt(saved, core) && (saved.status !== 'complete' || await outputMissing(saved, workspace));
 }
 /** A receipt that unlocked readiness would also accept: owned, a known status and, when complete, a well-formed pointer. */

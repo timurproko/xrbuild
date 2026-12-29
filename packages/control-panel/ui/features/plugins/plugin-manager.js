@@ -414,7 +414,7 @@ async function savePluginConfig(form) {
   showError(form.id, '');
   controls().forEach((control) => { control.disabled = true; });
   try {
-    const saved = await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`, { values, revision: plugin.configRevision });
+    const saved = await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`, { values, revision: plugin.configRevision, schema: plugin.schemaRevision });
     plugin.configValues = saved.values; plugin.configRevision = saved.revision;
     const draft = { ...pluginConfigDrafts.get(plugin.id) };
     for (const [key, value] of Object.entries(values)) if (draft[key] === value) delete draft[key];
@@ -476,7 +476,7 @@ async function savePluginSettings(form) {
   status.hidden = true;
   status.textContent = '';
   try {
-    await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}`, { [scope]: values });
+    await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}`, { [scope]: values, schema: plugin.schemaRevision });
     clearTimeout(pluginSettingsTimers.get(timerKey));
     if (scope === 'panelSettings') plugin.panelValues = values;
     else {

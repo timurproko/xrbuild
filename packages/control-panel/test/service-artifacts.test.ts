@@ -562,12 +562,12 @@ test('automatic recovery rewrites only a receipt it still finds owned and undama
   // The panel authorized recovery from an owned failed receipt; another producer then replaced it before this rebuild took the lock.
   const foreign = JSON.stringify({ ...original, status: 'failed', core: 'foreign' });
   await fs.writeFile(record, foreign);
-  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: true }), /record changed before automatic recovery/);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: 'missing-copy' }), /record changed before automatic recovery/);
   assert.equal(await fs.readFile(record, 'utf8'), foreign, 'the receipt it did not own is left as found');
   assert.equal(await fs.access(path.join(serviceStateRoot(f.core, f.user), SERVICE_LOCK)).then(() => true, () => false), false, 'the refused rebuild releases its lock');
   // Still owned and failed: recovery goes ahead, as does an explicit Rebuild over any receipt.
   await fs.writeFile(record, JSON.stringify({ ...original, status: 'failed' }));
-  assert.ok((await setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: true })).runtime);
+  assert.ok((await setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: 'missing-copy' })).runtime);
   await fs.writeFile(record, foreign);
   assert.ok((await setupEmbeddedServices(f.core, f.user, f.ctx)).runtime, 'an explicit Rebuild replaces a receipt the person chose to rebuild');
   assert.ok(first.runtime);
