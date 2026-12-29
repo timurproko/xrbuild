@@ -85,7 +85,7 @@ import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.t
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord } from './screenshots.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
+import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { readBackupDiff, readHeldDiff, readHeldReview } from './update-held-review.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
@@ -5631,6 +5631,19 @@ ${target.identity.slug}`;
           res.setHeader('cache-control', 'no-store');
           sendJson(res, 200, await this.readUpdateReview(() => readHeldReview(this.workspace, this.updateDeps.git ?? runGit)));
         } catch { throw new HttpError(409, 'The held update changed; run Update again'); }
+        return true;
+      }
+      case 'POST update/conflict/replan': {
+        const lines: string[] = [];
+        const context: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('Review cannot run a build'); } };
+        try {
+          const review = await this.readUpdateReview(async () => {
+            const git = this.updateDeps.git ?? runGit;
+            const result = await fastForward(this.workspace, context, { git, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, reviewOnly: true });
+            return result.held?.length ? readHeldReview(this.workspace, git) : null;
+          });
+          sendJson(res, 200, { review, lines });
+        } catch { throw new HttpError(409, 'Could not safely replan Update; inspect the workspace and try again'); }
         return true;
       }
       case 'GET update/conflict/diff': {

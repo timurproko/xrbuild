@@ -335,6 +335,8 @@ export interface FastForwardOptions {
   workspaceData?: boolean;
   /** What Update does with local commits that no merged pull request carries; defaults to `full`. */
   reach?: Reach;
+  /** Inspect a new held choice without moving the branch, index or working files. */
+  reviewOnly?: boolean;
 }
 
 export interface FastForwardResult {
@@ -391,7 +393,12 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     : 'The workspace is not a Git clone; select an independent clone before retrying Update.');
   if (!await samePath(top.output.trim(), dir)) throw fail('check', 'This is not an independent clone; select its checkout root before retrying Update.');
   const attemptBefore = await head();
-  let retained = await resumeProtectedCheckout(dir, git, out);
+  let retained: string[] = [];
+  if (options.reviewOnly) {
+    const journal = await checked(['rev-parse', '--git-path', 'xrb-update-checkout']);
+    if (await fs.lstat(path.resolve(dir, journal)).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; }))
+      throw fail('check', 'An interrupted checkout needs Update recovery before review.');
+  } else retained = await resumeProtectedCheckout(dir, git, out);
   const sourceStart = await head();
   let before = sourceStart;
   const marker = await markerPath(dir, readOnly(git), options.marker);
@@ -556,6 +563,12 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     } else {
     await ensureClean();
     await requireContained(before, branch);
+    if (options.reviewOnly) {
+      const heldMarker = await markerPath(dir, readOnly(git), HELD_MARKER);
+      if (heldMarker) await fs.rm(heldMarker, { force: true });
+      return { before: attemptBefore, from: sourceStart, to: before, commits: 0, ahead: 0, defaultBranch,
+        fetched: true, verifiedTip: { available: false, branch: defaultBranch, tip: target, checkedMs }, pending: !!pending, marker, retained };
+    }
     const localDefault = await readDefault();
     const switchTarget = localDefault ?? before;
     if (switchTarget !== before) {
@@ -623,7 +636,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = movedPast ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
   }
 
-  if (behind > 0) {
+  if (behind > 0 && !options.reviewOnly) {
     await prepareLfs(target);
     await ensureUnchanged();
     step('pull');
@@ -649,7 +662,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     }
   }
   const to = await head();
-  if (to !== (behind > 0 ? landing : before)) throw fail('pull', 'HEAD changed during Update; finish other Git work and retry Update.');
+  if (to !== (behind > 0 && !options.reviewOnly ? landing : before)) throw fail('pull', 'HEAD changed during Update; finish other Git work and retry Update.');
   if (pending?.from && (options.workspaceData ?? options.role === 'workspace')) {
     // A process can exit after retiring the checkout journal but before returning its notice.
     const range = await readOnly(git)(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', pending.from, to], dir, { raw: true });

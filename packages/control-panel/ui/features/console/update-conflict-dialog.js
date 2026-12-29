@@ -1,6 +1,6 @@
 import { readJobLog } from '../../design-system/enhancers/job-log.js';
 import { requireConsoleViews } from './console-views.js';
-import { followStartedJobInPlace } from './rebuild-dialog.js';
+import { followStartedJobInPlace, updateInPlace } from './rebuild-dialog.js';
 
 const openDialogs = new WeakMap();
 const finished = job => ['done', 'failed', 'cancelled'].includes(job?.state);
@@ -16,14 +16,14 @@ async function json(origin, route, options) {
 export async function openUpdateConflict(origin, { job = null, review: supplied = null, onJob, onComplete, doc = document } = {}) {
   const existing = openDialogs.get(doc);
   if (existing) { existing.focus(); return existing; }
-  const review = supplied ?? await json(origin, '/api/update/conflict', { cache: 'no-store' });
+  let review = supplied ?? await json(origin, '/api/update/conflict', { cache: 'no-store' });
   if (openDialogs.has(doc)) return openDialogs.get(doc);
   const dialog = doc.createElement('dialog');
   dialog.className = 'ds-dialog ds-update-conflict';
   dialog.dataset.dsUpdateConflict = '';
   doc.body.append(dialog);
   let current = job, closed = false, logRead = 0, unsubscribe = null, started = false;
-  const model = { files: review.files, mode: 'held', description: `Your copies clash with origin/${review.defaultBranch}. Review the files before updating.`,
+  const model = { files: review.files, revision: review.token, mode: 'held', description: `Your copies clash with origin/${review.defaultBranch}. Review the files before updating.`,
     log: job?.lines?.join('\n') || 'No Update log is available.' };
   const paint = () => { view.render({ ...model }); dialog.setAttribute('aria-labelledby', dialog.querySelector('h3')?.id || ''); };
   const updateLog = next => {
@@ -32,6 +32,23 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
     void readJobLog(origin, next, model.log).then(log => { if (!closed && reading === logRead) { model.log = log; paint(); } }).catch(() => {});
   };
   const close = () => { if (!closed && model.mode !== 'busy') dialog.close(); };
+  const replan = async () => {
+    model.step = 'Checking the changed files…'; paint();
+    try {
+      const next = await json(origin, '/api/update/conflict/replan', { method: 'POST' });
+      if (closed) return;
+      if (!next.review) {
+        model.mode = 'held'; close();
+        void updateInPlace(origin, { onJob, onComplete });
+        return;
+      }
+      review = next.review; model.revision = review.token; model.files = review.files; model.mode = 'held'; model.blocked = false;
+      model.description = `The files or remote changed. Review the current conflicts with origin/${review.defaultBranch}.`;
+      model.log = `${model.log}\n${next.lines.join('\n')}`; paint();
+    } catch (error) {
+      if (!closed) { model.mode = 'held'; model.blocked = true; model.notice = error.message || 'Could not safely replan Update.'; paint(); }
+    }
+  };
   const watch = async next => {
     if (started || closed) return;
     started = true; unsubscribe?.(); unsubscribe = null;
@@ -48,8 +65,13 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
             model.mode = 'done'; model.backup = saved.ref;
             model.description = 'The update is complete. Your saved copies are kept in the workspace Git data.';
           } else {
-            model.mode = 'held'; model.blocked = true;
-            model.notice = value.error || 'The update did not finish. Close this window and run Update again.';
+            const problem = value.result?.repositories?.find(repo => repo.role === 'workspace')?.error || value.error || '';
+            if (/^(?:Held (?:files|update)|Workspace changed|Remote (?:default branch|update) changed|Merge conflicts changed|Conflicting files changed).*plan Update again/i.test(problem)) {
+              void replan();
+            } else {
+              model.mode = 'held'; model.blocked = true;
+              model.notice = problem || 'The update did not finish. Close this window and run Update again.';
+            }
           }
         } else model.step = value.step ? `Update: ${value.step}…` : 'Saving your copies…';
         paint(); updateLog(value);

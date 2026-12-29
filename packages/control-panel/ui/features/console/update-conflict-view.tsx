@@ -13,6 +13,7 @@ export interface ConflictModel {
   step?: string;
   notice?: string;
   blocked?: boolean;
+  revision?: string;
 }
 export interface ConflictHandlers {
   cancel(): void;
@@ -79,7 +80,7 @@ export function UpdateConflictContent({ model, handlers }: { model: ConflictMode
 
 export function drawUpdateConflict(dialog: HTMLElement, model: ConflictModel, handlers: ConflictHandlers) {
   const mount = createRootMount({ reactRoot: false });
-  const render = (next: ConflictModel) => mount.show(dialog, <UpdateConflictContent model={next} handlers={handlers} />);
+  const render = (next: ConflictModel) => mount.show(dialog, <UpdateConflictContent key={next.revision} model={next} handlers={handlers} />);
   render(model);
   return { render, dispose: () => mount.hide() };
 }

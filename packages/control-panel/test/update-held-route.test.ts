@@ -68,4 +68,25 @@ test('the requested conflict Update rejects a changed file through the panel wit
   assert.equal(workspace.head(), before);
   assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'New local work\n');
   assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
+  const replanned = await request('POST', '/api/update/conflict/replan');
+  assert.equal(replanned.status, 200);
+  assert.deepEqual(replanned.data.review.files, ['shared.txt']);
+  assert.notEqual(replanned.data.review.token, review.data.token);
+  const query = new URLSearchParams({ token: replanned.data.review.token, file: 'shared.txt' });
+  assert.deepEqual((await request('GET', `/api/update/conflict/diff?${query}`)).data.lines, [
+    { kind: 'removed', text: 'New local work' }, { kind: 'added', text: 'Remote shared work' },
+  ]);
+  assert.equal(workspace.head(), before);
+  assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'New local work\n');
+  assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
+});
+
+test('replanning after the conflict is removed does not update the workspace', async t => {
+  const { dir, before, request, workspace } = await heldServer(t);
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'one\n');
+  const replanned = await request('POST', '/api/update/conflict/replan');
+  assert.equal(replanned.status, 200);
+  assert.equal(replanned.data.review, null);
+  assert.equal(workspace.head(), before);
+  assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'one\n');
 });
