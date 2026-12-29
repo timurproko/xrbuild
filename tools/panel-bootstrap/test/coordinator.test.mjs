@@ -47,10 +47,13 @@ test('repository shortcut observes first publication and reopens only its select
       fs.writeFileSync(receipt,JSON.stringify({version:1,current:path.basename(selected)}));return {};
     },
   });
-  const opened=await c.register(target);
-  assert.equal(opened.kind,'panel');assert.equal(starts,1);
-  assert.equal((await requestOwner(c.pipe,target,f.root,async()=>true)).kind,'panel');
-  assert.equal(starts,1);assert.equal(quits,0);
+  // The 500 ms fast path only picks whether an open shows the panel or the setup page first, and a loaded runner's
+  // start can outlast it. Each open therefore waits for its own start and is judged by what that start observed.
+  await c.register(target);
+  const [session]=c.sessions.values();await session.promise;
+  assert.equal(session.state,'ready');assert.equal(session.url,`http://127.0.0.1:${target.port}/`);assert.equal(starts,1);
+  await requestOwner(c.pipe,target,f.root,async()=>true);await session.promise;
+  assert.equal(session.state,'ready');assert.equal(starts,1);assert.equal(quits,0);
   workspace=projects=path.join(other,'workspace');fs.mkdirSync(workspace,{recursive:true});
   assert.equal((await probe()).state,'xrb-other','another group with the same core is not a match');
   workspace=projects=path.join(group,'workspace');fs.mkdirSync(workspace,{recursive:true});
