@@ -17,16 +17,16 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-29-plugins-stay-listed-while-outdated/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-29-plugins-stay-listed-while-outdated/acceptance.md",
   "finalizedDate": "2026-12-29",
-  "specBaseSha": "5e96ff63038e30c95ba073f2688433cafc07f72a",
+  "specBaseSha": "b79f8cecec3df7297db1b00d61d6fd6b1e406440",
   "acceptanceScenarios": [
     "Headset, WebXR and Station stay listed with platforms and settings while components are out of date or rebuilding.",
     "A failed or cancelled rebuild leaves the last complete verified copy in use for listing and loading.",
     "A complete replacement takes over in one step and one broken plugin never removes the others.",
     "Build and Publish still refuse outdated code and wait for or start a rebuild."
   ],
-  "archiveDigest": "278e612fa7b3fbba4c27fd3d0818458e76b8ed38541a0ee9233ad5da5feaeb70",
-  "specDigest": "47961f13d467e9afb9179fa996897e1495e0a6a8cdfebfc164454341eda4ca7e",
-  "tasksDigest": "2cbb45bc765104882835b23f07c11b9f327bee6adf4f36ffef20bd72738b9b71",
+  "archiveDigest": "ec50bcd90461ed98974425a71f6c4bb4d018ccadc2f2c9c074a2a1a3653e9e97",
+  "specDigest": "18be76ca94431f0f086eb0fd373c155bf8cd3682faad57934bc9f85a21bf0abf",
+  "tasksDigest": "8e3b4ca3f16eb3d1c8997298c19ba0273c2b359ac63d8774277a67a7ce8b40a1",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": [
     "Not proven: a delayed device read across a real Headset packager swap that reuses a Wi-Fi address with another session, and a public platform read that spans a swap commit with distinct status values.",
