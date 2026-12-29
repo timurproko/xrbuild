@@ -485,6 +485,8 @@ export class Panel {
   private servicesOutdated: string | null = null;
   /** Set when executed plugin module code changed: only a panel restart clears servicesPending. */
   private servicesNeedRestart = false;
+  /** Set where a scan empties the lists without moving the revision, so a later scan of the same revision reloads them. */
+  private listsEmptiedByFailure = false;
   private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void; serviceChange: Promise<void> | null } | null = null;
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
@@ -1455,7 +1457,7 @@ export class Panel {
           this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); this.noteOutdated(snapshot); return;
         }
         // A failed scan emptied the lists without moving the revision, so the same revision after it must reload them, not only clear the problem.
-        const emptiedByFailure = Boolean(this.servicesProblem) && !this.servicesNeedRestart && this.servicesPending && !this.servicesOutdated;
+        const emptiedByFailure = this.listsEmptiedByFailure;
         if (snapshot.revision === this.servicesRevision && !snapshot.problem && !emptiedByFailure) {
           // Sources back to what the loaded copy was built from end the wait by themselves.
           if (this.servicesProblem && !this.servicesNeedRestart) this.servicesProblem = null;
@@ -1480,7 +1482,7 @@ export class Panel {
         if (snapshot.problem || restartRequired) {
           this.servicesNeedRestart = !snapshot.problem && restartRequired;
           this.servicesProblem = snapshot.problem ?? 'Plugin module code or dependencies changed; restart the panel before using plugins';
-          this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
+          this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] }; this.listsEmptiedByFailure = !this.servicesNeedRestart;
           this.publicationStatuses.clear(); clearProviderCache(); return;
         }
         if (this.restartPreparing || this.restartPending || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
@@ -1495,7 +1497,7 @@ export class Panel {
         // A swap that failed for one owner has already recorded its refusal and kept the healthy services listed.
         if (this.reloadFallback && this.servicesNeedRestart) return;
         this.servicesPending = true; this.servicesProblem = `Plugin discovery unavailable: ${(error as Error).message}`;
-        this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
+        this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] }; this.listsEmptiedByFailure = true;
         this.publicationStatuses.clear(); clearProviderCache();
       }
     }).finally(() => {
@@ -1608,7 +1610,7 @@ export class Panel {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
         // The degraded view is this generation's: the next scan finds nothing new and keeps it, never retrying as a plain refresh that would empty the lists.
-        this.servicesRevision = after.revision; this.servicesRuntime = after.runtime ?? null; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null;
+        this.listsEmptiedByFailure = false; this.servicesRevision = after.revision; this.servicesRuntime = after.runtime ?? null; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null;
         // The degraded view commits at the same status boundary as a complete swap: nothing read from the closed generation outlives it.
         await this.extensions.refresh(prepared?.catalog).catch(() => {});
         this.publicationStatuses.clear(); this.headsetStatusRead = null; this.headsetStatusByConnection.clear();
@@ -1616,7 +1618,7 @@ export class Panel {
       }
     }
     this.packagers = packagers; this.publishers = publishers; this.startupFailed = false;
-    this.servicesRevision = after.revision; this.servicesPending = !!after.outdated; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = after.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null;
+    this.servicesRevision = after.revision; this.servicesPending = !!after.outdated; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = after.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null; this.listsEmptiedByFailure = false;
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
     await this.extensions.refresh(prepared?.catalog);
     // Statuses read through the previous generation are dropped only now, at the same boundary as the list.
@@ -2898,7 +2900,7 @@ export class Panel {
     if (snapshot.problem || this.codeChanged(snapshot)) {
       this.servicesPending = true; this.servicesNeedRestart = !snapshot.problem; this.servicesProblem = snapshot.problem ?? 'Plugin module code or dependencies changed; restart the panel'; return;
     }
-    this.servicesRevision = snapshot.revision; this.servicesPending = !!snapshot.outdated; this.servicesOutdated = snapshot.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = snapshot.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null;
+    this.servicesRevision = snapshot.revision; this.servicesPending = !!snapshot.outdated; this.servicesOutdated = snapshot.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = snapshot.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null; this.listsEmptiedByFailure = false;
     this.rememberPluginCode(snapshot); this.servicesCheckedMs = Date.now();
   }
 

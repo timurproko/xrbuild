@@ -897,6 +897,17 @@ test('a scan that failed and is followed by one of the same sources lists the pl
     assert.deepEqual(panel.publishers.found.map((item: any) => item.publisher.label), [GOOD], 'the next scan lists them again though the sources did not change');
     assert.equal(panel.pluginServiceStatus().problem, null);
     assert.equal(panel.pluginServicesAbsent(), false);
+    // The common state: out of date and listed when the scan fails.
+    await changeSource(f, 2);
+    await panel.synchronizePluginServices(true);
+    assert.deepEqual(panel.publishers.found.map((item: any) => item.publisher.label), [GOOD], 'out of date alone keeps the plugins listed');
+    panel.discoverPluginServices = async () => { throw new Error('Temporary metadata read error'); };
+    await panel.synchronizePluginServices(true);
+    assert.equal(panel.publishers.found.length, 0);
+    panel.discoverPluginServices = discover;
+    await panel.synchronizePluginServices(true);
+    assert.deepEqual(panel.publishers.found.map((item: any) => item.publisher.label), [GOOD], 'listed again while still out of date');
+    assert.equal(panel.pluginServiceStatus().problem, null);
   } finally { await server.close(); }
 });
 
