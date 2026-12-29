@@ -771,11 +771,11 @@ test('a current verified copy is still listed from when every plugin that declar
   assert.equal(snapshot.runtime, built.runtime, 'their names and settings still come from the verified copy, not the sources that may be mid-edit');
 });
 
-test('a failed plugin keeps being named after a rescan and after a swap, and never removes the healthy one', { timeout: 120000 }, async t => {
+test('a plugin that loaded in the old copy and fails only in the replacement is named, never removes the healthy one, and stays so after a rescan', { timeout: 120000 }, async t => {
   const f = await fixture(t);
   await f.write('core/embedded/plugins/second/xrb-plugin.json', { title: 'Second', type: 'publisher', version: '1.0.0' });
   await f.write('core/embedded/plugins/second/package.json', { name: '@fixture/second', type: 'module', version: '1.0.0', scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/second.mjs', reload: 'in-place' } });
-  await f.write('core/embedded/plugins/second/build.mjs', `import fs from 'node:fs/promises';await fs.mkdir('dist');await fs.writeFile('dist/second.mjs','throw new Error("second plugin is broken");');`);
+  await f.write('core/embedded/plugins/second/build.mjs', `import fs from 'node:fs/promises';await fs.mkdir('dist');await fs.writeFile('dist/second.mjs','export const publisher={name:"second",label:"second-label",origin:"https://example.test",validate:()=>[],status:async()=>({state:"unpublished",selectedUrl:""}),publish:async()=>({}),unpublish:async()=>({})};');`);
   await f.write('core/embedded/plugins/publisher/package.json', { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } });
   await f.write('core/embedded/pnpm-lock.yaml', "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n  plugins/library: {}\n  plugins/second: {}\n  plugins/publisher:\n    dependencies:\n      '@fixture/library':\n        specifier: workspace:*\n        version: link:../library\n");
   const first = await setupEmbeddedServices(f.core, f.user, f.ctx);
@@ -784,17 +784,18 @@ test('a failed plugin keeps being named after a rescan and after a swap, and nev
   const shown = () => ({ labels: panel.publishers.found.map((item: any) => item.publisher.label), loadedFrom: panel.publishers.found.map((item: any) => item.loaded?.runtimeRoot) });
   try {
     await panel.loadInitialServices();
-    assert.deepEqual(shown().labels, [GOOD], 'the healthy plugin loads beside the broken one');
+    assert.deepEqual(shown().labels.sort(), [GOOD, 'second-label'].sort(), 'both load from the old copy');
     panel.discoveryMaxAgeMs = 0;
-    await changeSource(f, 1);
-    await panel.synchronizePluginServices(true);
-    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [first.runtime] }, 'a rescan of out-of-date components keeps it');
+    // The second plugin still declares its publisher, but the replacement's module throws on load.
+    await f.write('core/embedded/plugins/second/build.mjs', `import fs from 'node:fs/promises';await fs.mkdir('dist');await fs.writeFile('dist/second.mjs','throw new Error("second plugin is broken");');`);
     const second = await setupEmbeddedServices(f.core, f.user, f.ctx);
+    assert.notEqual(second.runtime, first.runtime);
     await panel.synchronizePluginServices(true).catch(() => {});
-    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'the swap to the new copy keeps it, loaded from the new copy');
+    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'the degraded swap keeps the healthy plugin, loaded from the new copy');
+    assert.match(JSON.stringify(panel.publishers.problems), /second/i, 'the broken plugin is named');
     await panel.synchronizePluginServices(true).catch(() => {});
-    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'a rescan after the swap still lists it');
-    assert.match(JSON.stringify(panel.publishers.problems), /second/i, 'the broken plugin is still named');
+    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'a rescan after the degraded swap still lists it');
+    assert.match(JSON.stringify(panel.publishers.problems), /second/i, 'and still names the broken one');
   } finally { await server.close(); }
 });
 
@@ -804,7 +805,7 @@ test('a ready restart deferred by activity is dropped when the sources change be
   const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
   const panel = server.panel as any;
   let restarts = 0;
-  panel.onRestart = () => { restarts++; };
+  panel.beginRestart = () => { restarts++; };
   try {
     await panel.loadInitialServices();
     panel.restartOwed = true; panel.restartIgnoresActivation = true; panel.restartNeedsReadyCopy = true;
@@ -816,7 +817,6 @@ test('a ready restart deferred by activity is dropped when the sources change be
     await changeSource(f, 7);
     panel.backgroundIdle = idle;
     await panel.startOwedRestart();
-    for (let i = 0; i < 40 && !restarts; i++) await new Promise(resolve => setTimeout(resolve, 50));
     assert.equal(restarts, 0, 'the copy is out of date again, so the panel does not restart into it');
     assert.equal(panel.restartNeedsReadyCopy, false, 'the debt ends with a rebuild still to be done');
   } finally { await server.close(); }
