@@ -1020,7 +1020,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartPreparing: panel.restartPreparing, restarting: panel.restartPending, restartFailure: panel.warmRestartFailure, restartFailureCode: panel.warmRestartFailureCode, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
-      ready: panel.pluginDiscoveryReady(), uiRevision: currentUiRevision() });
+      ready: panel.pluginDiscoveryReady(), finishingUpdatePlugins: panel.finishingUpdatePlugins, uiRevision: currentUiRevision() });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
     // The shared header polls this in-memory snapshot, without log or plugin access.

@@ -3436,6 +3436,11 @@ A panel restart SHALL open no dialog. From the moment it starts until the page i
 - **WHEN** the user restarts the panel and the new page's data is still loading after the reload
 - **THEN** the label stays, no dialog or Loading card shows, and the label goes once the page is ready
 
+#### Scenario: Update replaces the worker before the view is ready
+- **WHEN** Update starts restarting and the replacement worker answers before deferred plugin work or the active page's plugin, tab and platform reads and rendering finish
+- **THEN** the existing right-hand `Restarting` label stays visible until those steps finish, whether the page resumes or reloads and whether the browser can hold the old frame or not
+- **AND** plain page reloads and existing Update failure recovery retain their own feedback
+
 ### Requirement: The Perspective switch says what on means
 
 Desktop and Browser Runtime SHALL label the switch Camera and show one current mode immediately to its right: Perspective when on, Orthographic when off. The accessible name SHALL be Camera; the checked state, mode text and tooltip SHALL agree. Saved intent SHALL remain positive Perspective and authorized live edits SHALL be temporary. There SHALL be no 2D/3D Run summary chips.

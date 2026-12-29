@@ -704,7 +704,8 @@ readable while sending controls pause. A responsive old worker preparing a repla
 
 `/api/ping` carries `ready` (true once plugin discovery has settled; a warm worker reuses its prepared discovery, while a ping starts the first check if needed) and `uiRevision`
 (a hash of the served `ui/` files and the SDK, chart, viewer, React and loaded panel-extension browser files served from
-outside it, `src/ui-revision.ts`).
+outside it, `src/ui-revision.ts`). Update also follows `finishingUpdatePlugins`: a replacement may answer while its
+workspace plugin continuation and the discovery of its new outputs are still running.
 `waitForRestart` waits for `ready` for a 10 s grace after the replacement answers, then swaps anyway: a panel that
 answered has returned, so only a missing replacement fails a restart. When the `uiRevision` the page
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
@@ -721,8 +722,11 @@ drawing, is shown as it is. Where the browser cannot load it out of sight (anoth
 background tab, DevTools attached to the page, or no start within 3 seconds), the replacement restores the view once the
 startup reads settle (`page-loading.js`); when the browser supports a same-origin view transition, it keeps the outgoing
 frame and **Restarting** status visible until then, without a fade. If the browser skips the transition or the view
-still is not ready after 20 seconds, the replacement shows a loading message without a dialog. This only applies to
-reloads the panel initiates; it does not intercept the browser’s Refresh command.
+still is not ready after 20 seconds, the replacement shows loading feedback without a dialog. For Update, that
+feedback is the same **Restarting** status, not a Loading card. Without a retained frame, the active view can show its
+normal controls while plugin reads finish. The status clears after the active view's project and platform reads and
+console contributions finish, including when the page resumes without a reload. This only applies to reloads
+the panel initiates; it does not intercept the browser’s Refresh command.
 While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
 Hands, Cameras and Debug, other than the page in view and sections the page switches to in place, at most four) out of sight with a speculation rule
 (`ui/features/shell/section-prerender.js`), so the click shows a page that is already drawn. The rule is dropped 15 seconds after

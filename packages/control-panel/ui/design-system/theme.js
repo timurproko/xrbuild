@@ -19,7 +19,7 @@
   try {
     const at = Number(sessionStorage.getItem('panel.restartHandoff'));
     if (at > 0 && Date.now() - at < 120000) {
-      root.dataset.restartHandoff = '';
+      root.dataset.restartHandoff = sessionStorage.getItem('panel.restartHandoffKind') ?? '';
       const optOut = document.xrbEnableReloadTransition();
       let transition, released = false;
       const release = () => {
@@ -58,11 +58,13 @@
       const tell = state => { try { localStorage.setItem('panel.backgroundSwap', JSON.stringify({ nonce, state, at: Date.now() })); } catch {} };
       const settledBy = root.getAttribute('data-background-swap');
       let observer = null, drawnTold = false, readyTold = false;
-      const drawn = () => document.readyState === 'complete' && !!document.body && !document.body.hasAttribute('data-page-shell-pending');
+      const update = nonce.startsWith('update:');
+      const drawn = () => document.readyState === 'complete' && !!document.body && !document.body.hasAttribute('data-page-shell-pending')
+        && (!update || root.dataset.restartHandoff !== 'update');
       const check = () => {
         if (readyTold || !document.prerendering) { observer?.disconnect(); return; }
         if (!drawn()) return;
-        if (!settledBy || document.body.hasAttribute(settledBy)) {
+        if (update || !settledBy || document.body.hasAttribute(settledBy)) {
           readyTold = true; observer?.disconnect();
           // A hidden page paints first after the switch, and Chrome then decodes its images apart from that frame, which
           // shows without them. Sync decoding puts them in the first frame; the page's own setting returns after it.
@@ -82,6 +84,7 @@
         if (readyTold || !document.prerendering) return;
         observer = new MutationObserver(check);
         observer.observe(document.body, { attributes: true, attributeFilter: ['data-page-shell-pending', settledBy].filter(Boolean) });
+        if (update) observer.observe(root, { attributes: true, attributeFilter: ['data-restart-handoff'] });
       }, { once: true });
       addEventListener('pagehide', () => { if (document.prerendering) tell('gone'); });
     }

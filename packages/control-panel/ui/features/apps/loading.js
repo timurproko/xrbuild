@@ -352,13 +352,14 @@ export function pluginsView() {
 export let pluginRequests = 0;
 
 /** `quiet` is for the panel's own timers: the screens list stays shown while the read runs. */
-export const loadPlugins = async ({ quiet = false } = {}) => {
+export const loadPlugins = async ({ quiet = false, required = false } = {}) => {
   if (!quiet) pluginRequests++;
   if (state.pluginsLoaded && !quiet) redrawSettingsCard();
   try {
-    // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
+    // Ordinary refreshes keep the last known plugins on refusal; Update resume needs a fresh read before declaring readiness.
     const shown = state.plugins;
-    state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
+    if (required) state.plugins = await api('GET', '/api/plugins');
+    else state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
     // So does an answer made while the panel reloads its plugin services, which lists none of their platforms.
     if (state.plugins?.servicesAbsent) {
       const known = (shown && !shown.servicesAbsent ? shown : readServicesCache().plugins) ?? state.plugins;
@@ -374,14 +375,14 @@ export const loadPlugins = async ({ quiet = false } = {}) => {
   }
 };
 
-export const loadHost = async ({ quiet = false } = {}) => {
+export const loadHost = async ({ quiet = false, required = false } = {}) => {
   const wasPending = !!state.host?.componentsNeedRebuild;
   state.host = await api('GET', '/api/host');
   // After a rebuild, package tools are checked again (answers from while it was pending are stale).
   if (wasPending && !state.host.componentsNeedRebuild) state.packageSetup.clear();
   // The host's providers change only with a rebuild: refreshed here, after one.
   // A poll that finds a rebuild just finished is not quiet: Display shows Refreshing while the new providers load.
-  await loadPlugins({ quiet: quiet && wasPending === !!state.host.componentsNeedRebuild });
+  await loadPlugins({ quiet: quiet && wasPending === !!state.host.componentsNeedRebuild, required });
   activity.logsChanged();
 };
 
