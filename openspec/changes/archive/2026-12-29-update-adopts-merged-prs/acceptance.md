@@ -26,8 +26,8 @@ The maintainer integration decision accepts these scenarios:
     "An interrupted adopted move resumes from its journal and keeps one backup",
     "Not done here: the wider update suite runs on CI and the final review is still open"
   ],
-  "archiveDigest": "c63b47a764970dc8e1e9299b3e37d39010594a05228429e8e8e3f93691a8a669",
-  "specDigest": "426b0b29784969b0ea4a38789aa2e8790fa7a03bdbdc59743322cae5d83c68a2",
+  "archiveDigest": "29d6a6f725ba1fa68604799181fe8e11eafa8a54364b54141f83e6ff83955a23",
+  "specDigest": "4d08630b9c9794c9ec62b38ce53915d913a397f259497f66cef1ad4751125838",
   "tasksDigest": "b971a213131fb953630c3ce88088d834d61a582ab8ccab86ee38e785ec91bbcf",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
