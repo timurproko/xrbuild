@@ -6,17 +6,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { collectAppearance, collectInputs } from './observations.mjs';
 import { freshImmersion } from './immersive.mjs';
-import { partsFor, platformsFor, selectedParts } from './parts.mjs';
+import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
 import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 
+export { preparationFor } from './parts.mjs';
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const DEV_PANEL_PORTS = [5181, 5192];
@@ -63,7 +65,15 @@ export const CHECKS = [
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 export const numberOf = (c, i) => c.number ?? i + 1;
-export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id), platforms: platformsFor(check.id) }));
+function captureSeconds(check, part) {
+  if (['turn','tune'].includes(check.id)) return part === 'capture' ? check.seconds : undefined;
+  if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
+  if (check.id === 'sync') return part === 'on' ? 60 : 40;
+  if (check.id === 'headset-package') return part === 'ten-min' ? 600 : undefined;
+  if (check.id === 'inputs') return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
+  return {scene:SCENE_S, handpresets:HAND_PRESET_S, cameraview:CAMERA_VIEW_S, delay:60, present:60, shake:60}[check.id] ?? check.seconds;
+}
+export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 
 
@@ -241,10 +251,10 @@ async function findPanel(ports, app, log, { open, needApp }) {
 }
 
 /** The commit the panel's core folder is on, so the log says which XR Build ran. */
-function coreVersion(core) {
+async function coreVersion(core) {
   if (!core) return 'unknown';
   try {
-    return execFileSync('git', ['-C', core, 'log', '-1', '--format=%h %cs %s'], { encoding: 'utf8', timeout: 10000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'unknown';
+    return (await promisify(execFile)('git', ['-C', core, 'log', '-1', '--format=%h %cs %s'], { encoding: 'utf8', timeout: 10000, windowsHide: true })).stdout.trim() || 'unknown';
   } catch { return 'unknown (Git did not answer)'; }
 }
 
@@ -1858,7 +1868,7 @@ async function runBench(workspace, args, log, { quiet = false, onLine, tick } = 
 async function recordStep(run, options, step) {
   const seconds = secondsOf(options.check, options);
   // The recorder opens the cameras itself, so no app may hold them while it runs.
-  step('closing any app XR Build is running, so the recorder can open the cameras');
+  step('closing any app XR Build is running, so the recorder can open the cameras', prep.recording);
   await run.stopAny();
   run.note('If the Hands page in XR Build shows Stop, press it too: its live view holds the cameras as well.');
   if (!hasBench(run.workspace)) throw new Error(`The XR Build workspace (${run.workspace ?? 'unknown'}) has no bench:hands command, so this check cannot record the cameras.`);
@@ -2114,7 +2124,7 @@ async function captureCheck(options) {
   context().log = log;
   const total = STEP_COUNTS[check.id] ?? selectedParts(check.id, options.part).length;
   let n = 0;
-  const step = text => { context().instruction?.(text); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
+  const step = (text, preparation) => { context().instruction?.(text, preparation); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
   const envPort = Number(process.env.XRB_PANEL_PORT) || null;
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
@@ -2153,12 +2163,14 @@ async function captureCheck(options) {
     }
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
-    log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
+    log.say(`[${clock()}] XR Build core: ${await coreVersion(panel.core)}`);
+    if (check.id === 'headset-package') context().instruction?.('Checking Headset Setup in the selected workspace.', prep.setup);
     const packageAdb = check.id === 'headset-package' ? await headsetPackageAdb(panel.workspace) : null;
     const frozen = context().ownedOnly && needApp ? await api(panel.port, 'GET', `/api/projects/${panel.project.id.split('/').map(encodeURIComponent).join('/')}/portable-run/platform/${options.platform}`) : null;
     if (check.id === 'headset-package') {
       if (context().ownedOnly && options.app !== panel.project.id) throw new Error('Select the bundled UI Kit for the embedded package check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
+      context().instruction?.('Copying UI Kit and preparing its package settings.', prep.fixture);
       const folder = `pc-headset-package-${context().ownedOnly ? options.id : randomUUID().slice(0, 8)}`, name = 'Embedded Check';
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
@@ -2167,6 +2179,7 @@ async function captureCheck(options) {
     } else if (['headset','render','mode','inputs','handlook'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
+      context().instruction?.('Preparing the disposable Dev server app.', prep.copy);
       const folder = `pc-headset-${context().ownedOnly ? options.id : randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
@@ -2179,6 +2192,7 @@ async function captureCheck(options) {
       if (check.id === 'inputs') fs.appendFileSync(source, `<meta name="app-input-diagnostics" content="counts">`);
     } else if (context().ownedOnly && needApp) {
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
+      context().instruction?.('Copying the selected app with its saved settings.', prep.copy);
       const folder = `pc-test-${options.id}`, name = `${panel.label} (test)`;
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };

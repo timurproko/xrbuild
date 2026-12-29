@@ -4,6 +4,8 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 
+import { prep } from './parts.mjs';
+
 const exec = promisify(execFile);
 const ID = 'dev.embeddedcheck.app';
 const port = 20000 + Number(BigInt('0x' + createHash('sha256').update(ID).digest('hex')) % 20000n);
@@ -65,16 +67,16 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     if(view.platform!=='headset')view=await run.runOnDesktop(view,'headset');
     const receipt=(await api(run.port,'GET',`/api/projects/${run.id}/portable-run/build`)).receipt;
     const major=Math.floor(Date.now()/1000)%200000+1,version=`${major}.0.0`;
-    step('building the embedded test package');
+    step('building the embedded test package', prep.build);
     const started=await api(run.port,'POST',`/api/projects/${run.id}/package`,{receipt,version},600000);
     let job;const until=Date.now()+1800000;
     do { job=await api(run.port,'GET',`/api/jobs/${started.id}`); if(['done','failed','cancelled'].includes(job.state))break; await sleep(1000); } while(Date.now()<until);
     if(job?.state!=='done'||!job.result?.zip)throw new Error(`Headset package did not finish: ${job?.error ?? job?.state ?? 'no job'}.`);
     const apk=await fs.realpath(job.result.zip),builds=await fs.realpath(path.join(root,'builds'));
     if(!within(builds,apk)||!apk.toLowerCase().endsWith('.apk'))throw new Error('The package result is outside the workspace builds folder.');
-    step('transferring and installing the owned package on the headset');
+    step('transferring and installing the owned package on the headset', prep.install);
     await command('install',apk);installed=true;
-    step('verifying the installed package on this headset');
+    step('verifying the installed package on this headset', prep.verify);
     installedPath=await command('shell','pm','path',ID);
     if(!/^package:\/[^\r\n]+$/.test(installedPath))throw new Error('Could not identify the installed test package.');
     reading?.({label:'Package verified'});

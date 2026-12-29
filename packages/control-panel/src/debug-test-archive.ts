@@ -54,9 +54,15 @@ export class TestArchive {
     const file=path.join(this.folder(run),'copy.json');
     const copy=await readJson<{projects:string;relative:string;id:string;identity:string}|null>(file,null);
     if (!copy || !this.privateCopy) return;
-    if (copy.projects!==await fs.realpath(this.privateCopy.projects)) throw new Error('Open the workspace that owns the interrupted test to recover its disposable copy.');
     const parts=copy.relative.split(path.sep);
-    if (parts.length!==3 || parts[0]!=='projects' || !parts[1] || ['.','..'].includes(parts[1]) || parts[2]!==copy.id || !['pc-test-','pc-headset-','pc-headset-package-'].some(prefix=>copy.id===prefix+run)) throw new Error('Invalid interrupted copy receipt.');
+    if (!path.isAbsolute(copy.projects) || parts.length!==3 || parts[0]!=='projects' || !parts[1] || ['.','..'].includes(parts[1]) || parts[2]!==copy.id || !['pc-test-','pc-headset-','pc-headset-package-'].some(prefix=>copy.id===prefix+run)) throw new Error('Invalid interrupted copy receipt.');
+    const owner = await fs.realpath(copy.projects).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    // A moved workspace no longer owns a copy at the recorded path. Never search another workspace for it.
+    if (owner === null) { await fs.rm(file, {force:true}); return; }
+    if (owner !== copy.projects || owner !== await fs.realpath(this.privateCopy.projects)) throw new Error(`Open the workspace that owns the interrupted test to recover its disposable copy: ${copy.projects}`);
     const dir=path.join(copy.projects,copy.relative);
     await plainDirectoryParents(dir);
     const stat=await fs.lstat(dir,{bigint:true}).catch((e:NodeJS.ErrnoException)=>{if(e.code==='ENOENT') return null; throw e;});

@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { catalog, executeCheck, type CheckIO } from '@xr-build/pc-checks/engine';
+import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
@@ -69,12 +69,12 @@ export class DebugTests {
         if (!stat.isFile() || stat.size !== exe.size || stat.mtimeMs !== exe.mtime) throw new HttpError(409, 'The installed app changed. Choose it again.');
       }
       lease = await this.ports.archive.lock(); await this.ports.archive.recover();
+      let build = 'unavailable';
+      try { build = (await exec('git',['-C',this.ports.core,'rev-parse','HEAD'],{ encoding:'utf8', windowsHide:true, timeout:3000 })).stdout.trim(); } catch { /* An installed distribution need not contain Git metadata. */ }
       if (this.closing || this.ports.busy()) throw new HttpError(409, 'Another run started before this test.');
       release = this.ports.hold();
-      let build = 'unavailable';
-      try { build = execFileSync('git',['-C',this.ports.core,'rev-parse','HEAD'],{ encoding:'utf8', windowsHide:true, timeout:3000 }).trim(); } catch { /* An installed distribution need not contain Git metadata. */ }
       const selection: CheckSelection = { check: spec.id, part, platform, app };
-      const run: CheckRun = { ...selection, id: randomUUID(), build, start: Date.now(), status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Preparing the selected check.', attempt:1, files:[] };
+      const run: CheckRun = { ...selection, appLabel:exe ? path.basename(exe.file) : !app ? 'Cameras' : undefined, preparation:{steps:preparationFor(spec.id,part),current:0}, id: randomUUID(), build, start: Date.now(), status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Preparing the selected check.', attempt:1, files:[] };
       await this.ports.archive.begin(run);
       const cancel = new AbortController(); this.active = run; this.cancel = cancel; this.leaseHeader = randomUUID(); this.saveError = null;
       this.work = this.execute(run, exe?.file ?? null, cancel.signal).catch(error => { this.recovered = null; this.saveError = 'Could not save the finalized report.'; this.ports.log(`${this.saveError} ${(error as Error).message}`); }).finally(async () => {
@@ -113,7 +113,14 @@ export class DebugTests {
       },
       completed: id=>{complete(id);update('completed:'+id);},
       part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; update('part:'+id); },
-      instruction: text => { if (!signal.aborted) { run.instruction = text; update(stageOf(text)); } },
+      instruction: (text, preparation) => {
+        if (signal.aborted) return;
+        if (!run.current && preparation && run.preparation) {
+          const stage = run.preparation.steps.indexOf(preparation);
+          if (stage >= 0) run.preparation.current = stage;
+        }
+        run.instruction = text; update(stageOf(text));
+      },
       answer: async (text, options) => {
         const answer = await question(text, options);
         // Free text stays with the local capture. Only the runner's finite answer set can enter a shareable report.
@@ -156,7 +163,7 @@ export class DebugTests {
           const reason = (error as Error).message; run.instruction = reason; update('failed');
           if (run.attempt > 1 || run.current || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
           if (await question(reason, ['Retry preparation','Save failure'], true) !== 'Retry preparation') throw error;
-          run.attempt++; run.current = null; run.instruction = 'Checking prerequisites again.'; update('retry');
+          run.attempt++; run.current = null; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
         }
       }
     } catch (error) { run.outcome = signal.aborted ? 'stopped' : 'failed'; run.instruction = signal.aborted ? 'Stopped.' : (error as Error).message; }
@@ -172,7 +179,7 @@ export class DebugTests {
     if (req.method === 'GET' && route === '') {
       let recovery: string | null = null;
       try { await (this.recovered ??= this.ports.archive.recoverIfIdle().catch(error => { this.recovered = null; throw error; })); }
-      catch { recovery = 'Could not recover the last report. Check that the local diagnostics folder is available, then reopen Test.'; }
+      catch (error) { recovery = `Could not recover the last report. ${error instanceof Error ? error.message : String(error)}`; }
       const history = await this.ports.archive.history();
       sendJson(res,200,{ catalog:choices, busy:!!recovery || this.ports.busy(), active:this.active, history, exe:this.exeChoice(), error:recovery ?? this.saveError }); return true;
     }

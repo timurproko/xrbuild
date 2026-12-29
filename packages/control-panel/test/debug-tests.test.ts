@@ -79,6 +79,24 @@ test('Debug Test recovery retains the admitted selection when the last journal i
   }
 });
 
+test('Debug Test points to an existing owner workspace but finalizes an interrupted test once its workspace moves', async t=>{
+  const root=await temporaryDirectory(t,{prefix:'debug-test-owner'}), original=path.join(root,'original'), workspace=path.join(root,'other'), diagnosticsDir=path.join(root,'diagnostics');
+  const archive=new TestArchive(diagnosticsDir,{projects:original,recycle:async()=>assert.fail('the original panel is not recovering')}), run=admission();
+  const relative=path.join('projects','apps',`pc-headset-${run.id}`);
+  await fs.mkdir(path.join(original,relative),{recursive:true}); await fs.mkdir(workspace);
+  const lease=await archive.lock();
+  try { await archive.begin(run); await archive.reserveCopy(run.id,path.join(original,relative)); } finally { await lease.release(); }
+  const other=createServer({repo:REPO,workspace,diagnosticsDir,port:await freePort()});
+  await new Promise<void>(resolve=>other.server.listen(other.port,'127.0.0.1',resolve)); t.after(()=>other.close());
+  const state=async()=>await (await fetch(other.url+'api/debug/tests')).json() as TestState;
+  const held=await state(); assert.equal(held.busy,true); assert.match(held.error ?? '',/Open the workspace that owns the interrupted test/);
+  const moved=path.join(root,'moved'); await fs.rename(original,moved);
+  const recovered=await state(); assert.equal(recovered.busy,false); assert.equal(recovered.error,null);
+  assert.equal(recovered.history.find(row=>row.id===run.id)?.outcome,'interrupted');
+  assert.ok((await fs.stat(path.join(moved,relative))).isDirectory());
+  await assert.rejects(fs.stat(path.join(archive.folder(run.id),'copy.json')),{code:'ENOENT'});
+});
+
 test('Debug Test retention expires the published report and private capture together',async t=>{
   const root=await temporaryDirectory(t,{prefix:'debug-test-expiry'}), archive=new TestArchive(root), run=admission();
   const lease=await archive.lock();

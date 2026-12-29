@@ -385,12 +385,6 @@ button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
 /* Sidebar beside content is the narrowest layout: below it the page scrolls horizontally instead of stacking. */
 :root { --ds-workspace-min: calc(var(--sidebar-compact-w) + var(--ds-workspace-detail-min) + var(--ds-workspace-gap) + 2 * var(--ds-workspace-inline)); }
 .ds-workspace-grid--sidebar { min-width: calc(var(--ds-sidebar-col) + var(--ds-workspace-detail-min) + var(--ds-workspace-gap) + 2 * var(--ds-workspace-inline)); }
-.ds-workspace-grid--stackable { gap: var(--ds-workspace-gap); }
-@media (max-width: 680px) {
-  body:has(.ds-workspace-grid--stackable) { --ds-workspace-min: 0px; }
-  .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); }
-  .ds-workspace-grid--stackable > .ds-workspace-sidebar { position: static; max-height: 36vh; }
-}
 .ds-app-bar, .top { min-width: var(--ds-workspace-min); display: flex; align-items: center; gap: var(--ds-space-16); height: var(--top-h); padding: 0 var(--ds-workspace-inline); border-bottom: 1px solid var(--ds-border-default); background: var(--ds-surface-raised); position: sticky; top: 0; z-index: var(--ds-z-chrome); }
 .ds-app-bar h1, .top h1 { flex: none; }
 /* The running app's status and Stop, shown in the header of every page other than Apps (app-run-header.js). */
@@ -1263,6 +1257,7 @@ button.ds-secondary-tab[aria-selected="true"]:is(:hover, :focus-visible):not(:di
 .ds-console .ds-tab-toolbar-end button.ds-console-clear { margin-left: 0; }
 /* A collapse chevron (down while expanded): the Settings card's and the console's Hide share it. */
 .card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform var(--ds-duration-fast); }
+button[aria-expanded="false"] > .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 @media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }
 /* Progress after a dialog title: (42%) or (4/6). The description never repeats it. */
 .ds-title-progress { font-weight: var(--ds-font-weight-medium); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }

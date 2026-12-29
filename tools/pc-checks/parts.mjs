@@ -19,6 +19,17 @@ const specs = {
 const headset = new Set(['inputs','handlook','mode','render','headset','headset-package']);
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
 export function partsFor(id) { return specs[id].map(([id, name]) => ({ id, name })); }
+export const prep = {
+  workspace: 'Find the workspace', setup: 'Check Headset Setup', copy: 'Prepare the disposable app',
+  fixture: 'Prepare UI Kit and check USB', build: 'Build the headset package', install: 'Transfer and install',
+  verify: 'Verify the installed package', exe: 'Verify the Windows executable', bench: 'Check the camera benchmark', recording: 'Prepare a camera recording',
+};
+export function preparationFor(check, part) {
+  if (check === 'headset-package') return [prep.setup, prep.fixture, prep.build, prep.install, prep.verify];
+  if (check === 'installed-package') return [prep.exe];
+  if (['turn','tune'].includes(check)) return part === 'all' || part === 'capture' ? [prep.bench] : [prep.bench, prep.recording];
+  return check === 'record' ? [prep.workspace] : [prep.workspace, prep.copy];
+}
 export function selectedParts(check, part = 'all') {
   const parts = partsFor(check), selected = part === 'all' ? parts : parts.filter(p => p.id === part);
   if (!selected.length) throw new Error(`Unknown part for ${check}: ${part}`);

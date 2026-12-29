@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Badge, Button, CodeBlock, Collapsible, CollapseButton, Flex, IconButton, Input, SelectField, Spacer } from '../../design-system/components/index.ts';
+import { Badge, Button, CodeBlock, CollapseButton, Flex, IconButton, Input, SelectField, Spacer } from '../../design-system/components/index.ts';
 import { Dialog, EmptyState } from '../../design-system/composites/index.ts';
 import { copyWithStatus } from '../../design-system/enhancers/job-log.js';
-import type { CheckRun, RunFile } from '../../shared/models/debug-tests.ts';
+import type { CheckItem, CheckRun, RunFile } from '../../shared/models/debug-tests.ts';
 
 export async function testApi<T>(route = '', body?: Record<string,unknown>): Promise<T> {
   const response = await fetch('/api/debug/tests'+route, { cache:'no-store', ...(body ? {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)} : {}) });
@@ -21,15 +21,15 @@ function FileRow({ run, file, warn }: { run: string; file: RunFile; warn(text: s
   </Flex>{fallback && <Input readOnly aria-label="File reference" value={file.reference} onFocus={e => e.currentTarget.select()} />}
   {open && text !== null && <CodeBlock id={id} area copy={{label:'Copy full report',onClick:event => void copyWithStatus(event.currentTarget, () => text)}}>{text}</CodeBlock>}</div>;
 }
-function RunHistoryRow({run,warn}:{run:CheckRun;warn(text:string):void}) {
-  const [expanded,setExpanded] = useState(false), id=`test-history-${run.id}`;
-  const heading=`${new Date(run.start).toLocaleString()} · ${run.part==='all'?'All steps':run.part} · ${run.outcome}`;
-  return <Collapsible name={id} label={heading} heading={heading} headingId={`${id}-heading`} bodyId={id} collapsed={!expanded} onToggle={()=>setExpanded(!expanded)}>
-    <div id={id} hidden={!expanded}><p className="muted mono">{run.id}</p>{run.files.map(file=><FileRow key={file.id} run={run.id} file={file} warn={warn}/>)}</div>
-  </Collapsible>;
+function RunHistoryRow({run,scope,app,platform,warn}:{run:CheckRun;scope:string;app:string;platform:string;warn(text:string):void}) {
+  const [expanded,setExpanded] = useState(false), id=`test-history-${run.id}`, start=new Date(run.start);
+  return <div className="ds-choice-list"><button type="button" className="ds-flex" aria-expanded={expanded} aria-controls={id} aria-label={`${expanded?'Collapse':'Expand'} files for ${scope}, ${start.toLocaleString()}`} onClick={()=>setExpanded(!expanded)}>
+    <span className="card-chevron" aria-hidden="true"/><Flex as="span" direction="column" gap={0}><strong>{scope}</strong><small className="muted">{app} · {platform}</small></Flex>
+    <Spacer/><Badge>Done</Badge><time dateTime={start.toISOString()}>{start.toLocaleString()}</time>
+  </button><div id={id} hidden={!expanded}><p>{run.outcome}</p><p className="muted mono">{run.id}</p>{run.files.map(file=><FileRow key={file.id} run={run.id} file={file} warn={warn}/>)}</div></div>;
 }
-export function TestHistory({ runs, warn }: { runs: CheckRun[]; warn(text: string): void }) {
-  return runs.length ? <div className="ds-stack">{runs.map(run=><RunHistoryRow key={run.id} run={run} warn={warn}/>)}</div> : <EmptyState as="p">Run this test to see its history.</EmptyState>;
+export function TestHistory({ runs, spec, appName, targets, warn }: { runs: CheckRun[]; spec:CheckItem; appName(id:string):string; targets:Record<string,string>; warn(text: string): void }) {
+  return runs.length ? <div className="ds-stack">{runs.map(run=><RunHistoryRow key={run.id} run={run} scope={run.part==='all'?'All steps':spec.parts.find(p=>p.id===run.part)?.name ?? run.part} app={run.app ? appName(run.app) : run.appLabel ?? spec.title} platform={targets[run.platform] ?? run.platform} warn={warn}/>)}</div> : <EmptyState as="p">Run this test to see its history.</EmptyState>;
 }
 export function PathDialog({ runs, close }: { runs: CheckRun[]; close(): void }) {
   const files = runs.flatMap(run => run.files.map(file => ({run:run.id, artifact:file.id, name:`${new Date(run.start).toLocaleString()} · ${file.name}`})));

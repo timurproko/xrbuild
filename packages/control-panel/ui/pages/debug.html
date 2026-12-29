@@ -20,10 +20,10 @@
     <div class="debug-header-run ds-run-control"><button type="button" id="debug-start-stop" class="ds-run-button" aria-label="Start" disabled><span class="ds-visually-hidden">Start</span></button><button type="button" class="ds-run-button ds-run-pause" data-run-pause aria-label="Pause" disabled></button><span id="debug-live-state" class="ds-run-status" role="status" hidden><span class="ds-run-status-text"></span></span></div>
     <div id="test-run-controls"></div><span class="spacer"></span><div id="debug-mode"></div>
   </header>
-  <main class="ds-workspace-layout">
+  <main>
     <div id="debug-loading" data-page-loading hidden class="ds-loading-card" role="status" aria-labelledby="debug-loading-title"><div class="ds-progress-status"><span class="ds-progress-spinner" aria-hidden="true"></span><div><h3 id="debug-loading-title">Loading</h3><p class="muted">The page will show when it is ready.</p></div></div></div>
     <div id="debug-test-workspace" data-page-content data-page-pending></div>
-    <div id="debug-root" data-page-content data-page-pending class="debug-page" hidden>
+    <div id="debug-root" data-page-content data-page-pending class="ds-workspace-layout debug-page" hidden>
       <section class="ds-card debug-board-panel" aria-label="Debug widgets">
         <div id="debug-board" class="debug-board app-debug-grid"></div>
       </section>

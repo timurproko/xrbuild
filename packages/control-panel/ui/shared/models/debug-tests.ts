@@ -5,6 +5,8 @@ export interface RunFile { id: string; name: string; reference?: string }
 export interface CheckRun extends CheckSelection {
   id: string; start: number; build: string; status: 'Running' | 'Done';
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
+  appLabel?: string;
+  preparation?: {steps: string[]; current: number};
   current: string | null; completed: string[]; instruction: string; attempt: number;
   prompt: { id: string; question: string; choices: string[]; recovery?: boolean } | null;
   files: RunFile[];
