@@ -65,7 +65,7 @@ test('Headset apps get a Pointer tab: Ray and Dot follow Controllers and Hands, 
         await change('[name="pointerDotStyle"]', 'ring');
         await change('[data-run-param="controllerModels"]', 'simple');
         const read = () => fetch(new URL(scope, server.url)).then(r => r.json());
-        for (let i = 0; i < 50 && (await read()).pointer.dotStyle !== 'ring'; i++) await sleep(100);
+        for (let i = 0; i < 50; i++) { const v = await read(); if (v.pointer.dotStyle === 'ring' && v.controllerModels === 'simple') break; await sleep(100); }
         assert.equal((await read()).controllerModels, 'simple');
         assert.equal((await read()).pointer.dotStyle, 'ring');
         assert.equal((await portable()).values.pointer.dotStyle, 'ring-dot', 'the run\'s change is not saved');
