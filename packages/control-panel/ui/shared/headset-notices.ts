@@ -5,3 +5,5 @@ export const HEADSET_WIFI_FIRST = 'Plug in the Quest with a USB cable once to tu
 export const HEADSET_MULTIPLE = 'More than one Quest is connected; unplug the ones you do not want to run on';
 export const headsetDebugging = (state: string) => `Put the headset on and allow USB debugging (it shows ${state})`;
 export const HEADSET_BROWSER_UNAVAILABLE = 'Meta Browser is not available on the selected headset';
+export const HEADSET_WIFI_WAITING = 'The Quest is not answering over Wi-Fi. Play waits for it; keep it on the same network as this PC';
+export const HEADSET_WIFI_OTHER = 'A different Quest answered at the Wi-Fi address Play was waiting on; press Play again to run on it';

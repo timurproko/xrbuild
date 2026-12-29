@@ -6,7 +6,7 @@ import { installDropdowns, installIcons, installNumberSteppers, installRanges, i
 import { showBuilds, showWorkflowCard } from '/features/apps/workflow-card.tsx';
 import { CONNECTION_KEY, markHeadsetToolsInstalling, refreshHeadsetStatus, type HeadsetStatus } from '../../features/apps/headset-link.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_ANDROID_TOOLS_SETUP, HEADSET_BROWSER_UNAVAILABLE, HEADSET_CABLE_FIRST, HEADSET_MULTIPLE,
-  HEADSET_WIFI_FIRST, headsetDebugging } from '../../shared/headset-notices.ts';
+  HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING, headsetDebugging } from '../../shared/headset-notices.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? 'run';
 const surface = state.startsWith('publish') ? 'publish' : state.startsWith('build') || state.startsWith('locked') ? 'build' : 'display';
@@ -35,6 +35,7 @@ const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset': connected,
   'run-headset-cable': { ...disconnected, reason: HEADSET_CABLE_FIRST },
   'run-headset-wifi': { ...disconnected, reason: HEADSET_WIFI_FIRST },
+  'run-headset-wifi-waiting': { ...disconnected, reason: HEADSET_WIFI_WAITING, waiting: true },
   'run-headset-adb': adbSetup,
   'run-headset-adb-unavailable': noTools,
   'run-headset-debugging': { ...disconnected, reason: headsetDebugging('unauthorized'), problem: true },
@@ -42,7 +43,7 @@ const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset-browser-missing': { ...connected, reason: HEADSET_BROWSER_UNAVAILABLE, problem: true },
   'run-headset-adb-installing': adbSetup,
 };
-localStorage.setItem(CONNECTION_KEY, state === 'run-headset-wifi' ? 'wifi' : 'cable');
+localStorage.setItem(CONNECTION_KEY, state.startsWith('run-headset-wifi') ? 'wifi' : 'cable');
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : input, location.href);

@@ -55,7 +55,7 @@ import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerK
 import { appLogDir, dataDir, log } from './env.ts';
 import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
 import { HeadsetWake, ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
-import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
+import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, HeadsetUnreachable, headsetUnreachable, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { prepareHeadsetDev, type PreparedHeadsetDev } from './headset-dev-prewarm.ts';
 import { HeadsetRuntimeProgress, HeadsetRuntimeTimeout } from './headset-runtime-progress.ts';
@@ -128,7 +128,7 @@ import { listMonitors } from './monitors.ts';
 import { RunSettings } from './run-settings-api.ts';
 import { AppAi } from './app-ai.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
-import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
+import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/headset-notices.ts';
 import { launchPreviewBrowser } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
@@ -377,6 +377,8 @@ type WarmHeadset = {
   key: string; abort: AbortController; expires: ReturnType<typeof setTimeout>;
   dev?: PreparedHeadsetDev; transport?: WarmHeadsetTransport; mapping?: Promise<void>;
 };
+/** The Quest a Wi-Fi Play reached or is waiting for: its adb address and, once read, its private fingerprint. */
+type HeadsetBinding = { serial: string; device?: string };
 
 export class Panel {
   readonly handSessions: HandSessions;
@@ -3916,7 +3918,7 @@ ${target.identity.slug}`;
     this.headsetWakeQueue = next.catch(() => {});
     return next;
   }
-  /** How often a sleeping headset is read while Play waits; tests shorten it. */
+  /** How often Play reads a sleeping headset, or tries a remembered Wi-Fi Quest again, while it waits; tests shorten it. */
   headsetWakePollMs: number | undefined;
   /** How long after a launch is accepted without a loaded page the sensor is handed back. */
   headsetNoPageHandBackMs = 60_000;
@@ -3976,7 +3978,7 @@ ${target.identity.slug}`;
   private async restoreHeadsetProximityAtStart(): Promise<void> {
     if (!(await this.headsetWakeRecords()).length) return;
     const link = await this.headsetAdb();
-    for (const connection of ['cable'] as const) {
+    for (const connection of ['cable', 'wifi'] as const) {
       const found = await link.existingTransport(connection).catch(() => null);
       if (found) await this.restoreHeadsetProximity(link, found.serial).catch(() => {});
     }
@@ -3995,7 +3997,8 @@ ${target.identity.slug}`;
       const outdated = !!state?.identity && build !== null && build !== state.identity.version;
       return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
     } : undefined)).then(async found => {
-      if (runtime && !found.runtime) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
+      // With no Quest there is nothing to install on, so no runtime is reported, not even a missing one.
+      if (runtime && found.quest && !found.runtime) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
@@ -4251,7 +4254,7 @@ ${target.identity.slug}`;
     })().catch(() => {});
   }
 
-  private async checkHeadsetForRun(connection: HeadsetConnection, current: () => boolean, timing?: HeadsetRunTiming, warm?: WarmHeadset, allowConnect = true, previous = this.headsetCleanup) {
+  private async checkHeadsetForRun(connection: HeadsetConnection, current: () => boolean, timing?: HeadsetRunTiming, warm?: WarmHeadset, allowConnect = true, previous = this.headsetCleanup, bound?: HeadsetBinding) {
     const check = () => { if (!current()) throw new HeadsetError('Headset Run stopped'); };
     await headsetStep(timing, 'previous transport cleanup', () => previous);
     check();
@@ -4280,25 +4283,58 @@ ${target.identity.slug}`;
       if (matches && !listener.closed && warm?.transport === prepared) {
         if (connection === 'wifi') await link.rememberWifi(device.serial);
         check();
-        const power = connection === 'cable' ? { reading: link.powerReading(device.serial), at: Date.now() } : undefined;
-        if (connection === 'cable') await this.restoreHeadsetProximity(link, device.serial).catch(() => {});
-        return { link, serial: device.serial, browser: prepared.browser, runtime, prepared, power };
+        const power = { reading: link.powerReading(device.serial), at: Date.now() };
+        await this.restoreHeadsetProximity(link, device.serial).catch(() => {});
+        return { link, serial: device.serial, browser: prepared.browser, runtime, prepared, power, bound: { serial: device.serial } as HeadsetBinding };
       }
     }
     // Do not change Wi-Fi ADB mode until the normal Play path takes over.
     if (connection === 'wifi' && !allowConnect) return null;
-    const serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing));
-    check();
-    // Only the cable is gated on the headset being awake; Wi-Fi starts as before.
-    const power = connection === 'cable' ? { reading: link.powerReading(serial), at: Date.now() } : undefined;
-    if (connection === 'cable') await this.restoreHeadsetProximity(link, serial).catch(() => {});
-    check();
-    const [browser, runtime] = await Promise.all([
-      headsetStep(timing, 'fallback browser check', () => link.selectLaunch(serial)),
-      capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, serial, capability, timing).catch(() => null)) : null,
-    ]);
-    check();
-    return { link, serial, browser, runtime, prepared: undefined, power };
+    // A remembered Wi-Fi Quest can be asleep or briefly off the network. Play waits for that same Quest until Stop; any
+    // answer from it, a refusal or a missing browser included, ends Play as before.
+    for (;;) {
+      let serial: string | undefined, identity: Promise<string | undefined> | undefined;
+      try {
+        serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing, bound?.serial));
+        check();
+        const reached = serial, power = { reading: link.powerReading(reached), at: Date.now() };
+        await this.restoreHeadsetProximity(link, reached).catch(() => {});
+        check();
+        const [browser, runtime, device] = await Promise.all([
+          headsetStep(timing, 'fallback browser check', () => link.selectLaunch(reached)),
+          capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, reached, capability, timing).catch(error => {
+            // A lookup the Quest did not answer over Wi-Fi is waited out rather than read as XR Build Dev being absent.
+            if (connection === 'wifi' && headsetUnreachable(error)) throw error;
+            return null;
+          })) : null,
+          identity = connection === 'wifi' ? this.sameHeadset(link, reached, bound?.device) : undefined,
+        ]);
+        check();
+        return { link, serial: reached, browser, runtime, prepared: undefined, power, bound: { serial: reached, device: device ?? bound?.device } as HeadsetBinding };
+      } catch (error) {
+        const at = (error instanceof HeadsetUnreachable ? error.serial : undefined) ?? serial;
+        if (connection !== 'wifi' || !headsetUnreachable(error) || !at || !current()) throw error;
+        bound = { serial: at, device: await identity?.catch(() => undefined) ?? bound?.device };
+        await this.waitForWifiHeadset(current, timing);
+        check();
+      }
+    }
+  }
+  /** The Quest's fingerprint over Wi-Fi. A different Quest answering at the address Play waits on ends Play before anything is sent. */
+  private async sameHeadset(link: HeadsetLink, serial: string, expected?: string): Promise<string | undefined> {
+    const device = await link.identity(serial).catch(() => null) ?? undefined;
+    if (expected && device && device !== expected) throw new HeadsetError(HEADSET_WIFI_OTHER);
+    return device;
+  }
+  /** Runs that already said they wait for their Wi-Fi Quest, keyed by the run's own `current` check. */
+  private readonly headsetWifiWaits = new WeakSet<() => boolean>();
+  private async waitForWifiHeadset(current: () => boolean, timing?: HeadsetRunTiming): Promise<void> {
+    if (!this.headsetWifiWaits.has(current)) {
+      this.headsetWifiWaits.add(current);
+      timing?.mark('Wi-Fi Quest not answering');
+      if (current()) this.runner.note('Waiting for the Quest to answer over Wi-Fi');
+    }
+    await new Promise<void>(resolve => { const timer = setTimeout(resolve, this.headsetWakePollMs ?? 1_000); timer.unref(); });
   }
 
   private async openOnHeadset(connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void, current: () => boolean, timing?: HeadsetRunTiming, checked?: ReturnType<Panel['checkHeadsetForRun']>, warm?: WarmHeadset): Promise<ChildProcess> {
@@ -4318,29 +4354,43 @@ ${target.identity.slug}`;
     try {
       const result = await transport;
       if (!current()) throw stopped();
-      const { link, serial, browser, runtime, prepared, power } = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
-      this.headsetShot = { link, serial };
-      const reserved = prepared && warm?.transport === prepared && !prepared.listener.closed ? prepared : undefined;
+      let reach = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
+      let reserved = reach.prepared && warm?.transport === reach.prepared && !reach.prepared.listener.closed ? reach.prepared : undefined;
       if (warm?.transport && !reserved) this.releaseWarmHeadsetTransport(warm);
       if (!current()) throw stopped();
       if (this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HeadsetError('Wait for headset setup to finish before running');
       const dev = ports.length > 1, upstream = new URL(address);
-      const panelPorts = ports.slice(0, 1);
       let closed = false, retired = false;
       const live = () => current() && !closed && !retired;
-      // The gate starts here, from the reading taken while the headset was found, so its answer is ready with the PC side:
-      // an awake or unreadable headset adds no wait. It never rejects.
-      const wake = gate = new HeadsetWake({ power: () => link.powerReading(serial), simulateWorn: () => link.simulateWorn(serial), handBack: () => link.handBackProximity(serial) },
-        { live, taken: () => this.headsetWakeTaken(link, serial), released: handedBack => this.headsetWakeReleased(handedBack), pollMs: this.headsetWakePollMs, event: name => timing?.mark(name) });
-      const gated = connection === 'cable';
-      let firstAwake: Promise<boolean> | undefined = gated ? wake.untilAwake(power) : undefined;
-      let opened = !gated;
-      await headsetStep(timing, 'panel reverse mapping', () => link.reverse(serial, panelPorts));
-      mappings.push(until => link.unreverse(serial, panelPorts, until));
+      // The gate acts on the Quest reached last, so a Wi-Fi Play that reaches its Quest again below keeps this one gate.
+      const wake = gate = new HeadsetWake({ power: () => reach.link.powerReading(reach.serial), simulateWorn: () => reach.link.simulateWorn(reach.serial), handBack: () => reach.link.handBackProximity(reach.serial) },
+        { live, taken: () => this.headsetWakeTaken(reach.link, reach.serial), released: handedBack => this.headsetWakeReleased(handedBack), pollMs: this.headsetWakePollMs, event: name => timing?.mark(name) });
+      // Over the cable the gate starts here, from the reading taken while the headset was found, so its answer is ready with
+      // the PC side: an awake or unreadable headset adds no wait. Over Wi-Fi it starts once the Quest has answered every step
+      // below, so a Quest that drops before then is woken once, after it is reached again. It never rejects.
+      let firstAwake = connection === 'cable' ? wake.untilAwake(reach.power) : undefined;
+      let opened = false;
+      // Meta Browser in Dev loads from the Dev server, so that port is carried with the panel's before the run holds the Quest.
+      let carried: number[];
+      for (;;) {
+        carried = dev && !(reach.runtime?.identity && reach.runtime.remote) ? ports : ports.slice(0, 1);
+        try { await headsetStep(timing, 'panel reverse mapping', () => reach.link.reverse(reach.serial, carried)); break; }
+        catch (error) {
+          if (connection !== 'wifi' || !headsetUnreachable(error) || !current()) throw error;
+          await this.waitForWifiHeadset(current, timing);
+          reach = (await this.checkHeadsetForRun(connection, current, timing, undefined, true, Promise.resolve(), reach.bound))!;
+          if (reserved && warm?.transport === reserved) this.releaseWarmHeadsetTransport(warm);
+          reserved = undefined;
+        }
+      }
+      const { link, serial, browser, runtime } = reach, mapped = carried;
+      this.headsetShot = { link, serial };
+      mappings.push(until => link.unreverse(serial, mapped, until));
+      firstAwake ??= wake.untilAwake(reach.power);
       if (!current()) throw stopped();
       const child = holder = link.hold(serial);
       if (!child.pid) child.once('error', () => {});
-      let devMapped = false, switching = false;
+      let devMapped = carried.length > 1, switching = false;
       let gateway: Awaited<ReturnType<typeof openHeadsetRuntimeGateway>> | undefined;
       let releaseGateway: ((deadline?: number) => Promise<void>) | undefined;
       let operation: Promise<void> | undefined;
