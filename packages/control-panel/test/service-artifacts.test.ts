@@ -493,3 +493,28 @@ test('a leftover rebuild lock lets the panel recover its own receipt by itself, 
   }
 });
 
+test('a complete receipt whose output is damaged is preserved under a stale lock, and a copy finished by another producer is loaded', { timeout: 120000 }, async t => {
+  const damaged = await fixture(t), first = await setupEmbeddedServices(damaged.core, damaged.user, damaged.ctx), state = serviceStateRoot(damaged.core, damaged.user);
+  await fs.writeFile(path.join(first.runtime, 'plugins/publisher/dist/publisher.mjs'), 'changed');
+  await fs.writeFile(path.join(state, SERVICE_LOCK), JSON.stringify({ pid: 2147483646 }));
+  const keeper = createServer({ repo: damaged.core, workspace: damaged.user, port: await freePort() });
+  try {
+    await keeper.panel.loadInitialServices();
+    await new Promise(resolve => setTimeout(resolve, 3500));
+    assert.equal(keeper.panel.jobs.list().some(job => job.kind === 'host-rebuild'), false, 'damaged output is kept for inspection, never rebuilt over');
+  } finally { await keeper.close(); }
+  const f = await fixture(t);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
+  const lockFile = path.join(serviceStateRoot(f.core, f.user), SERVICE_LOCK);
+  await fs.writeFile(lockFile, JSON.stringify({ pid: process.pid }));
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  try {
+    await server.panel.loadInitialServices();
+    assert.equal(server.panel.publishers.found.length, 0);
+    await fs.unlink(lockFile);
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    for (let i = 0; i < 100 && !server.panel.publishers.found.length; i++) { await server.panel.synchronizePluginServices(true); await new Promise(resolve => setTimeout(resolve, 100)); }
+    assert.equal(server.panel.publishers.found.length, 1, 'the copy another producer finished is loaded without a restart or manual rebuild');
+  } finally { await server.close(); }
+});
+

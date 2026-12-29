@@ -1228,7 +1228,12 @@ export class Panel {
     if (this.recovering) return;
     const answer = await this.recoveryEligible();
     if (answer === 'wait') { this.scheduleOwedRetry(); return; }
-    if (answer === 'no') { this.recoveryOwed = false; return; }
+    if (answer === 'no') {
+      this.recoveryOwed = false;
+      // Another producer finished the rebuild: the replacement that was waiting for it continues through the idle handoff.
+      if (await this.componentsReady()) { this.restartOwed = true; this.restartIgnoresActivation = true; await this.startOwedRestart(); }
+      return;
+    }
     this.recovering = true;
     const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }, { ignoreActivation: true }).catch(() => null).finally(() => { this.recovering = false; });
     // A refusal (real activity is running) keeps the recovery owed until the panel is idle; a waiting Update handoff does not count as activity here.
@@ -1426,7 +1431,8 @@ export class Panel {
         markStage('revision check');
         if (this.changingPlugins) return;
         this.servicesCheckedMs = Date.now();
-        if (this.servicesRevision === null && !snapshot.problem) {
+        // A startup that failed (servicesProblem set) still has nothing loaded: a copy that appeared since is loaded below, never only recorded.
+        if (this.servicesRevision === null && !snapshot.problem && !this.servicesProblem) {
           // Embedders/tests may have supplied service objects directly; establish their initial boundary.
           this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); this.noteOutdated(snapshot); return;
         }
