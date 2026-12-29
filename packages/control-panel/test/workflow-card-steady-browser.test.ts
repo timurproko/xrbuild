@@ -40,7 +40,7 @@ test('the app card keeps its platforms, package fields, Builds and Publish while
   ], problems: [] };
   const publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: '' }), publish: async () => ({}) } as any }], problems: [] } as any;
-  const loaded = () => Object.assign(panel, { packagers, publishers, servicesPending: false, servicesProblem: null });
+  const loaded = () => Object.assign(panel, { packagers, publishers, servicesPending: false, servicesNeedRestart: false, servicesProblem: null });
   loaded();
   const p = await f.get();
   const saved = await f.request('PUT', `/api/projects/${encodeURIComponent(p.id)}/manifest`, { manifest: { ...p.manifest, platform: 'station',
@@ -108,7 +108,7 @@ test('the app card keeps its platforms, package fields, Builds and Publish while
 
     // Discovery failed: a rebuild loads the services again, and Build and Publish prepare it in their own job. Nothing is locked.
     const rebuildNeeded = () => Object.assign(panel, { packagers: { found: [], problems: ['Plugin discovery unavailable'] }, publishers: { found: [], problems: ['Plugin discovery unavailable'] },
-      servicesPending: true, servicesProblem: 'Plugin discovery unavailable: plugins/station/xrb-plugin.json is not valid JSON' });
+      servicesPending: true, servicesNeedRestart: true, servicesProblem: 'Plugin discovery unavailable: plugins/station/xrb-plugin.json is not valid JSON' });
     rebuildNeeded(); announce();
     await until(`${BUILD_WAIT}[0] === false`, 'Build stays usable while a rebuild is pending');
     assert.deepEqual(await evaluate(SHOWN), STATION_BUILD, 'Build while a rebuild is pending');

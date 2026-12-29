@@ -7,8 +7,6 @@ import { COMPONENT_RECIPE, COMPONENT_RECIPE_FILES } from '../src/embedded-inputs
 import { REPO } from '../src/env.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-// Intent: the approved shared-model plan moves the shortcut rule without changing the built output.
-
 /**
  * Per-package fingerprints carry COMPONENT_RECIPE instead of the panel's own build source files. When one of those
  * files changes, this test fails until its author decides:
@@ -56,11 +54,12 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // decides where the Settings card draws it. Setting values, build inputs and commands are unchanged.
 // plugin-manager.ts (advanced-settings-list) also sets that flag from a manifest's top-level advancedSettings list, with
 // the same effect. Setting values, build inputs and commands are unchanged.
-// plugin-manager.ts (shared rules) imports the shortcut check from ui/shared/models. Only the import path changes, so built output cannot differ and the recipe stays 1.
+// plugin-manager.ts (panel UI layers) imports the shortcut check from its new folder (ui/shared). Only the import path changes, so built output cannot differ and the recipe stays 1.
 // plugin-manager.ts (agents plugin) reads an optional glyphDetail flag from a plugin manifest for the plugin icon's tint. It only adds a manifest field a plugin may set; no component build reads it, so built output cannot differ and the recipe stays 1.
 // Bounded reads preserve source and installed receipt bytes; check-only HTML finalization emits nothing.
 // embedded-inputs.ts (screenshots) skips a workspace `screenshots` folder when hashing inputs, as it does `recordings`, so captures never change a fingerprint. No component keeps sources there, so built output cannot differ and the recipe stays 1.
-const RECORDED = { recipe: 1, files: 'd93ac28dc5cb1d833f7fd04e0b31f345b0eaef131878adb0047289edf51fd570' };
+// service-artifacts.ts (plugins stay listed) keeps the last complete generation in a failed receipt and reads readiness for listing. Only receipt bookkeeping and reads change, so built output cannot differ and the recipe stays 1.
+const RECORDED = { recipe: 1, files: '224d2942e5b53535d1d95992aa7353f79755f9fec9c004c795391ccb924cfb04' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

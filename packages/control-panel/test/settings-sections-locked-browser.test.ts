@@ -23,10 +23,11 @@ test('a tab waiting for a rebuild shows the same Settings sections as otherwise'
   const publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => ({}) } as any }], problems: [] } as any;
   f.server.panel.publishers = publishers;
+  // A fault that stays until restart (a rescan that lists a copy clears a passing one) keeps the services absent.
   // Waiting for a rebuild: plugin services pending with a problem only a rebuild clears (pending alone is a reload the panel
   // finishes by itself).
-  const lockUntilRebuild = (locked: boolean) => Object.assign(f.server.panel as unknown as { servicesPending: boolean; servicesProblem: string | null },
-    { servicesPending: locked, servicesProblem: locked ? 'Plugin discovery unavailable: plugins/station/xrb-plugin.json is not valid JSON' : null });
+  const lockUntilRebuild = (locked: boolean) => Object.assign(f.server.panel as unknown as { servicesPending: boolean; servicesNeedRestart: boolean; servicesProblem: string | null },
+    { servicesPending: locked, servicesNeedRestart: locked, servicesProblem: locked ? 'Plugin discovery unavailable: plugins/station/xrb-plugin.json is not valid JSON' : null });
   const p = await f.get();
   const saved = await f.request('PUT', `/api/projects/${encodeURIComponent(p.id)}/manifest`, { manifest: { ...p.manifest, inputs: ['mouse', 'keyboard', 'hand'] }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
