@@ -67,6 +67,7 @@ import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
 import { createDispatcher, isPassiveRequest, type RouteContext } from './platform/routes.ts';
+import { EventBus } from './platform/events.ts';
 import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
 import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
@@ -253,7 +254,7 @@ async function resolveProject(core: string, workspace: string, projects: string,
 }
 
 /** Gives Launcher and UI Kit the identity their site already serves them under, once, in this workspace. */
-export async function adoptCoreIdentities(panel: Panel, hub: EventHub): Promise<string[]> {
+export async function adoptCoreIdentities(panel: Panel): Promise<string[]> {
   const { repo, workspace, projects } = panel;
   const changed = await adoptCorePublications({
     workspace,
@@ -275,7 +276,7 @@ export async function adoptCoreIdentities(panel: Panel, hub: EventHub): Promise<
     },
     log,
   });
-  if (changed.length) { log(`[publication] adopted site identities for ${changed.join(', ')}`); hub.send('projects-changed', {}); }
+  if (changed.length) { log(`[publication] adopted site identities for ${changed.join(', ')}`); panel.events.emit('projects-changed', {}); }
   return changed;
 }
 
@@ -402,7 +403,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const url = `http://127.0.0.1:${port}/`;
   const workspaceKind = opts.workspaceKind ?? 'explicit';
   const hub = new EventHub();
-  const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository');
+  const events = opts.panel?.events ?? new EventBus();
+  const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository', events);
+  if (opts.panel) hub.forward(events);
   panel.panelUrl = url;
   panel.designSetupHelp = opts.developerMode === true ? async () => {
     const { prerequisiteSetupFixture } = await import('../ui/gallery/fixtures/prerequisite-setup-fixture.js');
@@ -422,7 +425,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (revision === shownRevision) return;
         shownRevision = revision;
         log(`[panel] development reload: ${paths.join(', ')}`);
-        hub.send('assets-changed', { paths });
+        events.emit('assets-changed', { paths });
       }, { log });
     } catch (e) {
       log(`[panel] development reload unavailable: ${(e as Error).message}`);
@@ -498,7 +501,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   // One follow-up at a time, so each compares with what the one before it gave the run, also when saves overlap.
   let followingSaves = Promise.resolve();
   const debugSession = new DebugSession(core, workspace, url, { runner: panel.runner, jobs: panel.jobs,
-    acquire: () => panel.acquireCapture('Debug background preparation'), publish: status => hub.send('debug-session', status) });
+    acquire: () => panel.acquireCapture('Debug background preparation'), publish: status => events.emit('debug-session', status) });
   const autoRoute = opts.autoRoute;
   let autoRouteWork: Promise<string | null> | null = null;
 
@@ -556,7 +559,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await writeEditorConfig(core, projects);
       log(`[projects] ${projects}: added ${added.length} files`);
       await Promise.all([panel.loadPackagers(), panel.loadPublishers()]);
-      hub.send('projects-changed', {});
+      events.emit('projects-changed', {});
       return { path: projects, added };
     },
     createProject: async ({ req }) => {
@@ -570,7 +573,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         throw error;
       }
       log(`[projects] created ${folder} from the template (projects/${UNSORTED}/${folder})`);
-      hub.send('projects-changed', {});
+      events.emit('projects-changed', {});
       return describeProject(projects, await findProject(folder), panel);
     },
     createManifest: async ({ req }) => {
@@ -591,7 +594,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
       const saved = await savePlatformSlots(projects, body.revision, body.surface, body.order);
       // Presentation-only changes do not trigger project rediscovery/detail replacement in connected panels.
-      hub.send('platform-slots-changed', saved);
+      events.emit('platform-slots-changed', saved);
       return saved;
     },
     updateLayout: async ({ req }) => {
@@ -619,7 +622,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (error instanceof MoveRefused) throw new HttpError(409, error.message);
         throw error;
       }
-      hub.send('projects-changed', {});
+      events.emit('projects-changed', {});
       return { saved: true };
     },
     portablePresets: async ({ req }) => panel.runSettings.editLibrary(await readJson(req)),
@@ -718,6 +721,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     navigation: { managedTools, debugTools, developerMode: opts.developerMode === true },
     tools: managedTools,
     workspace: workspaceRoutePort,
+    screenshots: panel.screenshotService,
   };
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
@@ -1059,10 +1063,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         // A missed job comes with its lines, which take the place of the ones the page holds.
         ...seenJobs !== null ? panel.missedJobs(seenJobs).map(job => ({ type: 'job', data: job })) : [],
       ]);
-      hub.send('run', panel.runner.state());
+      events.emit('run', panel.runner.state());
       // A reloaded or reconnected page can observe an Update already waiting for idle without another request.
       const activation = panel.updateActivation();
-      if (activation) hub.send('update-activation', activation);
+      if (activation) events.emit('update-activation', activation);
       return;
     }
     if (is('GET', 'component-settings')) {
@@ -1169,7 +1173,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           if (p.workingRoot) p = await panel.prepareProject(p);
           return copyBundledProject(core, projects, p, body.folder, body.name);
         });
-        hub.send('projects-changed', {});
+        events.emit('projects-changed', {});
         return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
       }
       if (method === 'POST' && rest.length === 1 && rest[0] === 'duplicate') {
@@ -1197,7 +1201,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);
         });
         log(`[projects] duplicated ${id} as ${copied}`);
-        hub.send('projects-changed', {});
+        events.emit('projects-changed', {});
         return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
       }
       if (p.origin === 'bundled' && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
@@ -1321,7 +1325,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           });
           log(`[projects] icon of ${id} written (${png.length} bytes)`);
           const d = await describeProject(projects, await findProject(id), panel);
-          hub.send('project', d);
+          events.emit('project', d);
           return sendJson(res, 200, d);
         }
         if (method === 'DELETE') {
@@ -1340,7 +1344,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
             log(`[projects] custom icon of ${id} removed`);
           }
           const d = await describeProject(projects, await findProject(id), panel);
-          hub.send('project', d);
+          events.emit('project', d);
           return sendJson(res, 200, d);
         }
       }
@@ -1584,7 +1588,7 @@ export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; 
   log(`[panel] listening on ${url} (core ${s.panel.repo}, workspace ${s.panel.workspace}, projects ${s.panel.projects})`);
   // Existing embedded working copies follow installed source changes (git pull, Update) without waiting for a Run.
   void s.panel.refreshEmbeddedWorkingCopies('after start');
-  void adoptCoreIdentities(s.panel, s.hub).catch(error => log(`[publication] core app identities not adopted: ${(error as Error).message}`));
+  void adoptCoreIdentities(s.panel).catch(error => log(`[publication] core app identities not adopted: ${(error as Error).message}`));
   if (opts.open) browser(url);
   return { result: 'started', server: s };
 }
