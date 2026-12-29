@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { ColorField, Field, Flex, Grid, NumberSlider, SelectField, Stack } from '../../../design-system/components/index.ts';
+import { ColorField, Field, Grid, NumberSlider, Section, SelectField, Stack } from '../../../design-system/components/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { PointerModel, PointerPreviewState } from '../../../state/types.ts';
 import { createPointerPreview, POINTER_PREVIEW_SIZE } from '../../apps/pointer-preview.ts';
@@ -28,24 +28,21 @@ function PointerPreview({ preview }: { preview: PointerPreviewState }) {
 }
 
 function Pointer({ model }: SectionProps) {
-  const { ray, dot, preview } = model.pointer as PointerModel;
+  const { sources, rayColour, dot, preview } = model.pointer as PointerModel;
   return (
     <Grid className="settings-grid pointer-columns">
       <Stack>
-        {ray.handRay || ray.colour ? (
-          <section className="settings-subgroup" aria-labelledby="settings-pointer-ray-label">
-            <Flex align="center" justify="between" gap={8}>
-              <h3 className="ds-section-label" id="settings-pointer-ray-label">{ray.handRay ? 'Hand ray' : 'Ray'}</h3>
-              {ray.handRay ? <RunSwitch f={ray.handRay} heading="settings-pointer-ray-label" /> : null}
-            </Flex>
-            {ray.colour ? <Grid className="settings-grid"><ColorField {...ray.colour} /></Grid> : null}
-          </section>
-        ) : null}
-        <section className="settings-subgroup ds-section-divider" aria-labelledby="settings-pointer-dot-group-label">
-          <Flex align="center" justify="between" gap={8}>
-            <h3 className="ds-section-label" id="settings-pointer-dot-group-label">Dot</h3>
-            <RunSwitch f={dot.toggle} heading="settings-pointer-dot-group-label" />
-          </Flex>
+        <Section title="Sources" className="settings-subgroup">
+          <Grid className="settings-grid">
+            {sources.controllerModels ? <SelectField {...sources.controllerModels} /> : null}
+            {sources.handRay ? <RunSwitch f={sources.handRay} sync /> : null}
+          </Grid>
+        </Section>
+        <Section title="Ray pointer" className="settings-subgroup ds-section-divider">
+          <Grid className="settings-grid">
+            <ColorField {...rayColour} />
+            <RunSwitch f={dot.toggle} sync />
+          </Grid>
           {dot.fields ? (
             <>
               <Grid className="settings-grid">
@@ -60,7 +57,7 @@ function Pointer({ model }: SectionProps) {
               </Field>
             </>
           ) : null}
-        </section>
+        </Section>
       </Stack>
       {preview ? <PointerPreview preview={preview} /> : null}
     </Grid>

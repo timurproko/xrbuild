@@ -25,13 +25,13 @@ export interface MouseModel {
   dot: { on: boolean } | null;
 }
 
-/** The shared Controller models choice and Pointer settings shown by the Runtime card. */
+/** Pointer sources and their shared look in the Runtime card. */
 export interface PointerModel {
-  controllerModels: (SelectModel & { label: string }) | null;
-  ray: {
-    colour: { name: string; label: string; value: string; disabled: boolean } | null;
+  sources: {
+    controllerModels: (SelectModel & { label: string }) | null;
     handRay: RunSwitchModel | null;
   };
+  rayColour: { name: string; label: string; value: string; disabled: boolean };
   dot: {
     toggle: RunSwitchModel;
     fields: {

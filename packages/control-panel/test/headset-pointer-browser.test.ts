@@ -11,7 +11,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
-test('Headset Pointer and Controllers share a preview, preserve other inputs during saves, and take live changes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+test('Headset Pointer shares its look across sources, preserves other inputs during saves, and takes live changes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'headset-pointer-tab' });
   const project = path.join(workspace, 'projects/Apps/headset-proof');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
@@ -29,7 +29,6 @@ test('Headset Pointer and Controllers share a preview, preserve other inputs dur
       const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(expression); };
       const field = (selector: string) => `document.querySelector('#component-settings ${selector}')`;
       const change = (selector: string, value: string) => evaluate(`{const f=${field(selector)};f.value=${JSON.stringify(value)};f.dispatchEvent(new Event('change',{bubbles:true}))}`);
-      const tab = (name: string) => evaluate(`document.querySelector('#settings-tab-${name}').click()`);
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Headset proof').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
@@ -39,12 +38,12 @@ test('Headset Pointer and Controllers share a preview, preserve other inputs dur
       await until(`!!document.querySelector('#settings-tab-pointer')`);
       await evaluate(`document.querySelector('#settings-tab-pointer').click()`);
       await until(`!!${field('[name="pointerDotStyle"]')}`);
-      assert.equal(await evaluate(`!!${field('[data-run-param="controllerModels"]')}`), false, 'there is no second mode dropdown in Pointer');
-      await tab('controllers');
-      await until(`!!${field('[data-run-param="controllerModels"]')}`);
       assert.deepEqual(await evaluate(`${field('[data-run-param="controllerModels"]')}.closest('.dropdown').dataset.options.split('|')`), ['off', 'simple', 'realistic']);
-      await tab('pointer');
-      assert.equal(await evaluate(`${field('[data-run-param="handRay"]')}.closest('.ds-switch').previousElementSibling?.textContent === 'Hand ray'`), true, 'Hand ray shares its row with the heading');
+      assert.deepEqual(await evaluate(`[${field('[data-run-param="handRay"]')},${field('[name="pointerRayDot"]')}].map(input => {
+        const label = document.getElementById(input.getAttribute('aria-labelledby'));
+        return [label.textContent, input.closest('.ds-switch').textContent, label.getBoundingClientRect().bottom <= input.getBoundingClientRect().top];
+      })`), [['Hand ray', 'OnOff', true], ['Dot', 'OnOff', true]]);
+      assert.equal(await evaluate(`${field('[data-component-color="pointerDotColor"]')}.getAttribute('aria-label')`), 'Choose dot colour');
       assert.deepEqual(await evaluate(`['pointerRayColor','pointerDotStyle','pointerDotScale','pointerDotColor'].map(n => document.querySelector('#component-settings [name="'+n+'"]')?.value)`),
         ['#ffffff', 'dot', '1', '#7cc4ff'], 'the starting values keep today\'s look');
       await evaluate(`(() => {
@@ -71,6 +70,11 @@ test('Headset Pointer and Controllers share a preview, preserve other inputs dur
       await change('[name="pointerRayColor"]', '#ff8800');
       await until(`fetch('/api/projects/headset-proof/portable-run').then(r=>r.json()).then(v=>v.values.pointer?.dotStyle==='ring-dot'&&v.values.pointer?.dotColor==='#112233'&&v.values.pointer?.rayColor==='#ff8800')`);
       assert.deepEqual((await portable()).values.pointer, { dotStyle: 'ring-dot', dotColor: '#112233', rayColor: '#ff8800' }, 'only the edited choices are saved');
+      await evaluate(`${field('[name="pointerRayDot"]')}.click()`);
+      await until(`!${field('[name="pointerDotStyle"]')} && !${field('[name="pointerRayDot"]')}.disabled`);
+      await evaluate(`${field('[name="pointerRayDot"]')}.click()`);
+      await until(`!!${field('[name="pointerDotStyle"]')} && !${field('[name="pointerRayDot"]')}.disabled`);
+      assert.equal(await evaluate(`${field('[name="pointerDotStyle"]')}.value`), 'ring-dot', 'Dot Off hides its adjustments without losing them');
       // While a Headset Run plays, the same controls change that run only and are never saved.
       const panel = server.panel as any, idle = panel.runner.state();
       panel.runner.s = { ...idle, projectId: 'headset-proof', phase: 'running', startedMs: Date.now() };
@@ -83,11 +87,9 @@ test('Headset Pointer and Controllers share a preview, preserve other inputs dur
         await until(`!!document.querySelector('#settings-tab-pointer')`);
         await evaluate(`document.querySelector('#settings-tab-pointer').click()`);
         await until(`!!${field('[name="pointerDotStyle"]')}`);
-        assert.equal(await evaluate(`${field('[name="pointerDotStyle"]')}.disabled`), false, 'Pointer stays editable while the app runs');
+        assert.equal(await evaluate(`${field('[name="pointerDotStyle"]')}.closest('.dropdown').querySelector('.dropdown-btn').disabled`), false, 'Pointer stays editable while the app runs');
         await change('[name="pointerDotStyle"]', 'ring');
-        await tab('controllers');
-        await until(`!!${field('[data-run-param="controllerModels"]')}`);
-        assert.equal(await evaluate(`${field('[data-run-param="controllerModels"]')}.disabled`), false, 'Controller models stays editable while the app runs');
+        assert.equal(await evaluate(`${field('[data-run-param="controllerModels"]')}.closest('.dropdown').querySelector('.dropdown-btn').disabled`), false, 'Controller models stays editable while the app runs');
         await change('[data-run-param="controllerModels"]', 'simple');
         const read = () => fetch(new URL(scope, server.url)).then(r => r.json());
         for (let i = 0; i < 50; i++) { const v = await read(); if (v.pointer.dotStyle === 'ring' && v.controllerModels === 'simple') break; await sleep(100); }

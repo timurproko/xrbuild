@@ -4,14 +4,11 @@ import { registerSection, type SectionProps } from '../registry.ts';
 import type { RunSwitchModel } from '../../../state/types.ts';
 
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
-export function RunSwitch({ f, heading }: { f: RunSwitchModel; heading?: string }) {
+export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
-  const checked = f.inverted ? !f.checked : f.checked;
   useLayoutEffect(() => {
-    if (heading && input.current) input.current.checked = checked;
-  }, [checked, heading]);
-  if (heading) return <Switch {...f.attributes} ref={input} aria-labelledby={heading}
-    defaultChecked={checked} disabled={f.disabled} />;
+    if (sync && input.current) input.current.checked = f.checked;
+  });
   const tooltip = f.tooltip ?? undefined;
   return (
     <Field as="div" label={<span id={f.labelId} data-tooltip={tooltip}>{f.label}</span>}>

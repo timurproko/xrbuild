@@ -155,7 +155,7 @@ export async function hydrateRunOverrides() {
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
 export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$/;
 
-/** Pointer and Controllers can change these Run fields without stopping the Headset app. */
+/** Pointer can change these Run fields without stopping the Headset app. */
 export const LIVE_RUN_PARAMS = new Set(['controllerModels', 'handRay']);
 
 export const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|pointer(?:RayColor|RayDot|DotStyle|DotScale|DotColor)$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$)/;

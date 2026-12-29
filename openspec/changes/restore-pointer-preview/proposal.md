@@ -5,7 +5,7 @@ The Pointer preview crops a large controller model instead of showing the whole 
 ## What Changes
 
 - Restore the transparent, illustrated Pointer preview and the equal-width settings and preview columns.
-- Put Controller models in Controllers, and keep the Hand ray and Dot switches with their Pointer headings.
+- Keep Controller models, Hand ray and the shared ray and dot settings in one Pointer tab.
 - Restore the full-width Controllers mapping with bindings on the left and the controller drawing on the right.
 - Keep unrelated controls mounted and editable during a Pointer save.
 

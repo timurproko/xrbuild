@@ -2,11 +2,11 @@
 
 ### Requirement: Headset Run has a Pointer tab
 
-Headset Run settings SHALL show Pointer when Hands or Controllers is on. At widths that fit two columns, Pointer SHALL place settings left and the preview right. Hand ray and Dot SHALL use heading switches, with details shown only when they apply. Controllers SHALL hold Controller models in the order Off, Simple ray, Realistic. Display SHALL keep Input.
+Headset Run settings SHALL show Pointer when Hands or Controllers is on. At widths that fit two columns, Pointer SHALL place settings left and the preview right. Sources SHALL contain Controller models (Off, Simple ray, Realistic) and Hand ray when each input applies. Ray pointer SHALL hold one Ray colour and Dot choice that applies to both rays, with Style, Dot colour and Scale shown while Dot is on. Display SHALL keep Input.
 
 #### Scenario: Controllers and Hands on
 - **WHEN** Hands and Controllers are on
-- **THEN** Pointer shows Hand ray and Dot in their headings, and Controllers holds Controller models
+- **THEN** Pointer shows Controller models and Hand ray in a two-column Sources grid, above the shared Ray pointer controls
 
 #### Scenario: Turn Dot off
 - **WHEN** Dot is off
@@ -14,7 +14,7 @@ Headset Run settings SHALL show Pointer when Hands or Controllers is on. At widt
 
 #### Scenario: Only Controllers on with models Off
 - **WHEN** Controllers is on, Hands is off and Controller models is Off
-- **THEN** Pointer shows no Hand ray or Ray Colour, and Off's standalone cursor is unchanged
+- **THEN** Pointer shows Controller models and the shared appearance, but no Hand ray, and Off's standalone cursor is unchanged
 
 #### Scenario: Neither on
 - **WHEN** Hands and Controllers are both off
@@ -25,8 +25,8 @@ Headset Run settings SHALL show Pointer when Hands or Controllers is on. At widt
 The Pointer tab SHALL show the illustrated app panel, hand, controller, rays and dot on a transparent canvas. It SHALL show a standalone controller cursor in Off, a ray without a controller body in Simple ray, and the full illustrated controller in Realistic. It SHALL show the hand's ray when Hand ray is on. It SHALL follow the selected colours, dot style and scale as the slider moves. Pressing the preview SHALL show the controller trigger press and releasing it SHALL restore it.
 
 #### Scenario: Change Controller models
-- **WHEN** a person chooses a different Controller models mode in Controllers
-- **THEN** Pointer shows the corresponding illustration when they return
+- **WHEN** a person chooses a different Controller models mode in Pointer
+- **THEN** Pointer shows the corresponding illustration without reloading
 
 #### Scenario: Preview follows a choice
 - **WHEN** a person changes Hand ray, style or colour, or drags the Scale slider
