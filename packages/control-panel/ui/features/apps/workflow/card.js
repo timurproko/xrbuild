@@ -153,7 +153,7 @@ export function wireWorkflowDom() {
       placeMenu($('#display-menu'), e.clientX, e.clientY);
     });
   }
-  document.querySelectorAll('#detail [data-cursor-scale-range], #detail [data-app-setting-range]').forEach(wireNumberSlider);
+  document.querySelectorAll('#detail :is([data-cursor-scale-range], [data-pointer-dot-scale-preview], [data-app-setting-range])').forEach(wireNumberSlider);
   wireComponentSettings($('#component-settings'));
 }
 
@@ -170,7 +170,7 @@ export function wireComponentSettings(form) {
     return current?.id === workflowCtx.rp.id && current.manifest ? current : null;
   };
   const beginRange = event => {
-    if (event.target.matches('[data-app-setting-range]') && !event.target.disabled) rangeRun.set(event.target, appSettingRun(workflowCtx.rp));
+    if (event.target.matches('[data-app-setting-range], [data-pointer-dot-scale-preview]') && !event.target.disabled) rangeRun.set(event.target, appSettingRun(workflowCtx.rp));
   };
   form.addEventListener('pointerdown', beginRange);
   form.addEventListener('input', action(async ({ target: input }) => {
@@ -210,7 +210,7 @@ export function wireComponentSettings(form) {
       rangeRun.delete(slider);
       if (!project) return;
       if (run !== undefined && run !== appSettingRun(project)) { renderDetail(true); return; }
-      if (run != null) return; // Live input already applied.
+      if (run != null && slider.matches('[data-app-setting-range]')) return; // This range saves on input while running.
       // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
       const scale = input.name === 'cursorScale' || input.name === 'pointerDotScale';
       const scaleBase = cursorScaleDraftBase.get(input) ?? Number(input.defaultValue);
@@ -292,8 +292,6 @@ export function renderDetail(force = false, { animate = false } = {}) {
   if (!m) return;
   syncPlatformSlotWidths();
   lockSavedSettingsWhileRunning(p);
-  // Swatch colours come from data, not inline markup styles.
-  for (const swatch of document.querySelectorAll('[data-component-color][data-color-value]')) swatch.style.backgroundColor = swatch.dataset.colorValue;
   renderSettingsStatus();
 }
 

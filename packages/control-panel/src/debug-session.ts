@@ -6,11 +6,12 @@ import type { Job, JobContext, JobRunner } from './jobs.ts';
 import { HttpError, readJson, sendJson } from './http.ts';
 
 export const DEBUG_SESSION_ID = 'debug:background';
+export interface DebugSessionStatus { owned: boolean; blocked: boolean; state: unknown }
 export interface DebugSessionDeps {
   runner: HostRunner;
   jobs: JobRunner;
   acquire(): () => void;
-  publish(status: unknown): void;
+  publish(status: DebugSessionStatus): void;
   prepareHost?(ctx: JobContext): Promise<{ exe: string }>;
   platform?: NodeJS.Platform;
 }
@@ -28,7 +29,7 @@ export class DebugSession {
     this.core = core; this.workspace = workspace; this.origin = origin; this.deps = deps;
     deps.runner.on('state', this.changed);
   }
-  status() {
+  status(): DebugSessionStatus {
     const actual = this.deps.runner.state();
     const owned = !!this.pending || actual.projectId === DEBUG_SESSION_ID;
     const state = this.pending ? { ...actual, projectId: DEBUG_SESSION_ID, projectName: 'Debug background', phase: this.pending.cancelled ? 'stopping' : 'starting' } : actual;

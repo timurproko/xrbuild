@@ -1,14 +1,19 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Field, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { RunSwitchModel } from '../../../state/types.ts';
 
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
-export function RunSwitch({ f }: { f: RunSwitchModel }) {
+export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (sync && input.current) input.current.checked = f.checked;
+  });
   const tooltip = f.tooltip ?? undefined;
   return (
     <Field as="div" label={<span id={f.labelId} data-tooltip={tooltip}>{f.label}</span>}>
       <span className="settings-debug-switch run-option-switch" data-tooltip={tooltip}>
-        <Switch sides={f.sides} {...f.attributes} data-run-inverted={f.inverted ? '' : undefined} aria-labelledby={f.labelId}
+        <Switch ref={input} sides={f.sides} {...f.attributes} data-run-inverted={f.inverted ? '' : undefined} aria-labelledby={f.labelId}
           aria-description={f.description} data-no-tooltip="" defaultChecked={f.checked} disabled={f.disabled} />
       </span>
     </Field>

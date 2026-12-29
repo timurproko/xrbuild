@@ -8,15 +8,19 @@ The Pointer tab of Headset Run settings and the pointer look it controls: ray co
 
 ### Requirement: Headset Run has a Pointer tab
 
-Headset Run settings SHALL have a Pointer tab, shown whenever Hands or Controllers is on. It SHALL hold a Ray group (Controller models while Controllers is on, Colour while a ray is on, Hand ray while Hands is on, and the ray's Dot switch while a ray is on) and a Dot group (Style, Colour and Scale), shown for Controller models Off or while the ray Dot is on. Display SHALL keep only Input, and Controller models SHALL list Off, Simple ray, Realistic.
+Headset Run settings SHALL show Pointer when Hands or Controllers is on. At widths that fit two columns, Pointer SHALL place settings left and the preview right. Sources SHALL contain Controller models (Off, Simple ray, Realistic) and Hand ray when each input applies. Ray pointer SHALL hold one Ray colour and Dot choice that applies to both rays, with Style, Dot colour and Scale shown while Dot is on. Display SHALL keep Input.
 
 #### Scenario: Controllers and Hands on
 - **WHEN** Hands and Controllers are on
-- **THEN** the Pointer tab shows Controller models, ray Colour, Hand ray and Dot, and the Dot group
+- **THEN** Pointer shows Controller models and Hand ray in a two-column Sources grid, above the shared Ray pointer controls
+
+#### Scenario: Turn Dot off
+- **WHEN** Dot is off
+- **THEN** Pointer hides Dot Style, Colour and Scale and removes the dots at ray endpoints
 
 #### Scenario: Only Controllers on with models Off
 - **WHEN** Controllers is on, Hands is off and Controller models is Off
-- **THEN** no ray Colour, Hand ray or ray Dot shows and the Dot group shows
+- **THEN** Pointer shows Controller models and the shared appearance, but no Hand ray, and Off's standalone cursor is unchanged
 
 #### Scenario: Neither on
 - **WHEN** Hands and Controllers are both off
@@ -44,11 +48,15 @@ The Run value `headset.pointer` SHALL hold `rayColor` (a #rrggbb colour), `rayDo
 
 ### Requirement: The preview shows the real ray, dot and model
 
-The Pointer tab SHALL draw a preview with the runtime's own ray and dot drawing and the controller model, on a transparent background. It SHALL follow every control including the Scale slider while it moves, and pressing it SHALL press the preview controller's trigger.
+The Pointer tab SHALL show the illustrated app panel, hand, controller, rays and dot on a transparent canvas. It SHALL show a standalone controller cursor in Off, a ray without a controller body in Simple ray, and the full illustrated controller in Realistic. It SHALL show the hand's ray when Hand ray is on. It SHALL follow the selected colours, dot style and scale as the slider moves. Pressing the preview SHALL show the controller trigger press and releasing it SHALL restore it.
+
+#### Scenario: Change Controller models
+- **WHEN** a person chooses a different Controller models mode in Pointer
+- **THEN** Pointer shows the corresponding illustration without reloading
 
 #### Scenario: Preview follows a choice
-- **WHEN** a person changes Style, Colour, Scale, Controller models or Hand ray
-- **THEN** the preview shows the result without a reload
+- **WHEN** a person changes Hand ray, style or colour, or drags the Scale slider
+- **THEN** the preview redraws without reloading
 
 ### Requirement: A Headset Run takes Pointer changes live
 
@@ -61,3 +69,11 @@ While a Headset Run plays, Controller models, Hand ray and every pointer look fi
 #### Scenario: Run ends
 - **WHEN** the run stops
 - **THEN** the next run starts from the saved values
+
+### Requirement: Pointer saves preserve other controls
+
+While saving a Pointer choice or Controller models, the panel SHALL disable the edited field without replacing or disabling unrelated controls that remain applicable. The edited control SHALL become available again when the save settles.
+
+#### Scenario: A dot colour save is pending
+- **WHEN** a person chooses a new dot colour and its save has not completed
+- **THEN** the Dot Colour control is disabled and the existing Ray Colour control remains enabled with its current colour

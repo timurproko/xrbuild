@@ -83,7 +83,11 @@ import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, 
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfigAtCommit, type UserPluginConfigState } from './plugin-config.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
-import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord } from './screenshots.ts';
+import type { ScreenshotRecord } from './screenshots.ts';
+import { ScreenshotService } from './features/screenshots/service.ts';
+import { screenshotRoutes } from './features/screenshots/routes.ts';
+import { EventBus } from './platform/events.ts';
+import type { PanelContext } from './platform/context.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
@@ -545,8 +549,10 @@ export class Panel {
   private updateStatusRead: Promise<UpdateStatus> | null = null;
   readonly packages: PackageList;
   readonly hub: EventHub;
+  readonly events: EventBus;
   /** Short structured lines (Hands sessions and the Hands page) for the console on every page; see activity-log.ts. */
   readonly activity: ActivityLog;
+  readonly platformContext: PanelContext;
   /** the core repo (host build, templates) */
   readonly repo: string;
   /** the private integration workspace (plugins, dependencies, packages and generated state) */
@@ -637,7 +643,7 @@ export class Panel {
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
 
-  constructor(repo: string, workspace: string, hub: EventHub, projects = workspace, bootstrapPackageLock = false) {
+  constructor(repo: string, workspace: string, hub: Pick<EventHub, 'send'>, projects = workspace, bootstrapPackageLock = false, events = new EventBus()) {
     assertUserRoot(repo, workspace);
     assertUserRoot(repo, projects);
     this.repo = repo;
@@ -660,15 +666,28 @@ export class Panel {
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
-    this.hub = hub;
-    this.runSettings = new RunSettings({ core: repo, workspace, projects, hub, running: id => this.runner.busy && this.runner.projectId === id, machine: {
+    this.hub = hub as EventHub;
+    this.events = events;
+    if ('forward' in hub && typeof hub.forward === 'function') hub.forward(events);
+    else events.subscribeAll(({ type, payload }) => hub.send(type, payload));
+    this.runSettings = new RunSettings({ core: repo, workspace, projects, hub: events, running: id => this.runner.busy && this.runner.projectId === id, machine: {
       owners: () => this.runRegistry(), hands: () => discoverHandProviders(this.repo, this.workspace, this.nativeProviders), displays: () => this.runDisplays(),
       monitors: () => this.monitors(), debug: () => this.debugTools.operationState() },
       agents: () => this.extensions.agents(), pluginServicesAvailability: () => this.pluginServicesAvailability() });
     this.appAi = new AppAi({ agents: () => this.extensions.agents(), settings: id => this.runSettings.appAiSettings(id, true) });
-    this.activity = new ActivityLog(entry => hub.send('activity', entry));
+    this.activity = new ActivityLog(entry => events.emit('activity', entry));
+    this.platformContext = {
+      jobs: { active: () => this.jobs.active() },
+      activity: { log: this.activity },
+      events: { events },
+      projects: { root: this.projects },
+      runner: { runner: this.runner },
+      registry: { packagers: () => this.packagers, publishers: () => this.publishers, nativeProviders: () => this.nativeProviders, pluginServices: () => this.retainedServices },
+      paths: { repository: this.repo, workspace: this.workspace, projects: this.projects },
+      log: { write: line => log(line) },
+    };
     // Core and plugin code raise toasts on every open page through this one path.
-    setPanelNotifier(toast => this.hub.send('toast', toast));
+    setPanelNotifier(toast => this.events.emit('toast', toast));
     this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement, rawPublications: this.rawHandPublications, recordedInputs: this.recordedInputs, captureChanged:()=>this.captureTargets.changed(),
       activity: (level, text) => { this.activity.append({ source: 'hands', level, text }); },
       prepare: async request => {
@@ -697,7 +716,7 @@ export class Panel {
         return () => {};
       } });
     this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
-      status => hub.send('remote-update', status));
+      status => events.emit('remote-update', status));
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
@@ -727,11 +746,11 @@ export class Panel {
         // Job completion can immediately unlock Start. Publish the proven status before notifying the page.
         this.remoteUpdates.recordApplied(tips);
       }
-      hub.send('job', jobSummary(j));
+      events.emit('job', jobSummary(j));
       if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) { entry.checkedMs = 0; entry.generation++; }
-      if (finished) hub.send('projects-changed', { projectId: j.projectId });
+      if (finished) events.emit('projects-changed', { projectId: j.projectId });
     });
-    this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, instance: j.instance, text }));
+    this.jobs.on('line', (j: Job, text: string) => events.emit('job-line', { id: j.id, instance: j.instance, text }));
     this.runner.on('state', (s) => {
       // A call still in flight belongs to the run that made it.
       if (s.phase === 'idle' || s.phase === 'stopping') this.retireHeadset?.();
@@ -742,18 +761,18 @@ export class Panel {
       // What a run reported it uses belongs to that run: once it ends, the Hands section shows the selected values again.
       if (s.phase === 'idle' && this.settingsInUse.size) {
         this.settingsInUse.clear();
-        void resolvePluginCatalog(this.workspace, this.repo, true).then(catalog => hub.send('hands-in-use', { handsInUse: this.handsInUse(catalog) })).catch(() => {});
+        void resolvePluginCatalog(this.workspace, this.repo, true).then(catalog => events.emit('hands-in-use', { handsInUse: this.handsInUse(catalog) })).catch(() => {});
       }
-      hub.send('run', s);
-      if (this.pendingUpdateActivation) this.hub.send('update-activation', this.updateActivation());
-      hub.send('projects-changed', { projectId: s.projectId });
+      events.emit('run', s);
+      if (this.pendingUpdateActivation) this.events.emit('update-activation', this.updateActivation());
+      events.emit('projects-changed', { projectId: s.projectId });
     });
     this.runner.on('status', (s) => {
       if (this.activeHandSource && s?.handState) this.handRuntimeStates.set(handProviderKey(this.activeHandSource), s.handState);
-      hub.send('status', { ...s, runEpoch: this.runner.state().capture?.epoch });
+      events.emit('status', { ...s, runEpoch: this.runner.state().capture?.epoch });
     });
     this.runner.on('log', (text) => {
-      hub.send('run-log', text);
+      events.emit('run-log', text);
       // A plugin's hand status line ("[hands] <provider>: <text>") can say what a setting actually uses, e.g. the library version.
       const status = handStatusText(String(text));
       if (status) void this.noteSettingsInUse(status);
@@ -782,7 +801,7 @@ export class Panel {
         const text = settingInUseText(field, status), key = `${plugin.key}\u0000${field.key}`;
         if (!text || this.settingsInUse.get(key) === text) continue;
         this.settingsInUse.set(key, text);
-        this.hub.send('hands-in-use', { handsInUse: this.handsInUse(catalog) });
+        this.events.emit('hands-in-use', { handsInUse: this.handsInUse(catalog) });
       }
     } catch { /* The label is advisory: a catalog that cannot be read leaves it unchanged. */ }
   }
@@ -942,7 +961,7 @@ export class Panel {
             // swapped is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
             this.pluginsSwapped = [];
             await timed(text => ctx.line(text), 'plugin services reload', () => this.refreshPluginServices()).catch((error: unknown) => { if (!(freshProcessAfter && this.servicesPending && this.servicesNeedRestart)) throw error; });
-            this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
+            this.events.emit('plugins-changed', {}); this.events.emit('projects-changed', {});
           } finally { this.changingPlugins = false; }
           if (this.reloadFallback) ctx.line(`Plugin services were not swapped in place: ${this.reloadFallback}.`);
           ctx.line('Application components are ready.');
@@ -1101,7 +1120,7 @@ export class Panel {
     const changed = result.repositories.flatMap(repo => repo.updateFrom && repo.to && repo.updateFrom !== repo.to
       ? [`${repo.role === 'core' ? 'core' : 'workspace'} ${repo.updateFrom.slice(0, 7)} → ${repo.to.slice(0, 7)}`] : []);
     this.pendingUpdateActivation = { jobId, message: changed.length ? `Updated ${changed.join(' and ')}.` : 'Update installed.', notBefore: Date.now() + 900 };
-    this.hub.send('update-activation', this.updateActivation());
+    this.events.emit('update-activation', this.updateActivation());
     if (this.updateActivationTimer) return;
     const check = () => {
       this.updateActivationTimer = null;
@@ -1126,7 +1145,7 @@ export class Panel {
       this.warmRestartAccepted = confirmed ? new Set(this.warmTransferActivity()) : new Set(confirmedRun === null ? [] : [`run:${confirmedRun}`]);
     } else this.restartPending = true;
     this.restartRequestedMs = Date.now();
-    this.hub.send('update-activation', this.updateActivation());
+    this.events.emit('update-activation', this.updateActivation());
     log('[panel] restart requested');
     if (this.warmRestartEnabled) void this.prepareWarmRestart(confirmed);
     else setTimeout(() => this.onRestart(), 50);
@@ -1187,8 +1206,8 @@ export class Panel {
     this.restartPending = true;
     this.restartPreparing = false;
     log('[panel] Warm transfer started');
-    this.hub.send('restart-transfer', { instanceId: this.instanceId });
-    this.hub.send('update-activation', this.updateActivation());
+    this.events.emit('restart-transfer', { instanceId: this.instanceId });
+    this.events.emit('update-activation', this.updateActivation());
     return true;
   }
 
@@ -1196,7 +1215,7 @@ export class Panel {
     this.restartPreparing = false;
     this.warmRestartFailure = message;
     this.warmRestartFailureCode = code === 'rebuild-required' ? code : null;
-    this.hub.send('update-activation', this.updateActivation());
+    this.events.emit('update-activation', this.updateActivation());
   }
 
   private async withPluginMutation<T>(work: (check: () => void) => Promise<T>): Promise<T> {
@@ -1390,7 +1409,7 @@ export class Panel {
         if (this.disposing) return;
         markStage('tool metadata');
         await this.onPluginSourcesChanged();
-        if (!this.disposing) { this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {}); }
+        if (!this.disposing) { this.events.emit('plugins-changed', {}); this.events.emit('projects-changed', {}); }
       } catch (error) {
         if (this.disposing) return;
         this.servicesPending = true; this.servicesProblem = `Plugin discovery unavailable: ${(error as Error).message}`;
@@ -1535,7 +1554,7 @@ export class Panel {
   private setUpdateQueued(queued: boolean): void {
     if (this.updateQueued === queued) return;
     this.updateQueued = queued;
-    this.hub.send('update-queued', { queued });
+    this.events.emit('update-queued', { queued });
   }
 
   /**
@@ -1745,7 +1764,7 @@ export class Panel {
         }
       }
     }
-    this.hub.send('projects-changed', {});
+    this.events.emit('projects-changed', {});
     if (!result.updated.length && !result.deferred.length && !result.refused.length) ctx.line('Embedded projects already match the installed sources.');
     if (result.refused.length) throw new JobFailure(`Not updated: ${result.refused.join(', ')}; see each project for how to recover`, result);
     return result;
@@ -2680,7 +2699,7 @@ export class Panel {
       try {
         const result = await setupEmbeddedServices(this.repo, this.workspace, ctx);
         await this.refreshPluginServices();
-        this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
+        this.events.emit('plugins-changed', {}); this.events.emit('projects-changed', {});
         return result;
       } catch (error) {
         if (!ctx.signal?.aborted) { this.servicesPending = true; this.servicesProblem = (error as Error).message; }
@@ -2705,7 +2724,7 @@ export class Panel {
         if (!candidate.selected.some(item => item.id.toLowerCase() === id && item.origin === origin)) throw new HttpError(409, 'The selected plugin origin is missing, invalid or ambiguous');
         expected = await this.catalogFingerprint(candidate);
       }, this.repo, () => this.refreshPluginServices(expected), check);
-      this.hub.send('plugins-changed', { reference }); this.hub.send('projects-changed', {});
+      this.events.emit('plugins-changed', { reference }); this.events.emit('projects-changed', {});
     });
   }
 
@@ -2863,7 +2882,7 @@ ${slug}`)?.catalog ?? null;
         if (current.generation !== generation) { Object.assign(current, { checkedMs: 0, refresh: null }); return; }
         const changed = JSON.stringify([status, releases]) !== JSON.stringify([current.status, { catalog: current.catalog, error: current.catalogError }]);
         Object.assign(current, { status, catalog: releases.catalog, catalogError: releases.error, checkedMs: Date.now(), refresh: null });
-        if (changed) { this.publicationStatusChanges++; this.hub.send('publication-status', { publisher: publisher.name, id: identity.id }); }
+        if (changed) { this.publicationStatusChanges++; this.events.emit('publication-status', { publisher: publisher.name, id: identity.id }); }
       });
     }
     if (this.awaitPublicationStatus && entry.refresh) await entry.refresh;
@@ -3467,7 +3486,7 @@ ${target.identity.slug}`;
     this.refuseIfBusy(p.id);
     return this.withSettingsWrite(p.id, async () => {
       const settings = await saveProjectRunSettings(this.repo, this.workspace, p, overrides, revision);
-      this.hub.send('projects-changed', { projectId: p.id });
+      this.events.emit('projects-changed', { projectId: p.id });
       return settings;
     });
   }
@@ -3515,7 +3534,7 @@ ${target.identity.slug}`;
         if (this.runner.projectId === p.id) await write();
         else await withEmbeddedProjectLock(this.repo, this.projects, p, write);
       }
-      this.hub.send('projects-changed', { projectId: p.id });
+      this.events.emit('projects-changed', { projectId: p.id });
       return { cursor, cursorScale };
     });
   }
@@ -3543,7 +3562,7 @@ ${target.identity.slug}`;
       ...(eyeWidth ? { eyeWidth: { page: eyeWidth.page, shown: eyeWidth.shown } } : {}), ...(foveation ? { foveation: { supported: foveation.supported, ...(foveation.readback ? { readback: { ...foveation.readback, chosen: { ...foveation.readback.chosen } } } : {}) } } : {}) };
     if (JSON.stringify(this.runtimeSettings(projectId)?.renderingBaseline) === JSON.stringify(baseline)) return;
     this.setRuntimeSettings(projectId, { renderingBaseline: baseline });
-    this.hub.send('rendering-baseline', { projectId, startedMs, baseline });
+    this.events.emit('rendering-baseline', { projectId, startedMs, baseline });
   }
 
   private renderEdit(body: unknown): RenderEdit {
@@ -3584,7 +3603,7 @@ ${target.identity.slug}`;
         return rendering;
       };
       const saved = this.runner.projectId === p.id ? await write() : await withEmbeddedProjectLock(this.repo, this.projects, p, write);
-      this.hub.send('projects-changed', { projectId: p.id });
+      this.events.emit('projects-changed', { projectId: p.id });
       return saved;
     });
   }
@@ -3955,6 +3974,7 @@ ${target.identity.slug}`;
       if (found) await this.restoreHeadsetProximity(link, found.serial).catch(() => {});
     }
   }
+  private headsetShot: { link: HeadsetLink; serial: string } | null = null;
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
@@ -4716,7 +4736,7 @@ ${target.identity.slug}`;
     try { this.publishers = await discoverPublishers(this.workspace, this.repo); }
     catch (error) { log(`[panel] publishers not refreshed: ${(error as Error).message}`); return; }
     this.publicationStatuses.clear();
-    this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
+    this.events.emit('plugins-changed', {}); this.events.emit('projects-changed', {});
   }
 
   /** The publisher of plugin `pluginKey` named `name`, for its Settings actions. */
@@ -5091,85 +5111,32 @@ ${target.identity.slug}`;
     return false;
   }
 
-  /** Where this workspace keeps its screenshots. */
-  private screenshotStore?: ScreenshotStore;
-  get screenshots(): ScreenshotStore { return this.screenshotStore ??= new ScreenshotStore(this.workspace); }
-  /** The Quest of the running headset preview and the adb link that reaches it; set once the run found its device. */
-  private headsetShot: { link: HeadsetLink; serial: string } | null = null;
-  private shotBusy = false;
-
-  /** Takes one screenshot of the running app, by the way its platform allows, and records it. */
-  async captureScreenshot(): Promise<ScreenshotRecord> {
-    const run = this.runner.state();
-    if (run.phase !== 'running' || !run.projectId || !run.platform) throw new HttpError(409, 'Start an app first: there is nothing to capture');
-    if (this.shotBusy) throw new HttpError(409, 'A screenshot is being taken');
-    this.shotBusy = true;
-    const { platform } = run, app = run.projectId.replaceAll('/', '-');
-    let target = '';
-    try {
-      const { id, target: file } = await this.screenshots.begin(app, platform, platform === 'headset' ? 'jpg' : 'png');
-      target = file;
-      let layout: ScreenshotLayout = 'single';
-      if (platform === 'browser') await fs.writeFile(file, await this.runner.capturePreviewPage());
-      else if (platform === 'headset') {
+  private screenshotFeature?: ScreenshotService;
+  get screenshotService(): ScreenshotService {
+    return this.screenshotFeature ??= new ScreenshotService({
+      workspace: this.workspace,
+      run: () => this.runner.state(),
+      capturePreviewPage: () => this.runner.capturePreviewPage(),
+      captureHostPage: target => this.runner.captureHostPage(target),
+      captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
-        await quest.link.captureScreenshot(quest.serial, file);
-      } else {
-        const saved = await this.runner.captureHostPage(file);
-        if (platform === 'station' && saved.stereo) layout = 'sbs';
-      }
-      return await this.screenshots.commit({ id, target: file, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now() });
-    } catch (error) {
-      if (target) await fs.rm(target, { force: true }).catch(() => {});
-      throw error instanceof HttpError ? error : new HttpError(error instanceof HeadsetError ? 409 : 500, (error as Error).message);
-    } finally { this.shotBusy = false; }
+        try { await quest.link.captureScreenshot(quest.serial, target); }
+        catch (error) { throw error instanceof HeadsetError ? new HttpError(409, error.message) : error; }
+      },
+      openFolder: async (folder, file) => {
+        if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
+        else { await fs.mkdir(folder, { recursive: true }); this.openInShell(folder); }
+      },
+    });
   }
-
-  /** /api/screenshots/...: the list, one image, a capture, a deletion and the folder. */
-  private async screenshotRoute(method: string, rest: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const named = async () => {
-      const id = method === 'GET' ? url.searchParams.get('id') : (await readJson<{ id?: unknown }>(req)).id;
-      const record = typeof id === 'string' ? await this.screenshots.find(id) : null;
-      if (!record) throw new HttpError(404, 'That screenshot is no longer there');
-      return record;
-    };
-    const key = `${method} ${rest.join('/')}`;
-    if (key === 'GET list') {
-      const run = this.runner.state();
-      sendJson(res, 200, { screenshots: await this.screenshots.list(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.shotBusy } });
-      return true;
-    }
-    if (key === 'GET image') {
-      const record = await named(), bytes = await fs.readFile(this.screenshots.imagePath(record));
-      res.writeHead(200, { 'content-type': record.file.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'content-length': bytes.length, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
-      res.end(bytes);
-      return true;
-    }
-    if (key === 'POST capture') { sendJson(res, 200, await this.captureScreenshot()); return true; }
-    if (key === 'POST delete') {
-      const record = await named();
-      await this.screenshots.remove(record.id);
-      sendJson(res, 200, { deleted: record.id });
-      return true;
-    }
-    if (key === 'POST open-folder') {
-      const body = await readJson<{ id?: unknown }>(req);
-      const record = typeof body.id === 'string' ? await this.screenshots.find(body.id) : null;
-      // Explorer selects the file when one is named, else opens the folder.
-      if (record) spawn('explorer.exe', [`/select,${this.screenshots.imagePath(record)}`], { detached: true, stdio: 'ignore' }).unref();
-      else { await fs.mkdir(this.screenshots.root, { recursive: true }); this.openInShell(this.screenshots.root); }
-      sendJson(res, 200, { opened: true });
-      return true;
-    }
-    throw new HttpError(404, 'not found');
-  }
+  get screenshots() { return this.screenshotService.store; }
+  captureScreenshot(): Promise<ScreenshotRecord> { return this.screenshotService.capture(); }
+  screenshotRoutes() { return screenshotRoutes(this.screenshotService); }
 
   /** Other /api routes; true when handled. */
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
-    if (api[0] === 'screenshots') return this.screenshotRoute(method, api.slice(1), req, res);
     if (method === 'POST' && api.length === 3 && api[0] === 'jobs' && api[2] === 'cancel' && /^[1-9]\d*$/.test(api[1]!)) {
       try {
         const job = this.jobs.cancel(Number(api[1]));
@@ -5235,7 +5202,7 @@ ${target.identity.slug}`;
           if (saved && error instanceof HttpError) throw new HttpError(409, `Configuration saved, but plugin services could not refresh: ${error.message}`, { saved: true });
           throw error;
         }
-        this.hub.send('plugins-changed', { id }); this.hub.send('projects-changed', {});
+        this.events.emit('plugins-changed', { id }); this.events.emit('projects-changed', {});
         if (plugin.meta.exports?.[DEBUG_EXPORT]) this.debugShortcutChanged();
         sendJson(res, 200, saved); return true;
       }
@@ -5255,7 +5222,7 @@ ${target.identity.slug}`;
         try { projectId = await importPluginSample(this.projects, sample.dir, body.folder, body.name.trim()); }
         catch (error) { if (error instanceof ProjectRefused) throw new HttpError(409, error.message); throw error; }
         log(`[projects] imported ${id}/${sample.id} as projects/plugins/${projectId}`);
-        this.hub.send('projects-changed', {});
+        this.events.emit('projects-changed', {});
         sendJson(res, 200, { id: projectId });
         return true;
       }
@@ -5291,8 +5258,8 @@ ${target.identity.slug}`;
           }
         }, this.repo, runtimeChange ? () => this.refreshPluginServices() : undefined, check);
         if (runtimeChange) await this.withPluginMutation(update); else await this.withRestartFileWrite(update);
-        this.hub.send('plugins-changed', { id });
-        this.hub.send('projects-changed', {});
+        this.events.emit('plugins-changed', { id });
+        this.events.emit('projects-changed', {});
         sendJson(res, 200, { saved: true });
         return true;
       }
@@ -5340,7 +5307,7 @@ ${target.identity.slug}`;
           await this.deliverCorrection(selected.id, selected.state);
           this.applyMeshChoice(selected.state, await discoverHandMeshPlugins(this.repo, this.workspace), this.handSessions.meshRun);
         }
-        this.hub.send('hands-changed', {}); this.hub.send('projects-changed', {});
+        this.events.emit('hands-changed', {}); this.events.emit('projects-changed', {});
         sendJson(res, 200, { ...handPresetsList(saved), ...(saved.created ? { created: saved.created } : {}), ...(saved.kept ? { kept: saved.kept } : {}) });
       } finally { this.savingHands = false; }
       return true;
@@ -5375,7 +5342,7 @@ ${target.identity.slug}`;
           }
           else if (body.revision !== saved.revision || body.runId !== this.correctionDelivery(preset.id)?.runId) throw new HttpError(409, 'Correction run or saved settings changed');
           await this.deliverCorrection(preset.id, saved);
-          this.hub.send('hands-changed', { revision: saved.revision });
+          this.events.emit('hands-changed', { revision: saved.revision });
           sendJson(res, 200, { presetId: preset.id, revision: saved.revision, choice: correctionChoice(saved.raw.correction), delivery: this.correctionDelivery(preset.id) });
         } finally { this.savingHands = false; }
         return true;
@@ -5470,7 +5437,7 @@ ${target.identity.slug}`;
             if (this.meshSetupAbort === abort) this.meshSetupAbort = null;
             if (input) await fs.rm(input.file, { force: true }); // The private copy of the chosen file never outlives its install.
           }
-          this.hub.send('hands-changed', {});
+          this.events.emit('hands-changed', {});
         });
         sendJson(res, 200, job); return true;
       }
@@ -5502,7 +5469,7 @@ ${target.identity.slug}`;
           const state = preset.state;
           const initial = state.exists ? state.provider : selectedHandProvider(state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native').key;
           const saved = await saveMeshChoice(this.repo, this.workspace, registry, body, initial, this.presetWriter(preset.id));
-          this.hub.send('hands-changed', { revision: saved.revision });
+          this.events.emit('hands-changed', { revision: saved.revision });
           if (this.handSessions.busy && this.sessionHandPresetId === preset.id) this.applyMeshChoice(saved, registry, this.handSessions.meshRun);
           if (this.runner.busy && (this.activeHandPresetId === preset.id || isRunHandsId(preset.id))) this.applyMeshChoice(saved, registry, this.meshRun);
           sendJson(res, 200, { presetId: preset.id, revision: saved.revision, choice: meshChoice(saved.raw.postprocessing), delivery: this.meshRunForPreset(preset.id)?.state() ?? null });
@@ -5548,7 +5515,7 @@ ${target.identity.slug}`;
             live.update(saved.profile, saved.revision);
             if (isRunHandsId(preset.id)) this.meshRun?.bindRevision(saved.revision);
           }
-          this.hub.send('hands-changed', { revision: saved.revision });
+          this.events.emit('hands-changed', { revision: saved.revision });
           if (live && this.runner.busy) await this.deliverRunHands(live);
           sendJson(res, 200, { presetId: preset.id, revision: saved.revision, profile: saved.profile, ...this.handsDelivery(preset.id) });
         } finally { this.savingHands = false; }
@@ -5568,7 +5535,7 @@ ${target.identity.slug}`;
           if (body.provider !== null && (!validHandProviderKey(body.provider) || !registry.providers.some(p => p.available && sameHandProvider(p, body.provider as import('./hand-providers.ts').HandProviderKey))))
             throw new HttpError(400, 'Choose an installed enabled hand provider');
           const saved = await saveHandsState(this.repo, this.workspace, body.provider, body.revision, this.presetWriter(preset.id));
-          this.hub.send('hands-changed', { revision: saved.revision });
+          this.events.emit('hands-changed', { revision: saved.revision });
           sendJson(res, 200, { presetId: preset.id, revision: saved.revision, selected: saved.provider });
         } finally { this.savingHands = false; }
         return true;
@@ -5910,7 +5877,7 @@ ${target.identity.slug}`;
   /** While the panel serves pages, a package added or removed outside it (Explorer) updates their lists too. */
   watchPackages(): void {
     this.stopPackageWatch();
-    this.stopPackageWatch = this.packages.watch(() => this.hub.send('packages-changed', {}));
+    this.stopPackageWatch = this.packages.watch(() => this.events.emit('packages-changed', {}));
   }
 
   beginDisposal(): void {

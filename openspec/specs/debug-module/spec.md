@@ -216,11 +216,15 @@ The host SHALL match the configured debug shortcut in every app that has a debug
 
 ### Requirement: The overlay shows the app's preset as a read-only docked sheet
 
-The overlay SHALL show the cards of the app's resolved preset in board order, docked at the preset's position with its opacity and size. It SHALL NOT intercept pointer or hand input, and SHALL watch debug topics only while visible.
+The overlay SHALL show the cards of the app's resolved preset in board order, docked at the preset's position with its opacity and size. Every row SHALL align to the eye's left, center or right according to horizontal Position without changing card widths. The overlay SHALL NOT intercept pointer or hand input, and SHALL watch debug topics only while visible.
 
 #### Scenario: Same cards as the board
 - **WHEN** a preset lists frame then cameras and the overlay is shown
 - **THEN** the overlay shows the frame card then the cameras card with live values
+
+#### Scenario: Horizontal alignment of a partially filled row
+- **WHEN** a person chooses Left, Center or Right in Position and an overlay row contains fewer blocks than the eye can fit
+- **THEN** the occupied row sits at the matching edge or center, including when it holds just one card, and the cards retain their widths and board order
 
 #### Scenario: Input passes through
 - **WHEN** the overlay is visible and a hand or pointer acts on a control beneath a card
@@ -954,3 +958,25 @@ While a managed app runs with its overlay on, a Debug library save that changes 
 - **GIVEN** an app runs showing two presets with 64 cards between them
 - **WHEN** a person saves one of them with one more card
 - **THEN** the app keeps the overlay it shows and the panel log says why
+
+### Requirement: The Session card identifies the running build
+
+The Session card SHALL show **Build version** below Uptime as a normal read-only item. The host SHALL report the running app's validated launch version on `core.session`: the package's frozen version for a hosted package or the selected Build platform version for a managed Run. An absent version SHALL show `--`, and the existing Session item visibility choice SHALL apply to this row.
+
+#### Scenario: An installed package runs
+- **GIVEN** a hosted package was built as 0.1.7
+- **WHEN** its Debug overlay shows Session
+- **THEN** Build version reads 0.1.7 even if the package opens a page published with a different version
+
+#### Scenario: An app runs from the panel
+- **GIVEN** the selected Build platform supplies version 0.1.6 for this run
+- **WHEN** the overlay shows Session
+- **THEN** Build version reads 0.1.6
+
+#### Scenario: No launch version
+- **WHEN** Session receives no version from a host that declares the item
+- **THEN** Build version reads `--`
+
+#### Scenario: Preset hides the version
+- **WHEN** a preset hides the Build version item on Session
+- **THEN** the overlay omits only that row from that card
