@@ -270,6 +270,12 @@ The runtime SHALL expose Upscale (Off, 75%, 67%, 50%, 40%, 33% or 25% of each ey
 - **WHEN** no source chooses an Upscaler
 - **THEN** `runtime.rendering.upscaler` is FSR1, and a source that chooses Linear keeps Linear
 
+#### Scenario: Type switches the active filter during a run
+
+- **GIVEN** the WebGL runtime applies Upscale
+- **WHEN** the Upscaler Type alone switches from Linear to FSR1 or FSR1 to Linear
+- **THEN** subsequent frames use the selected filter at the unchanged scene size, without restarting the run
+
 ### Requirement: Hands are drawn over the scene
 
 The runtime SHALL draw tracked hands over the app's scene in every eye and render pass, so no app geometry cuts them,
