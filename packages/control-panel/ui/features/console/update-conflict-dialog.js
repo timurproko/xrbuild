@@ -1,5 +1,6 @@
 import { readJobLog } from '../../design-system/enhancers/job-log.js';
 import { requireConsoleViews } from './console-views.js';
+import { heldJobForReview } from './update-notice.js';
 import { followStartedJobInPlace, updateInPlace } from './rebuild-dialog.js';
 
 const openDialogs = new WeakMap();
@@ -17,6 +18,7 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
   const existing = openDialogs.get(doc);
   if (existing) { existing.focus(); return existing; }
   let review = supplied ?? await json(origin, '/api/update/conflict', { cache: 'no-store' });
+  job = await heldJobForReview(origin, review, doc) ?? job;
   if (openDialogs.has(doc)) return openDialogs.get(doc);
   const dialog = doc.createElement('dialog');
   dialog.className = 'ds-dialog ds-update-conflict';

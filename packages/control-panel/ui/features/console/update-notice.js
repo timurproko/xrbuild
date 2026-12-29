@@ -3,10 +3,12 @@
 // panel, the notice is carried across that restart's page reload and shown again on the page that started it.
 import { showErrorDialog } from '../../design-system/enhancers/error-dialog.js';
 import { toast } from '../../design-system/enhancers/toast.js';
+import { readJobLog } from '../../design-system/enhancers/job-log.js';
 
 export const UPDATE_NOTICE_ID = 'update-notice';
 const CARRY_KEY = 'panel.updateNotice';
 const CARRY_HELD_KEY = 'panel.updateHeld';
+const HELD_JOB_KEY = 'panel.updateHeldJob';
 // The restart waits for an app run or recording to stop; a notice older than this belongs to an earlier Update.
 const CARRY_MS = 30 * 60_000;
 
@@ -72,6 +74,27 @@ export function heldWorkspaceEntry(job) {
 const postHeld = (text, doc, origin) => doc.defaultView.fetch(new URL('/api/activity', origin), { method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ source: 'panel', level: 'warn', text }) }).then(response => response.ok ? response.json() : null).then(body => body?.entry ?? null).catch(() => null);
 const announcedHeld = new WeakMap();
+const sameFiles = (a, b) => {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const expected = [...b].sort();
+  return [...a].sort().every((file, i) => file === expected[i]);
+};
+
+export async function heldJobForReview(origin, review, doc = document) {
+  const matches = job => job?.kind === 'update' && job.state === 'done'
+    && job.result?.repositories?.some(repo => sameFiles(repo.held, review.files));
+  try {
+    const response = await fetch(new URL('/api/jobs', origin), { cache: 'no-store' });
+    const body = response.ok ? await response.json() : {};
+    const job = body.jobs?.findLast(matches);
+    if (job) return job;
+  } catch { /* The carried log remains available offline. */ }
+  try {
+    const carried = JSON.parse(doc.defaultView.sessionStorage.getItem(HELD_JOB_KEY) || 'null');
+    if (carried && Date.now() - carried.at < CARRY_MS && matches(carried.job)) return carried.job;
+  } catch { /* No matching held log was carried. */ }
+  return null;
+}
 function showHeldNotice(job, doc, origin) {
   toast({ id: 'update-held', title: 'Update needs your choice', message: 'Your workspace files clash with the update.', tone: 'warn', timeoutMs: 0,
     action: { label: 'Details', onClick: () => { void import('./update-conflict-dialog.js').then(({ openUpdateConflict }) => openUpdateConflict(origin, { job, doc }))
@@ -88,7 +111,12 @@ export function announceUpdateNotice(job, { doc = globalThis.document, origin = 
       if (job.result?.restartRequired === true) {
         try { doc.defaultView.sessionStorage.setItem(CARRY_HELD_KEY, JSON.stringify({ at: Date.now(), text: held, job })); } catch { /* Logged now only. */ }
       }
-      if (origin) { void postHeld(held, doc, origin); showHeldNotice(job, doc, origin); }
+      if (origin) {
+        void postHeld(held, doc, origin); showHeldNotice(job, doc, origin);
+        void readJobLog(origin, job).then(text => {
+          try { doc.defaultView.sessionStorage.setItem(HELD_JOB_KEY, JSON.stringify({ at: Date.now(), job: { ...job, lines: text.split('\n') } })); } catch { /* The current job remains available in Jobs. */ }
+        }).catch(() => {});
+      }
     }
   }
   if (!notice || !doc) return null;

@@ -51,6 +51,9 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
     assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
     await evaluate(`${button}.click()`);
     await until(`${dialog}?.textContent.includes('shared.txt')`, 'Update reopens the held review');
+    await evaluate(`${dialog}.querySelector('[role=tab][data-tab=log]').click()`);
+    await until(`${dialog}.querySelector('[aria-label="Update log"]')?.textContent.includes('held diagnostic')`, 'the reopened review retains the full held log');
+    await evaluate(`${dialog}.querySelector('[role=tab][data-tab=files]').click()`);
     await fs.writeFile(path.join(dir, 'shared.txt'), 'New local work\n');
     await Promise.all([
       once(server.panel.jobs, 'end', { signal: t.signal }),
