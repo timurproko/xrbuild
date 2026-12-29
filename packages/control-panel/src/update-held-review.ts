@@ -25,26 +25,20 @@ export async function readHeldReview(dir: string, git: GitRunner): Promise<HeldR
   return { token: heldReviewToken(raw), branch: held.branch, before: held.before, target: held.target, defaultBranch: held.defaultBranch, files };
 }
 
-export async function readHeldDiff(dir: string, git: GitRunner, token: string, file: string): Promise<HeldDiffLine[]> {
-  const review = await readHeldReview(dir, git);
-  if (review.token !== token || !review.files.includes(file)) throw new Error('Held update changed; plan Update again');
-  const { checked, run } = commands(dir, git);
-  const entry = treeEntries(await checked(['ls-tree', '-rz', review.target])).find(item => item.file === file);
-  if (entry && !regularModes.has(entry.mode)) return [{ kind: 'note', text: 'The incoming item is not a regular file.' }];
-  const incoming = entry ? await checked(['cat-file', 'blob', entry.oid]) : '';
-  const local = await fs.readFile(path.join(dir, file)).catch(error => {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return Buffer.alloc(0);
-    throw error;
-  });
-  if (local.includes(0) || incoming.includes('\0') || incoming.includes('\ufffd') || local.toString('utf8').includes('\ufffd'))
-    return [{ kind: 'note', text: 'Binary files differ.' }];
+const readWorkingFile = (dir: string, file: string) => fs.readFile(path.join(dir, file)).catch(error => {
+  if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return Buffer.alloc(0);
+  throw error;
+});
+
+async function diffCopies(dir: string, git: GitRunner, fromBytes: Buffer | string, toBytes: Buffer | string): Promise<HeldDiffLine[]> {
+  const old = Buffer.isBuffer(fromBytes) ? fromBytes : Buffer.from(fromBytes), next = Buffer.isBuffer(toBytes) ? toBytes : Buffer.from(toBytes);
+  if ([old, next].some(value => value.includes(0) || value.toString('utf8').includes('\ufffd'))) return [{ kind: 'note', text: 'Binary files differ.' }];
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-update-diff-'));
   try {
     const from = path.join(scratch, 'local'), to = path.join(scratch, 'incoming');
-    await fs.writeFile(from, local); await fs.writeFile(to, incoming);
-    const diff = await run(['diff', '--no-index', '--no-color', '--no-ext-diff', '--', from, to]);
+    await fs.writeFile(from, old); await fs.writeFile(to, next);
+    const diff = await commands(dir, git).run(['diff', '--no-index', '--no-color', '--no-ext-diff', '--', from, to]);
     if (diff.code !== 0 && diff.code !== 1) throw new Error('Could not compare the held file');
-    if ((await readHeldReview(dir, git)).token !== token) throw new Error('Held update changed; plan Update again');
     const result: HeldDiffLine[] = [];
     let hunk = false;
     for (const line of diff.output.split('\n')) {
@@ -57,4 +51,29 @@ export async function readHeldDiff(dir: string, git: GitRunner, token: string, f
     }
     return result;
   } finally { await fs.rm(scratch, { recursive: true, force: true }); }
+}
+
+export async function readHeldDiff(dir: string, git: GitRunner, token: string, file: string): Promise<HeldDiffLine[]> {
+  const review = await readHeldReview(dir, git);
+  if (review.token !== token || !review.files.includes(file)) throw new Error('Held update changed; plan Update again');
+  const { checked } = commands(dir, git);
+  const entry = treeEntries(await checked(['ls-tree', '-rz', review.target])).find(item => item.file === file);
+  if (entry && !regularModes.has(entry.mode)) return [{ kind: 'note', text: 'The incoming item is not a regular file.' }];
+  const incoming = entry ? await checked(['cat-file', 'blob', entry.oid]) : '';
+  const lines = await diffCopies(dir, git, await readWorkingFile(dir, file), incoming);
+  if ((await readHeldReview(dir, git)).token !== token) throw new Error('Held update changed; plan Update again');
+  return lines;
+}
+
+export async function readBackupDiff(dir: string, git: GitRunner, ref: string, file: string): Promise<HeldDiffLine[]> {
+  const { checked, run } = commands(dir, git);
+  if (!ref.startsWith('refs/xrb-update/backup/') || (await run(['check-ref-format', ref])).code) throw new Error('Invalid Update backup');
+  const commit = (await checked(['rev-parse', '--verify', `${ref}^{commit}`])).trim();
+  const message = await checked(['show', '-s', '--format=%B', commit]);
+  if (!message.split('\n').includes(`Xrb-Update-Discarded: ${file}`)) throw new Error('The file is not in this Update backup');
+  await heldContents(dir, [file]);
+  const entry = treeEntries(await checked(['ls-tree', '-rz', commit])).find(item => item.file === file);
+  if (entry && !regularModes.has(entry.mode)) throw new Error('The saved item is not a regular file');
+  const saved = entry ? await checked(['cat-file', 'blob', entry.oid]) : '';
+  return diffCopies(dir, git, saved, await readWorkingFile(dir, file));
 }

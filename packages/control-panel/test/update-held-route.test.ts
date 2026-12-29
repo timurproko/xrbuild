@@ -48,6 +48,11 @@ test('the requested conflict review and Update use the reviewed snapshot through
   assert.equal(workspace.head(), target);
   assert.equal(git(dir, 'show', `${workspaceResult.heldBackup!.ref}:shared.txt`), 'Local shared work');
   assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Remote shared work\n');
+  const savedQuery = new URLSearchParams({ ref: workspaceResult.heldBackup!.ref, file: 'shared.txt' });
+  const savedDiff = await request('GET', `/api/update/conflict/backup-diff?${savedQuery}`);
+  assert.equal(savedDiff.status, 200); assert.deepEqual(savedDiff.data.lines, diff.data.lines);
+  savedQuery.set('file', 'other.txt');
+  assert.equal((await request('GET', `/api/update/conflict/backup-diff?${savedQuery}`)).status, 409);
 });
 
 test('the requested conflict Update rejects a changed file through the panel without replacing it', async t => {

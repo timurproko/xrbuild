@@ -86,7 +86,7 @@ import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord } from '.
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
-import { readHeldDiff, readHeldReview } from './update-held-review.ts';
+import { readBackupDiff, readHeldDiff, readHeldReview } from './update-held-review.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
@@ -5639,6 +5639,14 @@ ${target.identity.slug}`;
           res.setHeader('cache-control', 'no-store');
           sendJson(res, 200, { lines: await this.readUpdateReview(() => readHeldDiff(this.workspace, this.updateDeps.git ?? runGit, q.get('token') ?? '', q.get('file') ?? '')) });
         } catch { throw new HttpError(409, 'The held update changed; run Update again'); }
+        return true;
+      }
+      case 'GET update/conflict/backup-diff': {
+        const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;
+        try {
+          res.setHeader('cache-control', 'no-store');
+          sendJson(res, 200, { lines: await this.readUpdateReview(() => readBackupDiff(this.workspace, this.updateDeps.git ?? runGit, q.get('ref') ?? '', q.get('file') ?? '')) });
+        } catch { throw new HttpError(409, 'Could not compare the saved copy'); }
         return true;
       }
       case 'POST update/conflict': {
