@@ -185,19 +185,24 @@ Signing storage, temporary generations and passwords SHALL NOT enter version con
 - **WHEN** the person follows isolated-dev cleanup guidance
 - **THEN** it explains that ordinary sandbox or backup deletion keeps the small keys/dev identity store, while a separately requested identity reset requires uninstalling headset apps signed with the removed key before a new identity's build installs
 
-### Requirement: Platform order uses shared position slots
+### Requirement: Run and Build own their platform tab orders
 
-The panel SHALL use one saved slot order across Run and Build, mapping their platform identities through declaration data. Unmapped platforms SHALL follow mapped platforms in declaration order. Migration SHALL prefer the old Run order, then legacy shared order, then default, without writes on read.
+The panel SHALL keep separate platform tab orders for Run and Build in the workspace layout. Dragging SHALL change only the originating surface's order, not the selected platforms. An unranked platform SHALL follow ranked platforms in declaration order. A saved platform's position SHALL be retained while it is unavailable.
 
 #### Scenario: Drag across paired surfaces
-- **WHEN** the person moves Headset before Desktop on Run
-- **THEN** Build also places Headset before Desktop
-- **AND** moving Station first on Build places Browser first on Run
+- **WHEN** the person moves Station first on Build after putting Desktop first on Run
+- **THEN** Station is first on Build while Desktop remains first on Run
+- **AND** moving a tab on Run does not change the order on Build
 
 #### Scenario: Quick drags and failed save
 - **WHEN** two cross-surface drags overlap and the newest save fails
-- **THEN** both surfaces restore the same last confirmed slot order
-- **AND** a successful shared order survives a fresh browser
+- **THEN** the successful save remains on its own surface and only the unsuccessful edit rolls back to its saved order
+- **AND** both last saved orders survive a fresh browser
+
+#### Scenario: Existing workspace without separate orders
+- **GIVEN** a workspace with a shared order or older platform-order preferences
+- **WHEN** the person opens Run or Build before first reordering that surface
+- **THEN** that surface shows the same order as before the upgrade without writing a layout file
 
 ### Requirement: Platform dragging preserves the existing presentation
 
@@ -396,7 +401,7 @@ Run save and platform-slot state SHALL expose deterministic data/event transitio
 
 #### Scenario: Cross-surface order saves
 - **WHEN** quick order changes occur across Run and Build with interleaved success, failure and refreshed layout events
-- **THEN** their data-only transition trace retains one consistent shared order and ignores stale receipts without affecting selected-slot state
+- **THEN** their data-only transition trace retains independent orders and ignores stale receipts without affecting selected-slot state
 
 #### Scenario: Presses on both surfaces
 - **WHEN** a Run press is followed by a Build press while the first save is pending
