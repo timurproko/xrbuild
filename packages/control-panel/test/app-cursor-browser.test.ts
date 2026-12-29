@@ -27,11 +27,16 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     const dot = `document.querySelector('#component-settings [name="cursorDot"]')`;
     // The preview: which cursor it draws, whether the drawing is whole (no opaque pixel on the image's edge), and where it
     // sits against the dropdown box (its centre on the box's centre) and against Dot (after it).
+    // Every panel redraw makes the Settings controls again, and one can land while the drawing decodes. An element it
+    // detached has no computed style (its background reads '', a tile) and no box, so the drawing decodes from its own
+    // copy of the image and the page is read only after that await, in one synchronous step.
     const preview = async () => await evaluate(`(async () => {
+      const src = document.querySelector('#component-settings .cursor-preview img')?.getAttribute('src');
+      if (!src) return null;
+      const drawing = new Image(); drawing.src = src; await drawing.decode();
       const shown = document.querySelector('#component-settings .cursor-preview'), img = shown?.querySelector('img'), box = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect();
-      if (!img) return null;
-      await img.decode();
-      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+      if (img?.getAttribute('src') !== src) throw new Error('the preview changed its drawing while it decoded');
+      const c = document.createElement('canvas'); c.width = drawing.naturalWidth; c.height = drawing.naturalHeight; const x = c.getContext('2d'); x.drawImage(drawing, 0, 0);
       const data = x.getImageData(0, 0, c.width, c.height).data, alpha = (px, py) => data[(py * c.width + px) * 4 + 3];
       let edge = 0, ink = 0; for (let py = 0; py < c.height; py++) for (let px = 0; px < c.width; px++) { const a = alpha(px, py); if (a > 8) { ink++; if (px === 0 || py === 0 || px === c.width - 1 || py === c.height - 1) edge++; } }
       const r = img.getBoundingClientRect(), s = getComputedStyle(shown), tile = s.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(s.borderTopWidth) > 0;
