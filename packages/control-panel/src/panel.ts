@@ -335,6 +335,7 @@ interface AppCursor { cursor?: string; cursorScale?: number }
 interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handProfile?: HandProfile; headsetInputs?: XrInputs }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
+interface HeadsetFence { closed: boolean; last: Map<string, { identity: string; runtime: NonNullable<HeadsetStatus['runtime']> }> }
 const PLUGIN_SETUP_JOBS = new Set<Job['kind']>(['packager-setup', 'publisher-setup']);
 const QUEUED_UPDATE_RETRY_MS = 2_000;
 const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', 'headset-runtime', ...PLUGIN_SETUP_JOBS]);
@@ -4062,11 +4063,9 @@ ${target.identity.slug}`;
   };
   private headsetStatusByConnection = new Map<string, Promise<HeadsetStatus>>();
   private headsetStatusReads = new Set<Promise<void>>();
-  /** The last runtime status a completed read verified, bound to the packager generation (its fence) and the adb device session it was verified on; neither is ever sent to a page. */
-  private headsetLastRuntime = new Map<string, { fence: { closed: boolean }; identity: string; runtime: NonNullable<HeadsetStatus['runtime']> }>();
-  /** Closed when the Headset packager a read captured is retired; a new one stands for the next. */
-  private headsetFence = { closed: false };
-  private closeHeadsetFence(): void { this.headsetFence.closed = true; this.headsetFence = { closed: false }; }
+  /** Closed when the Headset packager a read captured is retired; a new one stands for the next. `last` holds what that generation's completed reads verified per connection and adb device session, so a newer generation's poll cannot overwrite what a delayed old poll falls back on; it is never sent to a page. */
+  private headsetFence: HeadsetFence = { closed: false, last: new Map() };
+  private closeHeadsetFence(): void { this.headsetFence.closed = true; this.headsetFence = { closed: false, last: new Map() }; }
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
@@ -4083,12 +4082,12 @@ ${target.identity.slug}`;
       const build = state?.identity && state.remote ? await link.runtimeVersion(serial, state.remote).catch(() => null) : null;
       const outdated = !!state?.identity && headsetRuntimeOutdated(state.identity.version, build);
       return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
-    }).then(verified => { if (identity !== null) this.headsetLastRuntime.set(key, { fence, identity, runtime: verified }); return verified; }); } : undefined)).then(async found => {
+    }).then(verified => { if (identity !== null) fence.last.set(key, { identity, runtime: verified }); return verified; }); } : undefined)).then(async found => {
       if (runtime && !found.runtime && !fence.closed) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
       // A poll whose packager was retired mid-read could not ask it: the last runtime status verified for the same adb device stands, never one of another device of the same model.
       if (fence.closed && !found.runtime && seen !== null) {
-        const last = this.headsetLastRuntime.get(key);
-        if (last?.fence === fence && last.identity === seen) found = { ...found, runtime: last.runtime };
+        const last = fence.last.get(key);
+        if (last?.identity === seen) found = { ...found, runtime: last.runtime };
       }
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
@@ -4101,7 +4100,7 @@ ${target.identity.slug}`;
     return status;
   }
   /** A swap lets a call already made on the Headset packager end before that packager closes. Only such calls are drained: the rest of a read may wait for the swap itself. */
-  private headsetPackagerCall<T>(fence: { closed: boolean }, call: () => Promise<T>): Promise<T> {
+  private headsetPackagerCall<T>(fence: HeadsetFence, call: () => Promise<T>): Promise<T> {
     // A read that paused (for example in adb) and reaches its callback after the packager was retired never calls it.
     if (fence.closed) return Promise.reject(new Error('Plugin services were replaced'));
     const running = call(), open = running.then(() => {}, () => {}).finally(() => this.headsetStatusReads.delete(open));

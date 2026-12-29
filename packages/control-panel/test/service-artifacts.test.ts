@@ -747,6 +747,15 @@ test('a Headset poll cut off by a swap keeps the last verified runtime status of
     assert.equal((await cutPoll()).runtime, undefined, 'an unknown session declines');
     identity = '10.0.0.5:5555#4'; await verify();
     assert.equal((await cutPoll()).runtime?.installed, true, 'the same session keeps it');
+    // A newer generation's poll that completes before the delayed old one resumes leaves the old poll's last status in place.
+    await verify();
+    cut = true; panel.headsetStatusRead = null;
+    const waiting = new Promise<void>(resolve => { entered = resolve; });
+    const oldPoll = panel.headsetStatus(connection);
+    await waiting; const resume = release; panel.closeHeadsetFence();
+    await verify(); await verify();
+    resume();
+    assert.equal((await oldPoll).runtime?.installed, true, 'a newer generation completing first does not erase what the old poll keeps');
   } finally { await server.close(); }
 });
 
