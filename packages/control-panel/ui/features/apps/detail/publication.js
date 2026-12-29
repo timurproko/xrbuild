@@ -1,6 +1,6 @@
 import { state, projectUrl, $ } from '../core.js';
 import { ask, settingsWriter, api, withRunReceipt, report } from '../api.js';
-import { loadProjects, allProjects, servicesWait, componentsPending, quietJobs } from '../loading.js';
+import { loadProjects, reloadProjectsInBackground, allProjects, servicesWait, componentsPending, quietJobs } from '../loading.js';
 import { renderDetail, saveSettings, showFieldErrors } from '../workflow.js';
 import { versionFieldProblem } from '../../../shared/models/package-version.ts';
 import { publishedVersions, closeMenu, placeMenu } from '../menus.js';
@@ -263,8 +263,8 @@ export function finishPublicationJob(job) {
     state.releaseSelection.delete(key);
     renderProjects();
     if (selected()?.id === p.id) renderDetail(true);
-    for (const delay of [350, 1000, 2000]) setTimeout(() => loadProjects().catch(report), delay);
-    setTimeout(() => { if (state.publicationJobViews.get(p.id) === jobView) state.publicationJobViews.delete(p.id); loadProjects().catch(report); }, 2500);
+    for (const delay of [350, 1000, 2000]) setTimeout(() => reloadProjectsInBackground().catch(report), delay);
+    setTimeout(() => { if (state.publicationJobViews.get(p.id) === jobView) state.publicationJobViews.delete(p.id); reloadProjectsInBackground().catch(report); }, 2500);
     return;
   }
   // An activated version is live now: the inspection ends with it.
@@ -285,12 +285,12 @@ export function finishPublicationJob(job) {
   if (releaseOverride) state.releaseOverrides.set(key, releaseOverride);
   renderProjects();
   if (selected()?.id === p.id) renderDetail(true);
-  for (const delay of [350, 1000, 2000]) setTimeout(() => loadProjects().catch(report), delay);
+  for (const delay of [350, 1000, 2000]) setTimeout(() => reloadProjectsInBackground().catch(report), delay);
   setTimeout(() => {
     if (state.publicationOverrides.get(key) === override) state.publicationOverrides.delete(key);
     if (state.releaseOverrides.get(key) === releaseOverride) state.releaseOverrides.delete(key);
     if (state.publicationJobViews.get(p.id) === jobView) state.publicationJobViews.delete(p.id);
-    loadProjects().catch(report);
+    reloadProjectsInBackground().catch(report);
   }, 5000);
 }
 
