@@ -67,9 +67,11 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         const shot = (await server.panel.screenshots.list()).find(shot => shot.appName === name);
         assert.ok(shot, `${name} screenshot was saved in the workspace`);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), jpeg);
-        if (process.env.XRB_EVIDENCE_DIR) {
+        const proof = process.env.XRB_PROOF_DIR;
+        if (proof) {
+          await fs.mkdir(proof, { recursive: true });
           const { data } = await send('Page.captureScreenshot', { format: 'png' });
-          await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `bundled-screenshot-${slug}.png`), Buffer.from(data, 'base64'));
+          await fs.writeFile(path.join(proof, `bundled-screenshot-${slug}.png`), Buffer.from(data, 'base64'));
         }
       } finally { running.mock.restore(); }
     }
