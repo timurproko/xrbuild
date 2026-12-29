@@ -356,7 +356,7 @@ test('the core adopts merged commits like the workspace, and an unsaved clash th
   const target = await squash(f, { later: true });
   await write(f, file, 'a\nLOCAL\nc\nd\nE-unsaved\n');
   await assert.rejects(forward(f, 'full', f.runner, 'core'), (error: Error & { blockingFiles?: string[] }) => {
-    assert.deepEqual(error.blockingFiles, [file]); assert.match(error.message, /would overwrite local work in "projects\/app\/edited\.txt"/); return true;
+    assert.deepEqual(error.blockingFiles, [file]); assert.match(error.message, /was left as it is: moving it to origin\/main clashes with your unsaved edits in .*Save or undo that line/); return true;
   });
   assert.equal(f.workspace.head(), mine);
   await write(f, file, 'a\nLOCAL\nc\nd\ne\n');
@@ -419,6 +419,73 @@ test('an adopted move merges an unsaved edit in a source file on other lines and
     }
     void mine; void target;
   });
+});
+
+test('an independent core merges unsaved edits on other lines of a changed file after an adopted move and refuses a same-line clash naming the file', async t => {
+  for (const [name, edit, merges] of [['other lines', 'A-unsaved\nB-first\nc\nd\ne\n', true], ['the same line', 'a\nB-first\nc\nd\nE-unsaved\n', false]] as const) await t.test(name, async t => {
+    const f = await fixture(t);
+    await seedSource(f);
+    await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+    await commit(f, source, base.replace('b\n', 'B-first\n'), 'touch the source');
+    const own = f.workspace.head();
+    const target = await squash(f, { later: true, lateFile: source });
+    await write(f, source, edit);
+    if (merges) {
+      const result = await forward(f, 'full', f.runner, 'core');
+      assert.equal(result.held, undefined);
+      assert.equal(f.workspace.head(), target);
+      assert.equal(await read(f, source), 'A-unsaved\nB-first\nc\nd\nE-later\n', 'the unsaved line and the incoming line are both in the file');
+      assert.equal(git(f.workspace.checkout, 'rev-parse', backupOf(own)), own);
+      assert.match(logs(f), /Merged incoming changes into your edited files/);
+    } else {
+      await assert.rejects(forward(f, 'full', f.runner, 'core'), (error: Error & { blockingFiles?: string[] }) => {
+        assert.deepEqual(error.blockingFiles, [source]); assert.match(error.message, /clashes with your unsaved edits in .*Save or undo that line/); return true;
+      });
+      assert.equal(f.workspace.head(), own);
+      assert.equal(await read(f, source), edit);
+      assert.equal(refs(f), '');
+    }
+  });
+});
+
+test('an independent core interrupted before its branch moves resumes with the unsaved edit merged into the incoming change', async t => {
+  for (const point of ['before the backup', 'between the backup and the branch'] as const) await t.test(point, async t => {
+    const f = await fixture(t), dir = f.workspace.checkout;
+    await seedSource(f);
+    await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+    await commit(f, source, base.replace('b\n', 'B-first\n'), 'touch the source');
+    const own = f.workspace.head();
+    const target = await squash(f, { later: true, lateFile: source });
+    await write(f, source, 'A-unsaved\nB-first\nc\nd\ne\n');
+    let dropped = false;
+    const flaky: GitRunner = async (args, cwd, opts) => {
+      const crashes = args[0] === 'update-ref' && args.some(arg => point === 'before the backup' ? arg.startsWith('refs/xrb-update/backup/') : arg === 'refs/heads/main');
+      if (!dropped && crashes) { dropped = true; throw new Error('simulated crash'); }
+      return f.runner(args, cwd, opts);
+    };
+    await assert.rejects(forward(f, 'full', flaky, 'core'), /simulated crash|Update checkout/);
+    assert.ok(dropped);
+    assert.equal(f.workspace.head(), own, 'the branch had not moved');
+    assert.equal(await read(f, source), 'A-unsaved\nB-first\nc\nd\ne\n', 'the unsaved edit is untouched');
+    await forward(f, 'full', f.runner, 'core');
+    assert.equal(f.workspace.head(), target);
+    assert.equal(await read(f, source), 'A-unsaved\nB-first\nc\nd\nE-later\n');
+    assert.equal(git(dir, 'rev-parse', backupOf(own)), own);
+  });
+});
+
+test('an independent core takes the default branch as a merge commit and merges an unsaved edit on other lines of a changed file', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedSource(f);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'a commit nothing merged');
+  const pub = f.workspace.publisher;
+  await fs.writeFile(path.join(pub, source), base.replace('e\n', 'E-upstream\n'));
+  git(pub, 'add', '.'); git(pub, 'commit', '-qm', 'upstream source change'); git(pub, 'push', '-q', 'origin', 'HEAD:main');
+  await write(f, source, 'A-unsaved\nb\nc\nd\ne\n');
+  const result = await forward(f, 'full', f.runner, 'core');
+  assert.equal(result.held, undefined);
+  assert.equal(await read(f, source), 'A-unsaved\nb\nc\nd\nE-upstream\n');
+  assert.equal(git(dir, 'rev-list', '--parents', '-n1', 'HEAD').split(' ').length, 3, 'HEAD is a merge commit');
 });
 
 test('an adopted move holds a staged project edit that clashes and keeps a clean one apart from the incoming lines', async t => {

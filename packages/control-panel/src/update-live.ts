@@ -43,12 +43,13 @@ const regularModes = new Set(['100644', '100755']);
  * the incoming change, and an edit that cannot be (an untracked file at an incoming path, a deleted or changed-type file,
  * a same-line clash, in the working copy or in what it staged) holds the branch, so the checkout never refuses halfway.
  * `adopted` marks a move past local commits a merged pull request carries: the checkout then puts the person's staged project blob over a new HEAD that already holds the incoming lines, so a staged project edit is planned and merged like a source edit instead of kept as it is.
+ * `allSource` is for a checkout that keeps no workspace data, an independent core: every changed file is source, projects/ included.
  * `projectsOnly` limits the plan to projects/ files, for a workspace on the default branch where other overlaps keep the checkout's own refusal.
  */
-export async function planWorkingCopy(dir: string, git: GitRunner, before: string, landing: string, projectsOnly = false, adopted = false): Promise<ProjectPlan> {
+export async function planWorkingCopy(dir: string, git: GitRunner, before: string, landing: string, projectsOnly = false, adopted = false, allSource = false): Promise<ProjectPlan> {
   const { checked } = commands(dir, git);
   const changed = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', before, landing]))
-    .filter(file => isProject(file) || !projectsOnly && !keptWorkspacePath(file));
+    .filter(file => allSource || isProject(file) || !projectsOnly && !keptWorkspacePath(file));
   const plan: ProjectPlan = { followed: [], merges: [], conflicts: [] };
   if (!changed.length) return plan;
   const side = async (commit: string) => new Map(treeEntries(await checked(['ls-tree', '-rz', commit])).map(entry => [key(entry.file), entry]));
@@ -59,7 +60,7 @@ export async function planWorkingCopy(dir: string, git: GitRunner, before: strin
   // A working path that became a link or directory is a changed type: a text merge would follow or replace it, so it is never a merge candidate.
   const plainFile = (file: string) => fs.lstat(path.join(dir, file)).then(stat => stat.isFile(), error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; });
   const candidates: string[] = [];
-  const planned = (file: string) => !isProject(file) || adopted && staged.has(key(file));
+  const planned = (file: string) => allSource || !isProject(file) || adopted && staged.has(key(file));
   const stagedEntries = await indexEntries(dir, git, changed.filter(file => planned(file) && staged.has(key(file))));
   const stagedMerges = new Map<string, Entry>();
   for (const file of changed) {

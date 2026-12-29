@@ -607,10 +607,12 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   if (ahead > 0) ctx.line(`${prefix}${ahead} local commit${ahead === 1 ? '' : 's'} not on the remote; nothing to pull.`);
   // Planned once nothing local is ahead any more: a plain fast-forward, an adopted move or a merge commit. Commits of its own still refused are not planned, as planning would read them as incoming changes.
   const movedPast = !!taken.adopted || createdMerge;
-  if (!plan && !held && ahead === 0 && behind > 0 && (options.workspaceData ?? options.role === 'workspace')) {
+  const keepsData = options.workspaceData ?? options.role === 'workspace';
+  // An independent core keeps no workspace data; after an adopted move or a merge commit it merges unsaved source edits too, and a plain fast-forward keeps the checkout's own refusal.
+  if (!plan && !held && ahead === 0 && behind > 0 && (keepsData || movedPast)) {
     // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
     // An adopted move or a merge commit plans source files too, as a live branch does; a plain fast-forward keeps the checkout's own refusal for them.
-    const projects = await planWorkingCopy(dir, git, before, landing, !movedPast, movedPast).catch(mergeFailure);
+    const projects = await planWorkingCopy(dir, git, before, landing, !movedPast, movedPast, !keepsData).catch(mergeFailure);
     if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = movedPast ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
   }
 
@@ -621,7 +623,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     await markSourceChange();
     try {
       const kept = await checkoutFetchedCommit(dir, { git, before, target: landing, branch, followed: plan?.followed, merged: plan?.merges,
-        workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', journaled: !!ctx.signal || !!taken.adopted, adopted: taken.adopted ? { ref: backupRef(branch, before), prs: taken.adopted.prs, carried: taken.adopted.carried } : undefined, ensureUnchanged, line: out });
+        workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', journaled: !!ctx.signal || !!taken.adopted || !!plan?.merges.length, adopted: taken.adopted ? { ref: backupRef(branch, before), prs: taken.adopted.prs, carried: taken.adopted.carried } : undefined, ensureUnchanged, line: out });
       retained = [...new Set([...retained, ...kept])];
       if (createdMerge) {
         mergedInto = branch;
