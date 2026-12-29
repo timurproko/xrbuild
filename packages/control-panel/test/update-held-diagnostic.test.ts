@@ -17,7 +17,10 @@ test('the requested held diagnostic records the actual working-copy plan', async
   const landing = await f.workspace.publish(file, 'const label = "remote";\n');
   const result = await fastForward(dir, f.ctx, { git: f.runner, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER });
   assert.deepEqual(result.held, [file]);
+  const marker = path.resolve(dir, git(dir, 'rev-parse', '--git-path', 'xrb-update-held'));
+  const saved = JSON.parse(await fs.readFile(marker, 'utf8')) as { contents: Record<string, string> };
+  assert.equal(saved.contents[file], '7357bb0e7d84e829c69ceb9f8d039dea334d2f11d3f693006d81bb1fc3283290');
   assert.deepEqual(f.lines.filter(line => line.includes('held diagnostic:')), [
-    `Workspace: held diagnostic: before=${before} landing=${landing} behind=1 edited=["${file}"]`,
+    `Workspace: held diagnostic: before=${before} landing=${before} behind=0 plannedLanding=${landing} plannedBehind=1 edited=["${file}"]`,
   ]);
 });

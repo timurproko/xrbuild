@@ -7,6 +7,7 @@ import path from 'node:path';
 import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, updatedSourceOutputsReady } from './update-runtime.ts';
 import { backupRef, checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
+import { heldContents } from './update-backup.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
 import { adoptMergedWork, type Adoption, type Reach } from './update-adopt.ts';
 import { mergeFetched, planWorkingCopy, type ProjectPlan } from './update-live.ts';
@@ -660,12 +661,17 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   if (held) {
     const comparison = await checked(['rev-list', '--left-right', '--count', `${before}...${plannedLanding}`], 'fetch');
     const diagnosticBehind = comparison.trim().split(/\s+/)[1] ?? 'unknown';
-    ctx.line(`${prefix}held diagnostic: before=${before} landing=${plannedLanding} behind=${diagnosticBehind} edited=${JSON.stringify(plannedEdited)}`);
+    ctx.line(`${prefix}held diagnostic: before=${before} landing=${landing} behind=${behind} plannedLanding=${plannedLanding} plannedBehind=${diagnosticBehind} edited=${JSON.stringify(plannedEdited)}`);
   }
   const heldMarker = await markerPath(dir, readOnly(git), HELD_MARKER);
   if (heldMarker) {
-    if (held) await fs.writeFile(heldMarker, `${JSON.stringify({ branch, target, files: held, reason: heldReason })}\n`);
-    else await fs.rm(heldMarker, { force: true });
+    if (held) {
+      const contents = await heldContents(dir, held).catch(() => {
+        ctx.line(`${prefix}could not capture held-file contents; Update must replan before replacing them.`);
+        return null;
+      });
+      await fs.writeFile(heldMarker, `${JSON.stringify({ branch, target, files: held, reason: heldReason, contents })}\n`);
+    } else await fs.rm(heldMarker, { force: true });
   }
   return { before: attemptBefore, from, to, commits: Number(count), ahead, defaultBranch, fetched: true, verifiedTip, pending: !!pending, marker, retained,
     ...(held ? { held, heldReason } : {}), ...(mergedInto ? { merged: { branch: mergedInto, commit: to } } : {}) };
