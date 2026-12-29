@@ -89,9 +89,9 @@ import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
-import { checkHandPackageSupport as checkPackagingHandSupport, packageIdentityOf, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+import { checkHandPackageSupport as checkPackagingHandSupport, packageBuild as buildPackage, packageIdentityOf, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
 export { packageIdentityOf };
-import type { Packaging, PackagingSetupPort } from './features/packaging/contracts.ts';
+import type { Packaging, PackagingBuildPort, PackagingSetupPort } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
@@ -3128,30 +3128,28 @@ ${target.identity.slug}`;
   }
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
-  async packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
-    // During refresh the service catalogs are deliberately empty: refuse admission before inspecting project or publication
-    // state, just as the other service consumers do. A host Rebuild running or queued is waited for in the queue instead.
-    const waiting = this.jobs.active().some(job => job.kind === 'host-rebuild');
-    if (!waiting && (this.changingPlugins || this.preparingRebuild)) throw this.servicesRefusal('Plugin services are changing; retry after the update');
-    // What is packaged is decided now, also for a Build that waits; only the host, plugins and compiled output are those found then.
-    const admission = await this.admitDelivery(p, 'build', body), { settings } = admission, manifest = projectRunOperation(this.manifestOf(p), settings);
-    await this.checkHandPackageSupport(settings);
-    const prepare = () => this.withPluginServices(async () => this.preparePackageBuild(await this.prepareProject(p), body, admission));
-    if (waiting) return this.startJob('package', p.id, `Build package: ${manifest.name}`, async ctx => (await prepare()).work(ctx));
-    const platform = this.packagingOf(manifest).platform, native = settings.target.startsWith('host:');
-    try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
-    catch (error) { throw new HttpError(409, (error as Error).message); }
-    if (await this.preparationNeeded({ action: 'package', native })) {
-      p = await this.prepareProject(p);
-      return this.startJob('package', p.id, `Build package: ${p.manifest?.name ?? p.id}`, async ctx => {
-        await this.prepareFor(ctx, { action: 'package', native });
-        return (await prepare()).work(ctx);
-      });
-    }
-    return this.withPluginServices(async () => {
-      const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, admission);
-      return this.startJob('package', p.id, recipe.title, recipe.work);
-    });
+  private packagingBuildPort(): PackagingBuildPort {
+    return {
+      jobs: this.jobs,
+      servicesChanging: () => this.changingPlugins,
+      preparingRebuild: () => this.preparingRebuild,
+      servicesRefusal: message => this.servicesRefusal(message),
+      admitDelivery: (project, body) => this.admitDelivery(project, 'build', body),
+      manifestFor: (project, settings) => projectRunOperation(this.manifestOf(project), settings),
+      checkHandPackageSupport: settings => this.checkHandPackageSupport(settings),
+      packagePublication: async (manifest, platform) => { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); },
+      packagingOf: manifest => this.packagingOf(manifest),
+      preparationNeeded: request => this.preparationNeeded(request),
+      prepareProject: project => this.prepareProject(project),
+      preparePackageBuild: (project, body, admission) => this.preparePackageBuild(project, body, admission),
+      withPluginServices: work => this.withPluginServices(work),
+      startPackageJob: (projectId, title, work) => this.startJob('package', projectId, title, work),
+      prepareForPackage: async (context, native) => { await this.prepareFor(context, { action: 'package', native }); },
+    };
+  }
+
+  packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
+    return buildPackage(this.packagingBuildPort(), p, body);
   }
   private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[] }, admission: DeliveryAdmission) {
     const own = this.editableManifest(p), { settings } = admission;

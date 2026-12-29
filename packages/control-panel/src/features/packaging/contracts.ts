@@ -4,6 +4,7 @@ import type { PackageList } from '../../packages.ts';
 import type { IdentityField, PackagerDiscovery, PackagerSetupStatus } from '../../packagers.ts';
 import type { FieldError } from '../../projects.ts';
 import type { AdmittedRunSettings, RunSettingsReceipt } from '../../run-operation-snapshot.ts';
+import type { ResolvedControllerMapping } from '../../controller-mappings-state.ts';
 
 export interface RunAdmission { receipt?: RunSettingsReceipt; settings?: AdmittedRunSettings }
 
@@ -23,6 +24,28 @@ export interface Packaging {
 export interface PackagingRoutePort {
   packages: Pick<PackageList, 'list' | 'delete'>;
   openFolder(channel: string): Promise<string>;
+}
+
+export interface PackagingDeliveryAdmission { settings: AdmittedRunSettings; controllers: ResolvedControllerMapping | null }
+export interface PackageBuildRequest extends RunAdmission { version?: string; confirm?: string[] }
+export interface PreparedPackageBuild { title: string; work(context: JobContext): Promise<unknown> }
+
+export interface PackagingBuildPort {
+  jobs: Pick<import('../../jobs.ts').JobRunner, 'active'>;
+  servicesChanging(): boolean;
+  preparingRebuild(): boolean;
+  servicesRefusal(message: string): Error;
+  admitDelivery(project: Project, body: PackageBuildRequest): Promise<PackagingDeliveryAdmission>;
+  manifestFor(project: Project, settings: AdmittedRunSettings): Manifest;
+  checkHandPackageSupport(settings: AdmittedRunSettings): Promise<void>;
+  packagePublication(manifest: Manifest, platform: string): Promise<void>;
+  packagingOf(manifest: Manifest): Packaging;
+  preparationNeeded(request: { action: 'package'; native: boolean }): Promise<boolean>;
+  prepareProject(project: Project): Promise<Project>;
+  preparePackageBuild(project: Project, body: PackageBuildRequest, admission: PackagingDeliveryAdmission): Promise<PreparedPackageBuild>;
+  prepareForPackage(context: JobContext, native: boolean): Promise<void>;
+  withPluginServices<T>(work: () => Promise<T>): Promise<T>;
+  startPackageJob(projectId: string, title: string, work: (context: JobContext) => Promise<unknown>): Job;
 }
 
 export interface PackagingSetupPort {

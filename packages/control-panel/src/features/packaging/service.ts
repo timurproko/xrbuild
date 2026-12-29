@@ -2,7 +2,7 @@ import { withoutObsoleteEmbed } from '../../package-embed.ts';
 import type { Manifest } from '../../projects.ts';
 import { buildTargetOf, selectionOf } from '../../projects.ts';
 import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus } from '../../packagers.ts';
-import type { Packaging, PackagingSetupPort } from './contracts.ts';
+import type { PackageBuildRequest, Packaging, PackagingBuildPort, PackagingSetupPort } from './contracts.ts';
 import type { Job } from '../../jobs.ts';
 import { throwIfJobCancelled } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
@@ -65,6 +65,30 @@ export function packagingChoicesOf(manifest: Manifest | null, registry: Packager
     if (platform) candidate.platform = platform; else delete candidate.platform;
     return [`${target}:${platform}`, packagingOf(candidate, registry, identityOf, metadataOnly)];
   }));
+}
+
+export async function packageBuild(port: PackagingBuildPort, project: import('../../projects.ts').Project, body: PackageBuildRequest): Promise<Job> {
+  const waiting = port.jobs.active().some(job => job.kind === 'host-rebuild');
+  if (!waiting && (port.servicesChanging() || port.preparingRebuild())) throw port.servicesRefusal('Plugin services are changing; retry after the update');
+  const admission = await port.admitDelivery(project, body), { settings } = admission;
+  const manifest = port.manifestFor(project, settings);
+  await port.checkHandPackageSupport(settings);
+  const prepare = () => port.withPluginServices(async () => port.preparePackageBuild(await port.prepareProject(project), body, admission));
+  if (waiting) return port.startPackageJob(project.id, `Build package: ${manifest.name}`, async context => (await prepare()).work(context));
+  const platform = port.packagingOf(manifest).platform, native = settings.target.startsWith('host:');
+  try { await port.packagePublication(manifest, platform); }
+  catch (error) { throw new HttpError(409, (error as Error).message); }
+  if (await port.preparationNeeded({ action: 'package', native })) {
+    project = await port.prepareProject(project);
+    return port.startPackageJob(project.id, `Build package: ${project.manifest?.name ?? project.id}`, async context => {
+      await port.prepareForPackage(context, native);
+      return (await prepare()).work(context);
+    });
+  }
+  return port.withPluginServices(async () => {
+    const recipe = await port.preparePackageBuild(await port.prepareProject(project), body, admission);
+    return port.startPackageJob(project.id, recipe.title, recipe.work);
+  });
 }
 
 export async function checkHandPackageSupport(settings: Pick<AdmittedRunSettings, 'target' | 'hands'>, loadCatalog: () => Promise<PluginCatalog>): Promise<void> {
