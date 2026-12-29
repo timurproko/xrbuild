@@ -16,7 +16,7 @@ export interface Entry { mode: string; oid: string; file: string }
 // protect exactly what the first attempt did.
 // `adopted` is the backup ref of a move past local commits that a merged pull request already carries (`adoptedPrs` names them): the one case where `before` is not an ancestor of `target`.
 interface Journal { version: 1 | 2 | 3 | 4 | 5; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[]; adopted?: string; adoptedPrs?: string[]; carried?: number; heldBackup?: HeldBackup }
-export interface HeldBackup { ref: string; commit: string }
+export interface HeldBackup { ref: string; commit: string; files?: string[]; contents?: Record<string, string> }
 export const records = (text: string) => text.split('\0').filter(Boolean);
 export const treeEntries = (text: string): Entry[] => records(text).map(record => {
   const match = /^(\d+) (?:blob|commit) ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
@@ -28,10 +28,11 @@ const overlaps = (a: string, b: string) => key(a) === key(b) || key(a).startsWit
 export const keptWorkspacePath = (file: string) => /^(?:pnpm-lock\.yaml|projects|config|\.xrb-layout\.lock)$/.test(key(file))
   || /^xrb-(?:plugins|panel)\.json(?:$|\.lock$|\.[^/]+\.tmp$)/.test(key(file))
   || /^\.xrb-manifest-[^/]+\.tmp$/.test(key(file)) || key(file).startsWith('projects/') || key(file).startsWith('config/');
-const protectedBy = (journal: { workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[] }) => {
+const protectedBy = (journal: { workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[]; heldBackup?: HeldBackup }) => {
   const followed = new Set((journal.followed ?? []).map(key)), merged = new Set((journal.merged ?? []).map(key));
-  return (file: string) => merged.has(key(file)) || journal.workspaceData !== false && keptWorkspacePath(file) && !followed.has(key(file))
-    && (journal.workspaceLock !== false || key(file) !== 'pnpm-lock.yaml');
+  const held = new Set((journal.heldBackup?.files ?? []).map(key));
+  return (file: string) => !held.has(key(file)) && (merged.has(key(file)) || journal.workspaceData !== false && keptWorkspacePath(file) && !followed.has(key(file))
+    && (journal.workspaceLock !== false || key(file) !== 'pnpm-lock.yaml'));
 };
 
 export class CheckoutRefusal extends Error {
@@ -253,9 +254,15 @@ function parseJournal(text: string): Journal {
     // Only an adoption backup permits a non-fast-forward; a held-file backup is a separate commit.
     || (value.version !== 5 && (value.version === 4) !== (value.adopted !== undefined)) || value.adopted !== undefined && value.adopted !== backupRef(value.branch, value.before)
     || (value.version === 5) !== (value.heldBackup !== undefined)
-    || value.heldBackup !== undefined && (!value.heldBackup || typeof value.heldBackup !== 'object' || Object.keys(value.heldBackup).sort().join(',') !== 'commit,ref'
+    || value.heldBackup !== undefined && (!value.heldBackup || typeof value.heldBackup !== 'object'
+      || !['commit,ref', 'commit,contents,files,ref'].includes(Object.keys(value.heldBackup).sort().join(','))
       || typeof value.heldBackup.commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(value.heldBackup.commit)
-      || value.heldBackup.ref !== backupRef(value.branch, value.heldBackup.commit))
+      || value.heldBackup.ref !== backupRef(value.branch, value.heldBackup.commit)
+      || value.heldBackup.files !== undefined && (!Array.isArray(value.heldBackup.files) || !value.heldBackup.files.length
+        || !value.heldBackup.files.every(file => typeof file === 'string') || new Set(value.heldBackup.files).size !== value.heldBackup.files.length
+        || !value.heldBackup.contents || typeof value.heldBackup.contents !== 'object' || Array.isArray(value.heldBackup.contents)
+        || Object.keys(value.heldBackup.contents).length !== value.heldBackup.files.length
+        || value.heldBackup.files.some(file => !/^(?:missing|[0-9a-f]{64})$/.test(value.heldBackup!.contents![file] ?? ''))))
     || value.carried !== undefined && !(value.adopted !== undefined && Number.isInteger(value.carried) && value.carried > 0)
     || value.adoptedPrs !== undefined && !(value.adopted !== undefined && Array.isArray(value.adoptedPrs) && value.adoptedPrs.every(pr => typeof pr === 'string' && /^#\d+$/.test(pr))))
     throw new Error('Invalid Update checkout journal; it was preserved');
@@ -320,12 +327,35 @@ async function applyJournalCheckout(dir: string, git: GitRunner, root: string, j
     // its changed descendants are checked separately, including partially applied transitions.
     return !stat || dirs.has(key(file)) && stat.isDirectory() && !stat.isSymbolicLink();
   };
+  const held = journal.heldBackup?.files ?? [], heldKeys = new Set(held.map(key));
+  const heldHashes = new Map(held.map(file => [key(file), journal.heldBackup!.contents![file]]));
+  const pending: string[] = [];
+  if (held.some(file => !sources.some(source => key(source) === key(file)))) throw new Error('Invalid held-file checkout journal');
+  const heldContents = held.length ? (await import('./update-backup.ts')).heldContents : null;
   for (const file of sources) {
     const old = before.get(file), next = after.get(file);
+    if (heldKeys.has(key(file))) {
+      if (next && !regularModes.has(next.mode)) throw new CheckoutRefusal('Held file has a non-regular incoming version', [file]);
+      if (!await matches(expected, file, next, afterDirs)) {
+        const current = await heldContents!(dir, [file]);
+        if (current[file] !== heldHashes.get(key(file))) throw new CheckoutRefusal('Held file changed outside the interrupted checkout', [file]);
+        pending.push(file);
+      }
+      names.add(file); if (next) applied.push(next);
+      continue;
+    }
     if (old?.mode === next?.mode && old?.oid === next?.oid) continue; // Git will not write an already-adopted index entry.
     if (await matches(original, file, old, beforeDirs)) continue;
     if (!await matches(expected, file, next, afterDirs)) throw new CheckoutRefusal('Source changed outside the interrupted checkout', [file]);
     names.add(file); const entry = after.get(file); if (entry) applied.push(entry);
+  }
+  for (const file of pending) {
+    const next = after.get(file);
+    if (await matches(expected, file, next, afterDirs)) continue;
+    const current = await heldContents!(dir, [file]);
+    if (current[file] !== heldHashes.get(key(file))) throw new CheckoutRefusal('Held file changed outside the interrupted checkout', [file]);
+    if (next) await commands(dir, git, expected).checked(['checkout-index', '-f', '--', file]);
+    else if (current[file] !== 'missing') await fs.unlink(path.join(dir, file));
   }
   const suffix = `${process.pid}-${randomUUID()}`, working = path.join(root, `working-${suffix}.index`);
   await fs.copyFile(original, working);
@@ -449,15 +479,23 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
   const { git, before, target, branch, line } = options, { checked, run } = commands(dir, git);
   if (before === target) return [];
   const changed = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', before, target]));
+  const held = new Set((options.heldBackup?.files ?? []).map(key));
+  if (held.size) {
+    if (!options.heldBackup?.contents || [...held].some(file => !changed.some(changedFile => key(changedFile) === file)))
+      throw new CheckoutRefusal('Held files changed; plan Update again');
+    const { verifyHeldBackup } = await import('./update-backup.ts');
+    await verifyHeldBackup(dir, git, { ref: options.heldBackup.ref, commit: options.heldBackup.commit, before,
+      files: options.heldBackup.files!, contents: options.heldBackup.contents });
+  }
   const protect = protectedBy({ ...options, workspaceData: options.workspace, followed: options.followed }), retained = options.workspace ? changed.filter(protect) : [], sources = changed.filter(file => !retained.includes(file));
   const localSources = async () => [...new Set([...records(await checked(['diff', '--name-only', '-z'])),
     ...records(await checked(['diff', '--cached', '--name-only', '-z']))].filter(file => sources.some(incoming => overlaps(file, incoming))))];
-  const collisions = await untrackedCollisions(dir, checked, sources);
+  const collisions = (await untrackedCollisions(dir, checked, sources)).filter(file => !held.has(key(file)));
   if (collisions.length) throw new CheckoutRefusal('Untracked source paths would be overwritten', collisions);
   const deleted = records(await checked(['diff', '--name-only', '--diff-filter=D', '-z']));
   const fetchedEntries = retained.length || deleted.length || options.journaled || options.heldBackup ? treeEntries(await checked(['ls-tree', '-rz', target])) : [];
   // Git may restore an unstaged deletion. Preserve it, but allow a deletion already adopted by upstream.
-  const deletedConflicts = deleted.filter(file => sources.includes(file) && fetchedEntries.some(entry => entry.file === file));
+  const deletedConflicts = deleted.filter(file => !held.has(key(file)) && sources.includes(file) && fetchedEntries.some(entry => entry.file === file));
   if (deletedConflicts.length) throw new CheckoutRefusal('Incoming source would restore locally deleted files', deletedConflicts);
   await options.ensureUnchanged();
   let needsProjection = false;
@@ -490,26 +528,30 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
     const original = path.join(prep, 'original.index'), final = path.join(prep, 'final.index');
     await fs.copyFile(index, original);
     const baseEntries = treeEntries(await checked(['ls-tree', '-rz', before])), projection = path.join(prep, 'projection.index');
+    const oldEntries = await stagedEntries(dir, git, original);
+    if (fetchedEntries.some(entry => held.has(key(entry.file)) && !regularModes.has(entry.mode)))
+      throw new CheckoutRefusal('A held path has a non-regular incoming version');
     await commands(dir, git, projection).checked(['read-tree', target]);
     await replaceEntries(dir, git, projection, baseEntries, protect);
     const projected = (await commands(dir, git, projection).checked(['write-tree'])).trim();
     await fs.copyFile(original, final);
-    const dry = await commands(dir, git, final).run(['read-tree', '-n', '-m', '-u', before, projected]);
+    if (held.size) await replaceEntries(dir, git, final, baseEntries, file => held.has(key(file)));
+    const dry = await commands(dir, git, final).run(['read-tree', '-n', '-m', ...(held.size ? [] : ['-u']), before, projected]);
     if (dry.code) {
       throw new CheckoutRefusal(dry.output, await localSources());
     }
     await commands(dir, git, final).checked(['read-tree', '-m', before, projected]);
     await fs.copyFile(final, path.join(prep, 'projected.index'));
-    const oldEntries = await stagedEntries(dir, git, original), base = new Map(baseEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
+    const base = new Map(baseEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
     const old = new Map(oldEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
-    const staged = new Set([...base.keys(), ...old.keys()].filter(file => protect(file) && base.get(file) !== old.get(file)));
+    const staged = new Set([...base.keys(), ...old.keys()].filter(file => (protect(file) || held.has(key(file))) && base.get(file) !== old.get(file)));
     // A staged edit that also takes the incoming change keeps the person's staged lines merged with it, so committing it never reverts the incoming lines.
     const owed = new Set(options.merged), stagedEdits = new Map(oldEntries.filter(entry => staged.has(entry.file) && owed.has(entry.file)).map(entry => [entry.file, entry]));
     const remerged = stagedEdits.size ? await mergeIntoWorkingCopy(dir, git, before, target, [...stagedEdits.keys()], false, stagedEdits) : null;
     if (remerged?.clashed.length) throw new CheckoutRefusal('Staged edits clash with the incoming change', remerged.clashed);
     const rewritten = new Map((remerged?.staged ?? []).map(entry => [entry.file, entry]));
     await replaceEntries(dir, git, final, [...fetchedEntries.filter(entry => !staged.has(entry.file)),
-      ...oldEntries.filter(entry => staged.has(entry.file)).map(entry => rewritten.get(entry.file) ?? entry)], protect);
+      ...oldEntries.filter(entry => staged.has(entry.file)).map(entry => rewritten.get(entry.file) ?? entry)], file => protect(file) || held.has(key(file)) && staged.has(file));
     const followed = options.followed?.length ? options.followed : undefined, merged = options.merged?.length ? options.merged : undefined;
     const journal: Journal = { version: options.heldBackup ? 5 : options.adopted ? 4 : followed || merged ? 3 : 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace,
       ...(followed ? { followed } : {}), ...(merged ? { merged } : {}), ...(options.adopted ? { adopted: options.adopted.ref, ...(options.adopted.prs.length ? { adoptedPrs: options.adopted.prs } : {}), ...(options.adopted.carried ? { carried: options.adopted.carried } : {}) } : {}), ...(options.heldBackup ? { heldBackup: options.heldBackup } : {}) };
