@@ -980,3 +980,21 @@ The Session card SHALL show **Build version** below Uptime as a normal read-only
 #### Scenario: Preset hides the version
 - **WHEN** a preset hides the Build version item on Session
 - **THEN** the overlay omits only that row from that card
+
+### Requirement: Focused diagnostic checks in Debug
+Debug SHALL offer Test and Overlay modes. Test SHALL provide a searchable catalog, platform then app selection, applicable prerequisites, independent step selection and header Play and Stop controls. A running check SHALL display its current instruction and large observation controls until stopped or finished, without a live log in the dialog.
+
+#### Scenario: A wearer observation
+- **WHEN** a running part needs an answer
+- **THEN** the dialog shows the active part, progress and an actionable question while the state remains Running
+
+#### Scenario: Incompatible platform
+- **WHEN** the selected platform cannot run the check
+- **THEN** Prerequisites explains the needed change and Play cannot start it
+
+### Requirement: Local diagnostic history and exact report references
+History SHALL list finalized runs by test with expandable files, exact file reveal, full text copy and authorized references for sanitized reports only. Raw captures SHALL remain local; the existing Logs drawer SHALL show events only.
+
+#### Scenario: Resolve evidence
+- **WHEN** an authorized reader resolves an exact reference or a matching finalized run newer than its baseline
+- **THEN** it reads only the identified sanitized report and never substitutes another run or a raw capture
