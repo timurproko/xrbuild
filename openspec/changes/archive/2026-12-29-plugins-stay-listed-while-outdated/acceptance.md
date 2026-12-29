@@ -17,16 +17,16 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-29-plugins-stay-listed-while-outdated/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-29-plugins-stay-listed-while-outdated/acceptance.md",
   "finalizedDate": "2026-12-29",
-  "specBaseSha": "db093fa13ef5da04d5eec4dbe7f7420144cdcd93",
+  "specBaseSha": "5e96ff63038e30c95ba073f2688433cafc07f72a",
   "acceptanceScenarios": [
     "Headset, WebXR and Station stay listed with platforms and settings while components are out of date or rebuilding.",
     "A failed or cancelled rebuild leaves the last complete verified copy in use for listing and loading.",
     "A complete replacement takes over in one step and one broken plugin never removes the others.",
     "Build and Publish still refuse outdated code and wait for or start a rebuild."
   ],
-  "archiveDigest": "f3844e2647717dd0877b92f9cc0bf5a38467000128186e60ab0f1eae38479d87",
-  "specDigest": "56e5b3d82cda1452a7a88cca5a346ba5dacc443d4de2e7e336869e5a2f75518f",
-  "tasksDigest": "62ffca3d8cd63b2610e69b2e64eb613b9e4492a93e664569f7c55f9e2ca6074c",
+  "archiveDigest": "278e612fa7b3fbba4c27fd3d0818458e76b8ed38541a0ee9233ad5da5feaeb70",
+  "specDigest": "47961f13d467e9afb9179fa996897e1495e0a6a8cdfebfc164454341eda4ca7e",
+  "tasksDigest": "2cbb45bc765104882835b23f07c11b9f327bee6adf4f36ffef20bd72738b9b71",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": [
     "Not proven: the idle Rebuild that restarts the panel by itself, the warm transfer to a replacement panel, and the public platform and status boundaries across a swap commit.",
