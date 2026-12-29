@@ -28,7 +28,7 @@ export async function mergeFetched(dir: string, git: GitRunner, before: string, 
 export async function mergeFetchedTakingRemote(dir: string, git: GitRunner, before: string, target: string, files: string[], message: string): Promise<string> {
   const { run, checked } = commands(dir, git);
   const merged = await run(['-c', 'core.quotepath=off', 'merge-tree', '--write-tree', '--name-only', '--no-messages', before, target]);
-  const lines = merged.output.split('\n').map(line => line.trim()).filter(Boolean);
+  const lines = merged.output.split('\n').filter(Boolean);
   if (merged.code !== 1 || !/^[0-9a-f]{40,64}$/.test(lines[0] ?? '') || !files.length
     || JSON.stringify([...lines.slice(1)].sort()) !== JSON.stringify([...files].sort()))
     throw new Error('Merge conflicts changed; plan Update again');
