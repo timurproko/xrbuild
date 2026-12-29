@@ -1,14 +1,7 @@
 import type { Route } from '../../platform/routes.ts';
 import { defineRoute } from '../../platform/routes.ts';
 import { HttpError, sendJson } from '../../http.ts';
-import type { HandSessions } from '../../hand-session.ts';
-import type { HandsTools } from '../../hands-tools.ts';
-
-export interface HandsApiPorts {
-  sessions: Pick<HandSessions, 'handle'>;
-  tools: Pick<HandsTools, 'handle' | 'status'>;
-  pageRoute(method: string, path: string, req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse): Promise<boolean>;
-}
+import type { HandsApiPorts } from './contracts.ts';
 
 export function handsApiRoutes(ports: HandsApiPorts): Route[] {
   const session: Route['handle'] = async ({ req, res }) => {
