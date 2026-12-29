@@ -355,6 +355,26 @@ function fakeClient() {
   };
 }
 
+// Session build-version request: identify the running build below Uptime, with the normal unknown and hidden states.
+test('Session shows the build version below Uptime and honors the item visibility', () => {
+  const lib = createCards(charts), client = fakeClient(), root = doc(), topic = 'core.session';
+  const view = lib.mountCards(root, [topic], { client });
+  try {
+    const [card] = view.cards;
+    const facts = () => card.element.byClass('app-debug-record')[0].children.map((cell: { textContent: string }) => cell.textContent);
+    assert.deepEqual(lib.widgetItems(topic).slice(0, 3).map((item: { label: string }) => item.label), ['Uptime', 'Build version', 'Clients']);
+    const declaration = CORE_TOPICS[topic];
+    client.emit(topic, { declaration, values: { uptime: 125, clients: 2, appVersion: '0.1.7' } });
+    assert.deepEqual(facts().slice(0, 6), ['Uptime', '2m 05s', 'Build version', '0.1.7', 'Clients', '2']);
+    card.setHide(['appVersion']);
+    assert.deepEqual(facts().slice(0, 4), ['Uptime', '2m 05s', 'Clients', '2']);
+    assert.ok(!facts().includes('Build version'));
+    card.setHide([]);
+    client.emit(topic, { declaration, values: { uptime: 125, clients: 2, appVersion: null } });
+    assert.deepEqual(facts().slice(0, 6), ['Uptime', '2m 05s', 'Build version', '--', 'Clients', '2']);
+  } finally { view.dispose(); }
+});
+
 test('widget headers show titles without source subtitles and retain grouping metadata', () => {
   const lib = createCards(charts), client = fakeClient(), root = doc();
   const topics = Object.keys(CORE_TOPICS);

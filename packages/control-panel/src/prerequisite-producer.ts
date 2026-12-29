@@ -362,7 +362,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed for the shared data folder: log.cpp chooses a packaged app's data directory from app.json's dataFolder (read first by
 // host_config.cpp, checked as one plain folder name) and moves the app's earlier folder in whole, never merging or deleting;
 // APP_HOST_LOG_DIR only relocates host.log and cef.log. The prerequisite runtime, its stores and verification are unchanged. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '54064d9304a3a9767db3d89b6a854e9bca559dd91d14f5ac8f4b871b6f8f25d8';
+// Reviewed for the Session build version: main.cpp gives debug_topics.cpp the same validated launch version as
+// host info. Only core.session gains a field; setup resources, prerequisite admission and the build recipe are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '3a342478176451cce7c7235e13f4091743d717d09358dbc683d5b9b78a281507';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
