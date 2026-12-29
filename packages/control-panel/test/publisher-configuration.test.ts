@@ -58,7 +58,8 @@ test('an unconfigured publisher is listed without its placeholder origin and is 
   await assert.rejects((panel as unknown as { preparePublish(p: unknown, body: unknown): Promise<unknown> }).preparePublish({ id: 'app', manifest: manifest('prod'), dir: REPO }, {}), /Configure production in Settings/);
   // The real Publish route says so before it checks the Run settings the request came with, even outdated ones.
   let admitted = 0;
-  (panel as unknown as { admitDelivery(): Promise<never> }).admitDelivery = async () => { admitted++; throw Object.assign(new Error('Run settings changed; reload'), { status: 409 }); };
+  const capture = panel.runSettings.capture.bind(panel.runSettings);
+  panel.runSettings.capture = async (...args) => { admitted++; return capture(...args); };
   await assert.rejects(panel.publish({ id: 'app', manifest: manifest('prod'), dir: REPO } as never, { receipt: { platform: 'desktop', revision: 'outdated' } } as never),
     (error: { message: string; status: number; details?: { configuration?: boolean } }) => /Configure production in Settings/.test(error.message) && error.status === 409 && error.details?.configuration === true);
   assert.equal(admitted, 0, 'no settings were admitted for a destination that is not set up');

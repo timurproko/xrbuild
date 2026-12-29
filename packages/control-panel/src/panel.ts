@@ -32,7 +32,6 @@ import { PreparationList, type PreparationCheck, type PreparationRequest } from 
 import { rebuildSummaryLine, timed, type StepDuration } from './step-timing.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
 import { buildDelivery } from './build-pipeline.ts';
-import { exportSource } from './source-export.ts';
 import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness, ServiceRebuildRequired, type ServiceReadiness } from './service-artifacts.ts';
 import { inFileBatches, walkFileBatches } from './file-batches.ts';
 import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discovery.ts';
@@ -47,9 +46,6 @@ import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRu
 import { controllerMappingsPayload, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
-
-/** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
-const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { appLogDir, dataDir, log } from './env.ts';
@@ -89,9 +85,9 @@ import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
-import { checkHandPackageSupport as checkPackagingHandSupport, packageBuild as buildPackage, packageIdentityOf, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+import { admittedSelection, admitDelivery as admitPackagingDelivery, checkHandPackageSupport as checkPackagingHandSupport, deliveryInputs as getPackagingDeliveryInputs, deliverySelection as selectPackagingDelivery, packageBuild as buildPackage, packageIdentityOf, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, sourceExport as exportPackagingSource, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
 export { packageIdentityOf };
-import type { Packaging, PackagingBuildPort, PackagingIconPort, PackagingSetupPort } from './features/packaging/contracts.ts';
+import type { Packaging, PackagingBuildPort, PackagingDeliveryPort, PackagingIconPort, PackagingSetupPort, PackagingSourceExportPort } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
@@ -171,14 +167,6 @@ export function actionBody<T extends object>(raw: unknown, options: readonly (ke
   if (unknown) throw new HttpError(400, `Unsupported field ${unknown.slice(0, 40)}; the app's saved Run settings are used`);
   return { ...raw as T, receipt: parseRunReceipt((raw as { receipt?: unknown }).receipt) };
 }
-/** The runtime's view of the admitted inputs and Hands. A Hands preset without a Hand input changes nothing. */
-function admittedSelection(settings: AdmittedRunSettings) {
-  const { selection, hands, revision } = settings, tracked = hands?.runtimeName ? [hands.runtimeName] : [];
-  return { input: tracked[0] ?? 'none', inputs: [...selection.inputs.filter(input => input !== 'hand'), ...tracked], display: selection.display, platform: selection.platform,
-    handPolicy: hands?.policy ?? 'off' as const, handSource: hands ? { ...hands.source } : null, handPresetId: hands?.presetId ?? 'default', handPresetName: hands?.presetName ?? 'Default',
-    handRevision: hands ? hands.baseRevision ?? hands.libraryRevision : revision, handProfile: structuredClone(hands?.profile ?? handProfile()), handPostprocessing: structuredClone(hands?.postprocessing ?? meshChoice(undefined)), handCorrection: structuredClone(hands?.correction) };
-}
-
 /** What Publish, Build and Export make, taken once when the action is started: its Run settings and the app's controller bindings. */
 interface DeliveryAdmission { settings: AdmittedRunSettings; controllers: ResolvedControllerMapping | null }
 /** The Run settings a delivery uses, for its log. */
@@ -3011,59 +2999,8 @@ ${target.identity.slug}`;
     return this.withPluginServices(async () => preparePackagingSetup(this.packagingSetupPort(), await this.prepareProject(p), acceptTerms, step));
   }
 
-  /**
-   * Source delivery is independent of any platform packager or publication identity. It runs with the app's Run settings,
-   * exactly as Build packages them (deliveryInputs).
-   */
-  async sourceExport(p: Project, body: RunAdmission = {}): Promise<Job> {
-    this.refuseIfBusy(p.id);
-    return this.withPluginServices(async () => {
-      const admission = await this.admitDelivery(p, 'export', body), { settings } = admission;
-      p = await this.prepareProject(p);
-      const own = this.editableManifest(p);
-      if (own.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
-      const { m, selection, plugins: runPlugins, config, controllers } = await this.deliveryInputs(own, admission);
-      return this.startJob('source-export', p.id, `Export source: ${m.name}`, async ctx => {
-        await this.checkEffectiveManifest(p);
-        await this.runSettings.recheck(settings);
-        await this.checkHandPackageSupport(settings);
-        for (const line of deliveryLines(admission)) ctx.line(line);
-        // Desktop: none; Browser's paired Build platform is Station.
-        ctx.line(`Platform: ${selection.platform || 'none (Desktop)'}`);
-        const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
-        let native: import('./packagers.ts').PackagerBuildOptions | undefined;
-        const out = path.join(this.workspace, 'builds', 'source'), workDir = path.join(this.workspace, 'build', 'source');
-        if (hosted) {
-          const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-          if (!fresh.exists || fresh.outdated) throw new HttpError(409, 'Rebuild the host and selected providers before exporting native source');
-          const built = await this.pluginDirs();
-          const plugins = [...new Set(runPlugins)];
-          if (plugins.some(name => !built[name])) throw new HttpError(409, 'A selected provider is not built; rebuild the host first');
-          const pluginDirs = Object.fromEntries(plugins.map(name => [name, built[name]]));
-          const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-          const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
-          for (const name of plugins) {
-            const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
-            if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
-          }
-          await this.ensureBrowserBuild(p, m, ctx);
-          const entry = p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m);
-          native = { debug: await this.deliveryDebug(settings), workspace: this.workspace, app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
-            handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
-            handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config,
-            mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
-            projectName: m.name, identity: {}, out, workDir, signal: ctx.signal, log: ctx.line };
-        }
-        if (native) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(native) }, DELIVERY_PREPARATIONS);
-        // Named like the app's package: its package title, else the app name.
-        const packageTitle = m.plugins?.[this.packagingOf(m).platform]?.title;
-        const title = typeof packageTitle === 'string' && packageTitle.trim() ? packageTitle : m.name;
-        const result = await this.withStage('source', ctx.line, stage => exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, ...renderDeliveryOptions(m), ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), log: ctx.line }, path.join(stage.root, 'inputs'), out, workDir));
-        this.openInShell(out);
-        return { zip: result.file, sizeBytes: result.sizeBytes };
-      });
-    });
-  }
+  /** Source export is a Panel seam; the packaging feature owns its admitted delivery flow. */
+  sourceExport(p: Project, body: RunAdmission = {}): Promise<Job> { return exportPackagingSource(this.packagingSourcePort(), p, body); }
 
   /** Hand processing chosen for this delivery can be packaged; a web page never processes hands. */
   private checkHandPackageSupport(settings: AdmittedRunSettings): Promise<void> {
@@ -3071,22 +3008,12 @@ ${target.identity.slug}`;
   }
 
   /** The settings a delivery uses, taken once before it waits or prepares anything. */
-  private async admitDelivery(p: Project, operation: 'publish' | 'build' | 'export' | 'headset-run', { settings, receipt }: RunAdmission): Promise<DeliveryAdmission> {
-    const admitted = settings ?? await this.runSettings.capture(p, operation, receipt), own = this.manifestOf(p);
-    // A page keeps its own bindings. A headset takes those its Run settings carry, else the app's own mapping on that headset.
-    const m = operation === 'publish' && admitted.platform !== 'headset' ? own : projectRunOperation(own, admitted);
-    const saved = admitted.platform === 'headset' ? (admitted.intent as PortableRunValuesByPlatform['headset']).controllers : undefined;
-    const controllers = saved && buildTargetOf(m) === 'webxr'
-      ? resolveRunControllerMapping(saved, admitted.choice.kind === 'preset' ? admitted.choice : { id: 'custom', name: 'Custom' }, m)
-      : await this.appControllerMapping(m);
-    return { settings: admitted, controllers: structuredClone(controllers) };
+  private admitDelivery(p: Project, operation: 'publish' | 'build' | 'export' | 'headset-run', input: RunAdmission): Promise<DeliveryAdmission> {
+    return admitPackagingDelivery(this.packagingDeliveryPort(), p, operation, input);
   }
   /** The admitted inputs as a delivery takes them. A headset uses its own WebXR hands, never a Hands preset or a desktop tracker. */
-  private async deliverySelection(m: Manifest, settings: AdmittedRunSettings): Promise<ReturnType<typeof admittedSelection> & { headsetInputs?: XrInputs }> {
-    const selection = admittedSelection(settings);
-    if (settings.platform !== 'headset') return selection;
-    const headsetInputs = headsetInputsOf(m), hands = resolveHeadsetInput(selectionOf(m).inputs ?? [], headsetInputs.hands, { providers: [webxrHandProvider()] });
-    return { ...selection, input: hands.input, inputs: hands.inputs, platform: selectionOf(m).platform, handPolicy: hands.policy, headsetInputs };
+  private deliverySelection(m: Manifest, settings: AdmittedRunSettings) {
+    return selectPackagingDelivery(this.packagingDeliveryPort(), m, settings);
   }
   /** The admitted Debug overlay with the files it needs offline; nothing when it is off or empty of layouts. */
   /** The Debug overlay shortcut changed: running apps read it again, and the running host listens for it. */
@@ -3101,183 +3028,85 @@ ${target.identity.slug}`;
    * What a package runs with, for Build and Export alike: the app with its admitted Run settings on a copy, the plugins they
    * need and the host configuration. The platform is the one Build makes from the Run platform; a screen of this machine never ships.
    */
-  private async deliveryInputs(own: Manifest, { settings, controllers }: DeliveryAdmission) {
-    // A delivery that waited finds here that something it was accepted with is gone.
-    await this.runSettings.recheck(settings);
-    const m = projectRunOperation(own, settings), packaging = this.packagingOf(m);
-    const found = packaging.available ? packagerFor(this.packagers, packaging.platform)?.packager : undefined;
-    const headset = buildTargetOf(m) === 'webxr', selection = await this.deliverySelection(m, settings);
-    await this.requirePlatform(selection.platform);
-    const plugins = headset ? [] : [...selection.inputs ?? [], selection.display, selection.platform].filter((n): n is string => !!n && !BUILTIN_PROVIDERS.has(n));
-    const config = headset ? undefined : await this.runtimeConfig(m, selection);
-    if (config && found?.standalone) delete config.plugins[packaging.platform];
-    if (config) {
-      // Only Desktop chooses how a native window opens; built from Browser, the platform keeps its own choice.
-      const chosen = settings.platform === 'desktop' ? (settings.intent as PortableRunValuesByPlatform['desktop']).general?.fullscreen : undefined;
-      const fullscreen = chosen ?? (settings.fullscreen || m.plugins?.[packaging.platform]?.fullscreen === 'true');
-      const runtime = resolveRun({ operation: 'host-runtime', backend: 'package', display: selection.display, run: { fullscreen, flat: settings.flat }, forcedFullscreen: found?.fullscreen });
-      const { managedMonitor: _screen, monitor: _index, ...desktop } = (config.plugins.desktop ?? {}) as Record<string, unknown>;
-      if (selection.display === 'desktop') config.plugins.desktop = { ...desktop, fullscreen: runtime.desktopFullscreen };
-      else if (config.plugins.desktop) config.plugins.desktop = desktop;
-      Object.assign(config, runtime.config);
-      // The app's cursor style and scale start the package as they start a run; unset, the packaged runtime's defaults.
-      if (isCursorStyle(m.cursor)) Object.assign(config, { cursor: m.cursor });
-      if (isCursorScale(m.cursorScale)) Object.assign(config, { cursorScale: m.cursorScale });
-    }
-    return { m, selection, plugins, config, packaging, controllers };
+  private deliveryInputs(own: Manifest, admission: DeliveryAdmission) {
+    return getPackagingDeliveryInputs(this.packagingDeliveryPort(), own, admission);
   }
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
+  private packagingDeliveryPort(): PackagingDeliveryPort {
+    return {
+      runSettings: this.runSettings,
+      registry: this.packagers,
+      admittedSelection,
+      manifestOf: project => this.manifestOf(project),
+      appControllerMapping: manifest => this.appControllerMapping(manifest),
+      requirePlatform: platform => this.requirePlatform(platform),
+      runtimeConfig: (manifest, selection) => this.runtimeConfig(manifest, selection),
+    };
+  }
+  private packagingSourcePort(): PackagingSourceExportPort {
+    return {
+      delivery: this.packagingDeliveryPort(),
+      repo: this.repo,
+      workspace: this.workspace,
+      projects: this.projects,
+      refuseIfBusy: projectId => this.refuseIfBusy(projectId),
+      withPluginServices: work => this.withPluginServices(work),
+      prepareProject: project => this.prepareProject(project),
+      editableManifest: project => this.editableManifest(project),
+      startSourceJob: (projectId, title, work) => this.startJob('source-export', projectId, title, work),
+      checkEffectiveManifest: project => this.checkEffectiveManifest(project),
+      checkHandPackageSupport: settings => this.checkHandPackageSupport(settings),
+      deliveryLines,
+      deliveryDebug: settings => this.deliveryDebug(settings),
+      hostFreshness: () => resolvedHostFreshness(this.repo, this.workspace),
+      pluginDirs: () => this.pluginDirs(),
+      ensureBrowserBuild: (project, manifest, context) => this.ensureBrowserBuild(project, manifest, context),
+      effectiveEntry: async project => (await effectiveProjectOutput(this.repo, this.workspace, project)).entry,
+      entryOf: (project, manifest) => this.entryOf(project, manifest),
+      meshPackageInput: choice => meshPackageInput(this.repo, this.workspace, choice),
+      prepareNative: (context, native) => this.prepareFor(context, { action: 'package', delivery: packageDeliveryNeeds(native) }, DELIVERY_PREPARATIONS),
+      withStage: (kind, line, use) => this.withStage(kind, line, use),
+      openInShell: folder => this.openInShell(folder),
+    };
+  }
   private packagingBuildPort(): PackagingBuildPort {
     return {
+      delivery: this.packagingDeliveryPort(),
       jobs: this.jobs,
+      packages: this.packages,
+      repo: this.repo,
+      workspace: this.workspace,
+      projects: this.projects,
       servicesChanging: () => this.changingPlugins,
       preparingRebuild: () => this.preparingRebuild,
       servicesRefusal: message => this.servicesRefusal(message),
-      admitDelivery: (project, body) => this.admitDelivery(project, 'build', body),
-      manifestFor: (project, settings) => projectRunOperation(this.manifestOf(project), settings),
       checkHandPackageSupport: settings => this.checkHandPackageSupport(settings),
-      packagePublication: async (manifest, platform) => { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); },
-      packagingOf: manifest => this.packagingOf(manifest),
+      packagePublication: (manifest, platform, content) => packagePublication(manifest, platform, this.publishers, content),
       preparationNeeded: request => this.preparationNeeded(request),
       prepareProject: project => this.prepareProject(project),
-      preparePackageBuild: (project, body, admission) => this.preparePackageBuild(project, body, admission),
+      editableManifest: project => this.editableManifest(project),
+      entryOf: (project, manifest) => this.entryOf(project, manifest),
+      hostFreshness: () => resolvedHostFreshness(this.repo, this.workspace),
+      pluginDirs: () => this.pluginDirs(),
+      ensureBrowserBuild: (project, manifest, context) => this.ensureBrowserBuild(project, manifest, context),
+      effectiveEntry: async project => (await effectiveProjectOutput(this.repo, this.workspace, project)).entry,
+      prepareForPackage: (context, native) => this.prepareFor(context, { action: 'package', native }),
+      prepareDelivery: (context, options) => this.prepareFor(context, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS),
+      deliveryDebug: settings => this.deliveryDebug(settings),
+      readAppDataFolder: () => readAppDataFolder(this.workspace),
+      relayStamp: (projectId, target) => this.appAi.relayStamp(projectId, target),
+      withStage: (kind, line, use) => this.withStage(kind, line, use),
+      updateManifest: (projectId, update) => this.updateManifest(projectId, update),
+      deliveryLines,
       withPluginServices: work => this.withPluginServices(work),
       startPackageJob: (projectId, title, work) => this.startJob('package', projectId, title, work),
-      prepareForPackage: async (context, native) => { await this.prepareFor(context, { action: 'package', native }); },
     };
   }
 
   packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
     return buildPackage(this.packagingBuildPort(), p, body);
   }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[] }, admission: DeliveryAdmission) {
-    const own = this.editableManifest(p), { settings } = admission;
-    const { m, selection, plugins, config, packaging, controllers } = await this.deliveryInputs(own, admission);
-    if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
-    const packager = packagerFor(this.packagers, packaging.platform)!.packager;
-    const setup = await this.packageSetupStatus(p, m);
-    if (setup.state !== 'ready') throw new HttpError(409, setup.reason ?? 'package tools are not ready: run Setup before building', { needsSetup: setup.state });
-    const baseIdentity = packageIdentityOf(m, packaging.platform, packager.identityFields, publishedOnly(packager));
-    const str = (k: string) => baseIdentity[k];
-    const entry = this.entryOf(p, m);
-    const version = body.version ?? str('version') ?? '0.1.0';
-    // Each version publishes into its own folder, builds/<channel>/<version>, so it must be a safe single folder name.
-    let out: string;
-    try { out = packageOutput(path.join(this.workspace, 'builds'), packaging.channel, version); }
-    catch (error) { throw new HttpError(400, (error as Error).message); }
-    const identity = { ...baseIdentity, version };
-    // The package shows the version it is built with (host info `appVersion`).
-    if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
-    // The shared folder the package keeps its data in; read once here so the host gets it from its checked app.json.
-    if (config) Object.assign(config, { dataFolder: await readAppDataFolder(this.workspace) });
-    const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
-    if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
-    const confirm = new Set(body.confirm ?? []);
-    // The version the person set is the one built, also below an earlier build they deleted: a package of that exact
-    // version still in the list stops it (it would be overwritten) until the person confirms deleting it
-    // ('replace-version'); the job then deletes it first and builds that same version.
-    const existing = str('id') ? await this.packages.versionsOf(str('id')!, packaging.channel) : [];
-    const taken = (v: string) => existing.some((e) => compareVersions(e, v) === 0);
-    const replaced = taken(version)
-      ? (await this.packages.list()).filter((pkg) => pkg.id === str('id') && pkg.channel === packaging.channel && pkg.version !== null && compareVersions(pkg.version, version) === 0)
-      : [];
-    if (taken(version) && (!confirm.has('replace-version') || !replaced.length)) {
-      let suggested = nextVersion(version);
-      while (taken(suggested)) suggested = nextVersion(suggested);
-      throw new HttpError(409, `Version ${version} is already packaged. Delete it and build again?`,
-        { needsConfirm: 'replace-version', version, suggested, packages: replaced.map((pkg) => ({ file: pkg.file, sizeBytes: pkg.sizeBytes })) });
-    }
-    // A headset package carries only the web app: no host, no native plugins.
-    const headset = buildTargetOf(m) === 'webxr';
-    // The host and its plugins as they are when the job starts: a Build queued behind a host Rebuild packages what that
-    // Rebuild made, not what was there when Build was pressed.
-    const hostInputs = async () => {
-      const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
-      if (fresh.outdated && !confirm.has('host'))
-        throw new HttpError(409, `Host sources or plugins changed (${fresh.newestSource ?? 'source membership'}): the package would ship outdated artifacts. Rebuild the host first?`, { needsConfirm: 'host' });
-      const built = await this.pluginDirs();
-      const missing = plugins.filter((n) => !built[n]);
-      if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
-      const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
-      const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-      for (const name of plugins) {
-        const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
-        if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
-      }
-      return { runtimeDir: fresh.runtimeDir, pluginDirs: Object.fromEntries(plugins.map((n) => [n, built[n]])) as Record<string, string>, pluginPayloads };
-    };
-    // Asked now, while the person is there; not while a host Rebuild waits in the queue, which makes it current.
-    if (!headset && !this.jobs.active().some(job => job.kind === 'host-rebuild')) await hostInputs();
-    const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
-    let publication: Awaited<ReturnType<typeof packagePublication>>;
-    try { publication = await packagePublication(m, packaging.platform, this.publishers, packager.content); }
-    catch (error) { throw new HttpError(409, (error as Error).message); }
-    const { embed, launchUrl } = publication;
-    // The overlay's files ship beside the app, so a package that opens the published page has none.
-    const debug = embed === false ? undefined : await this.deliveryDebug(settings);
-    const selectedMesh = meshChoice(mesh?.choice);
-    if (!embed && launchUrl && mesh && selectedMesh.selected && selectedMesh.enabled !== false) {
-      try { await checkPublishedAddress(launchUrl); }
-      catch (error) { throw new HttpError(409, (error as Error).message); }
-    }
-    const label = str('id') ?? m.name;
-    const platform = packaging.platform;
-    return { title: `Build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
-      throwIfJobCancelled(ctx);
-      await this.runSettings.recheck(settings);
-      // Explicit Build only: private machine resources are ready before staging or replacing old output.
-      await packager.prepareBuild?.({ identity: Object.freeze({ ...identity }), log: line => ctx.line(line), signal: ctx.signal });
-      throwIfJobCancelled(ctx);
-      const { runtimeDir, pluginDirs, pluginPayloads } = headset ? { runtimeDir: '', pluginDirs: {} as Record<string, string>, pluginPayloads: {} } : await hostInputs();
-      // Confirmed: the existing package of this version goes first, then the same version is built.
-      for (const pkg of replaced) {
-        ctx.line(`Deleting the existing package of version ${version}: ${pkg.file} (${packageSize(pkg.sizeBytes)})`);
-        try { await this.packages.delete(pkg.channel, pkg.file, pkg.folder); }
-        catch (error) {
-          const code = (error as NodeJS.ErrnoException).code;
-          const reason = code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' ? 'it is in use or locked by another program' : (error as Error).message;
-          throw new Error(`Could not delete the existing package ${pkg.file}: ${reason}. Close what uses it, then build again.`);
-        }
-      }
-      await this.ensureBrowserBuild(p, m, ctx);
-      for (const line of deliveryLines(admission)) ctx.line(line);
-      ctx.line(headset
-        ? `${packager.name} package of ${p.id} ${version}: WebXR headset app (no host)`
-        : `${packager.name} package of ${p.id} ${version}: ${selection.display} + ${(selection.inputs ?? []).join(', ')} + ${selection.platform}; plugins ${plugins.join(', ') || 'none'}`);
-      let packageIcon = m.icon ? path.resolve(p.dir, m.icon) : undefined;
-      // Materialise non-sphere defaults so all packagers receive the selected thumbnail.
-      if (!packageIcon && m.iconShape && m.iconShape !== 'sphere') {
-        packageIcon = path.join(os.tmpdir(), 'xrb-icons', `default-${m.iconColor ?? 'blue'}-${m.iconShape}.png`);
-        await fs.mkdir(path.dirname(packageIcon), { recursive: true });
-        await fs.writeFile(packageIcon, defaultIcon(512, m.iconColor, m.iconShape));
-      }
-      // A published page is open to anyone, so it is its own platform and always waits for approval at the relay.
-      const relay = await this.appAi.relayStamp(p.id, publication.content ? 'page' : headset ? 'headset' : selection.platform ? 'station' : 'desktop');
-      if (relay.note) ctx.line(relay.note);
-      const options: import('./packagers.ts').PackagerBuildOptions = {
-        workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
-        handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
-        appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
-        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), ...(relay.config ? { ai: relay.config } : {}),
-        out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
-      };
-      if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
-        native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
-        handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, rendering: options.rendering, controllerMapping: options.controllerMapping, log: options.log };
-      // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
-      if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
-      // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.
-      // The staged inputs are this job's only: removed once the target has finished, whatever the result.
-      const r = await this.withStage('package', ctx.line, stage => buildDelivery(packager, options, path.join(stage.root, 'inputs'), path.resolve(entry) === path.resolve(p.dir)))
-        .catch(async (error) => { await fs.rmdir(out).catch(() => {}); throw error; });
-      await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
-      ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
-      return { zip: r.file, sizeBytes: r.sizeBytes, version };
-    } };
-  }
-
   private packagingIconPort(): PackagingIconPort {
     return {
       repo: this.repo,
