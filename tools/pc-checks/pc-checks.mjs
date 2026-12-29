@@ -50,6 +50,7 @@ export const CHECKS = [
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
+  { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 const numberOf = (c, i) => c.number ?? i + 1;
@@ -511,6 +512,47 @@ export class AppRun {
       const { state } = await api(this.port, 'GET', '/api/run');
       const now = state.projectId === this.project.id ? state.headset : null;
       return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: state.phase === 'running' };
+    } finally {
+      const active = await this.state();
+      if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
+      this.started = false;
+    }
+  }
+
+  /**
+   * One Input choice on the Quest, by itself: the disposable app saves the ticks (`inputs`, the Display > Input list; null keeps
+   * both), starts over the cable, and for `seconds` the panel's reading of what the page's session reported is polled twice a
+   * second. Resolves to every distinct reading in the order first seen, and the lane.
+   */
+  async runHeadsetInputs(inputs, seconds, step) {
+    await this.stopAny();
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
+    const { inputs: _saved, ...general } = view.values.general ?? {};
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: inputs ? { ...general, inputs } : general } });
+    view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    this.started = true;
+    try {
+      await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
+      let drawn = null, prompted = false;
+      for (const deadline = Date.now() + 240000; Date.now() < deadline && !drawn; await sleep(500)) {
+        const { state } = await api(this.port, 'GET', '/api/run');
+        if (state.projectId !== this.project.id) continue;
+        if (state.phase === 'running' && state.headset?.frameReady) drawn = state.headset;
+        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; step('press Enter in Meta Browser on the headset to continue.'); }
+      }
+      if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
+      const seen = [];
+      let running = true;
+      for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(500)) {
+        const { state } = await api(this.port, 'GET', '/api/run');
+        running = state.projectId === this.project.id && state.phase === 'running';
+        const now = state.projectId === this.project.id ? state.headset?.inputs : null;
+        if (now && !seen.some(r => r.hands === now.hands && r.controllers === now.controllers && r.tracked === now.tracked)) seen.push({ hands: now.hands, controllers: now.controllers, tracked: now.tracked });
+      }
+      return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', seen, stillRunning: running };
     } finally {
       const active = await this.state();
       if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
@@ -1367,6 +1409,38 @@ export function modeResults(variants) {
   return lines;
 }
 
+/** The Input ticks the inputs check starts, each by itself: what is saved (`null`: nothing, so both are ticked) and what to do. */
+export const INPUT_VARIANTS = [
+  { name: 'Hands only', inputs: ['hand'], hands: true, controllers: false, cue: 'raise your hands in front of you, then pick up a controller and press its trigger: only the hands should work.' },
+  { name: 'Controllers only', inputs: ['controller'], hands: false, controllers: true, cue: 'pick up the controllers, then put them down and raise your hands: only the controllers should work.' },
+  { name: 'Both', inputs: null, hands: true, controllers: true, cue: 'put the controllers down and touch a button with a hand, pick one up, then hold one controller and touch with the other hand.' },
+];
+
+/**
+ * One line per Input choice: the distinct readings the page's session reported, in order, as hands drawn : active controllers :
+ * controllers only tracked, and whether they match the ticks. Hand and controller at once is reported, never required: it depends
+ * on Meta's browser, and a headset that only switches between them never shows a reading with both.
+ */
+export function inputsResults(variants) {
+  const lines = ['Headset Hands and Controllers (what the session reported, not what was saved):'];
+  for (const v of variants) {
+    const seen = v.reading?.seen;
+    if (!seen) { lines.push(`  ${v.name}: no reading`); continue; }
+    if (!seen.length) { lines.push(`  ${v.name}: the page reported no inputs`); continue; }
+    const most = key => Math.max(...seen.map(r => r[key]));
+    const wrong = [!v.hands && most('hands') > 0 ? 'a hand was drawn although Hands is off' : '', !v.controllers && most('controllers') + most('tracked') > 0 ? 'a controller was read although Controllers is off' : ''].filter(Boolean);
+    lines.push(`  ${v.name}: ${seen.map(r => `${r.hands}:${r.controllers}:${r.tracked}`).join('  ')}  (hands:controllers:tracked)  ${wrong.length ? `WRONG: ${wrong.join('; ')}` : 'matches the ticks'}${v.reading.stillRunning ? '' : ', but the run had ended when it was read'}`);
+    if (v.hands && v.controllers) {
+      const together = seen.some(r => r.hands > 0 && r.controllers > 0);
+      lines.push(`    hand and controller at the same time: ${together ? 'seen' : 'not seen (this headset or browser may only switch between them, or you did not hold both)'}`);
+      lines.push(`    a controller tracked but not active: ${seen.some(r => r.tracked > 0) ? 'seen' : 'not seen'}`);
+    }
+  }
+  const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
+  lines.push('', lanes.length ? `Lane: ${lanes.join(', ')}.` : 'No lane was read.');
+  return lines;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The checks. Each one starts the app, holds its phases and returns the lines of its Results section.
 // docs/pc-checks.md says how to add one.
@@ -1494,6 +1568,16 @@ const RUNNERS = {
       variants.push({ ...variant, reading: await run.runHeadsetMode(variant.mode, seconds, step) });
     }
     return { phases: [], results: modeResults(variants) };
+  },
+
+  // Each choice starts the app again, so the ticks of one never reach the next.
+  async inputs(run, options, step) {
+    const seconds = secondsOf('inputs', options), variants = [];
+    for (const variant of INPUT_VARIANTS) {
+      step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and ${variant.cue}`);
+      variants.push({ ...variant, reading: await run.runHeadsetInputs(variant.inputs, seconds, step) });
+    }
+    return { phases: [], results: inputsResults(variants) };
   },
 
   async shake(run, options, step) {
@@ -2193,7 +2277,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, mode: 8 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -2238,7 +2322,7 @@ export async function runCheck(options) {
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
-    if (check.id === 'headset' || check.id === 'render' || check.id === 'mode') {
+    if (check.id === 'headset' || check.id === 'render' || check.id === 'mode' || check.id === 'inputs') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
@@ -2257,7 +2341,7 @@ export async function runCheck(options) {
   }
   step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-  const putBack = check.id !== 'headset' && check.id !== 'render' && check.id !== 'mode' && run ? await run.restorePlatform() : null;
+  const putBack = check.id !== 'headset' && check.id !== 'render' && check.id !== 'mode' && check.id !== 'inputs' && run ? await run.restorePlatform() : null;
   try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
   for (const signal of INTERRUPTS) process.off(signal, interrupted);
   step('results');

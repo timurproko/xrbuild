@@ -86,10 +86,10 @@ axis input while it is not zero and once more at zero. It SHALL NOT emit other a
 
 ### Requirement: Headset sessions read tracked controllers
 
-In a WebXR session the runtime SHALL read every tracked-pointer input source without a hand each frame: its target
-ray and grip pose in the panel frame and, for an `xr-standard` gamepad, trigger, squeeze, thumbstick axes and click,
-the face buttons and menu. Press edges SHALL also come from `select` and `squeeze` events. A page that declares
-`xrInputs.controllers` false SHALL have no controller read or drawn.
+In a WebXR session the runtime SHALL read every controller each frame: its target ray and grip pose in the panel frame
+and, for an `xr-standard` gamepad, its buttons and thumbstick. Press edges SHALL also come from `select` and `squeeze`
+events. A page that declares `xrInputs.controllers` false SHALL have no controller read or drawn, and one that declares
+`xrInputs.hands` false SHALL have no hand read.
 
 #### Scenario: A controller clicks a Button
 - **WHEN** a controller's ray points at a Button and its trigger is pressed and released
@@ -110,6 +110,18 @@ the face buttons and menu. Press edges SHALL also come from `select` and `squeez
 #### Scenario: Switching between hands and controllers
 - **WHEN** the controllers are put down and hands are tracked, or the other way round, during a session
 - **THEN** the leaving input's holds end, its ray and cursor disappear, and the arriving input works without re-entering the session
+
+#### Scenario: A hand without joints is not a controller
+- **WHEN** a tracked pointer has only hand profiles such as `generic-hand-select` and no joints, and reports a select event
+- **THEN** it is neither drawn as a hand nor read as a controller, and no pointer or action follows
+
+#### Scenario: A controller that is only tracked
+- **WHEN** a controller is in `trackedSources` and not in `inputSources`, with its trigger down
+- **THEN** it keeps a position, its hold ends as lost if it had one, and it never clicks or points until it is an input source again
+
+#### Scenario: Both inputs ask for tracked sources
+- **WHEN** both inputs are on
+- **THEN** the session also asks for the optional `tracked-sources` feature and reads `trackedSources` apart from `inputSources`, counting a source once and preferring the active one
 
 #### Scenario: Gamepad without the standard mapping
 - **WHEN** a controller's gamepad does not report the `xr-standard` mapping

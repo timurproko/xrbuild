@@ -156,9 +156,13 @@ test('trigger and thumbstick move their nodes; hands hide the models; models tak
   h.models.update([input({ gamepad: pad(0.5) })], world);
   assert.ok(Math.abs(node('trigger_value').position.y - -0.005) < 1e-9, 'half pulled: half way');
 
-  h.models.update([input()], world, true);
-  assert.equal(h.models.showing, false, 'a tracked hand hides the models');
-  h.models.update([input()], world, false);
+  h.models.update([input({ hidden: true })], world);
+  assert.equal(h.models.showing, false, 'a tracked hand of its side hides the model');
+  h.models.update([input({ hidden: true }), input({ id: -2, handedness: 'left' })], world);
+  await settle(); await settle();
+  h.models.update([input({ hidden: true }), input({ id: -2, handedness: 'left' })], world);
+  assert.ok(h.models.showing, 'the other controller stays drawn');
+  h.models.update([input()], world);
   assert.ok(h.models.showing, 'shown again without hands');
   h.models.update([input({ grip: null })], world);
   assert.equal(h.models.showing, false, 'no grip pose: hidden');

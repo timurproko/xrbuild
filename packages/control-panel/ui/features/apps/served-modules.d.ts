@@ -12,7 +12,7 @@ declare module '/sdk/xr-controller-models*' {
   export class ControllerModels extends Group {
     constructor(options: object);
     setEnabled(on: boolean): void;
-    update(controllers: unknown[], origin: Matrix4, hands: boolean): void;
+    update(controllers: unknown[], origin: Matrix4): void;
     dispose(): void;
   }
 }
