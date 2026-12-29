@@ -11,13 +11,18 @@ async function handle(context: RouteContext, calibration: CalibrationRoutePorts)
   return { handled: true as const };
 }
 
-export const calibration = defineFeature<CalibrationRoutePorts>('calibration', (calibration, route) => [
-  route('GET', 'calibration', 'independent', false, async () => ({ status: 200, body: await calibration.status() })),
-  route('GET', 'calibration/:action', 'independent', false, context => handle(context, calibration)),
-  route('GET', 'calibration/tools/:tool*', 'independent', false, context => handle(context, calibration)),
-  route('HEAD', 'calibration/tools/:tool*', 'independent', false, context => handle(context, calibration)),
-  route('POST', 'calibration/tools/:tool*', 'independent', false, context => handle(context, calibration)),
-  route('POST', 'calibration/:action', 'independent', false, context => handle(context, calibration)),
-  route('PUT', 'calibration/:action', 'independent', false, context => handle(context, calibration)),
-  route('DELETE', 'calibration/:action', 'independent', false, context => handle(context, calibration)),
-]);
+export const calibration = defineFeature<CalibrationRoutePorts>('calibration', (calibration, route) => {
+  const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
+  const handleRoute = (method: typeof methods[number], path: string) => route(method, path, 'independent', false, context => handle(context, calibration));
+  return [
+    route('GET', 'calibration', 'independent', false, async () => ({ status: 200, body: await calibration.status() })),
+    ...methods.flatMap(method => [
+      handleRoute(method, 'calibration/tools'),
+      handleRoute(method, 'calibration/:action'),
+      handleRoute(method, 'calibration/:action/:path*'),
+    ]),
+    handleRoute('GET', 'calibration/tools/:tool*'),
+    handleRoute('HEAD', 'calibration/tools/:tool*'),
+    handleRoute('POST', 'calibration/tools/:tool*'),
+  ];
+});

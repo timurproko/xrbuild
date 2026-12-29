@@ -629,7 +629,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     handle: ({ req, res }) => calibrationTools.handle(req, res),
   };
   const extensionRoutePort: PanelFeaturePorts['panelExtensions'] = {
-    handle: ({ method, req, res }) => panel.extensions.handle(req, res, { reconcile: !['GET', 'HEAD'].includes(method) || !panel.readsUseLoadedServices() }),
+    handle: ({ method, req, res }) => {
+      const read = method === 'GET' || method === 'HEAD';
+      // A read during a job skips re-reading extension declarations: that catalog work can wait on a slow disk too.
+      return panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() });
+    },
   };
   const browserPolicyRoutePort: PanelFeaturePorts['browserPolicy'] = {
     openPolicy: () => openChromePolicyPage(),
@@ -696,16 +700,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       return true;
     },
     tools: async ({ method, url, req, res }) => {
-      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
       if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
+      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
       const libraryWrite = method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets');
       const shownBefore = libraryWrite ? await runOverlayFromLibrary(url.origin) : null;
       if (!await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) return false;
       const wrote = method !== 'GET' && method !== 'HEAD' && res.statusCode >= 200 && res.statusCode < 300;
       if (wrote && url.pathname.startsWith('/api/debug/presets')) {
+        // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
         panel.runSettings.debugLibraryChanged();
         debugTools.sharedOptionsChanged();
       }
+      if (wrote && url.pathname === '/api/debug/shortcut') panel.debugShortcutChanged();
       if (wrote && libraryWrite) await (followingSaves = followingSaves.then(() => followSavedPresets(shownBefore, url.origin)));
       return true;
     },
@@ -735,23 +741,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     const routeSegments = url.pathname.split('/').filter(Boolean);
     const routePath = routeSegments[0] === 'api' ? routeSegments.slice(1).join('/') : routeSegments.join('/');
-    const calibrationToolAsset = url.pathname.startsWith('/calibration/tools/') && url.pathname.length > '/calibration/tools/'.length;
-    const isFeatureRoute = routeSegments[0] === 'api' || url.pathname.startsWith('/panel-extensions/') || url.pathname.startsWith('/debug/tools/') || calibrationToolAsset;
+    const calibrationToolPath = url.pathname.startsWith('/calibration/tools/');
+    const isFeatureRoute = routeSegments[0] === 'api' || url.pathname.startsWith('/panel-extensions/') || url.pathname.startsWith('/debug/tools/') || calibrationToolPath;
     const routeMatch = isFeatureRoute ? panelRouteDispatcher.match(method, routePath) : undefined;
     const routeContext: Omit<RouteContext, 'method' | 'path' | 'params'> = { url, req, res };
     let discoveryPending = false;
-    if (routeMatch) {
-      const pending = await panelRouteDispatcher.prepare(routeMatch.route, method, {
-        wait: allowStale => waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') }),
-        synchronize: () => panel.synchronizePluginServices(true),
-      });
-      if (pending === null) return;
-      discoveryPending = pending;
-      if (pending) res.setHeader('x-ds-plugin-discovery', 'checking');
-      const result = await panelRouteDispatcher.dispatch(method, routePath, routeContext);
-      if (result && 'handled' in result) return;
-      if (result) { sendJson(res, result.status, result.body); return; }
-    }
     const fileCache = revised ? IMMUTABLE_CACHE : 'no-store';
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
     // Like the rendering report, a run's AI call is a scoped POST from a managed app page, not a panel write.
@@ -791,45 +785,20 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       return;
     }
 
-    if (!routeMatch && (url.pathname === '/api/panel-extensions' || url.pathname.startsWith('/api/panel-extensions/') || url.pathname.startsWith('/panel-extensions/'))) {
-      const read = method === 'GET' || method === 'HEAD';
-      if (read) {
-        if (await waitForPluginRead(res) === null) return;
-      } else await panel.synchronizePluginServices(true);
-      // A read during a job also skips re-reading the extension declarations: that is the disk work of discovery's catalog
-      // stage, and it waits on a slow disk just as long.
-      if (await panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() })) return;
-      throw new HttpError(404, 'Extension route not found');
+    if (routeMatch) {
+      const pending = await panelRouteDispatcher.prepare(routeMatch.route, method, {
+        wait: allowStale => waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') }),
+        synchronize: () => panel.synchronizePluginServices(true),
+      });
+      if (pending === null) return;
+      discoveryPending = pending;
+      if (pending && routeMatch.route.discoveryHeader !== false) res.setHeader('x-ds-plugin-discovery', 'checking');
+      const result = await panelRouteDispatcher.dispatch(method, routePath, routeContext);
+      if (result && 'handled' in result) return;
+      if (result) { sendJson(res, result.status, result.body); return; }
     }
+
     if (isRetiredHandsPath(url.pathname) || /^\/__(?:handtracking|xrbuild)(?:\/|$)/.test(url.pathname)) throw new HttpError(404, 'not found');
-    if (!routeMatch && (url.pathname.startsWith('/calibration/tools/') || url.pathname.startsWith('/api/calibration/'))) {
-      if (await calibrationTools.handle(req, res)) return;
-      throw new HttpError(404, 'not found');
-    }
-    if (!routeMatch && (url.pathname === '/api/debug/session' || url.pathname.startsWith('/api/debug/session/'))) {
-      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
-      await debugSession.handle(req, res); return;
-    }
-    if (!routeMatch && url.pathname === '/api/debug/overlay') {
-      if (!(await debugTools.available())) throw new HttpError(404, 'Debug is unavailable');
-      throw new HttpError(405, 'method not allowed');
-    }
-    if (!routeMatch && (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/'))) {
-      if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
-      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
-      const libraryWrite = method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets');
-      const shownBefore = libraryWrite ? await runOverlayFromLibrary(url.origin) : null;
-      if (await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) {
-        const wrote = method !== 'GET' && method !== 'HEAD' && res.statusCode >= 200 && res.statusCode < 300;
-        // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
-        if (wrote && url.pathname.startsWith('/api/debug/presets')) panel.runSettings.debugLibraryChanged();
-        if (wrote && url.pathname.startsWith('/api/debug/presets')) debugTools.sharedOptionsChanged();
-        if (wrote && libraryWrite) await (followingSaves = followingSaves.then(() => followSavedPresets(shownBefore, url.origin)));
-        if (wrote && url.pathname === '/api/debug/shortcut') panel.debugShortcutChanged();
-        return;
-      }
-      throw new HttpError(404, 'not found');
-    }
     if (method === 'GET' && url.pathname === '/charts/index.js') {
       // The shared chart library: dependency-free browser modules, served as they are.
       const source = await fs.readFile(path.join(core, 'packages', 'charts', 'src', 'index.js'));

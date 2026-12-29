@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -96,12 +97,21 @@ test('moved Debug and Calibration requests preserve main discovery behavior', { 
     { method: 'PUT', path: '/api/debug/shortcut', status: 404 },
     { method: 'GET', path: '/api/debug/presets', status: 404 },
     { method: 'PUT', path: '/api/debug/presets', status: 404 },
+    { method: 'DELETE', path: '/api/debug/presets/example', status: 404 },
+    { method: 'GET', path: '/api/debug/presets/unknown/nested', status: 404 },
     { method: 'POST', path: '/api/debug/presets/initialize', status: 404 },
-    { method: 'GET', path: '/debug/tools/dom-controls.mjs', status: 404 },
-    { method: 'HEAD', path: '/debug/tools/cards.mjs', status: 404 },
+    { method: 'GET', path: '/api/debug/unmapped/nested', status: 404 },
+    { method: 'GET', path: '/debug/tools/dom-controls.mjs', status: 404, cors: '*' },
+    { method: 'HEAD', path: '/debug/tools/cards.mjs', status: 404, cors: '*' },
+    { method: 'POST', path: '/debug/tools/unknown.mjs', status: 404, cors: '*' },
+    { method: 'HEAD', path: '/api/debug/session/start', status: 404 },
+    { method: 'DELETE', path: '/api/debug/session/start', status: 404 },
+    { method: 'PATCH', path: '/api/debug/overlay', status: 404 },
     { method: 'GET', path: '/calibration/tools', status: 404 },
     { method: 'GET', path: '/calibration/tools/', status: 404 },
     { method: 'GET', path: '/calibration/tools/assets/tag36h11-0.svg', status: 200, contentType: 'image/svg+xml' },
+    { method: 'GET', path: '/api/calibration/preferences/nested', status: 404 },
+    { method: 'PATCH', path: '/api/calibration/preferences/nested', status: 404 },
   ];
   for (const withJob of [false, true]) {
     const root = await temporaryDirectory(t, { prefix: withJob ? 'route-gate-job' : 'route-gate-idle' });
@@ -138,11 +148,13 @@ test('moved Debug and Calibration requests preserve main discovery behavior', { 
       discovery = app.panel.synchronizePluginServices(true);
       void discovery.catch(() => {});
       await entered.promise;
-      for (const { method, path: route, status, contentType } of routes) {
-        const response = await fetch(new URL(route, app.url), { method, signal: AbortSignal.timeout(5000) });
+      for (const { method, path: route, status, contentType, cors } of routes) {
+        const headers = ['GET', 'HEAD'].includes(method) ? undefined : { origin: new URL(app.url).origin };
+        const response = await fetch(new URL(route, app.url), { method, headers, signal: AbortSignal.timeout(5000) });
         assert.equal(response.status, status, `${withJob ? 'during a job' : 'without a job'}: ${method} ${route}`);
         assert.equal(response.headers.get('x-ds-plugin-discovery'), null, `${method} ${route} keeps the pre-gate response headers`);
         if (contentType) assert.equal(response.headers.get('content-type'), contentType, `${method} ${route} serves the same nested asset`);
+        if (cors) assert.equal(response.headers.get('access-control-allow-origin'), cors, `${method} ${route} preserves its cross-origin response`);
         await response.arrayBuffer();
       }
       if (!withJob) {
@@ -175,8 +187,60 @@ test('moved Debug and Calibration requests preserve main discovery behavior', { 
   }
 });
 
-// Intent: during a package build, extension state and assets stay usable from loaded services; once the job ends, reads wait for discovery and writes synchronize.
-// Source: the approved pure-move rule requires panel-extension routes to preserve their main-branch discovery gate.
+// Intent: a moved request is still refused for an untrusted host or origin, during restart, or before it can interrupt background rebuilding.
+// Source: the approved pure-move rule preserves request checks, restart refusal and background-job ordering around route dispatch.
+test('table routes keep request checks ahead of dispatch', { timeout: 15_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'route-request-checks' });
+  const workspace = path.join(root, 'workspace');
+  await fs.mkdir(workspace, { recursive: true });
+  await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
+  const app = createServer({ repo: REPO, workspace, port: await freePort() });
+  const listening = once(app.server, 'listening');
+  app.server.listen(app.port, '127.0.0.1');
+  onTeardown(t, () => app.close());
+  await listening;
+  const origin = new URL(app.url).origin;
+  const deniedOrigin = await fetch(new URL('/api/debug/session/start', app.url), {
+    method: 'POST', headers: { origin: 'https://other.test', 'content-type': 'application/json' }, body: '{}',
+  });
+  const deniedHost = await new Promise<number>((resolve, reject) => {
+    const request = http.request(new URL('/api/debug', app.url), { headers: { host: `evil.example:${app.port}` } }, response => {
+      response.resume();
+      response.on('end', () => resolve(response.statusCode ?? 0));
+    });
+    request.on('error', reject);
+    request.end();
+  });
+  assert.deepEqual({ origin: deniedOrigin.status, host: deniedHost }, { origin: 403, host: 403 }, 'foreign origins and hosts are refused before moved handlers');
+  const wasRestarting = app.panel.restartPending;
+  app.panel.restartPending = true;
+  try {
+    const restarting = await fetch(new URL('/api/debug', app.url));
+    assert.equal(restarting.status, 503, 'restart refusal precedes the moved status handler');
+  } finally {
+    app.panel.restartPending = wasRestarting;
+  }
+  const entered = Promise.withResolvers<void>();
+  const background = app.panel.jobs.start('host-rebuild', null, 'background rebuild', async context => {
+    const aborted = new Promise<void>(resolve => context.signal.addEventListener('abort', resolve, { once: true }));
+    entered.resolve();
+    await aborted;
+  }, null, null, null, { background: true });
+  try {
+    await entered.promise;
+    const action = await fetch(new URL('/api/debug/overlay', app.url), {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}',
+    });
+    assert.equal(action.status, 404, 'the disabled Debug route keeps its baseline refusal');
+    assert.equal(background.state, 'cancelled', 'the person action stops background rebuilding before dispatch');
+  } finally {
+    if (background.state === 'running' || background.state === 'queued') app.panel.jobs.cancel(background.id);
+    await app.panel.jobs.wait(background);
+  }
+});
+
+// Intent: late in a package build, the open page showed Session closed because a slow discovery check held all six panel connections; its ping could not reach the panel.
+// Source: the approved pure-move rule requires extension reads to use loaded services during a job, wait outside one, and writes synchronize.
 test('extension reads and writes preserve discovery behavior during and outside a job', { timeout: 15_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'discovery-job-reads' });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins/recorder');

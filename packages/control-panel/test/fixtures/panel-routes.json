@@ -13,6 +13,48 @@
   },
   {
     "method": "DELETE",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
     "path": "hands/presets/default",
     "feature": "hands",
     "discovery": "sync"
@@ -133,7 +175,19 @@
   },
   {
     "method": "GET",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
     "path": "calibration/preferences",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "calibration/tools",
     "feature": "calibration",
     "discovery": "independent"
   },
@@ -248,6 +302,12 @@
   {
     "method": "GET",
     "path": "debug/topics",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/unmapped/nested",
     "feature": "debug",
     "discovery": "independent"
   },
@@ -655,13 +715,55 @@
   },
   {
     "method": "HEAD",
+    "path": "calibration/example",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
     "path": "calibration/tools/assets/tag36h11-0.svg",
     "feature": "calibration",
     "discovery": "independent"
   },
   {
     "method": "HEAD",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
     "path": "debug/tools/cards.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/unmapped/nested",
     "feature": "debug",
     "discovery": "independent"
   },
@@ -684,6 +786,120 @@
     "discovery": "wait"
   },
   {
+    "method": "OPTIONS",
+    "path": "calibration/example",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "panel-extensions/workspace:recorder",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "panel-extensions/workspace:recorder/state/nested",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "calibration/example",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
     "method": "PATCH",
     "path": "hands/presets/default",
     "feature": "hands",
@@ -693,6 +909,24 @@
     "method": "PATCH",
     "path": "layout/platform-slots",
     "feature": "workspace",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "panel-extensions/workspace:recorder",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "panel-extensions/workspace:recorder/state/nested",
+    "feature": "panel-extensions",
     "discovery": "sync"
   },
   {
@@ -751,6 +985,18 @@
   },
   {
     "method": "POST",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
     "path": "calibration/tools/calibration-browser.mjs",
     "feature": "calibration",
     "discovery": "independent"
@@ -788,6 +1034,18 @@
   {
     "method": "POST",
     "path": "debug/session/example",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/unmapped/nested",
     "feature": "debug",
     "discovery": "independent"
   },
@@ -1273,13 +1531,55 @@
   },
   {
     "method": "PUT",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
     "path": "debug/presets",
     "feature": "debug",
     "discovery": "independent"
   },
   {
     "method": "PUT",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
     "path": "debug/shortcut",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/unmapped/nested",
     "feature": "debug",
     "discovery": "independent"
   },

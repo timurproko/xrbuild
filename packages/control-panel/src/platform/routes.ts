@@ -25,6 +25,7 @@ export interface Route {
   feature: string;
   discovery: DiscoveryPolicy;
   passive?: boolean;
+  discoveryHeader?: boolean;
   handle: (context: RouteContext) => RouteResult | undefined | Promise<RouteResult | undefined>;
 }
 
@@ -40,7 +41,7 @@ export interface PanelFeature<Ports> {
   dispose?: (ports: Ports) => void | Promise<void>;
 }
 
-export type FeatureRoute = (method: string, path: string, discovery: DiscoveryPolicy, passive: boolean, handle: Route['handle']) => Route;
+export type FeatureRoute = (method: string, path: string, discovery: DiscoveryPolicy, passive: boolean, handle: Route['handle'], discoveryHeader?: boolean) => Route;
 
 export function defineRoute(
   method: string,
@@ -49,16 +50,17 @@ export function defineRoute(
   discovery: DiscoveryPolicy,
   passive: boolean,
   handle: Route['handle'],
+  discoveryHeader?: boolean,
 ): Route {
-  return { method, path, feature, discovery, ...(passive ? { passive: true } : {}), handle };
+  return { method, path, feature, discovery, ...(passive ? { passive: true } : {}), ...(discoveryHeader === undefined ? {} : { discoveryHeader }), handle };
 }
 
 export function defineFeature<Ports>(
   id: string,
   routes: (ports: Ports, route: FeatureRoute) => Route[],
 ): PanelFeature<Ports> {
-  const define = (method: string, path: string, discovery: DiscoveryPolicy, passive: boolean, handle: Route['handle']) =>
-    defineRoute(method, path, id, discovery, passive, handle);
+  const define = (method: string, path: string, discovery: DiscoveryPolicy, passive: boolean, handle: Route['handle'], discoveryHeader?: boolean) =>
+    defineRoute(method, path, id, discovery, passive, handle, discoveryHeader);
   return { id, routes: ports => routes(ports, define) };
 }
 

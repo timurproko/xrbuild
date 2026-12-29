@@ -8,20 +8,20 @@ async function handle(context: RouteContext, extensions: PanelExtensionRoutePort
   return { handled: true as const };
 }
 
-export const panelExtensions = defineFeature<PanelExtensionRoutePorts>('panel-extensions', (extensions, route) => [
-  route('GET', 'panel-extensions', 'wait', false, context => handle(context, extensions)),
-  route('HEAD', 'panel-extensions', 'wait', false, context => handle(context, extensions)),
-  route('POST', 'panel-extensions', 'sync', false, context => handle(context, extensions)),
-  route('PUT', 'panel-extensions', 'sync', false, context => handle(context, extensions)),
-  route('DELETE', 'panel-extensions', 'sync', false, context => handle(context, extensions)),
-  route('GET', 'panel-extensions/:extension', 'wait', false, context => handle(context, extensions)),
-  route('GET', 'panel-extensions/:extension/:path*', 'wait', false, context => handle(context, extensions)),
-  route('HEAD', 'panel-extensions/:extension', 'wait', false, context => handle(context, extensions)),
-  route('HEAD', 'panel-extensions/:extension/:path*', 'wait', false, context => handle(context, extensions)),
-  route('POST', 'panel-extensions/:extension', 'sync', false, context => handle(context, extensions)),
-  route('POST', 'panel-extensions/:extension/:path*', 'sync', false, context => handle(context, extensions)),
-  route('PUT', 'panel-extensions/:extension', 'sync', false, context => handle(context, extensions)),
-  route('PUT', 'panel-extensions/:extension/:path*', 'sync', false, context => handle(context, extensions)),
-  route('DELETE', 'panel-extensions/:extension', 'sync', false, context => handle(context, extensions)),
-  route('DELETE', 'panel-extensions/:extension/:path*', 'sync', false, context => handle(context, extensions)),
-]);
+export const panelExtensions = defineFeature<PanelExtensionRoutePorts>('panel-extensions', (extensions, route) => {
+  const read = (method: 'GET' | 'HEAD', path: string) => route(method, path, 'wait', false, context => handle(context, extensions), false);
+  const write = (method: 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'OPTIONS', path: string) => route(method, path, 'sync', false, context => handle(context, extensions));
+  return [
+    read('GET', 'panel-extensions'),
+    read('HEAD', 'panel-extensions'),
+    read('GET', 'panel-extensions/:extension'),
+    read('GET', 'panel-extensions/:extension/:path*'),
+    read('HEAD', 'panel-extensions/:extension'),
+    read('HEAD', 'panel-extensions/:extension/:path*'),
+    ...(['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'] as const).flatMap(method => [
+      write(method, 'panel-extensions'),
+      write(method, 'panel-extensions/:extension'),
+      write(method, 'panel-extensions/:extension/:path*'),
+    ]),
+  ];
+});

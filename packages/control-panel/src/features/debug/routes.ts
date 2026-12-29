@@ -15,21 +15,24 @@ async function handle(context: RouteContext, request: (context: RouteContext) =>
   return { handled: true as const };
 }
 
-export const debug = defineFeature<DebugRoutePorts>('debug', (debug, route) => [
-  route('GET', 'debug', 'independent', false, async () => ({ status: 200, body: await debug.status() })),
-  ...(['GET', 'POST'] as const).flatMap(method => [
-    route(method, 'debug/session', 'independent', false, context => handle(context, debug.session)),
-    route(method, 'debug/session/:session', 'independent', false, context => handle(context, debug.session)),
-  ]),
-  route('GET', 'debug/overlay', 'independent', false, context => handle(context, debug.overlay)),
-  route('POST', 'debug/overlay', 'independent', false, context => handle(context, debug.overlay)),
-  route('GET', 'debug/topics', 'independent', false, async () => ({ status: 200, body: await debug.topics() })),
-  route('GET', 'debug/shortcut', 'independent', false, context => handle(context, debug.shortcut)),
-  route('PUT', 'debug/shortcut', 'independent', false, context => handle(context, debug.shortcut)),
-  route('GET', 'debug/presets', 'independent', false, context => handle(context, debug.tools)),
-  route('PUT', 'debug/presets', 'independent', false, context => handle(context, debug.tools)),
-  route('POST', 'debug/presets/:path*', 'independent', false, context => handle(context, debug.tools)),
-  route('GET', 'debug/tools/:path*', 'independent', false, context => handle(context, debug.tools)),
-  route('HEAD', 'debug/tools/:path*', 'independent', false, context => handle(context, debug.tools)),
-
-]);
+export const debug = defineFeature<DebugRoutePorts>('debug', (debug, route) => {
+  const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
+  const handleRoute = (method: typeof methods[number], path: string, request: (context: RouteContext) => Promise<boolean>) =>
+    route(method, path, 'independent', false, context => handle(context, request));
+  return [
+    route('GET', 'debug', 'independent', false, async () => ({ status: 200, body: await debug.status() })),
+    ...methods.flatMap(method => [
+      handleRoute(method, 'debug/session', debug.session),
+      handleRoute(method, 'debug/session/:session*', debug.session),
+      handleRoute(method, 'debug/overlay', debug.overlay),
+      handleRoute(method, 'debug/:path*', debug.tools),
+      handleRoute(method, 'debug/tools/:path*', debug.tools),
+    ]),
+    route('GET', 'debug/topics', 'independent', false, async () => ({ status: 200, body: await debug.topics() })),
+    route('GET', 'debug/shortcut', 'independent', false, context => handle(context, debug.shortcut)),
+    route('PUT', 'debug/shortcut', 'independent', false, context => handle(context, debug.shortcut)),
+    route('GET', 'debug/presets', 'independent', false, context => handle(context, debug.tools)),
+    route('PUT', 'debug/presets', 'independent', false, context => handle(context, debug.tools)),
+    route('POST', 'debug/presets/:path*', 'independent', false, context => handle(context, debug.tools)),
+  ];
+});
