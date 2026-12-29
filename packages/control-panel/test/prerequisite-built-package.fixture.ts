@@ -106,12 +106,18 @@ test('real built Desktop and station packages provision once, activate and recov
   assert.equal(await fs.stat(domainRoot).then(() => true, () => false), false, 'never adopt an existing Domain folder');
   assert.equal(await fs.stat(store).then(() => true, () => false), false, 'never adopt an existing personal store');
   assert.equal(await fs.stat(journal).then(() => true, () => false), false, 'never adopt an existing transaction');
-  const owned = new Set<() => Promise<void>>(), storageRoots: Array<{ folder: string; group: string; id: string }> = [];
+  const owned = new Set<() => Promise<void>>(), fixtureRoots = new Set<string>(), storageRoots: Array<{ folder: string; group: string; id: string }> = [];
   onTeardown(t, async () => {
     for (const stop of owned) await stop().catch(error => t.diagnostic(`Cleanup: ${error}`));
     for (const { folder, group, id } of storageRoots) {
       const marker = await fs.readFile(path.join(folder, '.app-storage-owner'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
       if (marker === `app-storage-v1\n${group}\n${id}\n`) await fs.rm(folder, { recursive: true });
+      else if (marker === null && fixtureRoots.has(folder)) {
+        const entries = await fs.readdir(folder);
+        if (entries.length === 0 || (entries.length === 1 && entries[0] === 'Player.log' &&
+            await fs.readFile(path.join(folder, 'Player.log'), 'utf8') === 'Earlier player log\n')) await fs.rm(folder, { recursive: true });
+        else throw Error(`Refusing to remove unowned test storage: ${folder}`);
+      }
       else if (marker !== null || await fs.stat(folder).then(() => true, () => false)) throw Error(`Refusing to remove unowned test storage: ${folder}`);
     }
     await fs.rmdir(domainRoot).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
@@ -221,10 +227,17 @@ test('real built Desktop and station packages provision once, activate and recov
       assert.ok(log.includes(override.data), 'panel data override takes precedence over frozen package storage');
       assert.equal(await fs.stat(folder).then(() => true, () => false), false, 'panel override does not create package storage');
     } finally { await panelRun.stop(); }
+    if (embed) {
+      await fs.mkdir(path.dirname(folder), { recursive: true });
+      await fs.mkdir(folder);
+      fixtureRoots.add(folder);
+      await fs.writeFile(path.join(folder, 'Player.log'), 'Earlier player log\n', { flag: 'wx' });
+    }
     if (previousPackage) { const reuse=await launch();try{await until(()=>reuse.page.evaluate('fixture.vertices===3'),'second app silent reuse');assert.equal((await reuse.targets()).some(x=>x.url.includes('prerequisite.local')),false);}finally{await reuse.stop();} }
     await fs.rm(store,{recursive:true,force:true});
     const first = await launch();let firstFailure=false;try {
       assert.equal(await fs.readFile(path.join(folder, '.app-storage-owner'), 'utf8'), `app-storage-v1\n${group}\n${id}\n`);
+      if (embed) assert.equal(await fs.readFile(path.join(folder, 'Player.log'), 'utf8'), 'Earlier player log\n', 'assigned host preserves the existing player log');
       assert.ok((await fs.readFile(path.join(folder, 'logs', 'host.log'), 'utf8')).includes(folder), 'real host uses its frozen known-folder root');
       const view=await first.dialog();assert.equal(await view.evaluate('document.body.innerText.includes("XR Build")'),false);
       // Native child bounds plus actual raster pixels: no app can show around or through the host surface.

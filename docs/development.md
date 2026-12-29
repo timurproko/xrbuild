@@ -1001,7 +1001,7 @@ and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build report
 No other root is copied, moved, deleted or used as a fallback. For an unassigned app, an existing unmarked destination
 with a host cache or logs is reused in place; the reserved standalone Host is not adopted this way. An assigned app can
 also use an existing Unity folder containing `Player.log`, adding its own files beside Unity's. An empty destination,
-or one containing only an interrupted ownership marker, can be claimed to recover a first start. The host refuses
+or an interrupted ownership marker in an otherwise claimable destination, can be recovered on the next start. The host refuses
 mismatched ownership markers, other unmarked data, inaccessible destinations and unsafe paths. Existing packages retain
 their frozen `dataFolder` behavior, including its legacy migration; the old workspace setting remains saved but no longer
 controls new Windows packages. Domain names must not contain Cyrillic letters.

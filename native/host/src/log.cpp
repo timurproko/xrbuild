@@ -231,13 +231,13 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
   const std::wstring marker = leaf + L"\\.app-storage-owner";
   const std::string expected = "app-storage-v1\n" + narrow(group) + "\n" + narrow(id) + "\n";
   bool writeMarker = created;
+  const bool legacy = allowLegacy && CompareStringOrdinal(group.c_str(), -1, L"Apps", -1, TRUE) == CSTR_EQUAL &&
+                      CompareStringOrdinal(id.c_str(), -1, L"Host", -1, TRUE) != CSTR_EQUAL;
   HANDLE owner = CreateFileW(marker.c_str(), created ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ,
                              FILE_SHARE_READ, nullptr, created ? CREATE_NEW : OPEN_EXISTING,
                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   if (!created && owner == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_NOT_FOUND) {
     bool empty = false, onlyMarker = false, hostData = false, unityData = false;
-    const bool legacy = allowLegacy && CompareStringOrdinal(group.c_str(), -1, L"Apps", -1, TRUE) == CSTR_EQUAL &&
-                        CompareStringOrdinal(id.c_str(), -1, L"Host", -1, TRUE) != CSTR_EQUAL;
     if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData, &unityData) || !(empty || (legacy && hostData) || (allowUnity && unityData)))
       return fail("storage destination is not owned by this package");
     owner = CreateFileW(marker.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
@@ -258,7 +258,8 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
       return fail("cannot read storage ownership marker");
     if (actual.size() < expected.size() && expected.compare(0, actual.size(), actual) == 0) {
       bool empty = false, onlyMarker = false, hostData = false, unityData = false;
-      if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData, &unityData) || !onlyMarker)
+      if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData, &unityData) ||
+          !(onlyMarker || (legacy && hostData) || (allowUnity && unityData)))
         return fail("storage destination belongs to another package");
       CloseHandle(owner); locks.pop_back();
       owner = CreateFileW(marker.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,

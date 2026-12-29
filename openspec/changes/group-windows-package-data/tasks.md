@@ -5,7 +5,7 @@
 
 ## 2. Windows host and capture
 
-- [x] 2.1 Resolve Windows known folders and implement safe, owned destinations, reserved Host identity, panel overrides and clean starts without migration for new contracts.
+- [x] 2.1 Resolve Windows known folders and implement safe, owned destinations, reserved Host identity, panel overrides and same-root reuse without cross-root migration for new contracts.
 - [x] 2.2 Preserve legacy behavior, update the standalone rig-check log path and capture fresh installed logs for both new layouts.
 
 ## 3. Verification

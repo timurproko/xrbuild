@@ -65,8 +65,8 @@ Build and startup SHALL reject unsafe or invalid path segments. Startup SHALL re
 - **THEN** the package claims the root and adds its files without deleting Unity's files
 
 #### Scenario: Interrupted first start
-- **WHEN** the destination is empty or contains only an empty or truncated marker for that identity
-- **THEN** startup claims the destination and completes the marker
+- **WHEN** the destination is empty, or has an empty or truncated marker for that identity in an otherwise claimable destination
+- **THEN** startup claims the destination and completes the marker without removing its existing data
 
 #### Scenario: Foreign destination
 - **WHEN** the destination has a mismatched marker, unrelated unmarked data, or cannot be accessed safely
