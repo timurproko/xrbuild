@@ -1526,7 +1526,8 @@ const WOKEN_RUN = [
   wakeTiming('proximity sensor handed back', 6305), wakeTiming('xr-requested', 6410), wakeTiming('session', 6650), wakeTiming('first immersive frame', 6801),
   '[panel] Headset app drew its first immersive frame (XR Build Dev: first immersive frame after 2.9s (0.2s since progress))',
 ];
-// `ends`: 'during-wait' ends the run after its draw, 'after-observation' once the check has read the run after the wait.
+// `ends`: 'before-draw' ends the run before any draw, 'during-wait' after its draw, 'after-observation' once the check has
+// read the run after the wait.
 async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, afterStop = [] } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-wake' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
@@ -1535,7 +1536,7 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
   let phase = 'idle', connection, copy, id, runReads = 0, stopped = false;
   const requests = [], receipt = { platform: 'headset', revision: 'r'.repeat(64) };
-  const gone = () => ends === 'during-wait' && runReads >= 1 || ends === 'after-observation' && runReads >= 2;
+  const gone = () => ends === 'before-draw' || ends === 'during-wait' && runReads >= 1 || ends === 'after-observation' && runReads >= 2;
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     const chunks = [];
@@ -1570,7 +1571,8 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
   t.after(() => new Promise(resolve => server.close(resolve)));
   Object.assign(WAKE_WAIT_S, { asleep: 0, again: 0 });
   const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
-  const [file] = await runCheck({ ...parseCommand(['wake', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
+  const [file] = await runCheck({ ...parseCommand(['wake', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 })
+    .catch(error => { if (!error.logged) throw error; return error.files; });
   return { requests, log: fs.readFileSync(file, 'utf8'), copy };
 }
 
@@ -1578,6 +1580,7 @@ test('the wake check qualifies one attempt from the first reading through the ad
   const { requests, log, copy } = await wakeCheck(t);
   assert.deepEqual(requests, ['start cable', 'stop cable']);
   assert.match(log, /Leave the headset asleep: Play wakes it/);
+  assert.match(log, /Step 5 of 5: results/);
   assert.match(log, /Cable: Meta Quest 3\. First power reading at Play: asleep\/sleep, which the panel read as asleep\./);
   assert.match(log, /Wake attempt: qualified\. In one attempt the headset was read as asleep, acknowledged the put-on \(a command reply, not proof it woke\), was then read as awake, one launch was sent, its page was admitted and the proximity sensor was handed back, in that order, before the check stopped the run\./);
   assert.match(log, /Page admission: the panel admitted the XR Build Dev page\./);
@@ -1618,4 +1621,13 @@ test('a run that ends after the survival observation keeps that observation and 
   const { log } = await wakeCheck(t, { ends: 'after-observation' });
   assert.match(log, /Survival after hand-back: after a timed 0-minute wait .*the panel's run was running and its frame lease was current .*; no wearer answered; the run ended later \(idle\), after this observation\./);
   assert.match(log, /Wake attempt: qualified\./);
+});
+
+test('a cable run that ends before a draw stops the check with the attempt unqualified and survival not measured', async t => {
+  const { requests, log } = await wakeCheck(t, { ends: 'before-draw', log: WOKEN_RUN.slice(0, WOKEN_RUN.indexOf(wakeTiming('loaded', 6120))) });
+  assert.deepEqual(requests, ['start cable']);
+  assert.match(log, /Stopped: Cable failed: Dev server did not confirm an immersive draw over cable\. Results so far: /);
+  assert.match(log, /Wake attempt: not qualified: no page was admitted after the awake reading\./);
+  assert.match(log, /Page admission: no admitted page was logged\./);
+  assert.match(log, /Survival after hand-back: not measured: the check stopped before the survival wait\./);
 });

@@ -52,7 +52,7 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
-  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then measures whether the app survives the headset sleeping again; holds the run for ${s} s`, minutes: 15 },
+  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
@@ -2052,7 +2052,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, wake: 4, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
+const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, wake: 5, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
