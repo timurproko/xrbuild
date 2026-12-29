@@ -56,10 +56,10 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
       hash.update(`unavailable:${problem}`);
     }
   }
-  // Sources that no longer declare a service must not hide the copy that still has it: look for an out-of-date copy anyway.
+  // Sources that no longer declare a service, or plugins that are disabled, must not hide the verified copy: list from it anyway, current or out of date.
   if (!needsRuntime) {
     const peek = await embeddedServiceRuntime(core, workspace, readiness, { stale: 'allow' }).catch(() => null);
-    if (peek?.outdated && peek.root) { runtime = peek.root; outdated = true; hash.update(runtime); }
+    if (peek?.root) { runtime = peek.root; outdated = peek.outdated || undefined; hash.update(runtime); }
   }
   // Bundled plugins are listed and loaded from the one copy found above: metadata, declarations and code never come from different builds.
   if (runtime) catalog = await catalogFromGeneration(catalog, runtime, core, workspace);

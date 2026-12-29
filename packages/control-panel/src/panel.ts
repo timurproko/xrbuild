@@ -4073,7 +4073,7 @@ ${target.identity.slug}`;
     const key = JSON.stringify(connection);
     // During a swap the previous generation's last status of this connection stands; none cached means adb alone is asked, never a retiring service's callback.
     if (this.swapView) return this.headsetStatusByConnection.get(key) ?? this.headsetAdb().then(link => link.status(connection));
-    const runtime = this.headsetRuntime(), fence = this.headsetFence;
+    const runtime = this.headsetRuntime(), fence = this.headsetFence, previous = this.headsetStatusByConnection.get(key);
     const status = this.headsetAdb().then(link => link.status(connection, runtime ? serial => this.headsetPackagerCall(fence, async () => {
       const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);
       // Only a copy whose build number differs from this PC's runtime is outdated; an unreadable build number is not.
@@ -4082,6 +4082,11 @@ ${target.identity.slug}`;
       return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
     }) : undefined)).then(async found => {
       if (runtime && !found.runtime && !fence.closed) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
+      // A poll whose packager was retired mid-read could not ask it: the last verified runtime status of the same headset stands, never one of another.
+      if (fence.closed && !found.runtime) {
+        const last = await previous?.catch(() => undefined);
+        if (last?.runtime && found.quest && last.quest?.name === found.quest.name && last.quest.transport === found.quest.transport) found = { ...found, runtime: last.runtime };
+      }
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
