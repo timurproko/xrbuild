@@ -38,12 +38,13 @@ export function mergedTabOrder(saved, visible) {
   const order = [...new Set((Array.isArray(saved) ? saved : []).filter((key) => typeof key === 'string'))].map((key) => shown.has(key) ? queue.shift() : key);
   return [...order, ...queue];
 }
-function saveOrder(list) {
+function saveAndAnnounceOrder(list) {
   const keys = movableOf(list).map(tabKey);
   // Settings has conditional tabs even when none of its tabs are pinned.
   const keepHidden = list.hasAttribute('data-ds-keep-hidden-order') || tabsOf(list).some(pinned);
-  const order = keepHidden ? mergedTabOrder(readOrder(list), keys) : keys;
-  try { localStorage.setItem(STORAGE_PREFIX + stripKey(list), JSON.stringify(order)); } catch { /* storage unavailable: this view only */ }
+  const savedOrder = keepHidden ? mergedTabOrder(readOrder(list), keys) : keys;
+  try { localStorage.setItem(STORAGE_PREFIX + stripKey(list), JSON.stringify(savedOrder)); } catch { /* storage unavailable: this view only */ }
+  list.dispatchEvent(new CustomEvent('ds-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey), savedOrder } }));
 }
 
 /** Puts the strip's tabs in the saved order (unknown tabs keep their place after the known ones). Returns true if moved. */
@@ -80,8 +81,7 @@ export function moveTab(tab, index) {
   const focused = document.activeElement;
   list.insertBefore(tab, index > from ? tabs[index].nextSibling : tabs[index]);
   if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
-  saveOrder(list);
-  list.dispatchEvent(new CustomEvent('ds-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
+  saveAndAnnounceOrder(list);
   resyncSelection(list);
   return true;
 }
@@ -187,8 +187,7 @@ export function installTabReorder(root = document) {
       const focused = document.activeElement;
       list.insertBefore(dragged, slot.where === 'before' ? tab : tab.nextSibling);
       if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
-      saveOrder(list);
-      list.dispatchEvent(new CustomEvent('ds-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
+      saveAndAnnounceOrder(list);
       resyncSelection(list);
     }
     end();
