@@ -169,21 +169,23 @@ int wmain(int argc, wchar_t** argv) {
       auto record = Json{{"version", 1}, {"work", work}}.dump();
       writeFile(runnerJournal, Bytes(record.begin(), record.end()));
       Handle reader;
+      const auto profileMarker = value.scratch / L"sandbox-profile";
       Result result;
       std::exception_ptr failure;
       try {
         result = run(value, cancel, [&](const Json&) {
           if (!cancelWhileOpen || cancel) return;
-          reader.reset(CreateFileW(value.scratch.c_str(), FILE_READ_ATTRIBUTES,
-                                   FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                                   FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+          // A metadata-only handle does not impose a Windows delete-sharing check.
+          reader.reset(CreateFileW(profileMarker.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
           cancel = true;
         });
       } catch (...) {
         failure = std::current_exception();
       }
       if (cancelWhileOpen) {
-        require(reader && fs::exists(value.scratch), "cancelled worker leaves scratch while a reader denies deletion");
+        require(bool(reader), "cancellation probe opened the profile marker for reading");
+        require(fs::exists(profileMarker), "cancelled worker leaves scratch while a reader denies deletion");
         reader.reset();
         cancel = false;
       }
