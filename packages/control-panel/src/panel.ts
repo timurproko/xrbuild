@@ -13,6 +13,9 @@ import { HandSessions } from './hand-session.ts';
 import { prepareHandSession } from './hand-session-selection.ts';
 import path from 'node:path';
 import { liveRuntimeFor } from './runtime-mirror.ts';
+import type { RuntimeSettings } from './features/settings/contracts.ts';
+import { RuntimeSettingsStore } from './features/settings/runtime.ts';
+export type { RuntimeSettings } from './features/settings/contracts.ts';
 import { fileURLToPath } from 'node:url';
 import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
@@ -312,17 +315,6 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
-export interface RuntimeSettings {
-  componentSettings?: Record<string, Record<string, string>>;
-  appSettings?: AppSettingValues;
-  /** Sparse temporary choices replace the saved intent, including when empty after reset. */
-  rendering?: RenderIntent;
-  renderingBaseline?: RenderBaseline;
-  /** The cursor chosen during this run, replacing the saved one for this run only. */
-  cursor?: AppCursor;
-  /** A headset run's Input (Hands, Controllers), Controller models, Hand ray and pointer look chosen during this run: only the fields changed. */
-  headset?: HeadsetLive;
-}
 /** The live-changeable Headset values: Controller models, Hand ray and the pointer's look. */
 export interface HeadsetLive { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> }
 
@@ -656,12 +648,14 @@ export class Panel {
   private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; headsetBuilt?: { project: Project; entry: string; timing?: HeadsetRunTiming }; /** The app's address, once the window is proven to be on the chosen screen. */ release?: string } | null = null;
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
+  private readonly runtimeSettingsStore: RuntimeSettingsStore;
 
   constructor(repo: string, workspace: string, hub: Pick<EventHub, 'send'>, projects = workspace, bootstrapPackageLock = false, events = new EventBus()) {
     assertUserRoot(repo, workspace);
     assertUserRoot(repo, projects);
     this.repo = repo;
     this.workspace = workspace;
+    this.runtimeSettingsStore = new RuntimeSettingsStore({ run: () => this.runner.state(), running: () => this.runner.busy });
     // The private ledger of the selected original home, which `pnpm cleanup:pending` reads (never a workspace or sandbox).
     // Inside a managed test run it lives in the run, so tests never write the real home.
     const testRun = process.env.XRB_TEST_RUN && process.env.XRB_TEST_ROOT;
@@ -864,7 +858,7 @@ export class Panel {
   private controllerAssetsPreparing: Promise<string> | null = null;
   private controllerAssetsCleanup: Promise<void> = Promise.resolve();
   /** What a run was admitted with and every temporary change made in it go with the run. */
-  private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.runtime = null; }
+  private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.runtimeSettingsStore.clear(); }
   private async deliverRunHands(live: LiveHands): Promise<void> {
     if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
     const expected = live.envelope;
@@ -3700,12 +3694,7 @@ ${target.identity.slug}`;
    * setting (`componentSettings` first), reaching that run only, never saved, and dropped when the run ends or another
    * starts (keyed by project and run start). Delivery of each kind reads its part through `runtimeSettings`.
    */
-  private runtime: { projectId: string; startedMs: number; values: RuntimeSettings } | null = null;
-  runtimeSettings(projectId: string): RuntimeSettings | null {
-    const run = this.runner.state(), held = this.runtime;
-    if (!held || !this.runner.busy || run.projectId !== held.projectId || run.startedMs !== held.startedMs) { this.runtime = null; return null; }
-    return held.projectId === projectId ? held.values : null;
-  }
+  runtimeSettings(projectId: string): RuntimeSettings | null { return this.runtimeSettingsStore.read(projectId); }
   /**
    * A temporary change for one run (PUT runtime-settings): `run` names the run it was made in (its start time). It
    * applies to that run only and is never saved; once that run has ended, or another has started, it is refused, so an
@@ -3768,9 +3757,7 @@ ${target.identity.slug}`;
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {
     const run = this.runner.state();
     if (!this.runner.busy || run.projectId !== projectId || run.startedMs === null) throw new HttpError(409, 'The app is not running; settings save normally');
-    const current = this.runtimeSettings(projectId) ?? {};
-    this.runtime = { projectId, startedMs: run.startedMs, values: { ...current, ...values } };
-    return this.runtime.values;
+    return this.runtimeSettingsStore.write(projectId, values);
   }
 
   /** Reuse existing managed launch identity; never authorize a bare project ID. */
