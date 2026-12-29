@@ -1315,7 +1315,7 @@ dialog.ds-update-conflict { width: min(660px, calc(100vw - 32px)); }
 .ds-update-conflict-files > * { grid-area: 1 / 1; min-height: 0; }
 .ds-update-conflict-files > [aria-hidden="true"] { visibility: hidden; }
 .ds-update-conflict-one:not([hidden]), .ds-update-conflict-one > .item, .ds-update-conflict-one .body, .ds-update-conflict-one .ds-copy-block, .ds-update-conflict-log .ds-copy-block { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; }
-.ds-update-conflict-one > .item { grid-template-rows: auto minmax(0, 1fr); }
+.ds-update-conflict-one > .item { grid-template-columns: 4px minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
 .ds-update-conflict-one .body { align-self: stretch; }
 .ds-update-conflict-one .log, .ds-update-conflict-log .log { min-height: 0; max-height: none; }
 .ds-update-conflict-busy { display: inline-flex; align-items: center; gap: var(--ds-space-8); }

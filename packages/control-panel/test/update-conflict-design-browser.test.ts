@@ -24,6 +24,7 @@ test('the approved Update conflict dialog keeps its files, diff and log in one f
     assert.equal(await evaluate(`${held}.querySelector('.ds-diff-del').textContent`), "-export const HAND_PREPARING_TEXT = 'Preparing hand tracking…';");
     assert.match(await evaluate(`${held}.querySelector('.ds-diff-add').textContent`), /^\+export const handPreparingLine/);
     assert.equal(await evaluate(`${held}.querySelector('.ds-update-conflict-panels').getBoundingClientRect().height`), 270);
+    assert.equal(await evaluate(`(() => { const row = ${held}.querySelector('.ds-update-conflict-one .item'); return row.querySelector('button').getBoundingClientRect().bottom <= row.querySelector('.ds-diff').getBoundingClientRect().top && row.querySelector('.stripe').getBoundingClientRect().width === 4; })()`), true);
     await evaluate(`${held}.querySelector('.ds-update-conflict-one button').click()`);
     assert.equal(await evaluate(`document.activeElement?.textContent`), 'View changes');
     await evaluate(`${held}.querySelector('[role=tab][data-tab=files]').focus()`);
