@@ -90,13 +90,13 @@ test('a runtime visibility condition requires another runtime setting and one of
   const shownWhen = { key: 'engine', equals: 'accelerated' };
   const meta = await metaWith(t, [], [engine, { ...fallback, shownWhen }]);
   assert.deepEqual(meta.settings?.find(field => field.key === 'fallback')?.shownWhen, shownWhen);
-  await assert.rejects(metaWith(t, [], [{ ...fallback, shownWhen }], { panelSettings: [engine] }), /settings\.fallback shownWhen must name another runtime setting/);
+  await assert.rejects(metaWith(t, [], [{ ...fallback, shownWhen }], { panel: { settings: [engine] } }), /settings\.fallback shownWhen must name another runtime setting/);
   await assert.rejects(metaWith(t, [], [engine, { ...fallback, shownWhen: { key: 'fallback', equals: true } }]), /settings\.fallback shownWhen must name another runtime setting/);
   await assert.rejects(metaWith(t, [], [engine, { ...fallback, shownWhen: { key: 'engine', equals: 'Accelerated' } }]), /settings\.fallback shownWhen equals is not valid for engine/);
   await assert.rejects(metaWith(t, [], [engine, { ...fallback, shownWhen: { key: 'engine', equals: true } }]), /settings\.fallback shownWhen equals is not valid for engine/);
   await assert.rejects(metaWith(t, [], [engine, { ...fallback, shownWhen: { key: 'engine' } }]), /settings\.fallback has an invalid shownWhen/);
   await assert.rejects(metaWith(t, [{ ...fallback, shownWhen }], [engine]), /config\.fallback has an invalid shownWhen/);
-  await assert.rejects(metaWith(t, [], [engine], { panelSettings: [{ ...fallback, shownWhen }] }), /panelSettings\.fallback has an invalid shownWhen/);
+  await assert.rejects(metaWith(t, [], [engine], { panel: { settings: [{ ...fallback, shownWhen }] } }), /panel\.settings\.fallback has an invalid shownWhen/);
 });
 
 // Runtime settings fold too: asked for so a tracker's calibration path and interaction area sit in a last, collapsed Advanced.

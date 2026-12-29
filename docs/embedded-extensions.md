@@ -184,7 +184,7 @@ that same manifest. For example, a tracker's fallback switch can apply only to i
 option's `value`, not its label. The Plugins and Settings pages compare against the effective value (saved value or
 manifest default) without coercion. After a successful save, the dependent field appears or disappears in its own
 section. Hiding a field does not reset its preference or change what runs and builds receive. The plugin decides
-when to apply that preference. The config field's string form remains separate; `panelSettings` do not take a condition.
+when to apply that preference. The config field's string form remains separate; `panel.settings` fields do not take a condition.
 
 ## Target-machine runtime settings
 
