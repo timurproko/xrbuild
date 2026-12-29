@@ -76,14 +76,14 @@ When Headset is the current Run platform, General SHALL offer Hands and Controll
 
 ### Requirement: Headset hand ray setting
 
-General SHALL show Hand ray on Headset only when Hands is selected. Hand ray SHALL default Off and SHALL NOT point at runtime without Hands enabled. Applicable Headset publication SHALL carry the admitted value. Host targets SHALL NOT stamp it.
+The Pointer tab SHALL show Hand ray on Headset only when Hands is selected. Hand ray SHALL default Off and SHALL NOT point at runtime without Hands enabled. Applicable Headset publication SHALL carry the admitted value. Host targets SHALL NOT stamp it.
 
 #### Scenario: Default headset build
 - **WHEN** no Hand ray is explicitly selected and Hands is on
-- **THEN** General shows Hand ray Off and an applicable publication declares it off
+- **THEN** the Pointer tab shows Hand ray Off and an applicable publication declares it off
 
 #### Scenario: Hand ray turned on
-- **WHEN** a person turns Hand ray on in General
+- **WHEN** a person turns Hand ray on in the Pointer tab
 - **THEN** working settings store the choice and the next applicable publication declares it on
 
 #### Scenario: Hands off
@@ -240,7 +240,7 @@ General SHALL show applicable declared runtime fields on Run, Publish and Build.
 
 #### Scenario: Conditional headset fields
 - **WHEN** Headset Input changes among None, Hands, Controllers and both
-- **THEN** Input keeps the same half-row width, Controller models appears only for Controllers with Off first, and Hand ray appears only for Hands
+- **THEN** Input keeps the same half-row width and stays alone in Display, while the Pointer tab shows Controller models only for Controllers, with Off, Simple ray, Realistic, and Hand ray only for Hands
 - **AND** hidden rows have no placeholder and a completed save does not leave Input busy
 
 #### Scenario: Development option and preset comparison

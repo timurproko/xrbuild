@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { Interactor, FIRST_CONTROLLER_ID } from '../src/interaction/core/interactor.ts';
 import { PokeTarget } from '../src/interaction/core/targets.ts';
 import { ControllerRays, CONTROLLER_RAY_LOOK } from '../src/xr-controller-rays.ts';
+import { RING_HOVER_SCALE } from '../src/interaction/core/cursor-drawing.ts';
+import { DEFAULT_POINTER_LOOK } from '../src/pointer-look.ts';
 
 const ID = FIRST_CONTROLLER_ID;
 const ray = (x: number) => new THREE.Ray(new THREE.Vector3(x, 0, 0.3), new THREE.Vector3(0, 0, -1));
@@ -64,6 +66,55 @@ test('approved headset dot faces each eye and draws without depth occlusion', ()
   assert.ok(normal.distanceTo(expected) < 1e-9);
   assert.equal(cursor.material.depthTest, false);
   assert.equal(cursor.material.depthWrite, false);
-  assert.equal(cursor.scale.x, 0.005);
+  assert.equal(cursor.scale.x, 0.005 * RING_HOVER_SCALE, 'tightened over a target');
   assert.ok(writeEnabled && cleared);
+});
+
+// XR2-806: the Pointer tab's ray and dot settings reach every pointer drawn in the headset.
+const mesh = (rays: ControllerRays, i: number) => rays.children[i] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+const hovering = (down = false) => {
+  const { ix, rays } = setup();
+  ix.rayMove(ID, ray(0)); if (down) ix.rayDown(ID, ray(0)); ix.update([], 1);
+  return { ix, rays };
+};
+
+test('pointer look: the ray takes its colour, brightens over a control and keeps its colour there', () => {
+  const { ix, rays } = hovering();
+  rays.setLook({ ...DEFAULT_POINTER_LOOK, rayColor: '#ff0000' });
+  rays.update([{ id: ID, ray: ray(0) }], ix, 1);
+  assert.equal(mesh(rays, 0).material.color.getHexString(), 'ff0000');
+  assert.equal(mesh(rays, 0).material.opacity, 1, 'bright over a control');
+  ix.rayMove(ID, ray(0.5)); ix.update([], 1);
+  rays.update([{ id: ID, ray: ray(0.5) }], ix, 1);
+  assert.equal(mesh(rays, 0).material.color.getHexString(), 'ff0000');
+  assert.equal(mesh(rays, 0).material.opacity, 0.55, 'dimmer off a control');
+});
+
+test('pointer look: Dot off hides the dot of a ray, but a pointer without a beam keeps it', () => {
+  const { ix, rays } = hovering();
+  rays.setLook({ ...DEFAULT_POINTER_LOOK, rayDot: false });
+  rays.update([{ id: ID, ray: ray(0) }], ix, 1);
+  assert.equal(mesh(rays, 1).visible, false);
+  rays.update([{ id: ID, ray: ray(0), beam: false }], ix, 1);
+  assert.equal(mesh(rays, 1).visible, true);
+  assert.equal(mesh(rays, 0).visible, false);
+});
+
+test('pointer look: the dot takes its style, colour and scale, and dips while pressed', () => {
+  const { ix, rays } = hovering();
+  const look = { ...DEFAULT_POINTER_LOOK, dotStyle: 'ring-dot' as const, dotColor: '#00ff00', dotScale: 2.5 };
+  rays.setLook(look);
+  rays.update([{ id: ID, ray: ray(0) }], ix, 1);
+  const dot = mesh(rays, 1), still = dot.scale.x;
+  assert.equal(dot.material.color.getHexString(), '00ff00');
+  assert.ok(Math.abs(still - 0.005 * 2.5 * RING_HOVER_SCALE) < 1e-12);
+  // a ring with a dot is two shapes, a plain ring one: more triangles than a ring alone
+  const ringDotTriangles = dot.geometry.getIndex()!.count;
+  rays.setLook({ ...look, dotStyle: 'ring' });
+  rays.update([{ id: ID, ray: ray(0) }], ix, 1);
+  assert.ok(dot.geometry.getIndex()!.count < ringDotTriangles);
+  const pressed = hovering(true);
+  pressed.rays.setLook(look);
+  pressed.rays.update([{ id: ID, ray: ray(0) }], pressed.ix, 1);
+  assert.ok(mesh(pressed.rays, 1).scale.x < still);
 });

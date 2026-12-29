@@ -115,7 +115,7 @@ test('a headset offering passthrough enters an immersive-ar session with optiona
   const views: XrbView[] = [];
   xrb.onView((v) => views.push(v));
   await xrb.enterXR();
-  assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: ['hand-tracking'] } }]);
+  assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: ['hand-tracking', 'tracked-sources'] } }]);
   assert.equal(renderer.xr.enabled, true);
   assert.equal(renderer.xr.referenceSpaceType, 'local');
   assert.equal(xrb.presenting, true);

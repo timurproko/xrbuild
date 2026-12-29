@@ -1,8 +1,8 @@
 # Controller models
 
 Headset apps can show realistic models of the controllers a person holds, with their buttons, trigger and thumbstick
-moving as they are pressed. The setting is per app: **Build tab → Controller models** (app.json
-`headset.controllerModels`), shown for headset apps while **Controllers** is on. The selected Headset Run preset or Custom values reach the device through **Publish**, which stamps the published page and includes the required Realistic assets. Changing this setting requires re-publishing; rebuilding the launcher alone does not apply it. The installed launcher uses the new page on its next load without an APK rebuild solely for this setting.
+moving as they are pressed. The setting is per app: the **Pointer** tab's **Controller models** (app.json
+`headset.controllerModels`), shown for headset apps while **Controllers** is on, with Off, Simple ray and Realistic. It changes while a headset Run plays, for that run only. The selected Headset Run preset or Custom values reach the device through **Publish**, which stamps the published page and includes the required Realistic assets. Changing this setting requires re-publishing; rebuilding the launcher alone does not apply it. The installed launcher uses the new page on its next load without an APK rebuild solely for this setting.
 
 | Value | What a headset session draws | What the build carries |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ The runtime (`packages/runtime/src/xr-controller-models.ts`, no model files, no 
 WebXR profile list (device id first, then its fallbacks) and loads its glTF with three.js's `GLTFLoader`, imported only
 then. Each frame the model follows the grip pose and moves its nodes from the gamepad through the profile's visual
 responses. The upstream models have no nodes for the left controller's menu button, so that button does not move.
-Models take no UI input and hide while a hand is tracked.
+Models take no UI input. A model hides only while a hand of its own side is tracked, so a hand on one side leaves the other controller drawn.
 
 ## Size
 

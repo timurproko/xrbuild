@@ -94,8 +94,8 @@ then the rest of the list. With no match the controller SHALL keep the simple ra
 ### Requirement: Models follow the controller and animate its inputs
 
 A shown model SHALL sit at the controller's grip pose each frame, move its buttons, trigger, squeeze and thumbstick
-from the gamepad values through the profile's visual responses, take no UI input, and hide while any hand is
-tracked, while its controller has no pose, and when the setting is not `realistic`.
+from the gamepad values through the profile's visual responses, take no UI input, and hide while a hand of
+their own side is tracked, while its controller has no pose, and when the setting is not `realistic`.
 
 #### Scenario: Trigger moves on the model
 - **WHEN** a controller's trigger value goes from 0 to 1
@@ -105,9 +105,9 @@ tracked, while its controller has no pose, and when the setting is not `realisti
 - **WHEN** a controller's thumbstick axes change
 - **THEN** the model's thumbstick node follows them
 
-#### Scenario: Hands hide the models
-- **WHEN** a hand becomes tracked during a session
-- **THEN** all controller models hide, and they show again when no hand is tracked
+#### Scenario: A hand hides only its own side's model
+- **WHEN** a hand becomes tracked on one side during a session
+- **THEN** the controller model of that side hides, the other side's model stays shown, and the hidden one shows again when that hand is no longer tracked
 
 #### Scenario: Off hides model and line
 - **WHEN** a headset app with `off` runs and a controller points at a Button
@@ -136,3 +136,11 @@ A Headset Run with controllers enabled SHALL stage the verified controller model
 #### Scenario: Run stops
 - **WHEN** the headset run stops or its startup fails
 - **THEN** its staged controller files are removed without modifying the project
+
+### Requirement: Controller models switch at runtime
+
+A page with Controllers on SHALL create its controller models, and SHALL request their files only when Realistic is first in effect. Switching Controller models during a run SHALL show or hide models, and the beam, at once.
+
+#### Scenario: Realistic chosen during a run
+- **WHEN** Controller models changes to Realistic while a Headset Run plays
+- **THEN** the models load and replace the beam

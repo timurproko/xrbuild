@@ -5,7 +5,7 @@ import { HandInput, KP, type HandEvent } from '../src/hands.ts';
 import { PanelFrame } from '../src/stereo.ts';
 import { toSceneHand } from '../src/scene-hands.ts';
 import { DEFAULT_DISPLAY } from '../src/host.ts';
-import { detectXrMode, eyesInPanel, rigMatrix, virtualDisplay, VirtualPanel, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DISTANCE_LIMITS, type XrFrameLike, type XrInputSource, type XrMode, type XrSystemLike } from '../src/webxr.ts';
+import { classifySource, detectXrMode, eyesInPanel, sessionSources, xrSessionFeatures, rigMatrix, virtualDisplay, VirtualPanel, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DISTANCE_LIMITS, type XrFrameLike, type XrInputSource, type XrMode, type XrSystemLike } from '../src/webxr.ts';
 import { FIRST_CONTROLLER_ID } from '../src/interaction/core/interactor.ts';
 
 const near = (a: number[], b: number[], eps = 1e-9) => a.every((x, i) => Math.abs(x - b[i]) < eps);
@@ -259,4 +259,65 @@ test('virtual panel: moveBy moves it along its facing direction within the dista
   panel.reset();
   panel.anchor(new THREE.Vector3(0, 1.6, 0), new THREE.Quaternion());
   assert.ok(Math.abs(new THREE.Vector3().setFromMatrixPosition(panel.pose).z + XR_PANEL_DISTANCE_LIMITS.minM) < 1e-12, 'a recenter keeps the distance');
+});
+// ---- hands, controllers and tracked sources ---------------------------------------------------
+
+// Asked for (XR2-763 part c-hands-and-controllers): "A hand without joints can pass as a controller ... one shared rule".
+test('one rule tells hands from controllers: joints first, hand-only profiles without joints are no controller, generic- controllers are', () => {
+  const pointer = (over: Partial<XrInputSource>): XrInputSource => ({ handedness: 'left', targetRayMode: 'tracked-pointer', targetRaySpace: {}, ...over });
+  const joints = { get: () => null };
+  assert.equal(classifySource(pointer({ hand: joints })), 'hand');
+  assert.equal(classifySource(pointer({ hand: joints, profiles: ['generic-hand'] })), 'hand', 'joints win over the profile');
+  assert.equal(classifySource(pointer({ profiles: ['generic-hand'] })), 'unsupported-hand');
+  assert.equal(classifySource(pointer({ profiles: ['generic-hand-select', 'generic-hand'] })), 'unsupported-hand');
+  assert.equal(classifySource(pointer({ profiles: ['generic-trigger-squeeze-thumbstick'] })), 'controller', 'a generic- controller is a controller');
+  assert.equal(classifySource(pointer({ profiles: ['oculus-touch-v3', 'generic-trigger-squeeze-thumbstick'] })), 'controller');
+  assert.equal(classifySource(pointer({ profiles: ['generic-hand', 'oculus-touch-v3'] })), 'controller');
+  assert.equal(classifySource(pointer({})), 'controller', 'no profile list: a tracked pointer');
+  assert.equal(classifySource(pointer({ targetRayMode: 'transient-pointer' })), 'other');
+  assert.equal(classifySource(pointer({ targetRaySpace: undefined })), 'other');
+});
+
+test('a hand without joints is neither drawn nor read as a controller, and its select events press nothing', () => {
+  const panel = anchored();
+  const ghost = { handedness: 'right', targetRayMode: 'tracked-pointer', targetRaySpace: {}, gripSpace: {}, profiles: ['generic-hand-select', 'generic-hand'], gamepad: pad([0]) } as XrInputSource;
+  const real = { handedness: 'left', targetRayMode: 'tracked-pointer', targetRaySpace: {}, profiles: ['generic-trigger-squeeze-thumbstick'], gamepad: pad() } as XrInputSource;
+  const poses = new Map<unknown, { x: number; y: number; z: number }>([[ghost.targetRaySpace, { x: 0, y: 1.45, z: -0.2 }], [real.targetRaySpace, { x: 0, y: 1.45, z: -0.2 }]]);
+  const frame = controllerFrame([ghost, real], poses);
+  const xr = new XrControllers();
+  xr.attach(frame.session);
+  frame.session.dispatchEvent(Object.assign(new Event('selectstart'), { inputSource: ghost }));
+  const read = xr.read(frame, null, panel);
+  assert.deepEqual(read.map(c => c.handedness), ['left'], 'only the real controller');
+  assert.equal(read[0].pressed.trigger, false);
+  assert.equal(new XrHands().read(frame, null, panel, 0).hands.length, 0, 'and no hand is drawn');
+});
+
+test('the session asks for tracked-sources only with both inputs ticked', () => {
+  assert.deepEqual(xrSessionFeatures({ hands: true, controllers: true }), ['hand-tracking', 'tracked-sources']);
+  assert.deepEqual(xrSessionFeatures({ hands: true, controllers: false }), ['hand-tracking']);
+  assert.deepEqual(xrSessionFeatures({ hands: false, controllers: true }), []);
+  assert.deepEqual(xrSessionFeatures({ hands: false, controllers: false }), []);
+});
+
+test('tracked sources are read apart from input sources, once each, the active one preferred', () => {
+  const pointer = (handedness: 'left' | 'right') => ({ handedness, targetRayMode: 'tracked-pointer', targetRaySpace: {}, gripSpace: {}, profiles: ['oculus-touch-v3'], gamepad: pad([0]) }) as XrInputSource;
+  const activeRight = pointer('right'), duplicateRight = pointer('right'), idleLeft = pointer('left');
+  const session = Object.assign(new EventTarget(), { inputSources: [activeRight], trackedSources: [activeRight, duplicateRight, idleLeft], end: async () => {} });
+  const entries = sessionSources(session);
+  assert.deepEqual(entries.map(e => [e.source.handedness, e.active]), [['right', true], ['left', false]]);
+  const panel = anchored();
+  const poses = new Map<unknown, { x: number; y: number; z: number }>([[activeRight.targetRaySpace, { x: 0.1, y: 1.45, z: -0.2 }], [idleLeft.targetRaySpace, { x: -0.1, y: 1.45, z: -0.2 }], [idleLeft.gripSpace, { x: -0.1, y: 1.4, z: -0.2 }]]);
+  const frame = { ...controllerFrame([], poses), session };
+  const [right, left] = new XrControllers().read(frame, null, panel);
+  assert.equal(right.active, true);
+  assert.ok(right.ray && right.pressed.trigger);
+  assert.deepEqual([left.active, left.ray, left.pressed, left.taps, left.axes, left.gamepad], [false, null, {}, {}, { x: 0, y: 0 }, null], 'a tracked controller is only a position');
+  assert.ok(near(left.grip!.position, [-0.1, -0.05, 0.25]), 'its position is kept');
+});
+
+test('Hands off: the session reports a hand and the frame carries none', () => {
+  const withHand = frame([source('right', openHand([0, 1.3, -0.3]))]);
+  assert.equal(new XrHands().read(withHand, null, anchored(), 0, false).hands.length, 0);
+  assert.equal(new XrHands().read(withHand, null, anchored(), 0).hands.length, 1);
 });

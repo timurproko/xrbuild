@@ -52,7 +52,8 @@ import { controllerMappingDocument, controllerMappingLog, stampedControllerMappi
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
-import { dataDir, log } from './env.ts';
+import { appLogDir, dataDir, log } from './env.ts';
+import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
 import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
@@ -99,7 +100,7 @@ import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts'
 import { correctionChoice, correctionKey, liveCorrectionRegistry, saveCorrectionChoice } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
-import { HAND_APPEARANCE_DEFAULTS, handProfile, type HandProfile } from '@app/runtime/core';
+import { HAND_APPEARANCE_DEFAULTS, handProfile, resolvePointerLook, type HandProfile, type PointerLook } from '@app/runtime/core';
 import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plugins.ts';
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
@@ -110,7 +111,7 @@ import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelect
 import { handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.ts';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
 import { collectBuildInputs, localDependencyFingerprint, unreadableNow, type BuildInputs } from './build-inputs.ts';
-import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, discoverPublishersWithCatalog, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
@@ -312,7 +313,11 @@ export interface RuntimeSettings {
   renderingBaseline?: RenderBaseline;
   /** The cursor chosen during this run, replacing the saved one for this run only. */
   cursor?: AppCursor;
+  /** A headset run's Controller models, Hand ray and pointer look chosen during this run: only the fields changed. */
+  headset?: HeadsetLive;
 }
+/** The live-changeable Headset values: Controller models, Hand ray and the pointer's look. */
+export interface HeadsetLive { controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> }
 
 /** What a Build has resolved its package to need; the prepared-runtimes entry of the preparation list reads it. */
 // `mesh` is the selected mesh layer: it owns plugin dependencies its payload needs, not delivery runtimes.
@@ -3310,6 +3315,8 @@ ${target.identity.slug}`;
     const identity = { ...baseIdentity, version };
     // The package shows the version it is built with (host info `appVersion`).
     if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
+    // The shared folder the package keeps its data in; read once here so the host gets it from its checked app.json.
+    if (config) Object.assign(config, { dataFolder: await readAppDataFolder(this.workspace) });
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
     const confirm = new Set(body.confirm ?? []);
@@ -3679,7 +3686,7 @@ ${target.identity.slug}`;
    * edit still on the way at Stop never becomes permanent. Each kind takes only its changed fields, merged over what the
    * run already uses (its earlier temporary choice, else the saved one), so one field never undoes another.
    */
-  async setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown }): Promise<RuntimeSettings> {
+  async setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown; headset?: unknown }): Promise<RuntimeSettings> {
     const state = this.runner.state();
     if (!this.runner.busy || state.projectId !== p.id || state.startedMs === null || run !== state.startedMs)
       throw new HttpError(409, 'That run has ended; the change was not applied');
@@ -3696,6 +3703,18 @@ ${target.identity.slug}`;
       const { cursor, cursorScale } = this.runningManifest(p), base = current.cursor ?? { cursor, cursorScale };
       next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
     }
+    if (body.headset !== undefined) {
+      const h = body.headset as Record<string, unknown> | null;
+      if (!h || typeof h !== 'object' || Array.isArray(h)) throw new HttpError(400, 'headset must be an object');
+      if (!this.previewProjection?.headset || this.previewProjection.projectId !== p.id) throw new HttpError(409, 'This run is not a headset run');
+      for (const key of Object.keys(h)) if (!['controllerModels', 'handRay', 'pointer'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
+      if (h.controllerModels !== undefined && !CONTROLLER_MODES.includes(h.controllerModels as ControllerModelsMode)) throw new HttpError(400, `controllerModels must be one of ${CONTROLLER_MODES.join(', ')}`);
+      if (h.handRay !== undefined && typeof h.handRay !== 'boolean') throw new HttpError(400, 'handRay must be true or false');
+      if (h.pointer !== undefined) { const errors = pointerErrors(h.pointer); if (errors.length) throw new HttpError(400, errors[0][1], errors.map(([field, message]) => ({ field: `pointer.${field}`, message }))); }
+      const held = current.headset ?? {};
+      next.headset = { ...held, ...(h.controllerModels !== undefined ? { controllerModels: h.controllerModels as ControllerModelsMode } : {}), ...(h.handRay !== undefined ? { handRay: h.handRay } : {}),
+        ...(h.pointer !== undefined ? { pointer: { ...held.pointer, ...h.pointer as Partial<PointerLook> } } : {}) };
+    }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
     // Recheck identity and compose the live snapshot after any awaits, so two writes cannot bypass the payload limit.
     const after = this.runner.state();
@@ -3709,6 +3728,13 @@ ${target.identity.slug}`;
       next.appSettings = { ...live, ...body.appSettings as AppSettingValues };
     }
     return this.setRuntimeSettings(p.id, next);
+  }
+  /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
+  headsetPointer(p: Project): { controllerModels: ControllerModelsMode; handRay: boolean; pointer: PointerLook } | null {
+    const admitted = this.previewProjection?.headset?.inputs;
+    if (!admitted || this.previewProjection?.projectId !== p.id) return null;
+    const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
+    return { controllerModels: live.controllerModels ?? admitted.controllerModels, handRay: live.handRay ?? admitted.handRay, pointer: look };
   }
   /** The running app as it was admitted; another app as it is. */
   private runningManifest(p: Project): Manifest { return this.activeRun?.projectId === p.id ? this.activeRun.manifest : this.manifestOf(p); }
@@ -3896,6 +3922,21 @@ ${target.identity.slug}`;
   }
 
   private headsetRuntime() { return packagerFor(this.packagers, 'headset')?.packager.developmentRuntime; }
+  private previewModels: Promise<string> | null = null;
+  /**
+   * The verified controller models the Pointer preview draws, staged once into a folder of this panel run and removed when
+   * the panel ends. A failed staging is tried again by the next request.
+   */
+  controllerPreviewFolder(): Promise<string> {
+    this.previewModels ??= (async () => {
+      const root = path.join(this.headsetRuntimeRoot(), 'controller-preview'); await fs.mkdir(root, { recursive: true });
+      const folder = await fs.mkdtemp(path.join(root, 'pv-'));
+      try { await stageControllerModels(folder, { repo: this.repo }); return path.join(folder, 'xr-controllers'); }
+      catch (error) { await fs.rm(folder, { recursive: true, force: true, maxRetries: 3 }); throw error; }
+    })();
+    this.previewModels.catch(() => { this.previewModels = null; });
+    return this.previewModels;
+  }
   private headsetRuntimeRoot() { return path.join(dataDir(), 'headset-development-runtime'); }
   private headsetRuntimeSigners = new Map<string, { remote: string; fingerprint: string }>();
   private headsetRuntimeApks = new Map<string, string>();
@@ -4500,7 +4541,7 @@ ${target.identity.slug}`;
     try {
       await this.runner.start({
         screenshotPlatform: selection.platform ? 'station' : 'desktop',
-        projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
+        projectId: p.id, projectName: m.name, logDir: appLogDir(this.workspace, p.id), ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
@@ -5147,6 +5188,18 @@ ${target.identity.slug}`;
       sendJson(res, 200, { deleted: file });
       return true;
     }
+    if (api[0] === 'app-data-folder' && api.length === 1) {
+      if (method === 'GET') { sendJson(res, 200, { folder: await readAppDataFolder(this.workspace) }); return true; }
+      if (method === 'PUT') {
+        const body = await readJson<{ folder?: unknown }>(req);
+        let folder: string;
+        try { folder = checkedAppDataFolder(body.folder); } catch (error) { throw new HttpError(400, (error as Error).message); }
+        assertWritablePath(this.repo, this.workspace, path.join(this.workspace, APP_DATA_FILE));
+        sendJson(res, 200, { folder: await writeAppDataFolder(this.workspace, folder) });
+        return true;
+      }
+      return false;
+    }
     if (api[0] === 'controllers' && api[1] === 'mappings') {
       if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace)); return true; }
       return false;
@@ -5769,6 +5822,8 @@ ${target.identity.slug}`;
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
+    const previewModels = this.previewModels; this.previewModels = null;
+    await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {});
     const retryTab = this.runner.busy ? null : this.retryHeadsetTab;
     this.retryHeadsetTab = null;
     if (this.runner.busy) await this.runner.stop();

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Runtime, type RuntimeView } from '../src/index.ts';
 import { wantsAutoEnter, XR_JOINTS, type XrMode } from '../src/webxr.ts';
 import { HAND_RAY } from '../src/xr-hand-rays.ts';
+import { DEFAULT_POINTER_LOOK } from '../src/pointer-look.ts';
 import { Button } from '../src/ui/button.ts';
 import { Slider } from '../src/ui/slider.ts';
 import { advanceFrame, installFrameClock } from './frame-clock.ts';
@@ -18,6 +19,7 @@ g.innerHeight ??= 720;
 
 class FakeSession extends EventTarget {
   inputSources: unknown[] = [];
+  trackedSources: unknown[] = [];
   /** the layer the browser made: three.js reads a projection layer's `fixedFoveation`, an old browser's base layer has none */
   renderState: { layers?: object[]; baseLayer?: object } = { layers: [{ fixedFoveation: 1, textureWidth: 1680, textureHeight: 1760 }] };
   async end() {
@@ -123,7 +125,7 @@ test('a headset offering passthrough enters an immersive-ar session with optiona
   const views: RuntimeView[] = [];
   runtime.onView((v) => views.push(v));
   await runtime.enterXR();
-  assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: ['hand-tracking'] } }]);
+  assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: ['hand-tracking', 'tracked-sources'] } }]);
   assert.equal(renderer.xr.enabled, true);
   assert.equal(renderer.xr.referenceSpaceType, 'local');
   assert.equal(runtime.presenting, true);
@@ -293,7 +295,7 @@ test('managed entry reports only after a tracked immersive frame draws', async (
     runtime.render(scene, camera);
     runtime.render(scene, camera);
     await tick();
-    assert.deepEqual(stages, ['loaded', 'session', 'frame']);
+    assert.deepEqual(stages, ['loaded', 'session', 'inputs:0:0:0', 'frame']);
   } finally {
     grant.resolve();
     await runtime.exitXR(); runtime.dispose();
@@ -332,7 +334,7 @@ test('XR Build Dev owns a localhost lease before requesting one automatic immers
     assert.equal(runtime.presenting, true);
     runtime.render(new THREE.Scene(), new THREE.PerspectiveCamera());
     await tick();
-    assert.deepEqual(stages, ['loaded', 'xr-requested', 'session', 'frame']);
+    assert.deepEqual(stages, ['loaded', 'xr-requested', 'session', 'inputs:0:0:0', 'frame']);
     currentXr!.dispatchEvent(new Event('sessiongranted'));
     await tick();
     assert.equal(requests.length, 1);
@@ -696,29 +698,29 @@ test('a visible mouse cursor waits for the controller pass even with scene-occlu
   await s.runtime.exitXR();
 });
 
-test('a headset page asks for hand tracking from its declared inputs, and leaves it out when hands are turned off', async t => {
+test('a headset page asks for hand tracking, and tracked sources with both inputs, from its declared inputs', async t => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   for (const [policy, declared, features, inputs] of [
-    ['webxr', { hands: true, controllers: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: true }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
     ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false, controllerModels: 'simple' }],
-    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking'], { hands: true, controllers: true, handRay: true, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: true, controllerModels: 'simple' }],
     // The hand ray never runs without hands.
     ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
     ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
     // A page without a declaration (not a headset build) keeps the hand policy's rule, and has no hand ray.
     ['off', undefined, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
-    ['webxr', undefined, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', undefined, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
     // Controller models are drawn only as declared; an unknown value draws the simple ray.
-    ['webxr', { hands: true, controllers: true, controllerModels: 'realistic' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' }],
-    ['webxr', { hands: true, controllers: true, controllerModels: 'off' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'off' }],
-    ['webxr', { hands: true, controllers: true, controllerModels: 'cdn' }, ['hand-tracking'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'realistic' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'off' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'off' }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'cdn' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
   ] as const) {
     g.__APP_HAND_POLICY__ = policy;
     if (declared) g.__APP_XR_INPUTS__ = declared; else delete g.__APP_XR_INPUTS__;
     const requests = setXr(['immersive-ar']);
     const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
     await tick();
-    assert.deepEqual(runtime.xrInputs, inputs);
+    assert.deepEqual(runtime.xrInputs, { ...inputs, pointer: DEFAULT_POINTER_LOOK });
     await runtime.enterXR();
     assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: features } }], `${policy} ${JSON.stringify(declared)}`);
     await runtime.exitXR();
@@ -948,8 +950,8 @@ test('a lost hand ends its ray hold as lost, and a hand ray and a controller hol
 // ---- controller models ------------------------------------------------------------------------
 
 /** A headset page stamped with `controllerModels`, its model files faked in memory (made-up profile, one trigger). */
-async function modelSession(t: { after(fn: () => void): void }, controllerModels: 'realistic' | 'simple' | 'off') {
-  g.__APP_XR_INPUTS__ = { hands: true, controllers: true, controllerModels };
+async function modelSession(t: { after(fn: () => void): void }, controllerModels: 'realistic' | 'simple' | 'off', ticks = { hands: true, controllers: true }) {
+  g.__APP_XR_INPUTS__ = { ...ticks, controllerModels };
   t.after(() => { delete g.__APP_XR_INPUTS__; });
   const s = await controllerSession();
   const fetched: string[] = [];
@@ -992,9 +994,13 @@ test('realistic: the model shows at the grip in the controller pass, moves its t
   c.source.gamepad.buttons[0] = { pressed: true, value: 1 } as never;
   s.frame();
   assert.ok(Math.abs(root.getObjectByName('trigger_value')!.position.y - -0.01) < 1e-9, 'the trigger node moves to its maximum');
-  const h = s.hand(0.3, 0.1, 0.1);
+  const other = s.hand(0.3, 0.1, 0.1, 'left');
+  other.set(false); s.frame(); s.frame();
+  assert.ok(s.models!.showing, 'a hand on the other side leaves the model drawn');
+  s.remove(other.source);
+  const h = s.hand(0.3, 0.1, 0.1, 'right');
   h.set(false); s.frame(); s.frame();
-  assert.equal(s.models!.showing, false, 'a tracked hand hides the model');
+  assert.equal(s.models!.showing, false, 'a tracked hand of its own side hides the model');
   s.remove(h.source);
   for (let i = 0; i < 30 && !s.models!.showing; i++) { await new Promise((res) => setTimeout(res, 50)); s.frame(); }
   assert.ok(s.models!.showing, 'shown again without hands');
@@ -1029,7 +1035,7 @@ test('a ray passes through another controller\'s model to its Button', async (t)
 
 test('off: no model and no beam, the hit cursor shows and the trigger still clicks; simple draws no model', async (t) => {
   const s = await modelSession(t, 'off');
-  assert.equal(s.models, null, 'no models group');
+  assert.equal(s.models?.showing ?? false, false, 'no model is drawn');
   const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
   let clicks = 0;
   button.on('click', () => clicks++);
@@ -1044,7 +1050,7 @@ test('off: no model and no beam, the hit cursor shows and the trigger still clic
   assert.equal(clicks, 1);
   await s.runtime.exitXR();
   const simple = await modelSession(t, 'simple');
-  assert.equal(simple.models, null);
+  assert.equal(simple.models?.showing ?? false, false, 'simple draws no model');
   const d = simple.controller(); d.aim(0.005); simple.frame();
   assert.ok(simple.runtime.controllersObject.children[0].visible, 'simple keeps the beam');
   await simple.runtime.exitXR();
@@ -1187,4 +1193,143 @@ test('a managed headset page tells the panel when MR fell back to VR and when MR
     if (priorWindow) Object.defineProperty(globalThis, 'window', priorWindow); else Reflect.deleteProperty(globalThis, 'window');
     globalThis.fetch = fetchBefore; globalThis.document = documentBefore;
   }
+});
+
+// ---- hands and controllers ticked together ----------------------------------------------------
+// XR2-763 part c-hands-and-controllers: "The two ticks in Display > Input decide what works".
+
+const holderOf = (slider: object) => (slider as unknown as { pinch: { state: { holder: number | null } } }).pinch.state.holder;
+const shownModels = (models: THREE.Group) => (models.children.at(-1) as THREE.Group).children.filter(m => m.visible).length;
+
+for (const [hands, controllers] of [[true, false], [false, true], [true, true]] as const) {
+  for (const controllerModels of ['realistic', 'simple', 'off'] as const) {
+    const name = `${hands && controllers ? 'both' : hands ? 'hands only' : 'controllers only'} with ${controllerModels}: only the ticked inputs work, are drawn and are asked for`;
+    test(name, async t => {
+      const s = await modelSession(t, controllerModels, { hands, controllers });
+      const left = s.place(new Slider({ title: 'l', value: 0.5, length: 0.1 }), -0.12);
+      const right = s.place(new Slider({ title: 'r', value: 0.5, length: 0.1 }), 0.12);
+      const h = s.hand(-0.12, 0, 0.02);
+      h.set(false); s.frame(); s.frame();
+      h.set(true); s.frame(); s.frame();
+      const c = s.modelController('right');
+      c.aim(0.12); s.frame();
+      c.press(0, true); s.frame();
+      c.aim(0.14); s.frame();
+      await s.settle();
+      assert.equal(holderOf(left) !== null, hands, 'a hand touches the left slider only with Hands ticked');
+      assert.equal(Math.abs(right.value - 0.7) < 1e-3, controllers, 'the controller drags the right slider only with Controllers ticked');
+      assert.equal(s.runtime.currentHands.length, hands ? 1 : 0);
+      assert.equal(s.runtime.controllers.length, controllers ? 1 : 0);
+      assert.equal(s.runtime.controllersObject.showing, controllers, 'the controller ray is drawn only with Controllers ticked');
+      const requested = (currentXr!.requests.at(-1)!.init as { optionalFeatures: string[] }).optionalFeatures;
+      assert.deepEqual(requested, hands && controllers ? ['hand-tracking', 'tracked-sources'] : hands ? ['hand-tracking'] : []);
+      const models = controllerModels === 'realistic' && controllers;
+      assert.equal(!!s.models?.showing, models, 'a model is drawn only for Realistic with Controllers ticked');
+      assert.deepEqual(s.fetched.length > 0, models, 'no model file is requested for Simple ray, Off or without Controllers');
+      await s.runtime.exitXR();
+    });
+  }
+}
+
+test('a hand without joints is not a controller: no ray, no click, no model, and a real controller still works', async t => {
+  const s = await modelSession(t, 'realistic');
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const ghost = { handedness: 'left', targetRayMode: 'tracked-pointer', targetRaySpace: {}, gripSpace: {}, profiles: ['generic-hand-select', 'generic-hand'], hand: null,
+    gamepad: { mapping: 'xr-standard', buttons: [{ pressed: true }, { pressed: false }], axes: [0, 0, 0, 0] } };
+  s.session.inputSources.push(ghost);
+  s.poses.set(ghost.targetRaySpace, refOf(0.005, 0, 0.25)); s.poses.set(ghost.gripSpace, refOf(0.005, 0, 0.3));
+  s.session.dispatchEvent(Object.assign(new Event('selectstart'), { inputSource: ghost }));
+  s.frame(); await s.settle();
+  s.session.dispatchEvent(Object.assign(new Event('selectend'), { inputSource: ghost }));
+  s.frame();
+  assert.equal(s.runtime.controllers.length, 0);
+  assert.equal(s.runtime.currentHands.length, 0);
+  assert.equal(s.runtime.interaction.rayPointers().length, 0);
+  assert.equal(s.models!.showing, false);
+  assert.deepEqual(s.fetched, [], 'nothing is loaded for it');
+  assert.equal(clicks, 0);
+  const real = s.modelController('right');
+  real.aim(0.005); s.frame();
+  real.press(0, true); s.frame();
+  real.press(0, false); s.frame();
+  assert.equal(clicks, 1);
+  await s.runtime.exitXR();
+});
+
+test('a hand drawn next to a controller on the other side leaves that controller drawn; its own side hides it', async t => {
+  const s = await modelSession(t, 'realistic');
+  const left = s.modelController('left'), right = s.modelController('right');
+  left.aim(-0.1); right.aim(0.1);
+  s.frame(); await s.settle(); await s.settle();
+  assert.equal(shownModels(s.models!), 2, 'both controllers are drawn');
+  const h = s.hand(-0.3, 0.1, 0.1, 'left');
+  h.set(false); s.frame(); s.frame();
+  assert.equal(shownModels(s.models!), 1, 'the left hand hides only the left controller');
+  s.remove(h.source);
+  for (let i = 0; i < 40 && shownModels(s.models!) < 2; i++) { await wait(50); s.frame(); }
+  assert.equal(shownModels(s.models!), 2, 'drawn again once the hand is gone');
+  await s.runtime.exitXR();
+});
+
+test('a controller put down is only a position, and picked up it works again; its hold ends as lost without a settings change', async t => {
+  const s = await modelSession(t, 'realistic');
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const c = s.modelController('right');
+  c.aim(0); s.frame(); await s.settle();
+  c.press(0, true); s.frame();
+  const ends: string[] = [];
+  for (const target of ['pinch', 'touch'] as const) (slider as unknown as Record<string, { on(fn: (e: { type: string; reason?: string }) => void): void }>)[target].on(e => { if (e.type === 'end') ends.push(e.reason!); });
+  const inputsBefore = JSON.stringify(s.runtime.xrInputs);
+  const id = s.runtime.controllers[0].id;
+  s.remove(c.source); s.session.trackedSources.push(c.source);
+  s.frame();
+  assert.deepEqual(ends, ['lost']);
+  assert.deepEqual(s.runtime.controllers.map(x => [x.id, x.active, x.ray]), [[id, false, null]]);
+  assert.equal(s.runtime.interaction.rayPointers().filter(p => p.source === 'controller').length, 0);
+  assert.equal(s.runtime.controllersObject.showing, false, 'its ray is gone');
+  assert.ok(s.models!.showing, 'its model stays at its position');
+  c.press(0, true); c.aim(0.05); s.frame(); s.frame();
+  assert.equal(slider.value, 0.5, 'a tracked but inactive controller never clicks or points');
+  assert.equal(s.runtime.interaction.rayPointers().filter(p => p.source === 'controller').length, 0);
+  s.session.trackedSources.splice(0); s.session.inputSources.push(c.source);
+  c.press(0, false); c.aim(0); s.frame();
+  c.press(0, true); s.frame();
+  c.aim(-0.03); s.frame();
+  assert.ok(Math.abs(slider.value - 0.3) < 1e-3, `picked up: it drags again (${slider.value})`);
+  assert.equal(JSON.stringify(s.runtime.xrInputs), inputsBefore, 'the settings are unchanged');
+  await s.runtime.exitXR();
+});
+
+test('a hand that loses its joints ends its hold as lost and does not turn into a controller', async t => {
+  const s = await modelSession(t, 'simple');
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0);
+  const h = s.hand(0, 0, 0.02, 'right');
+  h.set(false); s.frame(); s.frame();
+  h.set(true); s.frame(); s.frame();
+  assert.ok(holderOf(slider) !== null, 'the hand holds the slider');
+  const ends: string[] = [];
+  for (const target of ['pinch', 'touch'] as const) (slider as unknown as Record<string, { on(fn: (e: { type: string; reason?: string }) => void): void }>)[target].on(e => { if (e.type === 'end') ends.push(e.reason!); });
+  for (const name of XR_JOINTS) s.poses.delete(h.source.hand.get(name) as object);
+  (h.source as { profiles?: string[] }).profiles = ['generic-hand'];
+  for (let i = 0; i < 40 && !ends.length; i++) { await wait(50); s.frame(); }
+  assert.deepEqual(ends, ['lost']);
+  assert.equal(s.runtime.currentHands.length, 0);
+  assert.equal(s.runtime.controllers.length, 0, 'the hand is not read as a controller');
+  await s.runtime.exitXR();
+});
+
+test('a managed session tells the panel how many hands, active controllers and only-tracked controllers it has, when that changes', async t => {
+  const s = await modelSession(t, 'simple');
+  const reports: string[] = [];
+  (s.runtime as unknown as { immersiveRun: object }).immersiveRun = { usable: () => true, report: (stage: string) => reports.push(stage), frame() {}, exited() {}, dispose() {} };
+  s.frame(); s.frame();
+  assert.deepEqual(reports, ['inputs:0:0:0'], 'sent once, not each frame');
+  const c = s.controller('right'); c.aim(0); s.frame(); s.frame();
+  const idle = s.controller('left'); s.remove(idle.source); s.session.trackedSources.push(idle.source);
+  s.frame();
+  const h = s.hand(-0.3, 0.1, 0.1, 'left'); h.set(false); s.frame(); s.frame();
+  assert.deepEqual(reports, ['inputs:0:0:0', 'inputs:0:1:0', 'inputs:0:1:1', 'inputs:1:1:1']);
+  await s.runtime.exitXR();
 });

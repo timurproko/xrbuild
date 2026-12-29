@@ -95,21 +95,22 @@ test('Headset fields come from its declaration in its own namespace: Input and C
   assert.deepEqual(names(HEADSET), [
     ['inputs', 'dropdowns', ['hand', 'controller'], false, { name: 'headsetInputs', attributes: {} }],
     ['mode', 'dropdowns', 'mr', true, { name: 'headsetMode', attributes: {} }],
-    ['handRay', 'switches', false, false, { labelId: 'settings-headset-hand-ray-label', id: 'act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
-    ['controllerModels', 'dropdowns', 'realistic', true, { name: 'headsetControllerModels', attributes: {} }],
+    ['handRay', 'pointer', false, false, { labelId: 'settings-headset-hand-ray-label', id: 'act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
+    ['controllerModels', 'pointer', 'realistic', true, { name: 'headsetControllerModels', attributes: {} }],
     ['dev', 'platform-row', false, true, { id: 'act-dev', attributes: {} }],
   ]);
   assert.deepEqual(names({ ...HEADSET, headset: { hands: false } }, true), [
     ['inputs', 'dropdowns', ['controller'], false, { name: 'headsetDialogInputs', attributes: {} }],
     ['mode', 'dropdowns', 'mr', true, { name: 'headsetDialogMode', attributes: {} }],
-    ['controllerModels', 'dropdowns', 'realistic', true, { name: 'headsetDialogControllerModels', attributes: {} }],
+    ['controllerModels', 'pointer', 'realistic', true, { name: 'headsetDialogControllerModels', attributes: {} }],
   ]);
   assert.deepEqual(names({ ...HEADSET, headset: { controllers: false, handRay: true } }, true).map(([id, , value, , dom]) => [id, value, dom]), [
     ['inputs', ['hand'], { name: 'headsetDialogInputs', attributes: {} }],
     ['mode', 'mr', { name: 'headsetDialogMode', attributes: {} }],
     ['handRay', true, { labelId: 'dialog-settings-headset-hand-ray-label', id: 'dialog-act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
   ]);
-  assert.ok(runFieldViews(view(HEADSET, { facts: { running: true } })).every(f => f.disabled));
+  // A running app stops Input edits only; the Pointer fields change that run live.
+  assert.deepEqual(runFieldViews(view(HEADSET, { facts: { running: true } })).map(f => [f.id, f.disabled]), [['inputs', true], ['mode', true], ['handRay', false], ['controllerModels', false]]);
 });
 
 test('field edits write exactly what the Display, Input and Headset fields always wrote', () => {
@@ -164,8 +165,8 @@ test('feature sections follow the declarations: Mouse, Hands, Debug, Left/Right 
   // A host platform's served capabilities answer for it (Station declaring no Debug overlay).
   assert.deepEqual(features({ ...DESKTOP, platform: 'station' }, { debugAvailable: true }, {}), ['mouse']);
   assert.deepEqual(features(BROWSER, { debugAvailable: true }), ['mouse']);
-  assert.deepEqual(features(HEADSET, { debugAvailable: true, handsRun: true }), ['hands', 'controller-left', 'controller-right']);
-  assert.deepEqual(features({ ...HEADSET, headset: { controllers: false } }, {}), ['hands']);
+  assert.deepEqual(features(HEADSET, { debugAvailable: true, handsRun: true }), ['pointer', 'hands', 'controller-left', 'controller-right']);
+  assert.deepEqual(features({ ...HEADSET, headset: { controllers: false } }, {}), ['pointer', 'hands']);
   assert.deepEqual(runSettingsFeatures(null), []);
 });
 
@@ -195,12 +196,12 @@ const UNOFFERED: Array<{ name: string; manifest: object; observed: object; facts
   { name: 'an unknown Headset controller model reads as Realistic', manifest: { kind: 'app', target: 'webxr', platform: 'headset', headset: { controllerModels: 'weird' } }, observed: MAIN_SCREEN,
     fields: [{ id: 'inputs', value: ['hand', 'controller'], options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }] },
       { id: 'mode', value: 'mr', options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }] },
-      { id: 'controllerModels', value: 'realistic', options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }] }] },
+      { id: 'controllerModels', value: 'realistic', options: [{ value: 'off', label: 'Off' }, { value: 'simple', label: 'Simple ray' }, { value: 'realistic', label: 'Realistic' }] }] },
 ];
 test('a selected display the platform does not offer stays selected and says so, and an unoffered input is hidden, in Run and the Run dialog', () => {
   for (const c of UNOFFERED) for (const dialog of [false, true]) {
     const view = runView(registry, { manifest: c.manifest, facts: c.facts ?? {} })!;
-    const fields = runFieldViews(view, { sources: runOptionSources(view, c.observed), dialog }).filter(f => f.group === 'dropdowns')
+    const fields = runFieldViews(view, { sources: runOptionSources(view, c.observed), dialog }).filter(f => f.group === 'dropdowns' || f.id === 'controllerModels')
       .map(f => ({ id: f.id, value: f.value, ...(f.valueLabel !== undefined ? { valueLabel: f.valueLabel } : {}), options: f.options }));
     assert.deepEqual(fields, c.fields, `${c.name} (${dialog ? 'dialog' : 'Run'})`);
   }
