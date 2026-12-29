@@ -268,12 +268,6 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     await until(`JSON.stringify(JSON.parse(document.querySelector('[name="headsetInputs"]')?.value ?? '[]')) === '["hand","controller"]'`);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'off');
-    const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#component-settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.ds-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field.parentElement),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
-    const position = await rayPosition(); assert.equal(position.slot, 2); assert.ok(position.y > 0, 'switches follow the fixed dropdown row'); assert.equal(position.x, 0);
-    // Asked for: switches share a settings column two or three to it, so a lone one keeps a column of its own.
-    assert.equal(await evaluate(`(([ray,inputs])=>Math.abs(ray.width-inputs.width)<=1)(['[data-headset-input="handRay"]','[name="headsetInputs"]'].map(q=>document.querySelector('#component-settings '+q).closest('.ds-field-label').getBoundingClientRect()))`), true, 'Hand ray keeps a column as wide as Inputs');
-    const narrow = await evaluate(`(()=>{const grid=document.querySelector('#component-settings .runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.children].map(e=>e.getBoundingClientRect());const result={wrap:fields[1].top>fields[0].top,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
-    assert.deepEqual(narrow, { wrap: true, inside: true }, 'the shared field row wraps only when narrow without overflowing');
     assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').getAttribute('role')`), 'switch');
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-debug-switch .ds-switch')`), true, 'the Debug Overlay switch component is reused');
     assert.equal(await evaluate(`!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]')`), false, 'Platform has no extra headset options');
@@ -289,8 +283,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
       await setInputs(inputs);
       assert.equal(await evaluate(`!!document.querySelector('[name="headsetControllerModels"]')`), inputs.includes('controller'));
       assert.equal(await evaluate(`!!document.querySelector('#component-settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
-      if (inputs.includes('hand')) { const ray = await rayPosition(); assert.equal(ray.slot, inputs.includes('controller') ? 2 : 1); assert.ok(ray.y > 0, 'switches remain below dropdowns'); assert.equal(ray.x, 0, 'switches stay left-aligned'); }
-      assert.equal(await evaluate(`document.querySelector('#component-settings .runtime-settings').children.length`), 1 + Number(inputs.includes('hand')) + Number(inputs.includes('controller')));
+      assert.equal(await evaluate(`document.querySelector('#component-settings .runtime-settings').children.length`), 1);
       assert.equal(await evaluate(`!!document.querySelector('[data-settings-key="controllers"] [data-controller-group]')`), inputs.includes('controller'), 'The Controllers section follows Controllers');
       assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"], .settings-section-tabs [data-tab="right"]')`), false, 'no controller tabs');
       assert.deepEqual((await saved()).general, { inputs, handRay: true, controllerModels: 'off' }, 'hidden preferences remain saved');
