@@ -4911,6 +4911,16 @@ ${target.identity.slug}`;
     });
   }
 
+  private packagingProjectPort(): import('./features/packaging/contracts.ts').PackagingProjectPort {
+    return {
+      packageBuild: (project, body) => this.packageBuild(project, body),
+      packageSetup: (project, acceptTerms, step) => this.packageSetup(project, acceptTerms, step),
+      packageSetupStatus: project => this.packageSetupStatus(project),
+      sourceExport: (project, body) => this.sourceExport(project, body),
+      renderIcon: project => this.renderIcon(project),
+    };
+  }
+
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
     if (rest.length === 1 && rest[0] === 'cache' && p.origin === 'bundled') {
@@ -4918,7 +4928,7 @@ ${target.identity.slug}`;
       if (method === 'DELETE') { sendJson(res, 202, jobSummary(this.cleanupWorkingCache(p, await readJson(req)))); return true; }
     }
     if (p.origin === 'bundled' && rest.length === 1 && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
-    if (await packagingProjectRoute(this, method, p, rest, req, res)) return true;
+    if (await packagingProjectRoute(this.packagingProjectPort(), method, p, rest, req, res)) return true;
     if (method === 'GET' && rest.length === 2 && rest[0] === 'hand-timeline') {
       const trace = this.runner.handTimelines.download(p.id, rest[1]!);
       if (!trace) throw new HttpError(404, 'No completed hand timeline for this run');
