@@ -21,7 +21,8 @@ std::string sessionDeclaration(const std::vector<std::string>& inUseLabels) {
     if (unit) f["unit"] = unit;
     return f;
   };
-  json fields = json::array({field("uptime", "Uptime", "s"), field("clients", "Clients", nullptr),
+  json fields = json::array({field("uptime", "Uptime", "s"), field("appVersion", "Build version", nullptr),
+                             field("clients", "Clients", nullptr),
                              field("handState", "Hand state", nullptr), field("handsHz", "Tracking, fps", nullptr),
                              field("hands", "Hands", nullptr), field("eyeSize", "Eye size", nullptr),
                              field("latencyMs", "Hand latency", "ms"),
@@ -49,9 +50,10 @@ static json rounded(double v, double scale) {
   return std::round(v * scale) / scale;
 }
 
-std::string sessionData(const HostStatus& s, double tMs) {
+std::string sessionData(const HostStatus& s, double tMs, const std::string& appVersion) {
   json values;
   values["uptime"] = rounded(s.uptimeS, 10);
+  values["appVersion"] = appVersion.empty() ? json(nullptr) : json(appVersion);
   values["clients"] = s.clients;
   values["handState"] = s.handState;
   values["handsHz"] = rounded(s.handsHz, 10);

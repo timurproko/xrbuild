@@ -21,7 +21,8 @@ export const CORE_TOPICS = Object.freeze({
     { key: 'handDrops', label: 'Hand drops' },
   ] },
   'core.session': { op: 'declare', topic: 'core.session', title: 'Session', group: 'Performance', kind: 'record', fields: [
-    { key: 'uptime', label: 'Uptime', unit: 's' }, { key: 'clients', label: 'Clients' }, { key: 'handState', label: 'Hand state' },
+    { key: 'uptime', label: 'Uptime', unit: 's' }, { key: 'appVersion', label: 'Build version' },
+    { key: 'clients', label: 'Clients' }, { key: 'handState', label: 'Hand state' },
     { key: 'handsHz', label: 'Tracking, fps' }, { key: 'hands', label: 'Hands' }, { key: 'eyeSize', label: 'Per eye' },
     { key: 'latencyMs', label: 'Latency', unit: 'ms' },
   ] },

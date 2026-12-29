@@ -985,9 +985,9 @@ static void testDebugRetentionAndWatch() {
 }
 
 // core.session's own fields as key/unit, in declared order; input in-use fields follow them.
-static const std::vector<std::string> kSessionFields = {"uptime/s", "clients/", "handState/", "handsHz/", "hands/", "eyeSize/", "latencyMs/ms", "frameGovernor/"};
+static const std::vector<std::string> kSessionFields = {"uptime/s", "appVersion/", "clients/", "handState/", "handsHz/", "hands/", "eyeSize/", "latencyMs/ms", "frameGovernor/"};
 
-// core.session from the @status values (2.2) and core.cameras on and off from watch state (2.3).
+// The Session build-version request adds the launch version below Uptime; camera streaming still follows watch state.
 static void testDebugCoreTopics() {
   channel::DebugTopics d;
   EXPECT(d.accept(debugtopics::sessionDeclaration(), false).kind == channel::DebugResult::kDeclared);
@@ -997,7 +997,8 @@ static void testDebugCoreTopics() {
   std::vector<std::string> keys;
   for (const auto& f : decl["fields"]) keys.push_back(jsonOr(f, "key", "") + "/" + jsonOr(f, "unit", ""));
   EXPECT(keys == kSessionFields);
-  EXPECT(jsonOr(decl["fields"][3], "label", "") == "Tracking, fps");
+  EXPECT(jsonOr(decl["fields"][1], "label", "") == "Build version");
+  EXPECT(jsonOr(decl["fields"][4], "label", "") == "Tracking, fps");
   const nlohmann::json cams = nlohmann::json::parse(debugtopics::camerasDeclaration(), nullptr, false);
   EXPECT(jsonOr(cams, "kind", "") == "images" && cams["fields"].is_array() && cams["fields"].empty());
 
@@ -1005,26 +1006,28 @@ static void testDebugCoreTopics() {
   s.uptimeS = 3.26;
   s.handState = "off";
   s.clients = 2;
-  std::string text = debugtopics::sessionData(s, 1000.04);
+  std::string text = debugtopics::sessionData(s, 1000.04, "0.1.7");
   EXPECT(d.accept(text, false).kind == channel::DebugResult::kData);
   nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
   nlohmann::json v = j["values"];
   EXPECT(jsonOr(j, "topic", "") == "core.session" && std::fabs(jsonOr(j, "t", 0.0) - 1000.0) < 1e-9);
   EXPECT(std::fabs(jsonOr(v, "uptime", 0.0) - 3.3) < 1e-9 && jsonOr(v, "clients", 0) == 2 && jsonOr(v, "handState", "") == "off");
+  EXPECT(jsonOr(v, "appVersion", "") == "0.1.7");
   EXPECT(jsonOr(v, "hands", -1) == 0 && jsonOr(v, "handsHz", -1.0) == 0.0 && v["eyeSize"].is_null() && v["latencyMs"].is_null());
   s.pageSeen = true;
   s.page.eyeW = 1920, s.page.eyeH = 1080, s.page.latencyMs = 21.04;
   s.handState = "running", s.handsHz = 59.96, s.handCount = 2;
-  v = nlohmann::json::parse(debugtopics::sessionData(s, 1), nullptr, false)["values"];
+  v = nlohmann::json::parse(debugtopics::sessionData(s, 1, ""), nullptr, false)["values"];
+  EXPECT(v.contains("appVersion") && v["appVersion"].is_null());
   EXPECT(jsonOr(v, "eyeSize", "") == "1920x1080" && std::fabs(jsonOr(v, "latencyMs", 0.0) - 21.0) < 1e-9);
   EXPECT(std::fabs(jsonOr(v, "handsHz", 0.0) - 60.0) < 1e-9 && jsonOr(v, "hands", 0) == 2 && jsonOr(v, "handState", "") == "running");
   s.page.latencyMs = std::nan("");
-  v = nlohmann::json::parse(debugtopics::sessionData(s, 1), nullptr, false)["values"];
+  v = nlohmann::json::parse(debugtopics::sessionData(s, 1, ""), nullptr, false)["values"];
   EXPECT(v["latencyMs"].is_null() && v["pageFpsCap"].is_null() && v["frameGovernor"].is_null());
   s.pageFpsCap = 45, s.governor = "45 fps, 60 -> 45 fps (tracking slow: tracking 31 Hz, inference 30.0 ms)";
-  v = nlohmann::json::parse(debugtopics::sessionData(s, 1), nullptr, false)["values"];
+  v = nlohmann::json::parse(debugtopics::sessionData(s, 1, ""), nullptr, false)["values"];
   EXPECT(jsonOr(v, "pageFpsCap", 0) == 45 && jsonOr(v, "frameGovernor", "") == s.governor);
-  EXPECT(d.accept(debugtopics::sessionData(s, 1), false).kind == channel::DebugResult::kData);
+  EXPECT(d.accept(debugtopics::sessionData(s, 1, ""), false).kind == channel::DebugResult::kData);
 
   using debugtopics::cameraStreamWanted;
   EXPECT(!cameraStreamWanted(false, true, true));  // never without --camera-view=on
@@ -1068,10 +1071,10 @@ static void testDebugInputInUse() {
   EXPECT(!decl["fields"][inUse1].contains("unit"));
   HostStatus s;
   s.inUse = {""};
-  std::string data = debugtopics::sessionData(s, 1);
+  std::string data = debugtopics::sessionData(s, 1, "");
   EXPECT(d.accept(data, false).kind == channel::DebugResult::kData && nlohmann::json::parse(data, nullptr, false)["values"]["inUse1"].is_null());
   s.inUse = inUse.values();
-  data = debugtopics::sessionData(s, 2);
+  data = debugtopics::sessionData(s, 2, "");
   EXPECT(d.accept(data, false).kind == channel::DebugResult::kData && jsonOr(nlohmann::json::parse(data, nullptr, false)["values"], "inUse1", "") == "TensorRT (partly)");
 
   // Two selected inputs declaring the same label name their provider, in the order the inputs were selected.
