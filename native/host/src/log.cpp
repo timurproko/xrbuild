@@ -177,8 +177,30 @@ std::wstring dataDir(const std::wstring& packageFolder, DataMove* move) {
   return dir;
 }
 
+namespace {
+bool inspectExistingStorage(const std::wstring& path, bool* empty, bool* onlyMarker, bool* hostData) {
+  *empty = true; *onlyMarker = true; *hostData = false;
+  WIN32_FIND_DATAW entry{};
+  HANDLE search = FindFirstFileW((path + L"\\*").c_str(), &entry);
+  if (search == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND;
+  do {
+    const std::wstring name = entry.cFileName;
+    if (name == L"." || name == L"..") continue;
+    *empty = false;
+    const bool marker = CompareStringOrdinal(name.c_str(), -1, L".app-storage-owner", -1, TRUE) == CSTR_EQUAL;
+    if (!marker) *onlyMarker = false;
+    if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+        (CompareStringOrdinal(name.c_str(), -1, L"cef_cache", -1, TRUE) == CSTR_EQUAL ||
+         CompareStringOrdinal(name.c_str(), -1, L"logs", -1, TRUE) == CSTR_EQUAL)) *hostData = true;
+  } while (FindNextFileW(search, &entry));
+  const DWORD error = GetLastError();
+  FindClose(search);
+  return error == ERROR_NO_MORE_FILES;
+}
+}
+
 bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const std::wstring& id,
-                     std::wstring* result, std::string* error) {
+                     std::wstring* result, std::string* error, bool allowLegacy) {
   result->clear();
   error->clear();
   if (!validDataFolder(narrow(group)) || !validDataFolder(narrow(id))) {
@@ -206,15 +228,58 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
   locks.push_back(directory);
   const std::wstring marker = leaf + L"\\.app-storage-owner";
   const std::string expected = "app-storage-v1\n" + narrow(group) + "\n" + narrow(id) + "\n";
+  bool writeMarker = created;
   HANDLE owner = CreateFileW(marker.c_str(), created ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ,
                              FILE_SHARE_READ, nullptr, created ? CREATE_NEW : OPEN_EXISTING,
                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  if (!created && owner == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_NOT_FOUND) {
+    bool empty = false, onlyMarker = false, hostData = false;
+    const bool legacy = allowLegacy && CompareStringOrdinal(group.c_str(), -1, L"Apps", -1, TRUE) == CSTR_EQUAL &&
+                        CompareStringOrdinal(id.c_str(), -1, L"Host", -1, TRUE) != CSTR_EQUAL;
+    if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData) || !(empty || (legacy && hostData)))
+      return fail("storage destination is not owned by this package");
+    owner = CreateFileW(marker.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
+                        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    writeMarker = true;
+  }
   if (owner == INVALID_HANDLE_VALUE) return fail("storage destination is not owned by this package");
   locks.push_back(owner);
   BY_HANDLE_FILE_INFORMATION info{};
   if (!GetFileInformationByHandle(owner, &info) || info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
     return fail("storage ownership marker is unsafe");
-  if (created) {
+  if (!writeMarker) {
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(owner, &size) || size.QuadPart < 0 || size.QuadPart > 512) return fail("storage destination belongs to another package");
+    std::string actual(static_cast<size_t>(size.QuadPart), '\0');
+    DWORD read = 0;
+    if (!ReadFile(owner, actual.data(), static_cast<DWORD>(actual.size()), &read, nullptr) || read != actual.size())
+      return fail("cannot read storage ownership marker");
+    if (actual.size() < expected.size() && expected.compare(0, actual.size(), actual) == 0) {
+      bool empty = false, onlyMarker = false, hostData = false;
+      if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData) || !onlyMarker)
+        return fail("storage destination belongs to another package");
+      CloseHandle(owner); locks.pop_back();
+      owner = CreateFileW(marker.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                          FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+      if (owner == INVALID_HANDLE_VALUE) return fail("cannot repair storage ownership marker");
+      locks.push_back(owner);
+      LARGE_INTEGER current{};
+      if (!GetFileInformationByHandle(owner, &info) || info.nNumberOfLinks != 1 ||
+          (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+          !GetFileSizeEx(owner, &current) || current.QuadPart != size.QuadPart)
+        return fail("storage ownership marker is unsafe");
+      std::string again(actual.size(), '\0');
+      if (!ReadFile(owner, again.data(), static_cast<DWORD>(again.size()), &read, nullptr) || read != again.size() || again != actual)
+        return fail("storage ownership marker changed");
+      LARGE_INTEGER start{};
+      if (!SetFilePointerEx(owner, start, nullptr, FILE_BEGIN) || !SetEndOfFile(owner)) return fail("cannot repair storage ownership marker");
+      writeMarker = true;
+    } else {
+      LARGE_INTEGER start{};
+      if (!SetFilePointerEx(owner, start, nullptr, FILE_BEGIN)) return fail("cannot read storage ownership marker");
+    }
+  }
+  if (writeMarker) {
     DWORD written = 0;
     if (!WriteFile(owner, expected.data(), static_cast<DWORD>(expected.size()), &written, nullptr) || written != expected.size() || !FlushFileBuffers(owner))
       return fail("cannot write storage ownership marker");
@@ -252,7 +317,7 @@ bool knownStorageDir(bool low, const std::wstring& group, const std::wstring& id
   }
   const std::wstring root(base);
   CoTaskMemFree(base);
-  return ownedStorageDir(root, group, id, result, error);
+  return ownedStorageDir(root, group, id, result, error, !low);
 }
 
 std::wstring logDir(const std::wstring& data) {

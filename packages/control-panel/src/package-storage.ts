@@ -8,12 +8,16 @@ function checkedSegment(value: unknown, label: string): string {
   return value;
 }
 
+const cyrillicLetter = (value: string) => [...value].some(char => /\p{Script=Cyrillic}/u.test(char) && /\p{Letter}/u.test(char));
+
 export function checkedDomain(value: unknown): string | null {
-  return value === undefined || value === null || value === '' ? null : checkedSegment(value, 'Domain');
+  if (value === undefined || value === null || value === '') return null;
+  const domain = checkedSegment(value, 'Domain');
+  if (cyrillicLetter(domain)) throw new Error('Domain must not contain Cyrillic letters');
+  return domain;
 }
 
 export function checkedWindowsPackageTitle(title: string, packageId: string): void {
-  const cyrillicLetter = (value: string) => [...value].some(char => /\p{Script=Cyrillic}/u.test(char) && /\p{Letter}/u.test(char));
   if ([title, packageId].some(value => Buffer.byteLength(value, 'utf8') > 64 || cyrillicLetter(value))) {
     throw new Error(`Package title ${JSON.stringify(title)} and package ID must not contain Cyrillic letters or exceed 64 UTF-8 bytes`);
   }

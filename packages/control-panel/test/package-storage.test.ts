@@ -14,9 +14,12 @@ test('approved app domain persists with its manifest and rejects unsafe edits', 
   assert.deepEqual(saved.errors, []);
   const file = path.join(dir, 'app.json');
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).domain, 'Example Company');
-  const rejected = await saveManifest(dir, { ...manifest, domain: '../other' }, saved.mtimeMs);
-  assert.equal(rejected.errors[0]?.field, 'domain');
-  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).domain, 'Example Company');
+  for (const domain of ['../other', 'Америя']) {
+    const rejected = await saveManifest(dir, { ...manifest, domain }, saved.mtimeMs);
+    assert.equal(rejected.errors[0]?.field, 'domain');
+    if (domain === 'Америя') assert.match(rejected.errors[0].message, /Cyrillic/);
+    assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).domain, 'Example Company');
+  }
 });
 
 test('approved domain layout freezes a package identity and explicit unassigned state', () => {
@@ -49,7 +52,7 @@ test('captain decision limits Windows package titles and identifiers', () => {
 });
 
 test('approved domain layout rejects unsafe segments and reserves the unassigned host identity', () => {
-  for (const domain of ['..', 'Example/Other', 'Example\\Other', 'NUL', 'Example.', 'Example ']) {
+  for (const domain of ['..', 'Example/Other', 'Example\\Other', 'NUL', 'Example.', 'Example ', 'Америя']) {
     assert.throws(() => checkedPackageStorage(domain, 'Showroom'));
   }
   for (const id of ['..', 'Other/Showroom', 'CON.txt', 'Showroom.']) {

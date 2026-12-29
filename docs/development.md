@@ -998,10 +998,12 @@ only a convenient way to show their relationship on a standard profile. A bare s
 `%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles
 and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build reports the title when it rejects one.
 
-New storage roots start clean: no other root is copied, moved, deleted or used as a fallback. The host writes an ownership
-marker only when it creates a destination and refuses an existing unmarked or mismatched destination rather than claiming
-it. Existing packages retain their frozen `dataFolder` behavior, including its legacy migration; the old workspace setting
-remains saved but no longer controls new Windows packages.
+No other root is copied, moved, deleted or used as a fallback. For an unassigned app, an existing unmarked destination
+with a host cache or logs is reused in place; the reserved standalone Host is not adopted this way. An empty destination,
+or one containing only an interrupted ownership marker, can be claimed to recover a first start. The host refuses
+mismatched ownership markers, other unmarked data, inaccessible destinations and unsafe paths. Existing packages retain
+their frozen `dataFolder` behavior, including its legacy migration; the old workspace setting remains saved but no longer
+controls new Windows packages. Domain names must not contain Cyrillic letters.
 
 The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
 After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads and Stop do

@@ -30,7 +30,7 @@ New Windows Desktop and station packages SHALL freeze a versioned storage contra
 
 ### Requirement: New storage roots start clean
 
-A new storage contract SHALL NOT read, copy, move or delete data from another root or reuse another root's cache. Existing package contracts SHALL retain their prior behavior.
+A new storage contract SHALL NOT read, copy, move or delete data from another root or reuse another root's cache. An unassigned package MAY reuse its selected existing root when it contains host cache or logs. Existing package contracts SHALL retain their prior behavior.
 
 #### Scenario: Old data exists
 - **WHEN** a new package selects a different root from an older package
@@ -53,9 +53,17 @@ Build and startup SHALL reject unsafe or invalid path segments. Startup SHALL re
 - **THEN** Build refuses it with an error naming the package title
 
 #### Scenario: Invalid domain
-- **WHEN** a package declares a domain containing a path separator or a reserved Windows name
+- **WHEN** a package declares a domain containing a Cyrillic letter, path separator or reserved Windows name
 - **THEN** the package is rejected without using a fallback directory
 
+#### Scenario: Same-root upgrade
+- **WHEN** an unassigned package's existing destination has host cache or logs but no ownership marker
+- **THEN** the package claims and uses that root without deleting its contents, except that Host is not adopted this way
+
+#### Scenario: Interrupted first start
+- **WHEN** the destination is empty or contains only an empty or truncated marker for that identity
+- **THEN** startup claims the destination and completes the marker
+
 #### Scenario: Foreign destination
-- **WHEN** the destination belongs to another app or cannot be accessed safely
+- **WHEN** the destination has a mismatched marker, unrelated unmarked data, or cannot be accessed safely
 - **THEN** startup refuses it without modifying that destination

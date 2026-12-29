@@ -335,6 +335,19 @@ test('captain decision rejects Cyrillic and overlong Windows package titles or i
   }
 });
 
+test('captain decision rejects a Cyrillic Domain at package Build', async t => {
+  const { panel, projects } = await fixture(t, true);
+  const fake = panel.packagers.found.find(item => item.packager.name === 'fake')!;
+  fake.packager.identityFields = [
+    { key: 'code', label: 'Code', kind: 'text', required: true },
+    { key: 'id', label: 'Package ID', kind: 'text', required: true },
+    { key: 'version', label: 'Version', kind: 'version', required: true },
+  ];
+  const project = projects.demo;
+  project.manifest = { ...project.manifest!, domain: 'Америя', plugins: { fake: { code: 'D1', id: 'Showroom', version: '1.0.0' } } };
+  await assert.rejects(panel.packageBuild(project, {}), /Domain.*Cyrillic/);
+});
+
 test('a package opens fullscreen when its platform fixes it, else as chosen for that platform, windowed by default', async t => {
   const { repo, panel, projects } = await fixture(t, true);
   const fake = panel.packagers.found.find((f) => f.packager.name === 'fake')!, original = fake.packager.build;

@@ -23,7 +23,7 @@ std::wstring packagedDataDir(const std::wstring& base, const std::wstring& stem,
 std::wstring dataDir(const std::wstring& packageFolder = L"", DataMove* move = nullptr);
 // Creates only a new owned leaf; an existing leaf must already carry its matching marker.
 bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const std::wstring& id,
-                     std::wstring* result, std::string* error);
+                     std::wstring* result, std::string* error, bool allowLegacy = false);
 bool knownStorageDir(bool low, const std::wstring& group, const std::wstring& id,
                      std::wstring* result, std::string* error);
 // APP_HOST_LOG_DIR (the panel's per-app folder in its workspace), else <data dir>\logs.
