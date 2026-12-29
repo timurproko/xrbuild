@@ -418,9 +418,7 @@ pnpm native:check --source=native/host --test=host-tests.exe
 
 Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
 
-A check that needs the PC with the 3D display, hand tracker and cameras uses one script: double-click
-`tools\pc-checks\pc-checks.cmd` on that PC, pick the check, move a hand when asked, and send back the log it writes
-beside itself. See [PC checks](docs/pc-checks.md).
+For a check on the PC with the display, hand tracker or cameras, open **Debug → Test**. Choose the app and a step (or the full comparison), then press Play. Raw captures stay on the PC; History gives the finalized report reference. See [PC checks](docs/pc-checks.md).
 
 Keep core paths and files neutral: no vendor, product, client or person names outside `.xrbuild/` (the rule in
 [docs/confidentiality.md](docs/confidentiality.md)). The entire private `.xrbuild/` subtree is exempt, including

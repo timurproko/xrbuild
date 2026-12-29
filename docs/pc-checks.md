@@ -4,7 +4,7 @@ Open **Debug** and select **Test** at the right of the header. Search the catalo
 
 Select **All steps** for an automatic comparison, or any named step to run just that part. Press the header play button. Preparation runs first; for example, the offline package step still builds, installs and verifies its own package, but does not run the ten-minute step. Follow the instruction in the dialog. Use an answer button or **Other** for a short observation. **Stop** ends the run; refreshing the tab reconnects. A page load is not an immersive frame, and a frame is not proof of what the wearer saw.
 
-**Done** means the run ended, not that it passed. **History** shows the recorded outcome and the files actually saved for this check. Expand a run, then the chevron beside a report. The row copy action copies the reference; the code block copies all text. The folder reveals that file. The tab strip's **Actions** menu offers **Copy local path** and **Open Logs**. Logs contains events, not files. Keep raw host logs, camera data and hand timelines on the PC.
+**Done** means the run ended, not that it passed. **History** shows the recorded outcome and the files actually saved for this check. Expand a run, then the chevron beside a report. The row copy action copies the reference; the code block copies all text. The folder reveals that file. The tab strip's **Actions** menu offers **Copy local path** and **Open Logs**. Logs contains events, not files. Keep raw host logs, camera data and hand timelines on the PC. Debug retains at most 100 finalized runs for 30 days; expiring a run removes its report and private capture folder together. Console output is not part of this archive.
 
 ## Console automation
 
@@ -48,10 +48,8 @@ opens Explorer with the log selected. The local log keeps everything up to the s
 
 1. Install the package you were given. Close any running package and stop any app running through the panel so the
    installed host can use the display and cameras. Do not clear the app data or the hand engine cache.
-2. Double-click `pc-checks.cmd`, type `19`, then drag the installed app's `.exe` from Explorer into the check window
-   and press Enter. Choose the app executable beside `app.json`, not an installer, shortcut or development host.
-3. Wait for the prompt, then move your hand in front of the cameras. The check waits up to six minutes for hand frames
-   before a 60-second capture. Send the one report selected in Explorer, even if the package or tracking failed to start.
+2. In **Debug → Test**, choose **Installed Windows package** on Desktop. In Prerequisites choose the installed `.exe` beside `app.json`, not an installer, shortcut or development host. Press Play.
+3. When prompted, move your hand in front of the cameras. The check waits up to six minutes for hand frames before a 60-second capture. Inspect the outcome and copy its report reference in History; keep the raw log on this PC.
 
 From Command Prompt, the same check is `pc-checks.cmd installed-package --exe "C:\Installed Apps\SampleStation\SampleStation.exe"`.
 The script does not use a panel or replace the package's data folder. With `dataFolder` set to `Apps` in the installed

@@ -40,6 +40,14 @@ test('controller rays: without a hit the beam has a fixed length and no cursor; 
   assert.ok(rays.showing);
 });
 
+test('Debug Test distinguishes an actual dot offset in millimetres from a missing dot', () => {
+  const {ix,rays}=setup(), input={id:ID,ray:ray(0)};
+  ix.rayMove(ID,input.ray); ix.update([],1); rays.update([input],ix,1);
+  assert.deepEqual(rays.diagnostic(input,1),{hit:true,offsetMm:0});
+  assert.deepEqual(rays.diagnostic({id:ID,ray:ray(0.012)},2),{hit:true,offsetMm:6});
+  rays.clearRays(); assert.deepEqual(rays.diagnostic(input,1),{hit:false,offsetMm:null});
+});
+
 test('controller rays: hidden without a pose, removed when the controller is gone', () => {
   const { ix, rays } = setup();
   rays.update([{ id: ID, ray: ray(0) }, { id: ID - 1, ray: ray(0.5) }], ix, 1);

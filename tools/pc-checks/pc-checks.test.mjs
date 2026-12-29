@@ -1,5 +1,5 @@
 // The ask behind these tests: one standard script for PC checks, where the person picks a check by an argument or a
-// menu number, the script starts the app, and every log lands in the script's own folder to send back.
+// menu number, the script starts the app, and every log lands in the script's own folder for local inspection.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { executeCheck, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -169,7 +169,7 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   const text = fs.readFileSync(path.join(out, logs[0]), 'utf8');
   assert.match(text, /Step 1 of 5: finding the XR Build control panel/);
   assert.match(text, new RegExp(`Stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.`));
-  assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nSend this file to the agent; it keeps everything up to the stop:\\n`));
+  assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nLocal file saved up to the stop:\\n`));
   assert.match(stdout, /Stopped: No XR Build panel answers/);
 });
 
@@ -198,7 +198,7 @@ test('the turn results give the table, each run with its turn wait totals, and t
   ];
   const lines = turnResults({ recording: { folder: 'D:\\pc-checks\\pc-check-turn-x-recording', files: 3, bytes: 2.1e9 }, table: TURN_TABLE, runs, saved: 'D:\\bench\\results\\turn-2026-12-23-pc-check-x.json' });
   assert.deepEqual(lines, [
-    'Recording: D:\\pc-checks\\pc-check-turn-x-recording (3 files, 2.10 GB). It holds camera images and stays on this PC: send only this log.',
+    'Recording: D:\\pc-checks\\pc-check-turn-x-recording (3 files, 2.10 GB). It holds camera images and stays on this PC: keep the raw files local.',
     "bench:hands turn replayed it with Sync render with tracking on, once per engine with the tracker's turn wait off and once on:",
     ...TURN_TABLE,
     '',
@@ -305,7 +305,23 @@ test('the turn check records, replays with bench:hands turn and writes the table
   assert.match(results, /CUDA, turn wait on: tracking 38\.6 fps, page 44\.9 fps, Sync render on \| turn wait: 2290 passes waited, 64 timed out, mean 5\.8 ms \| host followed tracking in 88% of its pacing reports/);
   assert.match(results, /Verdict, does the turn wait help:\r?\nTensorRT: yes\r?\nCUDA: no: tracking does not rise beyond 5% \(0\.6 fps\), page fps -0\.2\r?\n/);
   assert.match(results, new RegExp(`bench:hands report of turn-cuda-wait-on-pc-check-${stamp}:\\r?\\n# Hand-load benchmark: turn-cuda-wait-on-pc-check-${stamp}`));
-  assert.match(results, /Finished\. Send this file to the agent:/);
+  assert.match(results, /Finished\. Saved locally:/);
+});
+
+// Debug Test must attribute each replay of the same recording, whether it runs all steps or just one later part.
+for (const [check, part, expected] of [
+  ['turn','all',['capture','trt','cuda']], ['turn','cuda',['cuda']],
+  ['tune','all',['capture','0-tensorrt','0-cuda','1-tensorrt','1-cuda','2-tensorrt','2-cuda']], ['tune','2-cuda',['2-cuda']],
+]) test(`Debug Test begins and measures ${check} / ${part} in order`, windowsOnly, async t => {
+  const workspace = await standInWorkspace(t), out = await temporaryDirectory(t,{prefix:'pc-checks-selection'});
+  const port = await standInPanel(t,{workspace,host:{...currentTracker,exe:path.join(workspace,'host','app-host.exe')}});
+  const starts=[], completed=[], measured=new Set();
+  await executeCheck(parseCommand([check,'--part',part,'--port',String(port),'--out',out,'--seconds','10']), {
+    part:id=>starts.push(id), completed:id=>completed.push(id),
+    reading:(row,id)=>{ if (row.label==='Benchmark replay' && Number.isFinite(row.trackingRate)) measured.add(id); },
+  });
+  assert.deepEqual(starts,expected); assert.deepEqual(completed,expected);
+  assert.deepEqual([...measured],expected.filter(id=>id!=='capture'));
 });
 
 test('the turn check stops before recording when the host or the hand tracker needs Rebuild', windowsOnly, async t => {
@@ -794,7 +810,7 @@ test('a panel that does not switch the Run platform stops the check with its ans
   await assert.rejects(check(), /^Error: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop \(PUT \/api\/projects\/apps\/ascendis\/active-run-slot answered 404: no \/api\/projects\/apps\/ascendis\/active-run-slot\)\. Set it to Desktop in the panel, then run this again\.$/);
   assert.equal(requests.some(({ route }) => route.endsWith('/run')), false);
   // The window ends with the reason, so it is the last thing the person reads before Enter opens Explorer.
-  assert.match(log(), /The check stopped: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop .*\nSend this file to the agent; it keeps everything up to the stop:\n {2}.+pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt\n$/);
+  assert.match(log(), /The check stopped: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop .*\nLocal file saved up to the stop:\n {2}.+pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt\n$/);
 });
 
 // The ask: bench:hands record needs the tracker's input-tracker-bench.exe, so a check that records stops before asking
@@ -833,7 +849,7 @@ test('the turn check records with the bench exe that XRB_TRACKER_BENCH_EXE names
   assert.equal(code, 0, log);
   assert.match(log, new RegExp(`Camera recorder: ${escape(benchExe)}`));
   assert.equal(names.filter(name => name.endsWith('-recording')).length, 1);
-  assert.match(log, /Finished\. Send this file to the agent:/);
+  assert.match(log, /Finished\. Saved locally:/);
 });
 
 // The ask for the scene check: run the app at Scene detail High, Medium and Low for 40 s each while a hand moves, and

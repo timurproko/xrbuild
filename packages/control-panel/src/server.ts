@@ -648,7 +648,17 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     allow: () => allowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
     disallow: () => disallowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
   };
-  const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(dataDir(), 'diagnostics')),
+  const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(dataDir(), 'diagnostics'), {projects, recycle: async (id,dir) => {
+      const p=await findProject(id).catch(e=>{if(e instanceof HttpError && e.status===404)return null;throw e;});
+      if (p) {
+        if (p.origin==='bundled' || path.relative(dir,p.dir)!=='') throw new HttpError(409,'The disposable project has changed.');
+        await panel.deleteProject(p);
+      } else {
+        // A crash before publishing the manifest leaves only the directory whose identity the archive verified.
+        assertWritablePath(core,projects,dir); await fs.rm(dir,{recursive:true,force:true});
+      }
+      events.emit('projects-changed',{});
+    }}),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: () => panel.acquireTestCapture(), changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) });
   const debugRoutePort: PanelFeaturePorts['debug'] = {
@@ -1206,7 +1216,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         };
         const copied = await withEmbeddedProjectLock(core, projects, p, async () => {
           if (p.workingRoot) p = await panel.prepareProject(p);
-          return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);
+          return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf, takenIds, debugTests.ownsRequest(req) ? dir=>debugTests.reserveCopy(dir) : undefined);
         });
         log(`[projects] duplicated ${id} as ${copied}`);
         events.emit('projects-changed', {});

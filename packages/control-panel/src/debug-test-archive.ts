@@ -38,7 +38,32 @@ export interface PublishedRun { source: string; run: string; check: string; scop
 export class TestArchive {
   readonly publicRoot: string;
   readonly local: string;
-  constructor(root: string) { this.publicRoot = path.join(root, 'test-runs'); this.local = path.join(root, 'test-captures'); }
+  constructor(root: string, privateCopy?: {projects: string; recycle(id: string, directory: string): Promise<void>}) { this.privateCopy = privateCopy; this.publicRoot = path.join(root, 'test-runs'); this.local = path.join(root, 'test-captures'); }
+  private readonly privateCopy?: {projects: string; recycle(id: string, directory: string): Promise<void>};
+  async reserveCopy(run: string, directory: string) {
+    if (!this.privateCopy) throw new Error('No workspace for disposable copies.');
+    const projects = await fs.realpath(this.privateCopy.projects), id=path.basename(directory);
+    if (!uuid.test(run) || !['pc-test-','pc-headset-','pc-headset-package-'].some(prefix=>id===prefix+run)) throw new Error('Invalid diagnostic copy identity.');
+    const relative=path.relative(projects,directory), parts=relative.split(path.sep);
+    if (parts.length!==3 || parts[0]!=='projects' || parts[2]!==id) throw new Error('Invalid diagnostic copy location.');
+    await plainDirectoryParents(directory);
+    const stat=await fs.stat(directory,{bigint:true});
+    await atomic(path.join(this.folder(run),'copy.json'), {projects,relative,id,identity:`${stat.dev}:${stat.ino}:${stat.birthtimeNs}`});
+  }
+  private async recoverCopy(run: string) {
+    const file=path.join(this.folder(run),'copy.json');
+    const copy=await readJson<{projects:string;relative:string;id:string;identity:string}|null>(file,null);
+    if (!copy || !this.privateCopy) return;
+    if (copy.projects!==await fs.realpath(this.privateCopy.projects)) throw new Error('Open the workspace that owns the interrupted test to recover its disposable copy.');
+    const parts=copy.relative.split(path.sep);
+    if (parts.length!==3 || parts[0]!=='projects' || !parts[1] || ['.','..'].includes(parts[1]) || parts[2]!==copy.id || !['pc-test-','pc-headset-','pc-headset-package-'].some(prefix=>copy.id===prefix+run)) throw new Error('Invalid interrupted copy receipt.');
+    const dir=path.join(copy.projects,copy.relative);
+    await plainDirectoryParents(dir);
+    const stat=await fs.lstat(dir,{bigint:true}).catch((e:NodeJS.ErrnoException)=>{if(e.code==='ENOENT') return null; throw e;});
+    // A replacement may have the same folder and project id. Never recycle it with the old lease.
+    if (stat?.isDirectory() && `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`===copy.identity) await this.privateCopy.recycle(copy.id,dir);
+    await fs.rm(file,{force:true});
+  }
   async lock() {
     await plainDirectoryParents(this.local); await fs.mkdir(this.local, { recursive: true, mode: 0o700 });
     return takeExclusiveLock(path.join(this.local, 'session.lock'), { waitMs: 0, describe: 'Another diagnostic run' });
@@ -52,23 +77,34 @@ export class TestArchive {
   folder(id: string) { if (!uuid.test(id)) throw new Error('Invalid run identity.'); return path.join(this.local, id); }
   async begin(run: CheckRun) {
     const folder = this.folder(run.id); await plainDirectoryParents(folder); await fs.mkdir(folder, { mode: 0o700 });
-    await this.save(run); await atomic(path.join(this.local, 'active.json'), run.id);
+    await this.save(run); await atomic(path.join(this.local, 'active.json'), run);
   }
   save(run: CheckRun) { return atomic(path.join(this.folder(run.id), 'journal.json'), run); }
   async recoverIfIdle() {
-    if (!await readJson(path.join(this.local, 'active.json'), null)) return;
+    if (!await readJson(path.join(this.local, 'active.json'), null) && !(await this.index()).some(row=>row.finalized < Date.now()-keepMs)) return;
     let lease;
     try { lease = await this.lock(); } catch { return; }
     try { await this.recover(); } finally { await lease.release(); }
   }
   async recover() {
-    const active = await readJson<string | null>(path.join(this.local, 'active.json'), null);
-    if (!active) return;
-    const run = await readJson<CheckRun | null>(path.join(this.folder(active), 'journal.json'), null);
-    if (!run || run.id !== active) throw new Error('An interrupted diagnostic journal needs recovery.');
+    const admission = await readJson<CheckRun | string | null>(path.join(this.local, 'active.json'), null);
+    if (!admission) {
+      const rows=await this.index();
+      if (rows.length>100 || rows.some(row=>row.finalized < Date.now()-keepMs)) await this.retain(rows);
+      return;
+    }
+    const active = typeof admission === 'string' ? admission : admission.id;
+    let run: CheckRun | null = null;
+    try { run = await readJson<CheckRun | null>(path.join(this.folder(active),'journal.json'),null); }
+    catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+    if (!run || run.id!==active || !Array.isArray(run.completed)) {
+      run = typeof admission !== 'string' ? {...admission} : {id:active,check:'unknown',part:'unknown',app:'',platform:'unknown',build:'unavailable',start:0,status:'Running',outcome:'running',current:null,completed:[],attempt:1,instruction:'',prompt:null,files:[]};
+      run.status='Running';
+    }
+    await this.recoverCopy(active);
     if (run.status !== 'Done') { run.status = 'Done'; run.outcome = 'interrupted'; run.prompt = null; run.instruction = 'Interrupted before completion. Check the last preparation or run stage before retrying.'; }
     if ((await this.index()).some(row => row.run === active)) { await atomic(path.join(this.local, 'active.json'), null); return; }
-    const partial = await readJson(path.join(this.folder(active),'evidence.json'), {observations:[],events:[]});
+    const partial = await readJson(path.join(this.folder(active),'evidence.json'), {observations:[],events:[]}).catch(e=>{if(e instanceof SyntaxError)return {observations:[],events:[]};throw e;});
     await this.finish(run, partial.observations, partial.events);
   }
   checkpoint(run: CheckRun, observations: unknown[], events: {at:number;stage:string}[]) { return atomic(path.join(this.folder(run.id),'evidence.json'), {observations,events}); }
@@ -91,14 +127,20 @@ export class TestArchive {
     report.manifest = [{id:'report',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}];
     run.files = files; await this.save(run);
     const prior = (await this.index()).filter(row => row.run !== run.id);
-    const retained = [report, ...prior.filter(row => row.finalized >= now - keepMs)].slice(0, 100);
-    await atomic(path.join(this.publicRoot, 'index.json'), retained);
+    await this.retain([report,...prior]);
     await atomic(path.join(this.local, 'active.json'), null);
-    for (const old of prior.filter(row => !retained.some(current => current.run === row.run))) {
+  }
+  private async retain(rows: PublishedRun[]) {
+    const retained = rows.filter(row=>row.finalized >= Date.now()-keepMs).slice(0,100);
+    // Retire both directories before dropping their index entry, so an interrupted cleanup is retried.
+    for (const old of rows.filter(row=>!retained.some(current=>current.run===row.run))) {
       if (!uuid.test(old.run)) continue;
-      const folder = path.join(this.publicRoot, old.run); await plainDirectoryParents(folder);
-      await fs.rm(path.join(folder, 'report.json'), { force: true });
+      for (const parent of [this.publicRoot,this.local]) {
+        const folder=path.join(parent,old.run); await plainDirectoryParents(folder);
+        await fs.rm(folder,{recursive:true,force:true});
+      }
     }
+    if (rows.length || retained.length) await atomic(path.join(this.publicRoot,'index.json'),retained);
   }
   async file(runId: string, artifact: string, content: boolean) {
     const run = (await this.history()).find(row => row.id === runId);

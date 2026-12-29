@@ -4,7 +4,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { catalog, executeCheck, type CheckIO } from '../../../tools/pc-checks/engine.mjs';
+import { catalog, executeCheck, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
@@ -13,7 +13,11 @@ import type { CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.t
 
 const exec = promisify(execFile);
 const choices = catalog();
-const picker = "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) }; $d.Dispose()";
+const picker = `Add-Type -AssemblyName System.Windows.Forms
+$owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowInTaskbar=$false; $owner.Opacity=0
+$d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true
+try { $owner.Show(); $owner.Activate(); if ($d.ShowDialog($owner) -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) } } finally { $d.Dispose(); $owner.Dispose() }`;
+
 type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>; hold(): () => void };
 export class DebugTests {
   private readonly ports: Ports;
@@ -21,6 +25,10 @@ export class DebugTests {
   private cancel: AbortController | null = null;
   private leaseHeader: string | null = null;
   ownsRequest(req: IncomingMessage) { return !!this.leaseHeader && this.leaseHeader === req.headers['x-xrb-check-session']; }
+  async reserveCopy(directory: string) {
+    if (!this.active) throw new Error('The diagnostic run ended before the copy was reserved.');
+    await this.ports.archive.reserveCopy(this.active.id,directory);
+  }
   private respond: ((answer: string) => void) | null = null;
   private selectedExe: { file: string; id: string; size: number; mtime: number } | null = null;
   private work: Promise<void> | null = null;
@@ -32,15 +40,17 @@ export class DebugTests {
   async close() { this.closing = true; this.cancel?.abort(); await this.work; }
   private async pick() {
     if (process.platform !== 'win32') throw new HttpError(409, 'Choose an installed application on Windows.');
-    const result = await exec('powershell.exe', ['-NoProfile','-NonInteractive','-STA','-Command',picker], { windowsHide: true, timeout: 120000, maxBuffer: 32768 });
+    const result = await exec('powershell.exe', ['-NoProfile','-NonInteractive','-STA','-Command',picker], { windowsHide: true, timeout: 120000, maxBuffer: 32768 }).catch(error => {
+      if (error.killed) throw new HttpError(409, 'File selection timed out. Choose the installed app again.');
+      throw error;
+    });
     const file = result.stdout.trim();
-    if (file) {
-      if (!path.isAbsolute(file) || path.extname(file).toLowerCase() !== '.exe') throw new HttpError(400, 'Choose an installed .exe.');
-      await plainDirectoryParents(path.dirname(file));
-      const stat = await fs.promises.lstat(file);
-      if (!stat.isFile() || stat.nlink !== 1) throw new HttpError(400, 'Choose a regular installed executable.');
-      this.selectedExe = { file, id: randomUUID(), size: stat.size, mtime: stat.mtimeMs };
-    }
+    if (!file) throw new HttpError(409, 'No application selected.');
+    if (!path.isAbsolute(file) || path.extname(file).toLowerCase() !== '.exe') throw new HttpError(400, 'Choose an installed .exe.');
+    await plainDirectoryParents(path.dirname(file));
+    const stat = await fs.promises.lstat(file);
+    if (!stat.isFile() || stat.nlink !== 1) throw new HttpError(400, 'Choose a regular installed executable.');
+    this.selectedExe = { file, id: randomUUID(), size: stat.size, mtime: stat.mtimeMs };
     return this.exeChoice();
   }
   private exeChoice() { return this.selectedExe ? { id: this.selectedExe.id, name: path.basename(this.selectedExe.file) } : null; }
@@ -67,7 +77,7 @@ export class DebugTests {
       const run: CheckRun = { ...selection, id: randomUUID(), build, start: Date.now(), status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Preparing the selected check.', attempt:1, files:[] };
       await this.ports.archive.begin(run);
       const cancel = new AbortController(); this.active = run; this.cancel = cancel; this.leaseHeader = randomUUID(); this.saveError = null;
-      this.work = this.execute(run, exe?.file ?? null, cancel.signal).catch(error => { this.saveError = 'Could not save the finalized report.'; this.ports.log(`${this.saveError} ${(error as Error).message}`); }).finally(async () => {
+      this.work = this.execute(run, exe?.file ?? null, cancel.signal).catch(error => { this.recovered = null; this.saveError = 'Could not save the finalized report.'; this.ports.log(`${this.saveError} ${(error as Error).message}`); }).finally(async () => {
         this.respond = null; this.leaseHeader = null; this.cancel = null; this.active = null;
         try { await lease!.release(); } finally { release!(); this.ports.changed(run.id); }
       });
@@ -78,7 +88,8 @@ export class DebugTests {
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
     const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
     let writes = Promise.resolve(), journalError: unknown, incomplete = false;
-    const startedParts: string[] = [];
+    const startedParts: string[] = [], bench = ['turn','tune'].includes(run.check);
+    const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
       if (events.length < 1000) events.push({ at: Date.now(), stage });
       const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events);
@@ -100,7 +111,8 @@ export class DebugTests {
         if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true) !== 'Relaunch step') return false;
         run.attempt++; run.instruction = 'Preparing a fresh launch for this step.'; update('relaunch'); return true;
       },
-      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (run.current && run.current !== id && !run.completed.includes(run.current)) run.completed.push(run.current); run.current = id; update('part:'+id); },
+      completed: id=>{complete(id);update('completed:'+id);},
+      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; update('part:'+id); },
       instruction: text => { if (!signal.aborted) { run.instruction = text; update(stageOf(text)); } },
       answer: async (text, options) => {
         const answer = await question(text, options);
@@ -110,13 +122,13 @@ export class DebugTests {
         fs.appendFileSync(path.join(archive.folder(run.id), 'observations.txt'), `${text}\n${answer}\n`, {mode:0o600});
         update('answer'); return answer;
       },
-      reading: value => {
+      reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
-        observations.push({part:run.current,attempt:run.attempt,...evidence}); update('measurement');
+        observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
       },
       measurements: outcome => {
         for (const [index,phase] of (outcome.phases ?? []).entries()) {
@@ -135,7 +147,7 @@ export class DebugTests {
         try {
           await executeCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
           signal.throwIfAborted();
-          if (run.current && !run.completed.includes(run.current)) run.completed.push(run.current);
+          if (!bench && run.current) complete(run.current);
           const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
           if (!parts.every(p=>run.completed.includes(p.id))) incomplete = true;
           run.outcome = incomplete ? 'incomplete':'recorded'; run.instruction = incomplete ? 'Required observations are missing.' : 'Measurements recorded.'; break;
@@ -158,9 +170,11 @@ export class DebugTests {
     if (!await this.ports.available()) throw new HttpError(404, 'Debug is unavailable.');
     res.setHeader('cache-control','no-store');
     if (req.method === 'GET' && route === '') {
-      await (this.recovered ??= this.ports.archive.recoverIfIdle());
+      let recovery: string | null = null;
+      try { await (this.recovered ??= this.ports.archive.recoverIfIdle().catch(error => { this.recovered = null; throw error; })); }
+      catch { recovery = 'Could not recover the last report. Check that the local diagnostics folder is available, then reopen Test.'; }
       const history = await this.ports.archive.history();
-      sendJson(res,200,{ catalog:choices, active:this.active, history, exe:this.exeChoice(), error:this.saveError }); return true;
+      sendJson(res,200,{ catalog:choices, busy:!!recovery || this.ports.busy(), active:this.active, history, exe:this.exeChoice(), error:recovery ?? this.saveError }); return true;
     }
     if (req.method !== 'POST') throw new HttpError(405,'Unsupported test operation.');
     const body = await readJson<Record<string,unknown>>(req);

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
-import { Badge, Button, Card, Field, Flex, Grid, Icon, IconButton, Section, Segmented, SegmentedButton, Select, SelectField, Sidebar, Spacer, Stack, Tabs } from '../../design-system/components/index.ts';
-import { Dialog, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
+import { Badge, Button, Card, Field, Flex, Grid, Icon, IconButton, Input, Section, Segmented, SegmentedButton, Select, SelectField, Sidebar, Spacer, Stack, Tabs } from '../../design-system/components/index.ts';
+import { DialogHeader, DialogCornerActions, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { SearchBar } from '../../design-system/composites/search-field.tsx';
 import { SidebarItem, SidebarList, SidebarSection } from '../../design-system/composites/sidebar-list.tsx';
 import { setRunStatus } from '../../design-system/design-system.js';
@@ -38,15 +38,17 @@ function RunModal({ run, spec, pending, stop, answer }: { run: CheckRun; spec: C
   const [custom, setCustom] = useState(false), [text, setText] = useState('');
   useEffect(()=>{setCustom(false);setText('');},[run.prompt?.id]);
   const parts = run.part === 'all' ? spec.parts : spec.parts.filter(p=>p.id === run.part), pos = parts.findIndex(p=>p.id === run.current);
-  return <dialog className="ds-dialog test-run-dialog" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={d=>{if(d && !d.open)d.showModal();}}>
-    <Dialog customLayout close={null} title={<><span className="muted ds-help">{spec.title}</span><strong id="test-run-title" className="ds-dialog-title">{pos < 0 ? 'Preparation' : parts[pos].name}</strong></>}>
-      <Button className="ds-dialog-close-corner" disabled={pending} onClick={stop}>Stop</Button>
+  return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={d=>{if(d && !d.open)d.showModal();}}>
+    <div className="ds-dialog-frame"><DialogHeader close={null}>
+      <h3 id="test-run-title"><span className="ds-help">{spec.title}</span><strong className="ds-dialog-title">{pos < 0 ? 'Preparation' : parts[pos].name}</strong></h3>
+      <DialogCornerActions><Button disabled={pending} onClick={stop}>Stop</Button></DialogCornerActions>
+    </DialogHeader>
       <Flex gap={8} align="center"><Badge tone="run">Running</Badge><span className="muted">{pos < 0 ? `Preparing ${parts.length === 1 ? parts[0].name : 'all steps'}` : `Step ${pos+1} of ${parts.length}`}</span></Flex>
-      <p className="test-instruction" role="status">{run.instruction}</p>
-      {run.prompt && <Stack><Flex gap={8}>{run.prompt.choices.map(option=><Button key={option} disabled={pending} onClick={()=>answer(option)}>{option}</Button>)}
-      {!run.prompt.recovery && <Button disabled={pending} onClick={()=>setCustom(true)}>Other</Button>}</Flex>
-      {custom && <form onSubmit={e=>{e.preventDefault();if(text.trim())answer(text.trim());}}><Flex gap={8}><input aria-label="Other observation" autoFocus value={text} maxLength={40} onChange={e=>setText(e.target.value)} /><Button type="submit" disabled={pending || !text.trim()}>Record</Button></Flex></form>}</Stack>}
-    </Dialog></dialog>;
+      <p className="ds-dialog-instruction" role="status">{run.instruction}</p>
+      {run.prompt && <Stack><Flex gap={8}>{run.prompt.choices.map(option=><Button size="lg" key={option} disabled={pending} onClick={()=>answer(option)}>{option}</Button>)}
+      {!run.prompt.recovery && <Button size="lg" disabled={pending} onClick={()=>setCustom(true)}>Other</Button>}</Flex>
+      {custom && <form onSubmit={e=>{e.preventDefault();if(text.trim())answer(text.trim());}}><Flex gap={8}><Input aria-label="Other observation" autoFocus value={text} maxLength={40} onChange={e=>setText(e.target.value)} /><Button type="submit" disabled={pending || !text.trim()}>Record</Button></Flex></form>}</Stack>}
+    </div></dialog>;
 }
 function Workspace({initial,projects,overlay,controls,notify}:Props) {
   const [state,setState]=useState(initial), [mode,setMode]=useState(initial.active?'test':(location.hash === '#test' ? 'test' : sessionStorage.getItem('debug.mode') || 'overlay'));
@@ -56,7 +58,7 @@ function Workspace({initial,projects,overlay,controls,notify}:Props) {
   const run = state.active, spec = state.catalog.find(c=>c.id === (run?.check ?? id)) ?? state.catalog[0], selectedApp=projects.find(p=>p.id===app);
   const {steps,warnings}=preparation(spec,platform,selectedApp,state.exe), history=state.history.filter(r=>r.check === spec.id);
   const recent = history.find(r=>r.part===part && r.platform===platform && r.app===app);
-  const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?'Running':recent?'Done':'Ready';
+  const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?'Running':state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || linkError?'Not ready':recent?'Done':'Ready';
   const refresh=async()=>{const v=++revision.current;const next=await testApi<TestState>();if(v===revision.current){setState(next);setLinkError('');}};
   useEffect(()=>{
     let disposed=false;
@@ -74,15 +76,18 @@ function Workspace({initial,projects,overlay,controls,notify}:Props) {
   const query=(search??'').trim().toLowerCase(), filtered=state.catalog.filter(c=>[c.title,c.id,...c.platforms,...c.parts.map(p=>p.name)].join(' ').toLowerCase().includes(query));
   const pick=(c:CheckItem)=>{choose(c.id);setPart('all');setTab('steps');if(!explicit)setPlatform(c.platforms[0]);};
   return <>{createPortal(<Select name="debug-mode" value={showing?'test':'overlay'} options={['test','overlay']} labels={{test:'Test',overlay:'Overlay'}} disabled={!!run || pending} buttonAttributes={{'aria-label':'Debug workspace'}} onChange={v=>{setMode(v);sessionStorage.setItem('debug.mode',v);}} />,document.getElementById('debug-mode')!)}
-    {showing && createPortal(<div className="test-header-run ds-run-control"><button type="button" className="ds-run-button" aria-label={running?'Stop':'Play'} disabled={pending || !running && (!!warnings.length || !!linkError)} onClick={running?stop:play}><Icon name={running?'stop':'play'} /></button><span ref={badge} className="ds-run-status" role="status"><span className="ds-run-status-text">{stateLabel}</span></span></div>,document.getElementById('test-run-controls')!)}
-    {showing && <div className="ds-workspace-grid ds-workspace-grid--sidebar test-workspace">
-      <Sidebar as="nav" aria-label="Test catalog" ref={searchBar}>{search!==null ? <SearchBar label="Search tests" value={search} onSearch={setSearch} onClose={()=>setSearch(null)} /> : <Flex className="ds-workspace-sidebar-heading" align="center"><strong>Tests</strong><Spacer/><IconButton icon="search" label="Search tests" onClick={()=>setSearch('')} /></Flex>}
-      <SidebarList>{groups.map(title=>{const rows=filtered.filter(c=>group(c)===title).sort((a,b)=>a.id==='inputs'?-1:b.id==='inputs'?1:a.number-b.number);return rows.length ? <SidebarSection key={title} heading={title}>{rows.map(c=><SidebarItem key={c.id} details className={c.id===spec.id?'selected':''} aria-current={c.id===spec.id} onClick={()=>pick(c)}><span className="stripe"/><span className="text"><span className="name">{c.title}</span><span className="meta">{c.id} · {c.parts.length} {c.parts.length===1?'step':'steps'}</span></span></SidebarItem>)}</SidebarSection>:null;})}{!filtered.length && <EmptyState>No matching tests.</EmptyState>}</SidebarList></Sidebar>
-      <Stack className="test-detail"><Card><Stack><Field as="div" label="Platform"><Segmented label="Platform" className="platform-options">{Object.entries(targets).map(([v,label])=><SegmentedButton key={v} selected={platform===v} onClick={()=>{setExplicit(true);setPlatform(v);}}>{label}</SegmentedButton>)}</Segmented></Field>
-      {!camera.includes(id) && <Grid>{id==='installed-package'? <Field as="div" label="Installed Windows application" hint="Play verifies the selected executable and captures its fresh host log."><Button onClick={()=>void action(()=>testApi('/pick',{}))}>{state.exe?.name || 'Choose an .exe'}</Button></Field> : <SelectField name="test-app" label="App" value={selectedApp?.id ?? ''} options={projects.map(p=>p.id)} labels={Object.fromEntries(projects.map(p=>[p.id,p.manifest?.name ?? p.id]))} placeholder="Choose an app" searchable onChange={setApp} />}</Grid>}</Stack></Card>
-      {(warnings.length>0 || steps.length>0) && <Card><Section title="Prerequisites"><ul className="ds-setup-checks">{[...warnings,...steps].map(text=><li className="ds-setup-step" key={text}><span className={warnings.includes(text)?'field-error':'ds-setup-label'}>{text}</span></li>)}</ul></Section></Card>}
-      <Card><Tabs label="Test results" selected={tab} onSelect={setTab} tabs={[{key:'steps',label:'Test steps',panelId:'test-results'},{key:'history',label:'History',panelId:'test-results'}]}><Spacer/><Popover icon="more-vertical" label="Actions">{close=><><MenuItem onClick={()=>{close();consoleDrawer()?.show('log');}}>Open Logs</MenuItem><MenuItem disabled={!history.some(r=>r.files.length)} onClick={()=>{close();setPathMenu(true);}}>Copy local path</MenuItem></>}</Popover></Tabs>
-      <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} warn={notify}/>:<Stack>{[{id:'all',name:'All steps'},...spec.parts].map(p=><button type="button" className="test-step" key={p.id} aria-pressed={p.id===part} onClick={()=>setPart(p.id)}><span>{p.name}</span>{(run?.completed ?? recent?.completed)?.includes(p.id) ? <Badge tone="neutral">Done</Badge> : running && run.current===p.id ? <Badge tone="run">Running</Badge>:null}</button>)}</Stack>}</div></Card>
+    {showing && createPortal(<div className="ds-run-control"><button type="button" className="ds-run-button" aria-label={running?'Stop':'Play'} disabled={pending || !running && (state.busy || !!warnings.length || !!linkError)} onClick={running?stop:play}><Icon name={running?'stop':'play'} /></button><span ref={badge} className="ds-run-status" role="status"><span className="ds-run-status-text">{stateLabel}</span></span></div>,document.getElementById('test-run-controls')!)}
+    {showing && <div className="ds-workspace-grid ds-workspace-grid--sidebar ds-workspace-grid--stackable">
+      <Sidebar as="nav" aria-label="Test catalog" ref={searchBar}>{search!==null ? <SearchBar label="Search tests" value={search} onSearch={setSearch} onClose={()=>setSearch(null)} /> : <Tabs label="Test inventory" className="ds-tabs-compact" selected="catalog" tabs={[{key:'catalog',label:'Tests',count:state.catalog.length}]}><Spacer/><IconButton icon="search" label="Search tests" onClick={()=>setSearch('')} /></Tabs>}
+      <SidebarList compact>{groups.map(title=>{const rows=filtered.filter(c=>group(c)===title).sort((a,b)=>a.id==='inputs'?-1:b.id==='inputs'?1:a.number-b.number);return rows.length ? <SidebarSection key={title} heading={title}>{rows.map(c=><SidebarItem key={c.id} details className={c.id===spec.id?'selected':''} aria-current={c.id===spec.id} onClick={()=>pick(c)}><span className="stripe"/><span className="text"><span className="name">{c.title}</span><span className="meta">{c.id} · {c.parts.length} {c.parts.length===1?'step':'steps'}</span></span></SidebarItem>)}</SidebarSection>:null;})}{!filtered.length && <EmptyState>No matching tests.</EmptyState>}</SidebarList></Sidebar>
+      <Stack className="ds-card-stack"><Card><Stack><Field as="div" label="Platform"><Segmented label="Platform" className="platform-options">{Object.entries(targets).map(([v,label])=><SegmentedButton key={v} selected={platform===v} onClick={()=>{setExplicit(true);setPlatform(v);}}>{label}</SegmentedButton>)}</Segmented></Field>
+      {!camera.includes(id) && id!=='installed-package' && <Grid><SelectField name="test-app" label="App" value={selectedApp?.id ?? ''} options={projects.map(p=>p.id)} labels={Object.fromEntries(projects.map(p=>[p.id,p.manifest?.name ?? p.id]))} placeholder="Choose an app" searchable onChange={setApp} /></Grid>}</Stack></Card>
+      {(warnings.length>0 || steps.length>0 || id==='installed-package') && <Card><Section title="Prerequisites">
+        {id==='installed-package' && <Grid><SelectField name="installed-test-app" label="Installed Windows app" hint="Play verifies the installed .exe, not the workspace copy." value={state.exe?.id ?? ''} placeholder="Choose an .exe" options={[...(state.exe?[state.exe.id]:[]),'pick']} labels={{...(state.exe?{[state.exe.id]:state.exe.name}:{}),pick:'Browse for an .exe…'}} disabled={pending} onChange={v=>{if(v==='pick')void action(()=>testApi('/pick',{}));}} /></Grid>}
+        {!!(warnings.length || steps.length) && <ul className="ds-setup-checks">{[...warnings,...steps].map(text=><li className="ds-setup-step" key={text}><span className={warnings.includes(text)?'field-error':'ds-setup-label'}>{text}</span></li>)}</ul>}
+      </Section></Card>}
+      <Card><Stack><Tabs label="Test results" selected={tab} onSelect={setTab} tabs={[{key:'steps',label:'Test steps',count:spec.parts.length,panelId:'test-results'},{key:'history',label:'History',count:history.length,panelId:'test-results'}]}><Spacer/><Popover icon="more-vertical" label="Actions">{close=><><MenuItem onClick={()=>{close();consoleDrawer()?.show('log');}}>Open Logs</MenuItem><MenuItem disabled={!history.some(r=>r.files.length)} onClick={()=>{close();setPathMenu(true);}}>Copy local path</MenuItem></>}</Popover></Tabs>
+      <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} warn={notify}/>:<div className="ds-choice-list">{[...(spec.parts.length>1?[{id:'all',name:'All steps'}]:[]),...spec.parts].map(p=><button type="button" key={p.id} aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{(run?.completed ?? recent?.completed)?.includes(p.id) ? <Badge tone="neutral">Done</Badge> : running && run.current===p.id ? <Badge tone="run">Running</Badge>:null}</Flex></button>)}</div>}</div></Stack></Card>
       {(linkError || state.error) && <EmptyState error role="alert">{linkError || state.error}</EmptyState>}</Stack>
     </div>}
     {running && <RunModal run={run} spec={spec} pending={pending} stop={stop} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}))} />}

@@ -1381,7 +1381,7 @@ const RUNNERS = {
       results: [
         `Recording: ${folder}`,
         `${files} files, ${(bytes / 1e9).toFixed(2)} GB (about 1 GB per camera for 20 s).`,
-        'It holds camera images and stays on this PC: send only this log. The agent replays the recording here with bench:hands run --recording <that folder>.',
+        'It holds camera images and stays on this PC: keep the raw files local. The agent replays the recording here with bench:hands run --recording <that folder>.',
       ],
     };
   },
@@ -1395,7 +1395,6 @@ const RUNNERS = {
     const folder = await recordStep(run, options, step);
     if (options.part === 'capture') return { results: [`Recording: ${folder}`] };
     const engines = TURN_ENGINES.filter(engine => wants(options, engine === 'cuda' ? 'cuda' : 'trt'));
-    if (engines.length === 1) begin(options, options.part);
     const total = engines.length * 2;
     step(`replaying the recording ${total} times: ${TURN_ENGINES.map(e => ENGINE_NAMES[e]).join(', then ')}, each with the turn wait off, then on. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open.`);
     const tag = tagOf(options);
@@ -1420,7 +1419,6 @@ const RUNNERS = {
       ...TURN_ENGINES.map(engine => ({ command: 'sweep', engine, name: `the sweep variants on ${ENGINE_NAMES[engine]}`, extra: `--inference ${engine} --latency-variants`, total: SWEEP_RUNS, missing: sweepMissing })),
     ];
     if (options.part && options.part !== 'all') {
-      begin(options, options.part);
       const [index, engine] = options.part.split('-');
       const command = ['turn','fresh','sweep'][Number(index)];
       const choice = wanted.find(w => w.command === command && (!w.engine || w.engine === engine));
@@ -1445,7 +1443,7 @@ const RUNNERS = {
     const verdicts = tuneVerdicts({ turn: comparison(of('turn')), fresh: comparison(of('fresh')), sweeps, runs: finished });
     const { files, bytes } = folderSize(folder);
     const results = [
-      `Recording: ${folder} (${files} files, ${(bytes / 1e9).toFixed(2)} GB). It holds camera images and stays on this PC: send only this log.`,
+      `Recording: ${folder} (${files} files, ${(bytes / 1e9).toFixed(2)} GB). It holds camera images and stays on this PC: keep the raw files local.`,
       ...done.flatMap(comparisonSection),
       '',
       'Verdicts, one per setting, keep or change with the numbers behind it:',
@@ -1875,6 +1873,7 @@ async function recordStep(run, options, step) {
   const {files,bytes} = folderSize(folder);
   context().reading?.({label:'Camera recording',files,bytes});
   if (!files || !bytes) throw new Error('No camera recording was saved.');
+  if (wants(options,'capture')) context().completed?.('capture');
   return folder;
 }
 
@@ -1962,15 +1961,21 @@ const RUN_NAMES = {
  * its lines and each run's result file (and, for turn and fresh, report and the comparison file saved). Throws when it stops.
  */
 async function replayComparison(run, command, { args, total, tag, engine }) {
+  const io=context(), partFor=key=>io.check==='turn' ? (key==='cuda'?'cuda':'trt') : `${['turn','fresh','sweep'].indexOf(command)}-${key}`;
   let current = null, n = 0, lastPart;
+  const startPart=key=>{
+    if (!TURN_ENGINES.includes(key)) return;
+    const part=partFor(key);
+    if (part!==lastPart) { lastPart=part; io.part?.(part); }
+  };
+  if (engine) startPart(engine);
   const bench = await runBench(run.workspace, args, run.log, {
     onLine: (line, say) => {
       const started = new RegExp(`^${command}: (\\S+)`).exec(line);
       const name = started && RUN_NAMES[command](started[1], engine, tag);
       if (!name) return;
       const key = command === 'sweep' ? engine : new RegExp(`^${command}-(tensorrt|cuda)-`).exec(started[1])?.[1];
-      const part = command === 'turn' && context().check === 'turn' ? (key === 'cuda' ? 'cuda' : 'trt') : `${['turn','fresh','sweep'].indexOf(command)}-${key}`;
-      if (key && part !== lastPart) { lastPart = part; context().part?.(part); }
+      startPart(key);
       current = { name, begun: Date.now() };
       say(`[${clock()}] Run ${++n} of ${total}: ${name}.`);
     },
@@ -1982,19 +1987,25 @@ async function replayComparison(run, command, { args, total, tag, engine }) {
   });
   if (bench.code !== 0) throw new Error(`bench:hands ${command} stopped with code ${bench.code}: ${bench.lines.slice(-6).join(' | ')}`);
   const table = bench.lines.filter(line => line.trim().startsWith('|'));
-  if (command === 'sweep') {
-    const runs = sweepRuns(bench.lines, engine);
-    for (const r of runs) context().reading?.({label:'Benchmark replay',engine,command,trackingRate:r.result?.metrics?.trackingHz?.p50});
-    return { table, lines: bench.lines, runs };
+  let runs, saved;
+  if (command === 'sweep') runs = sweepRuns(bench.lines, engine);
+  else {
+    saved = bench.lines.map(line => /^saved (.+\.json)\s*$/.exec(line.trim())?.[1]).filter(Boolean).at(-1);
+    const comparison = saved && readJson(saved);
+    if (!comparison?.entries) throw new Error(`bench:hands ${command} finished without a readable comparison file${saved ? ` (${saved})` : ''}.`);
+    runs = comparison.entries.map(entry => {
+      const file = path.join(path.dirname(saved), entry.resultFile);
+      return { ...entry, engine: entry.inference, result: readJson(file), report: readText(file.replace(/\.json$/, '.md')) };
+    });
   }
-  const saved = bench.lines.map(line => /^saved (.+\.json)\s*$/.exec(line.trim())?.[1]).filter(Boolean).at(-1);
-  const comparison = saved && readJson(saved);
-  if (!comparison?.entries) throw new Error(`bench:hands ${command} finished without a readable comparison file${saved ? ` (${saved})` : ''}.`);
-  const runs = comparison.entries.map(entry => {
-    const file = path.join(path.dirname(saved), entry.resultFile);
-    return { ...entry, engine: entry.inference, result: readJson(file), report: readText(file.replace(/\.json$/, '.md')) };
-  });
-  for (const r of runs) context().reading?.({label:'Benchmark replay',engine:r.engine,command,pageRate:r.result?.metrics?.pageFps?.p50,trackingRate:r.result?.metrics?.trackingHz?.p50});
+  // Progress lines start parts, but only saved results prove completion. A stopped compound replay may have printed every start.
+  for (const key of TURN_ENGINES) {
+    const part = partFor(key), rows = runs.filter(r=>r.engine===key);
+    for (const r of rows) io.reading?.({label:'Benchmark replay',engine:key,command,pageRate:r.result?.metrics?.pageFps?.p50,trackingRate:r.result?.metrics?.trackingHz?.p50},part);
+    const measured = rows.filter(r=>Number.isFinite(r.result?.metrics?.trackingHz?.p50));
+    const sides = measured.map(r=>command==='turn'?r.turnWait:r.freshFrames);
+    if (command==='sweep' ? new Set(measured.map(r=>`${r.trackingFps}:${r.name}`)).size===SWEEP_RUNS : sides.includes(true) && sides.includes(false)) io.completed?.(part);
+  }
   return { table, lines: bench.lines, saved, runs };
 }
 
@@ -2054,7 +2065,7 @@ function turnRunLine(run) {
 export function turnResults({ recording, table, runs, saved }) {
   const verdicts = turnVerdicts(table);
   return [
-    `Recording: ${recording.folder} (${recording.files} files, ${(recording.bytes / 1e9).toFixed(2)} GB). It holds camera images and stays on this PC: send only this log.`,
+    `Recording: ${recording.folder} (${recording.files} files, ${(recording.bytes / 1e9).toFixed(2)} GB). It holds camera images and stays on this PC: keep the raw files local.`,
     "bench:hands turn replayed it with Sync render with tracking on, once per engine with the tracker's turn wait off and once on:",
     ...table,
     '',
@@ -2086,7 +2097,7 @@ function folderSize(folder) {
 const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
-/** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
+/** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
 export function executeCheck(options, interaction = {}) {
   return execution.run({ ...interaction, check:options.check, jobs: new Map() }, () => captureCheck({ ...options }));
 }
@@ -2148,7 +2159,7 @@ async function captureCheck(options) {
     if (check.id === 'headset-package') {
       if (context().ownedOnly && options.app !== panel.project.id) throw new Error('Select the bundled UI Kit for the embedded package check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
-      const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'Embedded Check';
+      const folder = `pc-headset-package-${context().ownedOnly ? options.id : randomUUID().slice(0, 8)}`, name = 'Embedded Check';
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
@@ -2156,7 +2167,7 @@ async function captureCheck(options) {
     } else if (['headset','render','mode','inputs','handlook'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
-      const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
+      const folder = `pc-headset-${context().ownedOnly ? options.id : randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       const root = fs.realpathSync(panel.projectsRoot), source = fs.realpathSync(path.resolve(root, project.dir, 'index.html'));
@@ -2168,7 +2179,7 @@ async function captureCheck(options) {
       if (check.id === 'inputs') fs.appendFileSync(source, `<meta name="app-input-diagnostics" content="counts">`);
     } else if (context().ownedOnly && needApp) {
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
-      const folder = `pc-test-${randomUUID()}`, name = `${panel.label} (test)`;
+      const folder = `pc-test-${options.id}`, name = `${panel.label} (test)`;
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
@@ -2222,8 +2233,8 @@ async function captureCheck(options) {
     // A stop ends the window with its reason, in front of the person until they press Enter (see showFiles).
     if (failure) {
       log.say(`[${clock()}] The check stopped: ${failure.message}`);
-      log.say('Send this file to the agent; it keeps everything up to the stop:');
-    } else log.say(`[${clock()}] Finished. Send ${files.length > 1 ? 'these files' : 'this file'} to the agent:`);
+      log.say('Local file saved up to the stop:');
+    } else log.say(`[${clock()}] Finished. Saved locally:`);
     for (const file of files) log.say(`  ${file}`);
     if (putBack) log.say(putBack);
     // The last lines of the log, so a reader finds the answer without scrolling past the host log.
