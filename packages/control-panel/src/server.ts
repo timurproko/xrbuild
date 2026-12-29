@@ -725,6 +725,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     screenshots: panel.screenshotService,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
     update: panel.updateRoutePort,
+    packaging: { packages: panel.packages, openFolder: async channel => {
+      const out = path.join(panel.workspace, 'builds', channel);
+      await fs.mkdir(out, { recursive: true });
+      panel.openInShell(out);
+      return out;
+    } },
   };
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 

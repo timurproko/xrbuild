@@ -5245,14 +5245,6 @@ ${target.identity.slug}`;
       }
       return false;
     }
-    // DELETE packages/<file> (root), packages/<channel>/<file> (flat layout) or packages/<channel>/<version>/<file>.
-    if (method === 'DELETE' && api[0] === 'packages' && api.length >= 2 && api.length <= 4) {
-      const channel = api.length >= 3 ? api[1] : '', folder = api.length === 4 ? api[2] : '';
-      const file = api.at(-1)!;
-      if (!(await this.packages.delete(channel, file, folder))) throw new HttpError(404, `no package ${file}`);
-      sendJson(res, 200, { deleted: file });
-      return true;
-    }
     if (api[0] === 'app-data-folder' && api.length === 1) {
       if (method === 'GET') { sendJson(res, 200, { folder: await readAppDataFolder(this.workspace) }); return true; }
       if (method === 'PUT') {
@@ -5518,18 +5510,6 @@ ${target.identity.slug}`;
           this.events.emit('hands-changed', { revision: saved.revision });
           sendJson(res, 200, { presetId: preset.id, revision: saved.revision, selected: saved.provider });
         } finally { this.savingHands = false; }
-        return true;
-      }
-      case 'GET packages':
-        sendJson(res, 200, { packages: await this.packages.list() });
-        return true;
-      case 'POST packages/open-folder': {
-        const { channel } = await readJson<{ channel?: string }>(req);
-        if (typeof channel !== 'string' || !/^[a-z0-9-]+$/.test(channel)) throw new HttpError(400, 'valid package channel required');
-        const out = path.join(this.workspace, 'builds', channel);
-        await fs.mkdir(out, { recursive: true });
-        this.openInShell(out);
-        sendJson(res, 200, { opened: out });
         return true;
       }
       case 'GET host': {
