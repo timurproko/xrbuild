@@ -1,6 +1,6 @@
 // An app's AI switch and limits, kept beside its working copy on this PC: never part of a preset, a manifest or a package.
 import { HttpError } from './http.ts';
-import { modelsForKey } from '../ui/shared/app-ai-choices.ts';
+import { modelsForKey } from '../ui/shared/models/app-ai-choices.ts';
 import { portableRunCompanion, type PortableRunAppScope, type PortableRunCompanionFile } from './portable-run-store.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS, APP_AI_STORAGES, type AgentsServiceV1, type AppAiSettings, type AppAiStorage } from './agents-contract.ts';
 

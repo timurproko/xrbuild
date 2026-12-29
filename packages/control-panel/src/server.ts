@@ -67,7 +67,7 @@ import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
 import { within } from './plugin-reload.ts';
-import { isRetiredHandsPath } from '../ui/services/hands-routes.js';
+import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
 import { HandsTools } from './hands-tools.ts';
 import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';

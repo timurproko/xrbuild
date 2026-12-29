@@ -1448,8 +1448,8 @@ export class Runtime {
     }
     if (next.antialias !== previous.antialias || next.samples !== previous.samples || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildPasses();
     this.view.upscaledSize = this.upscaledSizeFor(next.upscale);
-    if (next.upscale !== previous.upscale || next.antialias !== previous.antialias || next.samples !== previous.samples
-      || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildScenePass();
+    if (next.upscale !== previous.upscale || next.upscaler !== previous.upscaler || next.antialias !== previous.antialias
+      || next.samples !== previous.samples || next.filter !== previous.filter || next.ambientOcclusion !== previous.ambientOcclusion) this.rebuildScenePass();
     this.noteSceneSize();
     for (const listener of this.renderingListeners) listener(next);
   }
@@ -1556,8 +1556,8 @@ export class Runtime {
   }
 
   /**
-   * Replaces the pass that draws each eye's scene at the Upscale size. It carries its own anti-aliasing and ambient
-   * occlusion, so any change of those rebuilds it; until it is ready, or while Upscale is Off, eyes draw directly.
+   * The reduced scene pass captures its upscaler, anti-aliasing and ambient occlusion when built. While it loads or
+   * Upscale is Off, eyes draw directly.
    */
   private rebuildScenePass(): void {
     const generation = ++this.scenePassGeneration;

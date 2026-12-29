@@ -240,11 +240,14 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Searchable dropdowns change only the minifier's local q/N names in the setup bundle; same bytes in length, no markers.
   // Shared popup scrollports toggle a gutter; top-layer popups ignore clipping by ordinary ancestors. No branded markers added.
   // Action menu positioning changes minified locals only in setup; unminified executable bytes are unchanged.
+  // Re-pinned (shared job identity model): job-log.js now imports sameJobInstance from the TypeScript model. The
+  // unminified bundle's executable output matches main after esbuild source-path labels are removed; the minified
+  // bundle keeps its 32,305-byte length and empty marker inventory. No runtime code or visible text changes.
   // Floating scrollports ignore page chrome without changing window clipping; no new branded markers.
   // Job identity checks changed minifier names only; the two bundles without identifier minification are byte-identical.
   // Re-pinned (dropdown scroll ordering): captures ancestor scroll offsets after focus and ignores delayed scroll reports
   // for unchanged containers. The bundled bytes change (same length); no visible text or branded markers are added.
-  'setup.mjs': ['bca5e82764178da0d504f6a6e9e24d75c826ba1951ebb083801320debd2d6ee9', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'setup.mjs': ['02aa83411a5733ad10ec9784de668820af3d24ab5cbed87155ab848bc2adcdc3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -396,7 +399,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // App AI off reuses the existing empty state and no longer needs special card padding.
   // Hands and Debug use the shared dialog corner instead of a separate top margin. No marker changes.
   // Workflow, Hands and plugin groups use the chip gap; Run options wrap at the right edge. No marker changes.
-  'style.css': ['c31b1e90fd47282b611cc0ff97b629a6eea7816e764695e20ff060cc23dc37f2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Headset Render tab preview layout: five internal layout rules (.render-columns, .render-settings, .render-preview, canvas) and one container query. No marker or visible text changes.
+  'style.css': ['d4d153f212d7d6455c33e9ad597226342f471a8a26880d4bfb643ab736d23e18', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

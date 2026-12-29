@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { validShortcut, shortcutFromEvent, installShortcutCapture, formatShortcut, mountShortcutRecorder } from '../ui/shared/shortcut.js';
+import { validShortcut, shortcutFromEvent, formatShortcut } from '../ui/shared/models/shortcut.ts';
+import { installShortcutCapture, mountShortcutRecorder } from '../ui/shared/shortcut-ui.ts';
 import { validateSettings, effectiveSettings, type PluginSetting } from '../src/plugin-manager.ts';
 import { DebugTools } from '../src/debug-tools.ts';
 import { REPO } from '../src/env.ts';
 import { debugScratchRoot } from './helpers/debug-scratch.ts';
 import { FakeDocument } from '@xr-build/charts/testing';
 import { debugPackage, storeDebugLayouts } from './run-settings.client.ts';
+
+// Intent: the approved shared-model plan moves shortcut rules without changing their behavior.
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];

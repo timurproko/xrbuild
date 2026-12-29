@@ -9,7 +9,7 @@ import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
 import { appSettingSectionErrors, type AppSettingSection } from '../ui/shared/models/app-setting-sections.ts';
-import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isPointerColor, isPointerDotStyle, POINTER_DOT_STYLES, resolvePointerLook, type PointerLook, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, type RenderingChoice } from '@app/runtime';
+import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isPointerColor, isPointerDotStyle, POINTER_DOT_STYLES, resolvePointerLook, type PointerLook, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, selectRendering, type RenderingChoice } from '@app/runtime';
 import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
 
 import { appActionsErrors, appSettingDeclarationErrors, appSettingValueErrors, isControllerSchemaId, type AppControllerAction, type AppSetting, type AppSettingValues } from '@app/runtime';
@@ -321,6 +321,13 @@ export const UNSORTED = 'unsorted';
 /** Folder names that are not sections. */
 export const RESERVED_SECTIONS = [ARCHIVE, UNSORTED];
 
+function canonicalRendering(manifest: Manifest): Manifest {
+  return { ...manifest,
+    ...(manifest.rendering && { rendering: selectRendering(manifest.rendering) }),
+    ...(manifest.renderingDefaults && { renderingDefaults: selectRendering(manifest.renderingDefaults) }),
+  };
+}
+
 /** Reads the project folder `dir` with the given id; null when it holds no manifest. */
 export async function readProject(dir: string, id: string, section: string | null): Promise<Project | null> {
   const manifestName = await manifestFile(dir), file = path.join(dir, manifestName);
@@ -340,7 +347,7 @@ export async function readProject(dir: string, id: string, section: string | nul
     return { id, dir, section, manifestFile: manifestName, manifest: null, errors: [{ field: '', message: `${file}: ${(e as Error).message}` }], manifestMtimeMs: stat.mtimeMs };
   }
   const errors = validateManifest(manifest, dir);
-  return { id, dir, section, manifestFile: manifestName, manifest: errors.length ? null : (manifest as Manifest), errors, manifestMtimeMs: stat.mtimeMs };
+  return { id, dir, section, manifestFile: manifestName, manifest: errors.length ? null : canonicalRendering(manifest as Manifest), errors, manifestMtimeMs: stat.mtimeMs };
 }
 
 const subdirs = async (dir: string) =>
@@ -522,7 +529,7 @@ export async function retryHeldRename(from: string, to: string, rename: (from: s
 export async function saveManifest(dir: string, manifest: Manifest, expectedMtimeMs?: number): Promise<{ errors: FieldError[]; mtimeMs: number }> {
   const errors = validateManifest(manifest, dir);
   if (errors.length) return { errors, mtimeMs: expectedMtimeMs ?? 0 };
-  manifest = canonicalInputs(manifest);
+  manifest = canonicalInputs(canonicalRendering(manifest));
   const file = path.join(dir, await manifestFile(dir));
   if (expectedMtimeMs !== undefined) {
     const now = await fs.stat(file).then((s) => s.mtimeMs, () => 0);
