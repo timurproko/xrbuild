@@ -1,6 +1,10 @@
 #include "host_config.h"
+#include "log.h"
 
+#include <windows.h>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 int main() {
   int failures = 0;
@@ -23,6 +27,33 @@ int main() {
       R"({"dataFolder":"Apps","packageStorage":{"version":1,"domain":null,"packageId":"Showroom"}})"}) {
     const auto rejected = read(text);
     check(rejected.present && !rejected.valid, "invalid storage contract rejected");
+  }
+  wchar_t testRoot[1024]{};
+  const DWORD length = GetEnvironmentVariableW(L"APP_TEST_ROOT", testRoot, _countof(testRoot));
+  if (!length || length >= _countof(testRoot)) {
+    check(false, "APP_TEST_ROOT is required for owned storage checks");
+  } else {
+    const auto root = std::filesystem::path(testRoot) / (L"package-storage-" + std::to_wstring(GetCurrentProcessId()));
+    const auto local = root / L"Local";
+    std::filesystem::create_directories(local / L"Showroom" / L"cef_cache");
+    std::ofstream(local / L"Showroom" / L"cef_cache" / L"settings") << "old settings";
+    std::filesystem::create_directories(local / L"Apps" / L"Existing");
+    std::ofstream(local / L"Apps" / L"Existing" / L"foreign") << "foreign data";
+    std::wstring chosen;
+    std::string error;
+    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Showroom", &chosen, &error), "new storage created");
+    check(chosen == (local / L"Apps" / L"Showroom").wstring(), "unassigned path");
+    check(std::filesystem::is_regular_file(local / L"Apps" / L"Showroom" / L".xrb-storage-owner"), "new root marked");
+    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Showroom", &chosen, &error), "marked storage reused");
+    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Existing", &chosen, &error), "unmarked existing storage refused");
+    check(!std::filesystem::exists(local / L"Apps" / L"Existing" / L".xrb-storage-owner"), "foreign root not marked");
+    std::ifstream foreign(local / L"Apps" / L"Existing" / L"foreign");
+    std::string value;
+    std::getline(foreign, value);
+    check(value == "foreign data", "foreign data unchanged");
+    std::ifstream old(local / L"Showroom" / L"cef_cache" / L"settings");
+    std::getline(old, value);
+    check(value == "old settings", "old root unchanged");
   }
   std::printf("package storage: %s\n", failures ? "FAILED" : "passed");
   return failures ? 1 : 0;
