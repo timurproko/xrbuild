@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
+import { packager as desktopPackager } from '@xr-build/desktop-package/testing';
 import { readProject } from '../src/projects.ts';
 import { writeBuildReceipt } from '../src/publication.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
@@ -41,7 +42,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
   const publisher: any = { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [], status: async () => { await initialCheck.promise; return status; },
     publish: async (options: any) => { if (failNext) { failNext = false; throw new Error('Temporary fixture failure'); } publishedPages.push(await fs.readFile(path.join(options.app, 'index.html'), 'utf8')); status = { state: 'published', selectedUrl: 'https://example.test/apps/glasses/', deployedSlug: 'glasses', publishedMs: 1000 }; return {}; }, unpublish: async () => ({}) };
   server.panel.publishers = { found: [{ dir: workspace, publisher }], problems: [] };
-  server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr',
+  server.panel.packagers = { found: [{ dir: repo, packager: desktopPackager }, { dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr',
     identityFields: [{ key: 'id', label: 'Package ID', kind: 'text', required: true, hidden: true }, { key: 'title', label: 'Title', kind: 'text', required: false }, { key: 'version', label: 'Version', kind: 'version', required: true }],
     validate: () => [], build: async () => { throw new Error('not built in this test'); } } } as any], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
@@ -156,7 +157,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
       await evaluate(`document.querySelector('#job-progress-close').click()`);
       await open();
       await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
-      await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]')`);
+      await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !!document.querySelector('#build-settings')`);
       assert.doesNotMatch(await evaluate(`document.querySelector('#build-settings').innerText`), /App settings take effect after re-publishing/i, 'Desktop Build omits the re-publishing hint');
       // The page shows the press before it saves the shared slot and then the build target. A save still running when the
       // panel closes writes into the workspace while teardown removes it, so the test ends once the panel holds both.
