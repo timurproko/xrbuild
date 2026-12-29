@@ -102,8 +102,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
       await until(`!!document.querySelector('#act-package:not(:disabled)')`);
       assert.deepEqual(await evaluate(`[document.querySelector('#build-settings input[name="plugins.headset.title"]').value, document.querySelector('#act-version').value]`), ['Saved package title', '0.2.0']);
       assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text]')`), false);
-      assert.match(await evaluate(`document.querySelector('[data-headset-publication-hint][data-app-publication-hint]').textContent`), /App settings take effect after re-publishing; rebuilding the launcher alone does not apply/);
-      assert.equal(await evaluate(`document.querySelectorAll('[data-app-publication-hint]').length`), 1, 'combine App and Headset guidance');
+      assert.doesNotMatch(await evaluate(`document.querySelector('#build-settings').innerText`), /take effect after re-publishing|rebuilding the launcher alone/i, 'Build omits the re-publishing hint');
 
       const pageCount = async (count: number) => {
         for (let i = 0; i < 150 && publishedPages.length < count; i++) await sleep(100);
@@ -157,7 +156,8 @@ test('Build > Headset is refused until the app is published, says so in one warn
       await evaluate(`document.querySelector('#job-progress-close').click()`);
       await open();
       await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
-      await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]') && !document.querySelector('[data-headset-publication-hint], [data-app-publication-hint]')`);
+      await until(`!!document.querySelector('[data-choice="host:"][aria-pressed="true"]')`);
+      assert.doesNotMatch(await evaluate(`document.querySelector('#build-settings').innerText`), /App settings take effect after re-publishing/i, 'Desktop Build omits the re-publishing hint');
       // The page shows the press before it saves the shared slot and then the build target. A save still running when the
       // panel closes writes into the workspace while teardown removes it, so the test ends once the panel holds both.
       const saved = async () => { const { manifest } = (await client.request('GET', '/api/projects/glasses')).json as any; return `${(await client.view('glasses')).platform} ${manifest.target ?? 'host'}:${manifest.platform ?? ''}`; };
