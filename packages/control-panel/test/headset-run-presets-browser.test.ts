@@ -210,6 +210,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     const layout = await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]').closest('.dropdown'),model=document.querySelector('[name="headsetControllerModels"]').closest('.dropdown'),a=input.getBoundingClientRect(),b=model.getBoundingClientRect();return {width:Math.abs(a.width-b.width),height:Math.abs(a.height-b.height),row:Math.abs(a.top-b.top),label:model.closest('label').textContent.trim(),rayInToolbar:!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]'),details:!!input.dataset.details};})()`);
     // Controller models sits in the Pointer section beside its Colour, so only the field height is shared with Input.
     assert.ok(layout.height < 1, 'Input and Controller models use the same standard dropdown height');
+    assert.equal(await evaluate(`(()=>{const a=document.querySelector('[name="headsetInputs"]').closest('.dropdown').getBoundingClientRect(),m=document.querySelector('[name="headsetMode"]').closest('.dropdown').getBoundingClientRect();return Math.abs(a.width-m.width)<1&&Math.abs(a.height-m.height)<1&&Math.abs(a.top-m.top)<1;})()`), true, 'Input and Mode share a row as equal standard half-width fields');
     assert.match(layout.label, /^Controller models/); assert.equal(layout.rayInToolbar, false); assert.equal(layout.details, false);
     await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     const list = await evaluate(`(()=>{const list=document.querySelector('.dropdown-list'),owner=document.querySelector('[name="headsetInputs"]').closest('.dropdown');return {labels:[...list.querySelectorAll('[role="option"]')].map(e=>e.textContent.trim()),details:list.querySelectorAll('.ds-option-detail').length,width:Math.abs(list.getBoundingClientRect().width-owner.getBoundingClientRect().width)};})()`);
@@ -283,7 +284,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
       await setInputs(inputs);
       assert.equal(await evaluate(`!!document.querySelector('[name="headsetControllerModels"]')`), inputs.includes('controller'));
       assert.equal(await evaluate(`!!document.querySelector('#component-settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
-      assert.equal(await evaluate(`document.querySelector('#component-settings .runtime-settings').children.length`), 1);
+      assert.equal(await evaluate(`document.querySelector('#component-settings .runtime-settings').children.length`), 2);
       assert.equal(await evaluate(`!!document.querySelector('[data-settings-key="controllers"] [data-controller-group]')`), inputs.includes('controller'), 'The Controllers section follows Controllers');
       assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"], .settings-section-tabs [data-tab="right"]')`), false, 'no controller tabs');
       assert.deepEqual((await saved()).general, { inputs, handRay: true, controllerModels: 'off' }, 'hidden preferences remain saved');

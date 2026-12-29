@@ -78,6 +78,7 @@ export function headsetValues(manifest, general = {}, pointer) {
   if (general.handRay !== undefined) saved.handRay = general.handRay;
   if (general.controllerModels !== undefined) saved.controllerModels = general.controllerModels;
   if (pointer) saved.pointer = { ...saved.pointer, ...pointer };
+  if (general.mode !== undefined) saved.mode = general.mode;
   if (saved.hands === false) delete saved.handRay;
   if (saved.controllers === false) delete saved.controllerModels;
   return saved;

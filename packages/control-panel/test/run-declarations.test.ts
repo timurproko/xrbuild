@@ -37,11 +37,13 @@ test('Desktop and Browser declare the base fields, switches and Dev server in ba
 
 test('the public Headset declaration gives the base Headset fields and is admitted only for its reviewed owner', () => {
   const base = BASELINE_FIELDS.headset, d = shape(HEADSET_DECLARATION);
-  // Declared in summary order (Input, Hand ray, Controller models); laid out as dropdowns, then the switches line.
-  assert.deepEqual(d.map((p: any) => p.id), ['inputs', 'handRay', 'controllerModels', 'dev']);
+  // Declared in summary order (Input, Mode, Hand ray, Controller models); laid out as dropdowns, then the switches line.
+  assert.deepEqual(d.map((p: any) => p.id), ['inputs', 'mode', 'handRay', 'controllerModels', 'dev']);
   const laidOut = [...d.filter((p: any) => p.control !== 'switch'), ...d.filter((p: any) => p.control === 'switch')];
   assert.deepEqual(laidOut.map((p: any) => [p.id, p.label, p.control, p.default]), [...base.fields.map(f => [f.id, f.label, f.control, f.default]), ...base.switches.map(f => [f.id, f.label, 'switch', f.default]), ['dev', 'Dev server', 'switch', false]]);
-  assert.deepEqual(d[2].options, [['off', 'Off'], ['simple', 'Simple ray'], ['realistic', 'Realistic']], 'Off first');
+  assert.deepEqual(d[3].options, [['off', 'Off'], ['simple', 'Simple ray'], ['realistic', 'Realistic']], 'Off first');
+  assert.deepEqual([d[1].label, d[1].default, d[1].options], ['Mode', 'mr', [['vr', 'VR'], ['mr', 'MR']]], 'VR then MR, MR by default');
+  assert.equal(HEADSET_DECLARATION.parameters.find(p => p.id === 'mode')!.tooltip, "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.");
   assert.deepEqual(HEADSET_DECLARATION.tabs.map(t => t.feature), ['pointer', 'hands', 'controller-left', 'controller-right'], 'a headset has a Pointer tab for its rays; it tracks hands itself, so its Hands tab holds the preset layers');
   assert.deepEqual(HEADSET_DECLARATION.capabilities, {}, 'no Debug overlay on Headset');
   const workspaceCopy = admitRunDeclaration(HEADSET_RUN, { pluginKey: 'workspace:platform-headset', platform: 'headset', where: 'workspace:platform-headset' });

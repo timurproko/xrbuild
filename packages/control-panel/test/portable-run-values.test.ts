@@ -86,12 +86,15 @@ test('fields outside the portable payload are refused, not stripped', () => {
   for (const key of ['mouse', 'debug']) refused('headset', { [key]: (FULL.desktop as any)[key] });
   for (const bad of [{ ambientOcclusion: 'off' }, { upscale: '50' }, { eyeWidth: 'panel' }, { quality: 'high' }, { preset: 'low' }]) refused('headset', { render: bad });
   for (const key of ['monitor', 'fullscreen', 'perspective']) refused('headset', { general: { [key]: (FULL.desktop.general as any)[key] } });
+  for (const mode of ['vr', 'mr'] as const) assert.deepEqual(parsePortableRunValues('headset', { general: { mode } }), { general: { mode } });
+  refused('desktop', { general: { mode: 'vr' } });
+  refused('browser', { general: { mode: 'vr' } });
   for (const key of ['handRay', 'controllerModels']) refused('desktop', { general: { [key]: (FULL.headset.general as any)[key] } });
 });
 test('wrong types, nesting and prototype tricks are refused', () => {
   for (const raw of [null, undefined, [], 'x', 1, new Date(), new Map(), Object.create({ general: {} })]) refused('browser', raw);
   for (const general of [null, [], 'x', { fullscreen: 'yes' }, { perspective: 1 }, { inputs: 'mouse' }, { inputs: ['mouse', 'mouse'] }, { inputs: ['controller'] }, { inputs: ['none'] }, { inputs: [['mouse']] }]) refused('browser', { general });
-  for (const general of [{ inputs: ['mouse'] }, { inputs: ['hand', 'hand'] }, { handRay: 'on' }, { handRay: null }, { controllerModels: 'ghost' }, { controllerModels: true }]) refused('headset', { general });
+  for (const general of [{ inputs: ['mouse'] }, { inputs: ['hand', 'hand'] }, { handRay: 'on' }, { handRay: null }, { controllerModels: 'ghost' }, { controllerModels: true }, { mode: 'ar' }, { mode: 'VR' }, { mode: true }]) refused('headset', { general });
   refused('browser', JSON.parse('{"__proto__":{"general":{}}}'), '__proto__');
   refused('browser', JSON.parse('{"general":{"__proto__":{"fullscreen":true}}}'), 'nested __proto__');
   refused('browser', { constructor: {} }); refused('browser', { general: { toString: true } }, 'toString');

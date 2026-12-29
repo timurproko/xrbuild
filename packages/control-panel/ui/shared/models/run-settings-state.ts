@@ -35,6 +35,8 @@ export function runFieldValues({ platform, values }: { platform: string; values:
   if (field === 'flat') return withGroup(values, 'general', { perspective: !value });
   if (field === 'inputs') return withGroup(values, 'general', { inputs: (INPUTS[platform] ?? INPUTS.host!).filter(input => value.includes(input)) });
   if (field === 'display') return withGroup(values, 'general', { display: logicalDisplay(value) });
+  // Mode is stored only as VR: MR is what an unset Mode means, so choosing it removes the value.
+  if (field === 'mode') return withGroup(values, 'general', { mode: value === 'mr' ? null : value });
   return withGroup(values, 'general', { [field]: value });
 }
 /** A cursor, Render, Hands or Debug choice; a null Render field follows the app again. */

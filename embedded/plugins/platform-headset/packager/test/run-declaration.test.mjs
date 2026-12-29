@@ -13,14 +13,15 @@ const api=await import(pathToFileURL(process.env.XRB_PLUGIN_API??path.join(proce
 if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
 const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
-test('Headset declares Input, Hand ray and Controller models (summary order) with its conditions, through the public contract',async()=>{
+test('Headset declares Input, Mode, Hand ray and Controller models (summary order) with its conditions, through the public contract',async()=>{
  const checked=api.validateRunDeclaration(RUN_DECLARATION,{admitted:{paths:['headset'],preferences:['dev'],legacyRecords:true}});
  assert.equal(checked.ok,true,JSON.stringify(checked.problems));
  const d=checked.declaration;
- assert.deepEqual(d.parameters.map(p=>[p.id,p.label,p.control,p.default]),[['inputs','Input','multi-select',['hand','controller']],['handRay','Hand ray','switch',false],['controllerModels','Controller models','dropdown','realistic'],['dev','Dev server','switch',false]]);
- assert.deepEqual(d.parameters[2].options.map(o=>o.value),['off','simple','realistic']);
- assert.deepEqual(d.parameters[2].visibleWhen,{includes:[{param:'inputs'},'controller']});
- assert.deepEqual(d.parameters[1].visibleWhen,{includes:[{param:'inputs'},'hand']});
+ assert.deepEqual(d.parameters.map(p=>[p.id,p.label,p.control,p.default]),[['inputs','Input','multi-select',['hand','controller']],['mode','Mode','dropdown','mr'],['handRay','Hand ray','switch',false],['controllerModels','Controller models','dropdown','realistic'],['dev','Dev server','switch',false]]);
+ assert.deepEqual(d.parameters[3].options.map(o=>o.value),['off','simple','realistic']);
+ assert.deepEqual(d.parameters[3].visibleWhen,{includes:[{param:'inputs'},'controller']});
+ assert.deepEqual(d.parameters[1].options.map(o=>o.value),['vr','mr']);
+ assert.deepEqual(d.parameters[2].visibleWhen,{includes:[{param:'inputs'},'hand']});
  // The Pointer tab holds the rays' look, shown when a hand or a controller points. The Hands tab holds the Hands preset's layers; the headset's own WebXR hands are the tracker.
  assert.deepEqual(d.tabs.map(t=>t.feature),['pointer','hands','controller-left','controller-right']);
  assert.equal(api.validateRunDeclaration(RUN_DECLARATION).ok,false,'its compatibility bindings need core review');

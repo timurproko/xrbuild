@@ -133,15 +133,19 @@ export interface HeadsetSettings {
   controllerModels?: ControllerModelsMode;
   /** the ray's colour and the dot's look; each field unset reads as today's look (`DEFAULT_POINTER_LOOK`) */
   pointer?: Partial<PointerLook>;
+  /** what the session shows behind the app: `mr` (unset) the room when the browser can, or `vr` the app's own background */
+  mode?: HeadsetMode;
 }
+export const HEADSET_MODES = ['vr', 'mr'] as const;
+export type HeadsetMode = typeof HEADSET_MODES[number];
 export const CONTROLLER_MODES = ['realistic', 'simple', 'off'] as const;
 export type ControllerModelsMode = typeof CONTROLLER_MODES[number];
-export interface HeadsetInputs { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode; pointer: PointerLook }
+export interface HeadsetInputs { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode; mode: HeadsetMode; pointer: PointerLook }
 /** The headset inputs of an app: hands and controllers on unless `false`, the hand ray off unless `true`, realistic controller models unless set. */
 export function headsetInputsOf(m: Pick<Manifest, 'headset'>): HeadsetInputs {
   const mode = m.headset?.controllerModels;
   return { hands: m.headset?.hands !== false, controllers: m.headset?.controllers !== false, handRay: m.headset?.handRay === true,
-    controllerModels: mode && CONTROLLER_MODES.includes(mode) ? mode : 'realistic', pointer: resolvePointerLook(m.headset?.pointer) };
+    controllerModels: mode && CONTROLLER_MODES.includes(mode) ? mode : 'realistic', mode: m.headset?.mode === 'vr' ? 'vr' : 'mr', pointer: resolvePointerLook(m.headset?.pointer) };
 }
 
 /** Each stored field of `headset.pointer` with the reason it is refused; an unknown field is refused too. */
@@ -210,8 +214,9 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
     else for (const k of Object.keys(h)) {
       if (k === 'browser' || k === 'runtime') continue; // Old launch preferences are ignored; there is no app-level browser choice.
       if (k === 'controllerModels') { if (!CONTROLLER_MODES.includes(h[k] as ControllerModelsMode)) err(`headset.${k}`, `headset.${k} must be one of ${CONTROLLER_MODES.join(', ')}`); }
+      else if (k === 'mode') { if (!HEADSET_MODES.includes(h[k] as HeadsetMode)) err(`headset.${k}`, `headset.${k} must be one of ${HEADSET_MODES.join(', ')}`); }
       else if (k === 'pointer') pointerErrors(h[k]).forEach(([field, message]) => err(`headset.pointer.${field}`, message));
-      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay, controllerModels or pointer`);
+      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay, controllerModels, mode or pointer`);
       else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);
     }
   }

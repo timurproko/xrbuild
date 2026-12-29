@@ -1084,3 +1084,108 @@ test('a browser whose session layer has no fixed foveation is left alone', async
     assert.equal(runtime.xrReadback()?.layer, 'base');
   } finally { runtime.dispose(); }
 });
+
+// Headset Mode (VR or MR): the panel stamps `mode` into the page's declared inputs; a page without it keeps its own xr.mode.
+test('a managed page asks for the session its saved Mode names and draws for the one the browser accepts', async t => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  const room = new THREE.Color('#123456');
+  for (const [mode, supported, accepted, background, alpha] of [
+    ['vr', ['immersive-ar', 'immersive-vr'], 'immersive-vr', true, 1],
+    ['mr', ['immersive-ar', 'immersive-vr'], 'immersive-ar', false, 0],
+    ['mr', ['immersive-vr'], 'immersive-vr', true, 1],
+  ] as const) {
+    g.__APP_XR_INPUTS__ = { hands: true, controllers: true, mode };
+    const requests = setXr([...supported]), renderer = fakeRenderer();
+    const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+    await tick();
+    await runtime.enterXR();
+    assert.deepEqual(requests.map(r => r.mode), [accepted], `${mode} with ${supported.join(' + ')}`);
+    const scene = new THREE.Scene();
+    scene.background = room;
+    runtime.render(scene, new THREE.PerspectiveCamera());
+    const drawn = renderer.rendered.at(-1)!;
+    assert.equal(drawn.background === room, background, `${mode}: the app background is drawn only when VR was accepted`);
+    assert.equal(drawn.clearAlpha, alpha);
+    assert.equal(scene.background, room, 'the background is back after the frame');
+    assert.equal(renderer.getClearAlpha(), 1);
+    await runtime.exitXR(); runtime.dispose();
+  }
+});
+
+test('a page without a stamped Mode keeps the app\'s own xr.mode, and a stamped Mode wins over it', async t => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  delete g.__APP_XR_INPUTS__;
+  setXr(['immersive-ar', 'immersive-vr']);
+  const own = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { mode: 'immersive-vr', button: false } });
+  await tick();
+  assert.equal(own.xrMode, 'immersive-vr');
+  assert.equal(own.xrInputs.mode, undefined);
+  g.__APP_HAND_POLICY__ = 'webxr'; g.__APP_XR_INPUTS__ = { hands: true, controllers: true, mode: 'mr' };
+  const managed = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { mode: 'immersive-vr', button: false } });
+  await tick();
+  assert.equal(managed.xrMode, 'immersive-ar');
+  own.dispose(); managed.dispose();
+});
+
+test('a refused MR session is not retried as VR', async t => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr'; g.__APP_XR_INPUTS__ = { hands: true, controllers: true, mode: 'mr' };
+  const requests = setXr(['immersive-ar', 'immersive-vr']);
+  currentXr!.requestSession = async (mode: XrMode, init: unknown) => { requests.push({ mode, init }); throw new Error('NotAllowedError'); };
+  const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+  await tick();
+  const doc = globalThis.document as unknown as { dispatchEvent?: (event: CustomEvent) => boolean };
+  doc.dispatchEvent = event => { event.detail.notice = { remove() {} }; return true; };
+  t.after(() => { delete doc.dispatchEvent; });
+  await assert.rejects(() => runtime.enterXR(), /NotAllowedError/);
+  assert.deepEqual(requests.map(r => r.mode), ['immersive-ar'], 'one request: a refusal is shown, never answered with another session');
+  assert.equal(runtime.presenting, false);
+  runtime.dispose();
+});
+
+test('a managed headset page tells the panel when MR fell back to VR and when MR is active', async t => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  const documentBefore = globalThis.document, fetchBefore = globalThis.fetch;
+  const priorWindow = Object.getOwnPropertyDescriptor(globalThis, 'window'), priorLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const win = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 720 });
+  Object.assign(win, { top: win });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+  const button = Object.assign(new EventTarget(), { style: { display: '' }, dataset: {}, textContent: '', remove() {} });
+  globalThis.document = Object.assign(new EventTarget(), documentBefore, { createElement: (tag: string) => tag === 'button' ? button : documentBefore.createElement(tag),
+    body: { ...documentBefore.body, append() {}, appendChild() {} } }) as unknown as Document;
+  const token = '30ef5ae7-6aa6-4d7d-8830-c87d26b59458';
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL(`http://127.0.0.1:5182/?app-immersive-run=${token}&app-headset-entry=manual&app-preview-panel=http://127.0.0.1:5181`) });
+  const stages: string[] = [];
+  globalThis.fetch = async (_target, options) => {
+    const { stage } = JSON.parse(String(options?.body));
+    if (stage !== 'lease') stages.push(stage);
+    return new Response(null, { status: 204 });
+  };
+  try {
+    for (const [supported, expected] of [[['immersive-vr'], 'mr-fallback'], [['immersive-ar', 'immersive-vr'], 'mr-active']] as const) {
+      stages.length = 0;
+      g.__APP_XR_INPUTS__ = { hands: true, controllers: true, mode: 'mr' };
+      setXr([...supported]);
+      const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+      for (let i = 0; i < 6; i++) await tick();
+      assert.deepEqual(stages, ['loaded', expected]);
+      runtime.dispose();
+      await tick();
+    }
+    stages.length = 0;
+    g.__APP_XR_INPUTS__ = { hands: true, controllers: true, mode: 'vr' };
+    setXr(['immersive-ar', 'immersive-vr']);
+    const vr = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+    for (let i = 0; i < 6; i++) await tick();
+    assert.deepEqual(stages, ['loaded'], 'a chosen VR is not a fallback and reports nothing');
+    vr.dispose();
+  } finally {
+    await tick();
+    Reflect.deleteProperty(globalThis, 'location');
+    if (priorLocation) Object.defineProperty(globalThis, 'location', priorLocation);
+    if (priorWindow) Object.defineProperty(globalThis, 'window', priorWindow); else Reflect.deleteProperty(globalThis, 'window');
+    globalThis.fetch = fetchBefore; globalThis.document = documentBefore;
+  }
+});

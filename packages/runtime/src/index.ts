@@ -74,7 +74,7 @@ import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
 import { immersivePreview } from './immersive-preview.ts';
-import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
+import { detectMode, detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
 import { bakedControllerSchema, type BakedControllerSchema } from './controller-schemas.ts';
@@ -852,9 +852,14 @@ export class Runtime {
     };
     preview?.start(() => { this.updateXrButton(); enterAutomatic(); }, () => this.exitXR(), () => this.setAnimationLoop(null));
     const xr = navigatorXr();
-    this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
+    // A page the panel stamped with a Mode takes it over the app's own `xr.mode`; any other page keeps `xr.mode`.
+    const managed = this.xrInputs.mode;
+    let fellBack = false;
+    if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, managed));
+    else this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
     if (preview) {
+      if (this.xrMode && managed === 'mr') preview.report(fellBack ? 'mr-fallback' : 'mr-active');
       if (this.xrMode) {
         if (preview.automatic) enterAutomatic();
         else this.addXrButton();
