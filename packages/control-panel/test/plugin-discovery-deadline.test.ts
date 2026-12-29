@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { openLog } from '../src/env.ts';
+import { openLog, REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 
@@ -82,10 +83,165 @@ test('slow discovery during a build serves read-only views but keeps fresh-servi
   }
 });
 
-// Intent: late in a package build the open page showed Session closed while the panel and the build kept running. A hand
-// recorder's state polls and the extension list each waited for a slow discovery check, held all six of the browser's
-// connections to the panel with the event stream, and the page's own ping could not reach the panel.
-test('during a job, extension reads answer from the loaded extensions without waiting for discovery', { timeout: 15_000 }, async t => {
+// Intent: Debug and Calibration routes remained responsive while a plugin scan was held, and unsupported Chrome-policy paths kept their ordinary API gate.
+// Source: the approved pure-move rule requires these routes to preserve main's discovery and status behavior.
+test('moved Debug and Calibration requests preserve main discovery behavior', { timeout: 15_000 }, async t => {
+  const routes = [
+    { method: 'GET', path: '/api/debug', status: 200 },
+    { method: 'GET', path: '/api/debug/overlay', status: 404 },
+    { method: 'POST', path: '/api/debug/overlay', status: 404 },
+    { method: 'GET', path: '/api/debug/session', status: 404 },
+    { method: 'POST', path: '/api/debug/session', status: 404 },
+    { method: 'GET', path: '/api/debug/topics', status: 404 },
+    { method: 'GET', path: '/api/debug/shortcut', status: 404 },
+    { method: 'PUT', path: '/api/debug/shortcut', status: 404 },
+    { method: 'GET', path: '/api/debug/presets', status: 404 },
+    { method: 'PUT', path: '/api/debug/presets', status: 404 },
+    { method: 'DELETE', path: '/api/debug/presets/example', status: 404 },
+    { method: 'GET', path: '/api/debug/presets/unknown/nested', status: 404 },
+    { method: 'POST', path: '/api/debug/presets/initialize', status: 404 },
+    { method: 'GET', path: '/api/debug/unmapped/nested', status: 404 },
+    { method: 'GET', path: '/debug/tools/dom-controls.mjs', status: 404, cors: '*' },
+    { method: 'HEAD', path: '/debug/tools/cards.mjs', status: 404, cors: '*' },
+    { method: 'POST', path: '/debug/tools/unknown.mjs', status: 404, cors: '*' },
+    { method: 'HEAD', path: '/api/debug/session/start', status: 404 },
+    { method: 'DELETE', path: '/api/debug/session/start', status: 404 },
+    { method: 'PATCH', path: '/api/debug/overlay', status: 404 },
+    { method: 'GET', path: '/calibration/tools', status: 404 },
+    { method: 'GET', path: '/calibration/tools/', status: 404 },
+    { method: 'GET', path: '/calibration/tools/assets/tag36h11-0.svg', status: 200, contentType: 'image/svg+xml' },
+    { method: 'GET', path: '/api/calibration/preferences/nested', status: 404 },
+    { method: 'PATCH', path: '/api/calibration/preferences/nested', status: 404 },
+  ];
+  for (const withJob of [false, true]) {
+    const root = await temporaryDirectory(t, { prefix: withJob ? 'route-gate-job' : 'route-gate-idle' });
+    const workspace = path.join(root, 'workspace');
+    await fs.mkdir(workspace, { recursive: true });
+    await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
+    const app = createServer({ repo: REPO, workspace, port: await freePort() });
+    const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(), finishBuild = Promise.withResolvers<void>();
+    app.panel.discoveryTimeoutMs = 60_000;
+    app.panel.discoverPluginServices = async () => {
+      entered.resolve();
+      await finish.promise;
+      return { revision: 'fixture', code: new Map(), roots: [], problem: null };
+    };
+    let probeUnsupported = false, synchronizedProbes = 0;
+    const readGateStarted = Promise.withResolvers<void>(), syncGateStarted = Promise.withResolvers<void>();
+    const readServices = app.panel.readPluginServices.bind(app.panel);
+    const synchronizeServices = app.panel.synchronizePluginServices.bind(app.panel);
+    t.mock.method(app.panel, 'readPluginServices', (...args: Parameters<typeof app.panel.readPluginServices>) => {
+      if (probeUnsupported) readGateStarted.resolve();
+      return readServices(...args);
+    });
+    t.mock.method(app.panel, 'synchronizePluginServices', (...args: Parameters<typeof app.panel.synchronizePluginServices>) => {
+      if (probeUnsupported && ++synchronizedProbes === 2) syncGateStarted.resolve();
+      return synchronizeServices(...args);
+    });
+    const listening = once(app.server, 'listening');
+    app.server.listen(app.port, '127.0.0.1');
+    onTeardown(t, () => app.close());
+    await listening;
+    const job = withJob ? app.panel.jobs.start('package', null, 'build and package', () => finishBuild.promise) : undefined;
+    let discovery: Promise<void> | undefined;
+    try {
+      discovery = app.panel.synchronizePluginServices(true);
+      void discovery.catch(() => {});
+      await entered.promise;
+      for (const { method, path: route, status, contentType, cors } of routes) {
+        const headers = ['GET', 'HEAD'].includes(method) ? undefined : { origin: new URL(app.url).origin };
+        const response = await fetch(new URL(route, app.url), { method, headers, signal: AbortSignal.timeout(5000) });
+        assert.equal(response.status, status, `${withJob ? 'during a job' : 'without a job'}: ${method} ${route}`);
+        assert.equal(response.headers.get('x-ds-plugin-discovery'), null, `${method} ${route} keeps the pre-gate response headers`);
+        if (contentType) assert.equal(response.headers.get('content-type'), contentType, `${method} ${route} serves the same nested asset`);
+        if (cors) assert.equal(response.headers.get('access-control-allow-origin'), cors, `${method} ${route} preserves its cross-origin response`);
+        await response.arrayBuffer();
+      }
+      if (!withJob) {
+        probeUnsupported = true;
+        const pending = ['GET', 'PUT', 'DELETE'].map(method => {
+          let answered = false;
+          const response = fetch(new URL('/api/browser/chrome-policy', app.url), {
+            method,
+            headers: method === 'GET' ? undefined : { origin: new URL(app.url).origin },
+            signal: AbortSignal.timeout(5000),
+          }).then(value => { answered = true; return value; });
+          return { response, answered: () => answered, method };
+        });
+        await Promise.all([readGateStarted.promise, syncGateStarted.promise]);
+        assert.deepEqual(pending.map(item => item.answered()), [false, false, false], 'unsupported browser-policy requests wait behind held discovery');
+        finish.resolve();
+        for (const item of pending) {
+          const response = await item.response;
+          assert.equal(response.status, 404, `${item.method} /api/browser/chrome-policy keeps the baseline no-route status`);
+          assert.equal(response.headers.get('x-ds-plugin-discovery'), null);
+          await response.arrayBuffer();
+        }
+      }
+    } finally {
+      finish.resolve();
+      finishBuild.resolve();
+      await discovery?.catch(() => {});
+      if (job) await app.panel.jobs.wait(job);
+    }
+  }
+});
+
+// Intent: a moved request is still refused for an untrusted host or origin, during restart, or before it can interrupt background rebuilding.
+// Source: the approved pure-move rule preserves request checks, restart refusal and background-job ordering around route dispatch.
+test('table routes keep request checks ahead of dispatch', { timeout: 15_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'route-request-checks' });
+  const workspace = path.join(root, 'workspace');
+  await fs.mkdir(workspace, { recursive: true });
+  await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
+  const app = createServer({ repo: REPO, workspace, port: await freePort() });
+  const listening = once(app.server, 'listening');
+  app.server.listen(app.port, '127.0.0.1');
+  onTeardown(t, () => app.close());
+  await listening;
+  const origin = new URL(app.url).origin;
+  const deniedOrigin = await fetch(new URL('/api/debug/session/start', app.url), {
+    method: 'POST', headers: { origin: 'https://other.test', 'content-type': 'application/json' }, body: '{}',
+  });
+  const deniedHost = await new Promise<number>((resolve, reject) => {
+    const request = http.request(new URL('/api/debug', app.url), { headers: { host: `evil.example:${app.port}` } }, response => {
+      response.resume();
+      response.on('end', () => resolve(response.statusCode ?? 0));
+    });
+    request.on('error', reject);
+    request.end();
+  });
+  assert.deepEqual({ origin: deniedOrigin.status, host: deniedHost }, { origin: 403, host: 403 }, 'foreign origins and hosts are refused before moved handlers');
+  const wasRestarting = app.panel.restartPending;
+  app.panel.restartPending = true;
+  try {
+    const restarting = await fetch(new URL('/api/debug', app.url));
+    assert.equal(restarting.status, 503, 'restart refusal precedes the moved status handler');
+  } finally {
+    app.panel.restartPending = wasRestarting;
+  }
+  const entered = Promise.withResolvers<void>();
+  const background = app.panel.jobs.start('host-rebuild', null, 'background rebuild', async context => {
+    const aborted = new Promise<void>(resolve => context.signal.addEventListener('abort', resolve, { once: true }));
+    entered.resolve();
+    await aborted;
+  }, null, null, null, { background: true });
+  try {
+    await entered.promise;
+    const action = await fetch(new URL('/api/debug/overlay', app.url), {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}',
+    });
+    assert.equal(action.status, 404, 'the disabled Debug route keeps its baseline refusal');
+    assert.equal(background.state, 'cancelled', 'the person action stops background rebuilding before dispatch');
+  } finally {
+    if (background.state === 'running' || background.state === 'queued') app.panel.jobs.cancel(background.id);
+    await app.panel.jobs.wait(background);
+  }
+});
+
+// Intent: late in a package build, the open page showed Session closed because a slow discovery check held all six panel connections; its ping could not reach the panel.
+// Source: the approved pure-move rule requires extension reads to use loaded services during a job, wait outside one, and writes synchronize.
+test('extension reads and writes preserve discovery behavior during and outside a job', { timeout: 15_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'discovery-job-reads' });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins/recorder');
   await fs.mkdir(repo);
@@ -111,19 +267,22 @@ export function createPanelExtension() {
   // Re-reading the extension declarations waits on the disk like discovery does: hold it too.
   const reread = Promise.withResolvers<void>();
   t.mock.method(app.panel.extensions, 'refresh', () => reread.promise);
-  const request = (route: string, ms = 1500) => fetch(new URL(route, app.url), { signal: AbortSignal.timeout(ms) });
+  const request = (route: string, ms = 1500, options?: RequestInit) => fetch(new URL(route, app.url), { ...options, signal: AbortSignal.timeout(ms) });
   const owner = encodeURIComponent('workspace:recorder');
   const build = app.panel.jobs.start('package', null, 'build and package', () => finishBuild.promise);
   try {
     const list = await request('/api/panel-extensions');
     await entered.promise;
     assert.equal(list.status, 200);
+    assert.equal(list.headers.get('x-ds-plugin-discovery'), null);
     assert.deepEqual((await list.json()).extensions.map((e: { key: string }) => e.key), ['workspace:recorder']);
     const state = await request(`/api/panel-extensions/${owner}/state`);
     assert.equal(state.status, 200);
+    assert.equal(state.headers.get('x-ds-plugin-discovery'), null);
     assert.deepEqual(await state.json(), { recording: false, reads: 1 });
     const asset = await request(`/panel-extensions/${owner}/browser.mjs`);
     assert.equal(asset.status, 200);
+    assert.equal(asset.headers.get('x-ds-plugin-discovery'), null);
     assert.equal(await asset.text(), 'export default { version: 1, mount() {} };');
     const navigation = await request('/api/navigation');
     assert.equal(navigation.status, 200, 'a gated API read without a grace period answers too');
@@ -132,14 +291,28 @@ export function createPanelExtension() {
 
     finishBuild.resolve();
     await app.panel.jobs.wait(build);
-    let answered = false;
+    let answered = false, assetAnswered = false, writeAnswered = false;
     const waiting = request(`/api/panel-extensions/${owner}/state`, 5000).then(response => { answered = true; return response; });
+    const waitingAsset = request(`/panel-extensions/${owner}/browser.mjs`, 5000).then(response => { assetAnswered = true; return response; });
+    const waitingWrite = request(`/api/panel-extensions/${owner}/state`, 5000, {
+      method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: '{}',
+    }).then(response => { writeAnswered = true; return response; });
     await delay(300);
-    assert.equal(answered, false, 'with no job running, an extension read waits for the check');
+    assert.equal(answered, false, 'with no job running, an extension action read waits for the check');
+    assert.equal(assetAnswered, false, 'with no job running, an extension asset read waits for the check');
+    assert.equal(writeAnswered, false, 'with no job running, an extension write synchronizes with the check');
     finish.resolve(); reread.resolve();
-    const settled = await waiting;
+    const [settled, settledAsset, settledWrite] = await Promise.all([waiting, waitingAsset, waitingWrite]);
     assert.equal(settled.status, 200);
-    assert.deepEqual(await settled.json(), { recording: false, reads: 2 });
+    assert.equal(settled.headers.get('x-ds-plugin-discovery'), null);
+    assert.equal(settledAsset.status, 200);
+    assert.equal(settledAsset.headers.get('x-ds-plugin-discovery'), null);
+    assert.equal(await settledAsset.text(), 'export default { version: 1, mount() {} };');
+    assert.equal(settledWrite.status, 200);
+    assert.equal(settledWrite.headers.get('x-ds-plugin-discovery'), null);
+    const states = await Promise.all([settled.json(), settledWrite.json()]);
+    states.sort((left, right) => left.reads - right.reads);
+    assert.deepEqual(states, [{ recording: false, reads: 2 }, { recording: false, reads: 3 }]);
   } finally {
     finish.resolve(); reread.resolve(); finishBuild.resolve();
     await app.panel.jobs.wait(build);
