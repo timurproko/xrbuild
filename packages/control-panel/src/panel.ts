@@ -85,7 +85,8 @@ import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.t
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord } from './screenshots.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
+import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
+import { readHeldDiff, readHeldReview } from './update-held-review.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
@@ -1519,15 +1520,26 @@ export class Panel {
 
   /** An Update pressed while an app ran: accepted, fetched at once, and started by itself when the app stops. */
   private updateQueued = false;
+  private queuedHeldReview: string | null = null;
+  private heldReviewReads = new Set<Promise<unknown>>();
 
   /** An app that is starting or running holds the host and workspace plugin files an Update replaces. */
   private appHoldsHost(): boolean { return this.preparingNativeRun || this.preparingPreview || this.runner.busy; }
 
-  private startUpdateJob(): Job {
+  private startUpdateJob(heldReviewToken?: string): Job {
     return this.startJob('update', null, 'Update', async ctx => {
       await this.updateStatusRead?.catch(() => {});
-      return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin() });
+      await Promise.allSettled([...this.heldReviewReads]);
+      return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin(), heldReviewToken });
     });
+  }
+
+  private async readUpdateReview<T>(read: () => Promise<T>): Promise<T> {
+    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'Wait for Update to finish before reviewing conflicts');
+    const reading = read();
+    this.heldReviewReads.add(reading);
+    try { return await reading; }
+    finally { this.heldReviewReads.delete(reading); }
   }
 
   private setUpdateQueued(queued: boolean): void {
@@ -1540,11 +1552,15 @@ export class Panel {
    * Fetch now; checkout, dependency setup, native rebuild and the panel restart wait for the app to stop. Capture and other
    * maintenance keep their own refusals, so a press they would refuse is refused here too.
    */
-  private queueUpdate(): { queued: true } {
+  private queueUpdate(heldReviewToken?: string): { queued: true } {
     this.refuseCaptureConflict();
     if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
     if (this.handSessions.busy) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
-    if (this.updateQueued) return { queued: true };
+    if (this.updateQueued) {
+      if (heldReviewToken && heldReviewToken !== this.queuedHeldReview) throw new HttpError(409, 'A different Update is already queued');
+      return { queued: true };
+    }
+    this.queuedHeldReview = heldReviewToken ?? null;
     this.setUpdateQueued(true);
     void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git });
     return { queued: true };
@@ -1556,7 +1572,7 @@ export class Panel {
    */
   private startQueuedUpdate(): void {
     if (!this.updateQueued || this.appHoldsHost() || this.restartPending || this.quitPending || this.disposing) return;
-    try { this.startUpdateJob(); this.setUpdateQueued(false); }
+    try { this.startUpdateJob(this.queuedHeldReview ?? undefined); this.setUpdateQueued(false); this.queuedHeldReview = null; }
     catch (error) {
       // A job or setting write that is still ending refuses this moment; nothing else signals when it clears.
       log(`[update] queued Update waits: ${(error as Error).message}`);
@@ -5610,6 +5626,29 @@ ${target.identity.slug}`;
         sendJson(res, 200, { ...this.updateLast, updating: this.jobs.active().some(job => job.kind === 'update'), queued: this.updateQueued });
         return true;
       }
+      case 'GET update/conflict': {
+        try {
+          res.setHeader('cache-control', 'no-store');
+          sendJson(res, 200, await this.readUpdateReview(() => readHeldReview(this.workspace, this.updateDeps.git ?? runGit)));
+        } catch { throw new HttpError(409, 'The held update changed; run Update again'); }
+        return true;
+      }
+      case 'GET update/conflict/diff': {
+        const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;
+        try {
+          res.setHeader('cache-control', 'no-store');
+          sendJson(res, 200, { lines: await this.readUpdateReview(() => readHeldDiff(this.workspace, this.updateDeps.git ?? runGit, q.get('token') ?? '', q.get('file') ?? '')) });
+        } catch { throw new HttpError(409, 'The held update changed; run Update again'); }
+        return true;
+      }
+      case 'POST update/conflict': {
+        const { token } = await readJson<{ token?: unknown }>(req);
+        if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new HttpError(400, 'A reviewed Update is required');
+        if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
+        if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate(token)); return true; }
+        sendJson(res, 202, jobSummary(this.startUpdateJob(token)));
+        return true;
+      }
       case 'POST update': {
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
         // A running or starting app loads files Update replaces, so Update waits for it to stop instead of being refused.
@@ -5838,7 +5877,7 @@ ${target.identity.slug}`;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
-    await Promise.all([hands, mesh, extensions, recorded, this.updateStatusRead?.catch(() => {})]);
+    await Promise.all([hands, mesh, extensions, recorded, this.updateStatusRead?.catch(() => {}), ...[...this.heldReviewReads].map(read => read.catch(() => {}))]);
     const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
     await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
