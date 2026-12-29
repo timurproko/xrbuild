@@ -87,7 +87,7 @@ import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
-import { ActivityRegistry, cancellableLaunch as runCancellableLaunch, projectAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite, type ActivityKind } from './platform/jobs/admission.ts';
+import { ActivityRegistry, cancellableLaunch as runCancellableLaunch, handleJobsCollectionRoute, handleJobsItemRoute, projectAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite, type ActivityKind } from './platform/jobs/admission.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
@@ -5058,19 +5058,8 @@ ${target.identity.slug}`;
   /** Other /api routes; true when handled. */
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
-    if (method === 'POST' && api.length === 3 && api[0] === 'jobs' && api[2] === 'cancel' && /^[1-9]\d*$/.test(api[1]!)) {
-      try {
-        const job = this.jobs.cancel(Number(api[1]));
-        if (job.background) job.cancelledByPerson = true;
-        sendJson(res, 200, job);
-      } catch (error) { throw new HttpError(409, (error as Error).message); }
-      return true;
-    }
-    if (method === 'GET' && api.length === 2 && api[0] === 'jobs' && /^[1-9]\d*$/.test(api[1]!)) {
-      const job = this.jobs.get(Number(api[1]));
-      if (!job) throw new HttpError(404, 'Job is no longer available');
-      sendJson(res, 200, job); return true;
-    }
+    if (handleJobsItemRoute(method, api, this.jobs, res)) return true;
+    if (handleJobsCollectionRoute(key, this.jobs, res, this.jobsRevision)) return true;
     if (api[0] === 'plugins' && api[1] === 'manage' && api.length >= 3) {
       const id = api[2];
       const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), plugin = pluginByReference(catalog, id);
@@ -5461,12 +5450,6 @@ ${target.identity.slug}`;
         } finally { this.savingHands = false; }
         return true;
       }
-      case 'GET jobs':
-        sendJson(res, 200, { jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance(), revision: this.jobsRevision });
-        return true;
-      case 'POST jobs/clear':
-        sendJson(res, 200, { removed: this.jobs.clearFinished(), jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance() });
-        return true;
       case 'GET packages':
         sendJson(res, 200, { packages: await this.packages.list() });
         return true;
