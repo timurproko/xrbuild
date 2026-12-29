@@ -9,10 +9,10 @@ import type { ProjectRoutePort } from './contracts.ts';
 const jobSummary = (job: Job) => ({ ...job, lines: undefined });
 
 export const projects = defineFeature<ProjectRoutePort>('projects', (service, route) => {
-  const handle = async ({ method, path, params, req, res }: Parameters<Parameters<typeof route>[4]>[0]) => {
+  const handle = async ({ method, path: requestPath, params, req, res }: Parameters<Parameters<typeof route>[4]>[0]) => {
     let id = params.project ?? '';
     const rest = params.rest ? params.rest.split('/') : [];
-    const routeSegments = path.split('/');
+    const routeSegments = requestPath.split('/');
     if (/^(?:bundled:|workspace:)?archive$/.test(routeSegments[1] ?? '') && params.project !== routeSegments[1]) id = `${routeSegments[1]}/${id}`;
     const scoped = method === 'POST' && rest[0] === 'headset-run';
     const project = await service.resolve(id, scoped);
