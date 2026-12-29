@@ -489,7 +489,13 @@ export class Panel {
   private servicesNeedRestart = false;
   /** The verified lists a failed scan took off the page without unloading their services; an unchanged scan puts the same instances back. */
   private emptiedView: { packagers: PackagerDiscovery; publishers: PublisherDiscovery } | null = null;
-  private emptyListsKeeping(): void { if (this.packagerState.problems[0] !== REFRESHING_LISTS) this.emptiedView ??= { packagers: this.packagerState, publishers: this.publisherState }; }
+  /** True while the lists shown are not backed by loaded services; only the first emptying of loaded lists saves a view, so a placeholder or a second failure never does. */
+  private listsUnloaded = false;
+  private emptyListsKeeping(): void {
+    if (!this.listsUnloaded) this.emptiedView = { packagers: this.packagerState, publishers: this.publisherState };
+    this.listsUnloaded = true;
+  }
+  private listsLoaded(): void { this.listsUnloaded = false; this.emptiedView = null; }
   private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void; serviceChange: Promise<void> | null } | null = null;
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
@@ -1354,7 +1360,7 @@ export class Panel {
       return prepared?.catalog;
     } catch (error) {
       // Keep the control panel available for explicit setup/recovery; never activate the previous source.
-      this.servicesPending = true; this.servicesProblem = (error as Error).message; this.startupFailed = true;
+      this.servicesPending = true; this.servicesProblem = (error as Error).message; this.startupFailed = true; this.listsUnloaded = true;
       this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
       // No usable copy and no keeper to notice it: the one rebuild that gives the panel its services starts by itself.
       const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
@@ -1461,11 +1467,11 @@ export class Panel {
           // Embedders/tests may have supplied service objects directly; establish their initial boundary.
           this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); this.noteOutdated(snapshot); return;
         }
-        // Lists a failure emptied with no verified view to put back stay owed: the warning is not cleared until a reload lists them.
-        const listsOwed = Boolean(this.servicesProblem) && !this.servicesNeedRestart && !this.emptiedView && !this.packagerState.found.length && !this.publisherState.found.length;
+        // Lists a failure emptied with no loaded view to put back stay owed: the warning stays until a reload lists them.
+        const listsOwed = this.listsUnloaded && !this.emptiedView && !this.servicesNeedRestart;
         if (snapshot.revision === this.servicesRevision && !snapshot.problem && !listsOwed) {
           // A failed scan emptied the lists while the services stayed loaded: show those same instances again, never new ones beside them.
-          if (this.emptiedView && !this.servicesNeedRestart) { this.packagers = this.emptiedView.packagers; this.publishers = this.emptiedView.publishers; this.emptiedView = null; this.servicesPending = false; }
+          if (this.emptiedView && !this.servicesNeedRestart) { this.packagers = this.emptiedView.packagers; this.publishers = this.emptiedView.publishers; this.listsLoaded(); this.servicesPending = false; }
           // Sources back to what the loaded copy was built from end the wait by themselves.
           if (this.servicesProblem && !this.servicesNeedRestart) this.servicesProblem = null;
           if (this.servicesOutdated && !snapshot.outdated) { this.servicesOutdated = null; this.servicesRuntime = snapshot.runtime ?? null; this.servicesPending = false; }
@@ -1473,7 +1479,8 @@ export class Panel {
           return;
         }
         this.servicesPending = true;
-        this.servicesProblem = snapshot.problem ?? null;
+        // An owed reload that is deferred below keeps its warning; only a load that lists the plugins ends it.
+        this.servicesProblem = snapshot.problem ?? (listsOwed ? this.servicesProblem : null);
         const restartRequired = this.codeChanged(snapshot);
         if (restartRequired) {
           markStage('extension invalidation');
@@ -1575,7 +1582,7 @@ export class Panel {
     // previous source is never retained as a fallback.
     if (!swap) this.swapView = null;
     // Whatever a failed scan backed up belongs to services this reload retires, so it is never put back.
-    this.emptiedView = null;
+    this.emptiedView = null; this.listsUnloaded = true;
     this.packagers = { found: [], problems: [REFRESHING_LISTS] };
     this.publishers = { found: [], problems: [REFRESHING_LISTS] };
     // A swap keeps the cached statuses read by the previous generation until the new one commits.
@@ -1621,7 +1628,7 @@ export class Panel {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
         // The degraded view is this generation's: the next scan finds nothing new and keeps it, never retrying as a plain refresh that would empty the lists.
-        this.emptiedView = null; this.servicesRevision = after.revision; this.servicesRuntime = after.runtime ?? null; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null;
+        this.listsLoaded(); this.servicesRevision = after.revision; this.servicesRuntime = after.runtime ?? null; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null;
         // The degraded view commits at the same status boundary as a complete swap: nothing read from the closed generation outlives it.
         await this.extensions.refresh(prepared?.catalog).catch(() => {});
         this.publicationStatuses.clear(); this.headsetStatusRead = null; this.headsetStatusByConnection.clear();
@@ -1629,7 +1636,7 @@ export class Panel {
       }
     }
     this.packagers = packagers; this.publishers = publishers; this.startupFailed = false;
-    this.servicesRevision = after.revision; this.servicesPending = !!after.outdated; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = after.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null; this.emptiedView = null;
+    this.servicesRevision = after.revision; this.servicesPending = !!after.outdated; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = after.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null; this.listsLoaded();
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
     await this.extensions.refresh(prepared?.catalog);
     // Statuses read through the previous generation are dropped only now, at the same boundary as the list.
@@ -2911,7 +2918,7 @@ export class Panel {
     if (snapshot.problem || this.codeChanged(snapshot)) {
       this.servicesPending = true; this.servicesNeedRestart = !snapshot.problem; this.servicesProblem = snapshot.problem ?? 'Plugin module code or dependencies changed; restart the panel'; return;
     }
-    this.servicesRevision = snapshot.revision; this.servicesPending = !!snapshot.outdated; this.servicesOutdated = snapshot.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = snapshot.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null; this.emptiedView = null;
+    this.servicesRevision = snapshot.revision; this.servicesPending = !!snapshot.outdated; this.servicesOutdated = snapshot.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = snapshot.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null; this.listsLoaded();
     this.rememberPluginCode(snapshot); this.servicesCheckedMs = Date.now();
   }
 

@@ -1027,6 +1027,21 @@ test('a failed swap and the recovery after it never put services the swap closed
     const stillLoaded = panel.servicesRevision;
     panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: stillLoaded });
     await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0'));
+    // Work keeps the reload deferred, and a second failed scan comes between: neither may leave the warning cleared with nothing loaded.
+    let finish!: () => void;
+    const busy = panel.jobs.start('cache-cleanup', null, 'a person\'s running job', () => new Promise<void>(resolve => { finish = resolve; }));
+    t.after(() => finish());
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(panel.publishers.found.length, 0, 'the reload waits for the running job');
+    assert.notEqual(panel.pluginServiceStatus().problem, null, 'a deferred reload keeps the warning');
+    const stubbed = panel.discoverPluginServices;
+    panel.discoverPluginServices = async () => { throw new Error('Second metadata read error'); };
+    await panel.synchronizePluginServices(true).catch(() => {});
+    panel.discoverPluginServices = stubbed;
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(panel.publishers.found.length, 0, 'a second failure does not bring the empty lists back as a view');
+    assert.notEqual(panel.pluginServiceStatus().problem, null, 'and the warning still stands');
+    finish(); await panel.jobs.wait(busy);
     await panel.synchronizePluginServices(true).catch(() => {});
     assert.equal(panel.publishers.found.includes(loaded), false, 'a service the swap closed is not listed again');
     assert.equal(panel.publishers.found.length > 0 || panel.pluginServiceStatus().problem !== null, true, 'the warning stays until the plugins are listed again by a reload');
