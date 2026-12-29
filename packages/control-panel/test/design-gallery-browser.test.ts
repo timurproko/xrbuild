@@ -1375,6 +1375,7 @@ test('Workflow gallery previews each Headset Run state without device or restart
   await withBrowser(async({navigate,evaluate})=>{
     const states = [
       ['run-headset', null, 'Connected', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-asleep', null, 'Asleep', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-cable', null, 'Disconnected', 'Plug in the Quest with a USB cable and turn on Developer Mode', null, false, 'Cable'],
       ['run-headset-wifi', null, 'Disconnected', 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi', null, false, 'WiFi'],
       ['run-headset-adb', 'Install Android tools on this PC to use a headset.', null, null, 'Install', false, null],

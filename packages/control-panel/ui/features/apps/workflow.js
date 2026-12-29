@@ -241,7 +241,10 @@ workflowActions = {
         }
       }
       finishRuntimeInstall(latest);
-    } finally { await finishHeadsetRuntimeInstall(ticket); }
+    } finally {
+      await finishHeadsetRuntimeInstall(ticket);
+      renderProgressDialog();
+    }
   }),
   publish: action(async (operation) => { await publishFromPage(workflowCtx.p, operation); }),
   activate: action(async () => {

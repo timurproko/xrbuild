@@ -124,7 +124,7 @@ async function finishInstall(success: boolean, ticket?: symbol) {
   }
 }
 const headsetToolsInstalling = () => !!installation;
-const headsetRuntimeInstalling = () => !!runtimeTicket;
+export const headsetRuntimeInstalling = () => !!runtimeTicket;
 export function beginHeadsetRuntimeInstall(): symbol | undefined {
   if (runtimeTicket) return undefined;
   runtimeTicket = Symbol('headset runtime install');

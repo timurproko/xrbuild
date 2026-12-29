@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { StandInAdb } from './fixtures/stand-in-adb.ts';
@@ -130,7 +131,11 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     const received: unknown[] = [];
     const termsUrl = 'https://developer.oculus.com/licenses/oculussdk/';
     let installed = false, foreign = false, outdated = false;
-    panel.headsetStatus = async (connection: string) => ({ ...await readStatus(connection), runtime: { installed, termsUrl, ...(foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) } });
+    const retryRefresh = Promise.withResolvers<void>();
+    panel.headsetStatus = async (connection: string) => {
+      if (received.length === 1) await retryRefresh.promise;
+      return { ...await readStatus(connection), runtime: { installed, termsUrl, ...(foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) } };
+    };
     panel.headsetRuntimeSetup = async (connection: string, acceptTerms: boolean) => {
       received.push({ connection, acceptTerms });
       if (received.length === 1) return { id: 501, instance: 'new-panel-install', kind: 'headset-runtime', title: 'Install XR Build Dev', state: 'failed', error: 'The Quest disconnected.', lines: ['[Quest] The Quest disconnected.'] };
@@ -174,10 +179,15 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     assert.deepEqual(await evaluate(`[document.querySelector('#ask-link').textContent, document.querySelector('#ask-link').href]`), ['Meta SDK License Agreement', termsUrl]);
     assert.deepEqual(received, []);
     await evaluate(`document.querySelector('#ask-ok').click()`);
-    await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent === 'Runtime install failed'`);
-    assert.equal(await evaluate(`document.querySelector('#job-progress-output').textContent`), '[Quest] The Quest disconnected.');
-    await save('runtime-failure');
-    await evaluate(`document.querySelector('#job-progress-retry').click()`);
+    const retry = `document.querySelector('#job-progress-retry')`;
+    try {
+      await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent === 'Runtime install failed'`);
+      assert.equal(await evaluate(`document.querySelector('#job-progress-output').textContent`), '[Quest] The Quest disconnected.');
+      assert.deepEqual(await evaluate(`[${retry}.hidden, ${retry}.disabled]`), [false, true], 'Retry is visible but cannot act before cable status refreshes');
+      await save('runtime-failure');
+    } finally { retryRefresh.resolve(); }
+    await until(`!${retry}.disabled`, 'Retry is enabled after the cable refresh');
+    await evaluate(`${retry}.click()`);
     await until(`document.querySelector('#ask').open`);
     await evaluate(`document.querySelector('#ask-ok').click()`);
     await until(`document.querySelector('[data-headset-runtime-install]').getAttribute('aria-busy') === 'true'`, 'the retry is installing');
@@ -232,7 +242,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
   });
 });
 
-test('Headset Run shows confirmed sleep without turning off Play (Asleep badge)', { skip: !process.env.XRB_TEST_BROWSER, timeout: 55_000 }, async t => {
+test('Headset Run shows confirmed sleep without turning off Play (Asleep badge)', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30_000 }, async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel;
   panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', true) as any, run: HEADSET_DECLARATION }], problems: [] };
   panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });

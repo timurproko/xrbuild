@@ -3997,7 +3997,7 @@ ${target.identity.slug}`;
     if (read && read.availability !== availability) this.headsetRuntimeStatusReads.delete(connection);
     const runtime = this.headsetRuntime();
     const current = () => this.headsetStatusReads.get(connection) === reading;
-    const status = this.headsetAdb().then(link => link.status(connection, runtime ? device => current()
+    const status: Promise<HeadsetStatus> = this.headsetAdb().then(link => link.status(connection, runtime ? device => current()
       ? this.readHeadsetRuntimeStatus(connection, device, link, runtime) : Promise.resolve(undefined) : undefined)).then(async found => {
       if (!found.quest && current()) this.headsetRuntimeStatusReads.delete(connection);
       if (found.tools) return found;
