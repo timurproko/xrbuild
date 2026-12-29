@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ARCHIVE, isArchivedId, liveId, projectManifest } from '../../projects.ts';
+import { ARCHIVE, isArchivedId, liveId, projectManifest } from './projects.ts';
 import { readJson, sendJson, HttpError } from '../../http.ts';
 import type { Job } from '../../jobs.ts';
 import { defineFeature } from '../../platform/routes.ts';

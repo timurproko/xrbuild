@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Job } from '../../jobs.ts';
-import type { Project } from '../../projects.ts';
+import type { Project } from './projects.ts';
 
 export interface ProjectRoutePort {
   list(discoveryPending: boolean): Promise<unknown>;
