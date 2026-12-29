@@ -5,7 +5,7 @@ const unused = async () => assert.fail('route inventory and policy tests must no
 
 export function testPanelFeaturePorts(): PanelFeaturePorts {
   return {
-    debug: { status: unused, topics: unused, session: unused, overlay: unused, shortcut: unused, tools: unused },
+    debug: { status: unused, topics: unused, session: unused, overlay: unused, tools: unused },
     calibration: { status: unused, handle: unused },
     panelExtensions: { handle: unused },
     browserPolicy: { openPolicy: unused, status: unused, allow: unused, disallow: unused },

@@ -14,14 +14,11 @@ export const panelExtensions = defineFeature<PanelExtensionRoutePorts>('panel-ex
   return [
     read('GET', 'panel-extensions'),
     read('HEAD', 'panel-extensions'),
-    read('GET', 'panel-extensions/:extension'),
-    read('GET', 'panel-extensions/:extension/:path*'),
-    read('HEAD', 'panel-extensions/:extension'),
-    read('HEAD', 'panel-extensions/:extension/:path*'),
+    read('GET', 'panel-extensions/:path*'),
+    read('HEAD', 'panel-extensions/:path*'),
     ...(['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'] as const).flatMap(method => [
       write(method, 'panel-extensions'),
-      write(method, 'panel-extensions/:extension'),
-      write(method, 'panel-extensions/:extension/:path*'),
+      write(method, 'panel-extensions/:path*'),
     ]),
   ];
 });

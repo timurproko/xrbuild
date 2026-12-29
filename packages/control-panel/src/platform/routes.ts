@@ -102,7 +102,7 @@ export function match(routes: readonly Route[], method: string, path: string): R
     for (let index = 0; index < pattern.length; index += 1) {
       const expected = pattern[index]!;
       if (expected.startsWith(':') && expected.endsWith('*')) {
-        // A rest parameter is nonempty, so /calibration/tools stays outside the asset route.
+        // A rest parameter is nonempty, so the exact GET debug route stays outside debug/:path*.
         try { params[expected.slice(1, -1)] = actual.slice(index).map(decodeURIComponent).join('/'); }
         catch { matched = false; }
         break;

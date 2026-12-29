@@ -693,12 +693,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
       throw new HttpError(405, 'method not allowed');
     },
-    shortcut: async ({ method, req, res }) => {
-      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
-      if (!await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) return false;
-      if (method !== 'GET' && method !== 'HEAD' && res.statusCode >= 200 && res.statusCode < 300) panel.debugShortcutChanged();
-      return true;
-    },
     tools: async ({ method, url, req, res }) => {
       if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
