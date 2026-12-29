@@ -712,7 +712,8 @@ test('a Headset poll cut off by a swap keeps the last verified runtime status of
     let serial = 'device-a', identity: string | null = 'device-a', release: () => void = () => {}, entered: () => void = () => {}, cut = false;
     panel.headsetRuntime = () => ({ termsUrl: 'https://example.invalid/terms' });
     panel.headsetToolsStep = async () => undefined;
-    panel.headsetRuntimeOn = async () => ({ identity: { version: 1 }, remote: 'remote' });
+    let installedNow = true;
+    panel.headsetRuntimeOn = async () => ({ identity: installedNow ? { version: 1 } : null, remote: 'remote' });
     panel.headsetAdb = async () => ({
       runtimeVersion: async () => null,
       status: async (_connection: unknown, callback?: (serial: string, identity: string | null) => Promise<any>) => {
@@ -753,9 +754,11 @@ test('a Headset poll cut off by a swap keeps the last verified runtime status of
     const waiting = new Promise<void>(resolve => { entered = resolve; });
     const oldPoll = panel.headsetStatus(connection);
     await waiting; const resume = release; panel.closeHeadsetFence();
-    await verify(); await verify();
+    installedNow = false;
+    assert.equal((await verify()).runtime.installed, false, 'the newer generation reads its own, different, status');
+    await verify();
     resume();
-    assert.equal((await oldPoll).runtime?.installed, true, 'a newer generation completing first does not erase what the old poll keeps');
+    assert.equal((await oldPoll).runtime?.installed, true, 'the old poll keeps what its own generation verified, not what the newer one did');
   } finally { await server.close(); }
 });
 
@@ -766,4 +769,55 @@ test('a current verified copy is still listed from when every plugin that declar
   await f.write('user/xrb-plugins.json', { disabled: ids, settings: {}, panelSettings: {} });
   const snapshot = await pluginDiscoverySnapshot(f.core, f.user);
   assert.equal(snapshot.runtime, built.runtime, 'their names and settings still come from the verified copy, not the sources that may be mid-edit');
+});
+
+test('a failed plugin keeps being named after a rescan and after a swap, and never removes the healthy one', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await f.write('core/embedded/plugins/second/xrb-plugin.json', { title: 'Second', type: 'publisher', version: '1.0.0' });
+  await f.write('core/embedded/plugins/second/package.json', { name: '@fixture/second', type: 'module', version: '1.0.0', scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/second.mjs', reload: 'in-place' } });
+  await f.write('core/embedded/plugins/second/build.mjs', `import fs from 'node:fs/promises';await fs.mkdir('dist');await fs.writeFile('dist/second.mjs','throw new Error("second plugin is broken");');`);
+  await f.write('core/embedded/plugins/publisher/package.json', { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } });
+  await f.write('core/embedded/pnpm-lock.yaml', "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n  plugins/library: {}\n  plugins/second: {}\n  plugins/publisher:\n    dependencies:\n      '@fixture/library':\n        specifier: workspace:*\n        version: link:../library\n");
+  const first = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  const panel = server.panel as any;
+  const shown = () => ({ labels: panel.publishers.found.map((item: any) => item.publisher.label), loadedFrom: panel.publishers.found.map((item: any) => item.loaded?.runtimeRoot) });
+  try {
+    await panel.loadInitialServices();
+    assert.deepEqual(shown().labels, [GOOD], 'the healthy plugin loads beside the broken one');
+    panel.discoveryMaxAgeMs = 0;
+    await changeSource(f, 1);
+    await panel.synchronizePluginServices(true);
+    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [first.runtime] }, 'a rescan of out-of-date components keeps it');
+    const second = await setupEmbeddedServices(f.core, f.user, f.ctx);
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'the swap to the new copy keeps it, loaded from the new copy');
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'a rescan after the swap still lists it');
+    assert.match(JSON.stringify(panel.publishers.problems), /second/i, 'the broken plugin is still named');
+  } finally { await server.close(); }
+});
+
+test('a ready restart deferred by activity is dropped when the sources change before it is admitted', { timeout: 90000 }, async t => {
+  const f = await fixture(t);
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  const panel = server.panel as any;
+  let restarts = 0;
+  panel.onRestart = () => { restarts++; };
+  try {
+    await panel.loadInitialServices();
+    panel.restartOwed = true; panel.restartIgnoresActivation = true; panel.restartNeedsReadyCopy = true;
+    const idle = panel.backgroundIdle.bind(panel);
+    panel.backgroundIdle = async () => false;
+    await panel.startOwedRestart();
+    assert.equal(restarts, 0, 'work is running, so the restart waits');
+    assert.equal(panel.restartOwed, true);
+    await changeSource(f, 7);
+    panel.backgroundIdle = idle;
+    await panel.startOwedRestart();
+    for (let i = 0; i < 40 && !restarts; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(restarts, 0, 'the copy is out of date again, so the panel does not restart into it');
+    assert.equal(panel.restartNeedsReadyCopy, false, 'the debt ends with a rebuild still to be done');
+  } finally { await server.close(); }
 });
