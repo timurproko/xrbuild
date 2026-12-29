@@ -51,19 +51,25 @@ export async function toolchainSteps(context,{verify}={}){
  let d=null;
  try{if(context.config.values.toolchainConfigured===true){const paths=await contextPaths(context);d=JSON.parse(await read(path.join(paths.config,relative(context.config.values.toolchainFile))));}}catch{}
  const present=async p=>typeof p==='string'&&path.isAbsolute(p)&&await plain(p).then(()=>true,()=>false);
- let library=false;try{await toolchainDescriptor(context,{quick:true});library=true;}catch{}
- const ready={jdk:await present(d?.jdkPath)||!!await installedJdk(context),'android-sdk':await present(d?.sdkPath)||!!await installedAndroidSdk(context),gradle:await present(d?.gradleCommand)||!!await installedGradle(context),library};
+ let library=null;try{library=await toolchainDescriptor(context,{quick:true});}catch{}
+ const recorded=await installedTools(context),receipt=recorded.library;
+ // A hand-made descriptor can coexist with an old Setup receipt. Only the matching managed install needs this refresh.
+ const staleCache=library&&context.config.values.toolchainFile==='toolchain.json'&&receipt?.path===library.root&&receipt.version===library.source.version
+  &&library.module===path.join(library.root,LIBRARY.module)&&library.gradleReadOnlyCache===path.join(library.paths.config,'tools','gradle-ro-cache')
+  &&library.jdkPath===recorded.jdk?.path&&library.sdkPath===recorded.androidSdk?.path&&library.gradleCommand===recorded.gradle?.command&&receipt.metaHelper!==META_HELPER.version;
+ const ready={jdk:await present(d?.jdkPath)||!!await installedJdk(context),'android-sdk':await present(d?.sdkPath)||!!await installedAndroidSdk(context),gradle:await present(d?.gradleCommand)||!!await installedGradle(context),library:!!library&&!staleCache};
  // Installable rows carry their upstream license; the checklist asks before downloading.
  const jdk={id:'jdk',label:'Java JDK',installable:process.platform==='win32',termsUrl:JDK.license,detail:`Eclipse Temurin ${JDK.version}, about ${Math.round(JDK.size/1048576)} MB`};
  // The SDK's package manager runs on the JDK, so it installs only once the JDK is ready.
  const jdkReady=!!await installedJdk(context),sdkInstallable=process.platform==='win32'&&jdkReady;
  const sdk={id:'android-sdk',label:'Android SDK',installable:sdkInstallable,...(sdkInstallable?{termsUrl:ANDROID_SDK.license}:{}),detail:jdkReady?`CLI tools ${ANDROID_SDK.version}, platform tools, build tools ${ANDROID_SDK.buildTools} and Android 16, about ${Math.round(ANDROID_SDK.installedSize/1048576)} MB`:'Install Java JDK first'};
  const gradle={id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'};
- const recorded=await installedTools(context),helperInstalled=!!await installedMetaHelper(context,{verify});
+ const helperInstalled=!!await installedMetaHelper(context,{verify});
  ready['meta-helper']=helperInstalled;
  const toolsReady=ready.jdk&&ready['android-sdk']&&ready.gradle,libraryInstallable=process.platform==='win32'&&toolsReady&&helperInstalled;
  const helperStep={id:'meta-helper',label:"Meta's Android Browser Helper",installable:process.platform==='win32',termsUrl:META_HELPER.license,detail:`Version ${META_HELPER.version}, about ${Math.round(META_HELPER.size/1024)} KB; packaged apps carry it so Meta's browser opens them immersive. Meta Platform Technologies SDK License`};
- const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:!toolsReady?'Install Java JDK, Android SDK and Gradle first':!helperInstalled?"Install Meta's Android Browser Helper first":`Bubblewrap core ${LIBRARY.version} and offline caches for published apps, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`};
+ const libraryDetail=!toolsReady?'Install Java JDK, Android SDK and Gradle first':!helperInstalled?"Install Meta's Android Browser Helper first":staleCache?"Refresh the offline build cache for Meta's Android Browser Helper":`Bubblewrap core ${LIBRARY.version} and offline caches for published apps, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`;
+ const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:libraryDetail};
  const platformTools={id:'platform-tools',label:'Android platform-tools (adb)',installable:process.platform==='win32',termsUrl:PLATFORM_TOOLS.license,detail:`Platform-Tools ${PLATFORM_TOOLS.version}, about ${Math.round(PLATFORM_TOOLS.size/1048576)} MB; runs apps on a Quest over USB or Wi-Fi without publishing`};
  ready['platform-tools']=!!await installedPlatformTools(context);
  return[jdk,sdk,gradle,helperStep,libraryStep,platformTools].map(step=>({...step,state:ready[step.id]?'ready':'missing'}));

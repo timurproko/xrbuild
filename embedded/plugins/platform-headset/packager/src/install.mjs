@@ -99,7 +99,7 @@ export async function installedMetaHelper(context, {verify = verifiedMetaHelper}
 export async function installMetaHelper(context, {log, signal, fetchImpl = globalThis.fetch, metaHelper = fetchMetaHelper}) {
   const {config} = await contextPaths(context);
   const dir = path.join(toolsFolder(config), 'meta-helper');
-  await metaHelper(dir, {log, signal, fetchImpl});
+  await metaHelper(dir, {log, signal, fetchImpl, repair: true});
   await record(config, {metaHelper: {version: META_HELPER.version, path: dir}});
   return dir;
 }
