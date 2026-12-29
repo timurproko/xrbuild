@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_POINTER_LOOK } from '@app/runtime';
-import { POINTER_DEFAULTS, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_FIELDS, pointerLook } from '../ui/shared/models/headset-pointer.js';
+import { POINTER_DEFAULTS, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_FIELDS, pointerLook } from '../ui/shared/models/headset-pointer.ts';
 import { POINTER_DOT_STYLES as RUNTIME_STYLES } from '@app/runtime';
 
 // Intent: the Pointer tab starts at today's look. The page cannot import the runtime's TypeScript, so one test keeps its copy equal.

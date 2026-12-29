@@ -4,7 +4,7 @@ import { runProject, selected, runOverrides } from '../detail.js';
 import { refreshDropdown } from '../../../design-system/design-system.js';
 import { wiredSliders } from '../run-params.js';
 import { redrawSettingsCard } from './settings-card.js';
-import { POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.js';
+import { POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.ts';
 import { cursorScaleRange, showCursorPreviewScale } from './cursor.js';
 import { headsetRenderValues } from './rendering-model.js';
 

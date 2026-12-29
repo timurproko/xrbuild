@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ColorField, Field, NumberSlider, SelectField, Switch } from '../../../design-system/components/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { PointerModel } from '../../../state/types.ts';
-import type { PointerPreviewState } from '../../apps/pointer-preview.d.ts';
+import type { PointerPreviewState } from '../../apps/pointer-preview.ts';
 import { RunSwitch } from './general.tsx';
 
 type PreviewView = { show(state: PointerPreviewState): void; dispose(): void };
@@ -19,7 +19,7 @@ function keptPreview(state: PointerPreviewState) {
     canvas.className = 'pointer-preview-canvas'; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Pointer preview');
     kept = mine;
     // The preview loads on first use: a page without three.js (or a failed load) still draws the settings.
-    void import('../../apps/pointer-preview.js').then(module => {
+    void import('../../apps/pointer-preview.ts').then(module => {
       if (kept !== mine) return;
       mine.view = module.createPointerPreview(canvas); mine.view.show(mine.state);
     }).catch(() => { /* the settings still work without the preview */ });

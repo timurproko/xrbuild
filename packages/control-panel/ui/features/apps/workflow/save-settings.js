@@ -14,7 +14,7 @@ import { ApiError } from '../../../shared/panel-api-error.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, refreshWorkflow } from './card.js';
 import { rebasePublicationSettings } from './platform-package.js';
-import { POINTER_FIELDS, POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.js';
+import { POINTER_FIELDS, POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.ts';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 
 const bundledDebugWrites = revisionedPatches({

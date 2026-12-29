@@ -39,7 +39,7 @@ export interface PointerModel {
     scale: { name: string; value: number; min: number; max: number; step: number };
   } | null;
   /** What the preview draws; null while there is no ray and no dot to show. */
-  preview: { models: 'off' | 'simple' | 'realistic'; beam: boolean; look: { rayColor: string; rayDot: boolean; dotStyle: string; dotScale: number; dotColor: string } } | null;
+  preview: { models: 'off' | 'simple' | 'realistic'; beam: boolean; look: { rayColor: string; rayDot: boolean; dotStyle: 'dot' | 'ring' | 'ring-dot'; dotScale: number; dotColor: string } } | null;
 }
 
 export interface HandsModel {

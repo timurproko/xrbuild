@@ -13,23 +13,27 @@ const GRIP = new THREE.Vector3(0.12, -0.09, 0.17);
 const TRIGGER = 0;
 const PROFILES = ['meta-quest-touch-plus', 'oculus-touch-v3', 'generic-trigger-squeeze-thumbstick'];
 
-async function gltfScene(url) {
-  const { GLTFLoader } = await import('/vendor/three-addons/loaders/GLTFLoader.js');
+async function gltfScene(url: string): Promise<THREE.Object3D> {
+  // A variable specifier: the panel serves this vendored loader by URL, so no folder of ours holds its types.
+  const loaderUrl = '/vendor/three-addons/loaders/GLTFLoader.js';
+  const { GLTFLoader } = await import(loaderUrl) as { GLTFLoader: new () => { loadAsync(url: string): Promise<{ scene: THREE.Object3D }> } };
   return (await new GLTFLoader().loadAsync(url)).scene;
 }
 
-const glassMaterial = (opacity) => new THREE.MeshBasicMaterial({ color: '#8a94ab', transparent: true, opacity, depthWrite: false });
-const box = (width, height, opacity, z) => {
+const glassMaterial = (opacity: number) => new THREE.MeshBasicMaterial({ color: '#8a94ab', transparent: true, opacity, depthWrite: false });
+const box = (width: number, height: number, opacity: number, z: number) => {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), glassMaterial(opacity));
   mesh.position.z = z; mesh.renderOrder = 1;
   return mesh;
 };
 
-/**
- * @param {HTMLCanvasElement} canvas
- * @returns {{ show(state: { models: 'off' | 'simple' | 'realistic', beam: boolean, look: object }): void, dispose(): void }}
- */
-export function createPointerPreview(canvas) {
+export interface PointerPreviewState {
+  models: 'off' | 'simple' | 'realistic';
+  beam: boolean;
+  look: { rayColor: string; rayDot: boolean; dotStyle: 'dot' | 'ring' | 'ring-dot'; dotScale: number; dotColor: string };
+}
+
+export function createPointerPreview(canvas: HTMLCanvasElement): { show(state: PointerPreviewState): void; dispose(): void } {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -51,14 +55,14 @@ export function createPointerPreview(canvas) {
   ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit);
   const onButton = Math.abs(hit.x - BUTTON.x) < BUTTON.width / 2 && Math.abs(hit.y - BUTTON.y) < BUTTON.height / 2;
   const pointer = { hit, target: onButton ? {} : null, down: false };
-  const interaction = { rayPointer: () => pointer, surfaceUnder: () => null };
+  const interaction = { rayPointer: () => pointer, surfaceUnder: () => null } as never;
   const buttons = Array.from({ length: 6 }, () => ({ value: 0, pressed: false, touched: false }));
-  const controller = { id: 1, handedness: 'right', profiles: PROFILES, grip: { position: [origin.x, origin.y, origin.z], orientation: [orientation.x, orientation.y, orientation.z, orientation.w] }, gamepad: { buttons, axes: [0, 0, 0, 0] } };
+  const controller = { id: 1, handedness: 'right' as const, profiles: PROFILES, grip: { position: [origin.x, origin.y, origin.z] as [number, number, number], orientation: [orientation.x, orientation.y, orientation.z, orientation.w] as [number, number, number, number] }, gamepad: { buttons, axes: [0, 0, 0, 0] } };
   const identity = new THREE.Matrix4();
-  let state = { models: 'off', beam: false, look: {} }, frame = 0, disposed = false;
+  let state: PointerPreviewState = { models: 'off', beam: false, look: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } }, frame = 0, disposed = false;
 
-  const press = (down) => { pointer.down = down; buttons[TRIGGER] = { value: down ? 1 : 0, pressed: down, touched: down }; };
-  const onDown = (event) => { canvas.setPointerCapture?.(event.pointerId); press(true); };
+  const press = (down: boolean) => { pointer.down = down; buttons[TRIGGER] = { value: down ? 1 : 0, pressed: down, touched: down }; };
+  const onDown = (event: PointerEvent) => { canvas.setPointerCapture?.(event.pointerId); press(true); };
   const onUp = () => press(false);
   canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp);
 
@@ -84,7 +88,7 @@ export function createPointerPreview(canvas) {
   draw();
 
   return {
-    show(next) { state = next; },
+    show(next: PointerPreviewState) { state = next; },
     dispose() {
       disposed = true; cancelAnimationFrame(frame); watch.disconnect();
       canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onUp);

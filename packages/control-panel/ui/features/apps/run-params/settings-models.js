@@ -14,7 +14,7 @@ import { selectModel, projectRunView, runParameterFields, runDropdownModel, runS
 import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
-import { POINTER_DOT_SCALE, POINTER_DOT_STYLES, pointerLook } from '../../../shared/models/headset-pointer.js';
+import { POINTER_DOT_SCALE, POINTER_DOT_STYLES, pointerLook } from '../../../shared/models/headset-pointer.ts';
 import { sharedRun } from './presets.js';
 
 /**
