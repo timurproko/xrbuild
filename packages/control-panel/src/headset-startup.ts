@@ -30,11 +30,13 @@ export class ManualHeadsetStartup {
   private readonly status: (state: HeadsetReadiness) => void;
   private readonly fail: (message: string) => void;
   private readonly timeout: number;
+  private readonly onBoot?: () => void;
 
-  constructor(address: string, status: (state: HeadsetReadiness) => void, fail: (message: string) => void, timeout = MAX_STARTUP_MS, private readonly onBoot?: () => void) {
+  constructor(address: string, status: (state: HeadsetReadiness) => void, fail: (message: string) => void, timeout = MAX_STARTUP_MS, onBoot?: () => void) {
     this.status = status;
     this.fail = fail;
     this.timeout = timeout;
+    this.onBoot = onBoot;
     this.address = new URL(address);
     this.address.searchParams.set('app-immersive-run', this.token);
     this.publish();
