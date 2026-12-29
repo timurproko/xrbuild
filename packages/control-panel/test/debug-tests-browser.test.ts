@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { createServer } from '../src/server.ts';
+import { REPO } from '../src/env.ts';
+import { freePort } from '../src/host-runner.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+
+test('Debug Test: choose a later part and stop in its preparation dialog without launching the package', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+90000}, async t=>{
+  const workspace=await temporaryDirectory(t,{prefix:'debug-test-ui'});
+  const panel=createServer({repo:REPO,workspace,diagnosticsDir:path.join(workspace,'diagnostics'),port:await freePort()});
+  await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve));t.after(()=>panel.close());
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.protocol==='http:') localStorage.setItem('panel.selected','bundled:ui-kit');`});
+    const wait=async(expression:string)=>{for(const end=Date.now()+20000;Date.now()<end;){if(await evaluate(expression))return;await sleep(50);}assert.fail(expression);};
+    const button=(label:string)=>`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)} && b.getClientRects().length)`;
+    await navigate(panel.url+'debug/#test',`!!document.querySelector('[aria-label="Test catalog"]')`);
+    await evaluate(`document.querySelector('[aria-label="Search tests"]').click()`);
+    await wait(`document.activeElement?.type==='search'`);
+    await send('Input.insertText',{text:'headset-package'});
+    await wait(`document.querySelectorAll('[aria-label="Test catalog"] .ds-sidebar-list-item').length===1`);
+    await evaluate(`document.querySelector('.ds-sidebar-list-item').click()`);
+    await evaluate(`${button('History')}.click()`);assert.equal(await evaluate(`document.querySelector('#test-results .empty-note').textContent`),'Run this test to see its history.');
+    await evaluate(`${button('Test steps')}.click();${button('Open with Wi-Fi off')}.click();`);
+    assert.equal(await evaluate(`${button('Open with Wi-Fi off')}.getAttribute('aria-pressed')`),'true');
+    await evaluate(`document.querySelector('button[aria-label="Play"]').click()`);
+    await wait(`!!document.querySelector('dialog[open]') && !!${button('Retry preparation')}`);
+    assert.equal(await evaluate(`document.querySelector('dialog[open] .ds-dialog-title').textContent`),'Preparation');
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',windowsVirtualKeyCode:27});
+    assert.ok(await evaluate(`document.querySelector('dialog').open`));
+    await evaluate(`document.querySelector('dialog .ds-dialog-close-corner').click()`);
+    await wait(`!document.querySelector('dialog[open]') && !!document.querySelector('.test-header-run [role=status]') && document.querySelector('.test-header-run [role=status]').textContent==='Done'`);
+    await evaluate(`${button('History')}.click();document.querySelector('#test-results summary').click()`);
+    await wait(`!!document.querySelector('[aria-label="Expand report.json"]')`);
+    await evaluate(`document.querySelector('[aria-label="Expand report.json"]').click()`);
+    await wait(`!!document.querySelector('#test-results pre')`);
+    const report=JSON.parse(await evaluate(`document.querySelector('#test-results pre').textContent`));assert.equal(report.scope,'offline');assert.equal(report.outcome,'stopped');assert.deepEqual(report.completed,[]);
+  });
+});

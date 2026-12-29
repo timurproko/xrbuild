@@ -37,7 +37,7 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), .*19 \(installed-package\)\./);
+  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), .*19 \(installed-package\), 20 \(handlook\), 21 \(launch\)\./);
   assert.throws(() => parseCommand(['99']), /There is no check 99\..*16 \(headset-package\)/);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
