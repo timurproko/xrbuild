@@ -1407,7 +1407,7 @@ test('a lock that cannot be read as an owner is never removed, so no put-on is s
   await denied.promise;
   assert.deepEqual(adb.proximity, []);
   assert.equal(await readFile(lock, 'utf8'), '{"pid":');
-  adb.wakeReadings = ['awake'];
+  adb.power = 'awake';
   assert.equal((await starting).status, 200);
   await stop(fixture);
 });
