@@ -26,6 +26,11 @@ export function headsetRuntimeIdentity(value: unknown): value is HeadsetRuntimeI
   return id?.packageId === HEADSET_RUNTIME_ID && typeof id.fingerprint === 'string' && /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(id.fingerprint);
 }
 
+/** A copy is outdated only when both build numbers are known and differ; a plugin that reports no local version never marks a working copy outdated. */
+export function headsetRuntimeOutdated(local: number | undefined, installed: number | null): boolean {
+  return local !== undefined && installed !== null && installed !== local;
+}
+
 interface GatewayOptions {
   identity: HeadsetRuntimeIdentity;
   /** App URL before changing its origin. Built URLs are a single preview route; Dev URLs use a dedicated Vite listener. */

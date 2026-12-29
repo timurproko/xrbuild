@@ -9,7 +9,7 @@ background while the panel is idle, this window opened after every source change
 - While application components are out of date, being rebuilt, or failed or cancelled, the panel keeps listing and
   using the last good built copy: plugin list, names, platforms, settings and status stay as they were.
 - A new copy replaces it in one step, only when complete, with no moment of an empty list.
-- After a panel restart the last valid built copy on disk is used; with none, a rebuild is needed and starts at once.
+- After a panel restart the last valid built copy on disk is used; with none, a rebuild starts by itself only for the product's own receipt with no live producer lock and no damaged output; other state is preserved and the Rebuild hint stays.
 - Out of date alone never marks or hides a plugin. Only invalid, conflicting, crashed or missing files do, and one
   broken plugin leaves the others listed.
 - Build, Publish and Run still refuse outdated code and wait for, or start, a rebuild.

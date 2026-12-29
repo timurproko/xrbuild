@@ -6224,7 +6224,7 @@ While application components are out of date, being rebuilt, failed or cancelled
 
 #### Scenario: Restart with no valid copy
 - **WHEN** the panel starts and no valid copy exists
-- **THEN** a rebuild is needed and starts at once
+- **THEN** the plugins show the last verified list, names, platforms, settings and status they had, the Rebuild hint stays, and a rebuild starts by itself only when the receipt is the product's own, nothing else holds the producer lock and the output is not damaged; foreign, malformed or damaged state is preserved for Rebuild
 
 #### Scenario: Sources change
 - **WHEN** a source file of an embedded plugin package changes
