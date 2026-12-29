@@ -71,6 +71,7 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
       evaluate(`[...${dialog}.querySelectorAll('.ds-dialog-actions button')].find(button => button.textContent === 'Update').click()`),
     ]);
     await until(`${dialog}?.textContent.includes('Updated from remote')`, 'the same window shows completion');
+    assert.match(await evaluate(`${dialog}.querySelector('.ds-dialog-description').textContent`), /^The file now matches origin\/main\./);
     assert.equal(f.workspace.head(), target);
     assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Remote shared work\n');
     const ref = git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/');

@@ -68,7 +68,8 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
           const saved = value.result?.repositories?.find(repo => repo.heldBackup)?.heldBackup;
           if (value.state === 'done' && saved && !value.result?.repositories?.some(repo => repo.held?.length)) {
             model.mode = 'done'; model.backup = saved.ref;
-            model.description = 'The update is complete. Your saved copies are kept in the workspace Git data.';
+            const subject = model.files.length === 1 ? 'The file now matches' : model.files.length === 2 ? 'Both files now match' : `All ${model.files.length} files now match`;
+            model.description = `${subject} origin/${review.defaultBranch}. Your copies were saved in Git first.`;
           } else {
             const problem = value.result?.repositories?.find(repo => repo.role === 'workspace')?.error || value.error || '';
             if (/^(?:Held (?:files|update)|Workspace changed|Remote (?:default branch|update) changed|Merge conflicts changed|Conflicting files changed).*plan Update again/i.test(problem)) {
@@ -78,7 +79,7 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
               model.notice = problem || 'The update did not finish. Close this window and run Update again.';
             }
           }
-        } else model.step = value.step ? `Update: ${value.step}…` : 'Saving your copies…';
+        } else model.step = value.step ? `Update: ${value.step}…` : 'Saving your copies in Git…';
         paint(); updateLog(value);
       },
     };
@@ -93,7 +94,7 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
     },
     async update() {
       if (model.mode !== 'held' || model.blocked) return;
-      model.mode = 'busy'; model.step = 'Saving your copies…'; model.notice = ''; paint();
+      model.mode = 'busy'; model.step = 'Saving your copies in Git…'; model.notice = ''; paint();
       const requested = Date.now();
       unsubscribe = doc.xrbConsole?.onJob(candidate => {
         if (candidate.kind === 'update' && (candidate.queuedMs ?? candidate.startedMs ?? 0) >= requested - 1000) void watch(candidate);
