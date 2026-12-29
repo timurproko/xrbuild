@@ -881,20 +881,20 @@ test('a Run page applies Input the panel serves, through its own poll, with no n
   t.after(() => { g.fetch = savedFetch; g.location = savedLocation; delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   g.__APP_HAND_POLICY__ = 'webxr';
   g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
-  g.location = { href: 'https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5173&app-project=launcher&app-hand-profile-run=run-1' };
+  g.location = { href: 'https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5173&app-project=launcher&app-preview-token=tok-1&app-preview-session=ses-1&app-preview-route=%2Fpreview%2Frun-1' };
   const body = JSON.stringify({ hands: true, controllers: true, controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK });
   const off = JSON.stringify({ hands: false, controllers: false, controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK });
   const urls: string[] = [];
   let entered = false;
   // The panel serves Input off until the session is entered, then on, for this run's own project only.
-  g.fetch = async (input: unknown) => { const url = new URL(String(input)); urls.push(url.pathname + url.search); return new Response(url.pathname === '/api/headset-pointer' && url.searchParams.get('project') === 'launcher' ? (entered ? body : off) : null, { status: url.pathname === '/api/headset-pointer' ? 200 : 404 }); };
+  g.fetch = async (input: unknown) => { const url = new URL(String(input)); urls.push(url.pathname + url.search); return new Response(url.pathname === '/api/headset-pointer' && ['project=launcher', 'token=tok-1', 'session=ses-1', 'route=/preview/run-1'].every((pair) => url.searchParams.get(pair.split('=')[0]!) === pair.split('=')[1]) ? (entered ? body : off) : null, { status: url.pathname === '/api/headset-pointer' ? 200 : 404 }); };
   const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
   t.after(() => s.runtime.dispose());
   assert.equal(s.runtime.xrInputs.hands, false, 'Input is still off after the session is entered');
   entered = true;
   for (let i = 0; i < 300 && !s.runtime.xrInputs.hands; i++) await wait(10);
   const polled = urls.filter((u) => u.startsWith('/api/headset-pointer'));
-  assert.ok(polled.length > 1 && polled.every((u) => new URLSearchParams(u.split('?')[1]).get('project') === 'launcher'), 'the poll reads the run\'s own scope');
+  assert.ok(polled.length > 1, 'the poll reads with the run\'s preview token, session and route, and keeps reading after entry');
   assert.equal(s.runtime.xrInputs.hands, true);
   assert.equal(s.runtime.xrInputs.controllers, true);
   assert.equal(currentXr!.requests.length, 1, 'one session');
@@ -1162,6 +1162,24 @@ async function modelSession(t: { after(fn: () => void): void }, controllerModels
   const modelController = (handedness: 'left' | 'right' = 'right') => { const c = s.controller(handedness); c.source.profiles = ['maker-pad-2', 'maker-pad']; return c; };
   return { ...s, models, fetched, settle, modelController };
 }
+
+// Source: part live-input review finding: Realistic must work after Controllers is turned on from off, in the same session.
+test('realistic: a Run started with Controllers off loads and shows the model once Controllers is turned on', async (t) => {
+  g.__APP_HAND_POLICY__ = 'webxr';
+  t.after(() => { delete g.__APP_HAND_POLICY__; });
+  const s = await modelSession(t, 'realistic', { hands: false, controllers: false, live: true } as { hands: boolean; controllers: boolean });
+  assert.ok(s.models, 'a live Run keeps a models group even with Controllers off');
+  const c = s.modelController();
+  c.aim(0.005);
+  s.frame(); await s.settle();
+  assert.equal(s.models!.showing, false, 'no model while Controllers is off');
+  assert.deepEqual(s.fetched, [], 'and nothing is requested');
+  s.runtime.applyHeadsetPointer({ controllerModels: 'realistic', handRay: false, pointer: DEFAULT_POINTER_LOOK, controllers: true });
+  s.frame(); await s.settle(); s.frame(); await s.settle();
+  assert.ok(s.models!.showing, 'the model shows in the same session');
+  assert.ok(s.fetched.length > 0, 'its files are requested then');
+  await s.runtime.exitXR();
+});
 
 test('realistic: the model shows at the grip in the controller pass, moves its trigger and hides while a hand is tracked', async (t) => {
   const s = await modelSession(t, 'realistic');

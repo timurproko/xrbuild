@@ -1206,8 +1206,8 @@ test('a Built Headset page started with Hands and Controllers off prepares the p
       correction: { version: 2, layers: [{ key: refiner, enabled: true, settings: null }] } } as any);
   });
   await client.choose('launcher', { general: { inputs: [], handRay: false, controllerModels: 'realistic' }, hands: { presetId: 'p-fix' } });
-  const prepared: unknown[] = [], prepare = panel.correctionArtifacts.prepare.bind(panel.correctionArtifacts);
-  panel.correctionArtifacts.prepare = async (...args: any[]) => { prepared.push(args[2]); return prepare(...args); };
+  const prepared: any[] = [], prepare = panel.correctionArtifacts.prepare.bind(panel.correctionArtifacts);
+  panel.correctionArtifacts.prepare = async (...args: any[]) => { const stack = await prepare(...args); prepared.push(stack); return stack; };
   assert.deepEqual(await device(fixture), readyQuest);
   adb.reversed.add(49999);
   const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened;
@@ -1215,7 +1215,7 @@ test('a Built Headset page started with Hands and Controllers off prepares the p
   const html = await (await fetch(page)).text(), doc = randomUUID();
   assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":false,/);
   assert.equal(pageProfile(html).sizeFactor, 1.25);
-  assert.deepEqual(prepared.map((choice: any) => choice.layers.map((layer: any) => `${layer.key.owner}/${layer.key.id}`)), [['core/experimental-refiner']], 'the preset\'s correction is prepared for the Run');
+  assert.deepEqual(prepared.map((stack) => stack?.layers.map((layer: any) => layer.key)), [['core/experimental-refiner']], 'the Run delivers a prepared stack of the preset\'s correction');
   const manifestUrl = new URL('xr-controllers/manifest.json', page), manifest = await (await fetch(manifestUrl)).json() as { profiles: { path: string; hands: string[] }[] };
   const model = await fetch(new URL(`${manifest.profiles[0]!.path}/${manifest.profiles[0]!.hands[0]}.glb`, manifestUrl));
   assert.equal(model.status, 200);
