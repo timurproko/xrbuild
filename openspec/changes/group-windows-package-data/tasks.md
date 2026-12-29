@@ -1,12 +1,12 @@
 ## 1. App and package identity
 
-- [ ] 1.1 Add persisted Domain and a Windows path hint to App General using existing controls; retire the shared-folder control without deleting its configuration.
-- [ ] 1.2 Freeze checked domain and stable package ID in new Desktop and station packages; retain legacy package configuration behavior.
+- [x] 1.1 Add persisted Domain and a Windows path hint to App General using existing controls; retire the shared-folder control without deleting its configuration.
+- [x] 1.2 Freeze checked domain and stable package ID in new Desktop and station packages; retain legacy package configuration behavior.
 
 ## 2. Windows host and capture
 
-- [ ] 2.1 Resolve Windows known folders and implement safe, owned destinations, reserved Host identity, panel overrides and clean starts without migration for new contracts.
-- [ ] 2.2 Preserve legacy behavior, update the standalone rig-check log path and capture fresh installed logs for both new layouts.
+- [x] 2.1 Resolve Windows known folders and implement safe, owned destinations, reserved Host identity, panel overrides and clean starts without migration for new contracts.
+- [x] 2.2 Preserve legacy behavior, update the standalone rig-check log path and capture fresh installed logs for both new layouts.
 
 ## 3. Verification
 

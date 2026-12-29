@@ -190,7 +190,10 @@ int main() {
   const std::wstring packageFolder = widen(hostcfg::earlyDataFolder(manifestPath, &dataFolderRejected));
   logx::DataMove dataMove = logx::DataMove::None;
   std::wstring dataDir;
-  const bool dataOverride = GetEnvironmentVariableW(L"APP_HOST_DATA_DIR", nullptr, 0) > 0;
+  const DWORD dataOverrideSize = GetEnvironmentVariableW(L"APP_HOST_DATA_DIR", nullptr, 0);
+  const bool dataOverride = dataOverrideSize > 0;
+  if ((storage.present || noManifest) && dataOverrideSize > MAX_PATH)
+    return failStorage("The panel data override is too long.");
   if (dataOverride || (!storage.present && !noManifest)) dataDir = logx::dataDir(packageFolder, &dataMove);
   else {
     const bool low = storage.present && !storage.domain.empty();

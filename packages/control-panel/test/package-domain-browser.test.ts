@@ -8,7 +8,7 @@ test('approved app domain field persists on an app without declared settings', {
   const fixture = await componentSettingsFixture(t, { launcher: { name: 'Showroom', appSettings: [] } });
   fixture.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await navigate(`${fixture.server.url}?project=launcher`, `!!document.querySelector('[name="domain"]')`);
+    await navigate(`${fixture.server.url}?project=launcher`, `!!document.querySelector('[name="domain"]') && document.body.dataset.panelLoaded !== undefined`);
     assert.equal(await evaluate(`document.querySelector('[name="domain"]').value`), '');
     assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\Apps\\<package ID>/);
     await evaluate(`document.querySelector('[name="domain"]').focus()`);

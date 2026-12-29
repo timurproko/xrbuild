@@ -19,7 +19,7 @@ test('Runtime is its own card under Run on every tab, with shared dividers and n
     assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#settings-sections > .component-settings-group'));return groups.length===4&&!groups[0].classList.contains('ds-section-divider')&&groups.slice(1).every(g=>g.classList.contains('ds-section-divider')&&getComputedStyle(g).borderTopStyle==='solid')})()`));
     assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('#component-settings [data-settings-key]')).map(g=>[g.dataset.settingsKey, Array.from(g.querySelectorAll('.dropdown input[name]')).filter(i=>!i.closest('[data-ai-section]')&&!i.name.startsWith('rendering')).map(i=>i.name)]))`),
       { general: ['display', 'inputs'], mouse: ['cursor'], hands: ['handPreset'], render: [], app: ['componentSettings.bundled:ui-kit.theme'] });
-    assert.equal(await evaluate(`!!document.querySelector('#component-settings .ds-help:not(.settings-empty):not([data-app-section="ai"] .ds-help)')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('#settings-sections .ds-help:not(.settings-empty)')`), false);
     await evaluate(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').parentElement.querySelector('.dropdown-btn').click()`);
     await until(`!!document.querySelector('[role="option"]')`);
     await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(x=>x.textContent.trim()==='Classic').click()`);

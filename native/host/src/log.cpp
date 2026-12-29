@@ -69,10 +69,28 @@ bool safeDirectory(HANDLE handle) {
       !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
 }
 
+bool matchesFinalPath(HANDLE handle, const std::wstring& path) {
+  const DWORD finalSize = GetFinalPathNameByHandleW(handle, nullptr, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+  const DWORD fullSize = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+  if (!finalSize || !fullSize) return false;
+  std::wstring finalPath(finalSize, L'\0'), fullPath(fullSize, L'\0');
+  const DWORD finalLength = GetFinalPathNameByHandleW(handle, finalPath.data(), finalSize, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+  const DWORD fullLength = GetFullPathNameW(path.c_str(), fullSize, fullPath.data(), nullptr);
+  if (!finalLength || finalLength >= finalSize || !fullLength || fullLength >= fullSize) return false;
+  finalPath.resize(finalLength); fullPath.resize(fullLength);
+  if (finalPath.rfind(L"\\\\?\\UNC\\", 0) == 0) finalPath = L"\\\\" + finalPath.substr(8);
+  else if (finalPath.rfind(L"\\\\?\\", 0) == 0) finalPath.erase(0, 4);
+  for (auto* value : {&finalPath, &fullPath}) {
+    for (wchar_t& ch : *value) if (ch == L'/') ch = L'\\';
+    while (value->size() > 3 && value->back() == L'\\') value->pop_back();
+  }
+  return CompareStringOrdinal(finalPath.c_str(), -1, fullPath.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
 HANDLE lockDirectory(const std::wstring& path) {
   HANDLE handle = CreateFileW(path.c_str(), FILE_LIST_DIRECTORY | FILE_ADD_SUBDIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                               OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-  if (handle != INVALID_HANDLE_VALUE && !safeDirectory(handle)) {
+  if (handle != INVALID_HANDLE_VALUE && (!safeDirectory(handle) || !matchesFinalPath(handle, path))) {
     CloseHandle(handle);
     return INVALID_HANDLE_VALUE;
   }
@@ -194,7 +212,7 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
   if (owner == INVALID_HANDLE_VALUE) return fail("storage destination is not owned by this package");
   locks.push_back(owner);
   BY_HANDLE_FILE_INFORMATION info{};
-  if (!GetFileInformationByHandle(owner, &info) || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+  if (!GetFileInformationByHandle(owner, &info) || info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
     return fail("storage ownership marker is unsafe");
   if (created) {
     DWORD written = 0;
@@ -206,7 +224,7 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
                         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (owner == INVALID_HANDLE_VALUE) return fail("cannot verify storage ownership marker");
     locks.push_back(owner);
-    if (!GetFileInformationByHandle(owner, &info) || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+    if (!GetFileInformationByHandle(owner, &info) || info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
       return fail("storage ownership marker is unsafe");
   }
   LARGE_INTEGER size{};

@@ -35,6 +35,14 @@ int main() {
   } else {
     const auto root = std::filesystem::path(testRoot) / (L"package-storage-" + std::to_wstring(GetCurrentProcessId()));
     const auto local = root / L"Local";
+    const auto overrideData = root / L"panel-data", overrideLogs = root / L"panel-logs";
+    check(SetEnvironmentVariableW(L"APP_HOST_DATA_DIR", overrideData.c_str()), "set disposable panel data override");
+    check(SetEnvironmentVariableW(L"APP_HOST_LOG_DIR", overrideLogs.c_str()), "set disposable panel log override");
+    logx::DataMove move = logx::DataMove::None;
+    check(logx::dataDir(L"Apps", &move) == overrideData.wstring() && move == logx::DataMove::None, "panel data override retained");
+    check(logx::logDir(overrideData.wstring()) == overrideLogs.wstring(), "panel log override retained");
+    SetEnvironmentVariableW(L"APP_HOST_DATA_DIR", nullptr);
+    SetEnvironmentVariableW(L"APP_HOST_LOG_DIR", nullptr);
     std::filesystem::create_directories(local / L"Showroom" / L"cef_cache");
     std::ofstream(local / L"Showroom" / L"cef_cache" / L"settings") << "old settings";
     std::filesystem::create_directories(local / L"Apps" / L"Existing");
@@ -45,11 +53,19 @@ int main() {
     check(chosen == (local / L"Apps" / L"Showroom").wstring(), "unassigned path");
     check(std::filesystem::is_regular_file(local / L"Apps" / L"Showroom" / L".xrb-storage-owner"), "new root marked");
     check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Showroom", &chosen, &error), "marked storage reused");
+    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Host", &chosen, &error), "standalone host storage created");
+    check(chosen == (local / L"Apps" / L"Host").wstring(), "standalone host path");
     check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Existing", &chosen, &error), "unmarked existing storage refused");
     check(!std::filesystem::exists(local / L"Apps" / L"Existing" / L".xrb-storage-owner"), "foreign root not marked");
     std::filesystem::create_directories(local / L"Apps" / L"Intruder");
     std::ofstream(local / L"Apps" / L"Intruder" / L".xrb-storage-owner") << "foreign owner";
     check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Intruder", &chosen, &error), "mismatched owner refused");
+    std::filesystem::create_directories(local / L"Apps" / L"Linked");
+    const auto sourceMarker = root / L"linked-marker";
+    std::ofstream(sourceMarker, std::ios::binary) << "xrb-storage-v1\nApps\nLinked\n";
+    const auto linkedMarker = local / L"Apps" / L"Linked" / L".xrb-storage-owner";
+    check(CreateHardLinkW(linkedMarker.c_str(), sourceMarker.c_str(), nullptr), "hard-linked marker fixture");
+    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Linked", &chosen, &error), "hard-linked marker refused");
     std::ofstream(local / L"NotDirectory") << "file";
     check(!logx::ownedStorageDir(local.wstring(), L"NotDirectory", L"Showroom", &chosen, &error), "non-directory group refused");
     check(!logx::ownedStorageDir(local.wstring(), L"..", L"Showroom", &chosen, &error), "unsafe group refused");
