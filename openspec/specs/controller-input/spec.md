@@ -86,16 +86,10 @@ axis input while it is not zero and once more at zero. It SHALL NOT emit other a
 
 ### Requirement: Headset sessions read tracked controllers
 
-In a WebXR session the runtime SHALL read every controller each frame. A source with joints is a hand, first; a
-tracked pointer whose profiles are all hand-only (`generic-hand`, `generic-hand-select`) and that has no joints is an
-unsupported hand, not a controller; any other tracked pointer, a `generic-` profile included, is a controller. It SHALL
-read: its target
-ray and grip pose in the panel frame and, for an `xr-standard` gamepad, trigger, squeeze, thumbstick axes and click,
-the face buttons and menu. Press edges SHALL also come from `select` and `squeeze` events. With both inputs on, the session SHALL also ask for the optional
-`tracked-sources` feature and read `trackedSources` apart from `inputSources`, counting a source once and preferring the
-active one; a controller that is only tracked SHALL have a position and no ray, press or tap. A page that declares
-`xrInputs.controllers` false SHALL have no controller read or drawn, and one that declares `xrInputs.hands` false SHALL
-have no hand read.
+In a WebXR session the runtime SHALL read every controller each frame: its target ray and grip pose in the panel frame
+and, for an `xr-standard` gamepad, its buttons and thumbstick. Press edges SHALL also come from `select` and `squeeze`
+events. A page that declares `xrInputs.controllers` false SHALL have no controller read or drawn, and one that declares
+`xrInputs.hands` false SHALL have no hand read.
 
 #### Scenario: A controller clicks a Button
 - **WHEN** a controller's ray points at a Button and its trigger is pressed and released
@@ -118,12 +112,16 @@ have no hand read.
 - **THEN** the leaving input's holds end, its ray and cursor disappear, and the arriving input works without re-entering the session
 
 #### Scenario: A hand without joints is not a controller
-- **WHEN** a tracked pointer with the profile `generic-hand-select` has no joints and reports a select event
+- **WHEN** a tracked pointer has only hand profiles such as `generic-hand-select` and no joints, and reports a select event
 - **THEN** it is neither drawn as a hand nor read as a controller, and no pointer or action follows
 
 #### Scenario: A controller that is only tracked
 - **WHEN** a controller is in `trackedSources` and not in `inputSources`, with its trigger down
 - **THEN** it keeps a position, its hold ends as lost if it had one, and it never clicks or points until it is an input source again
+
+#### Scenario: Both inputs ask for tracked sources
+- **WHEN** both inputs are on
+- **THEN** the session also asks for the optional `tracked-sources` feature and reads `trackedSources` apart from `inputSources`, counting a source once and preferring the active one
 
 #### Scenario: Gamepad without the standard mapping
 - **WHEN** a controller's gamepad does not report the `xr-standard` mapping
