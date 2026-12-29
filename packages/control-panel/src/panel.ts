@@ -1480,7 +1480,7 @@ export class Panel {
         }
         this.servicesPending = true;
         // An owed reload that is deferred below keeps its warning; only a load that lists the plugins ends it.
-        this.servicesProblem = snapshot.problem ?? (listsOwed ? this.servicesProblem : null);
+        this.servicesProblem = snapshot.problem ?? (this.listsUnloaded && !this.servicesNeedRestart ? this.servicesProblem : null);
         const restartRequired = this.codeChanged(snapshot);
         if (restartRequired) {
           markStage('extension invalidation');
@@ -1496,7 +1496,8 @@ export class Panel {
         if (snapshot.problem || restartRequired) {
           this.servicesNeedRestart = !snapshot.problem && restartRequired;
           this.servicesProblem = snapshot.problem ?? 'Plugin module code or dependencies changed; restart the panel before using plugins';
-          if (!this.servicesNeedRestart) this.emptyListsKeeping();
+          // A restart-only refusal empties the lists too: they are no loaded view a later failure could back up.
+          if (this.servicesNeedRestart) this.listsUnloaded = true; else this.emptyListsKeeping();
           this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
           this.publicationStatuses.clear(); clearProviderCache(); return;
         }
@@ -1548,7 +1549,7 @@ export class Panel {
     this.reloadFallback = reason;
     this.servicesPending = true; this.servicesNeedRestart = true; this.servicesProblem = `Plugin services could not be swapped in place (${reason}); restart the panel to load them`;
     // Services that did load from the new generation stay listed beside the one that failed; the restart gate still holds every action.
-    if (!keepLoaded) { this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] }; this.publicationStatuses.clear(); }
+    if (!keepLoaded) { this.listsUnloaded = true; this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] }; this.publicationStatuses.clear(); }
     else { this.packagers = { ...this.packagerState, problems: [...this.packagerState.problems, this.servicesProblem] }; this.publishers = { ...this.publisherState, problems: [...this.publisherState.problems, this.servicesProblem] }; }
     this.swapView = null;
     return this.servicesRefusal();

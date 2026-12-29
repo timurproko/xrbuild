@@ -1049,6 +1049,69 @@ test('a failed swap and the recovery after it never put services the swap closed
   } finally { await server.close(); }
 });
 
+test('a newer valid scan never ends the recovery warning while the lists a failed scan hid are still empty', { timeout: 180000 }, async t => {
+  const f = await fixture(t);
+  const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
+  const meta = (version: string) => ({ title: 'Publisher', type: 'publisher', version });
+  await f.write('core/embedded/plugins/publisher/package.json', manifest);
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0'));
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  let finish!: () => void;
+  try {
+    await panel.loadInitialServices();
+    panel.discoveryMaxAgeMs = 0;
+    const discover = panel.discoverPluginServices.bind(panel);
+    const busy = panel.jobs.start('cache-cleanup', null, 'a person\'s running job', () => new Promise<void>(resolve => { finish = resolve; }));
+    // A failed scan hides the loaded lists; a newer valid scan cannot restore them and the running job defers its reload.
+    panel.discoverPluginServices = async () => { throw new Error('Temporary metadata read error'); };
+    await panel.synchronizePluginServices(true);
+    panel.discoverPluginServices = discover;
+    await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('2.0.0'));
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(panel.publishers.found.length, 0, 'the reload waits for the running job');
+    assert.notEqual(panel.pluginServiceStatus().problem, null, 'a newer valid scan does not clear the warning for lists that are still empty');
+    assert.equal(panel.pluginServicesAbsent(), true, 'the page is told the lists are absent, so it keeps drawing the last known platforms and tabs');
+    finish(); await panel.jobs.wait(busy);
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(panel.publishers.found.length > 0, true, 'once the work ends the reload lists the plugins');
+  } finally { finish?.(); await server.close(); }
+});
+
+test('a failure after a restart-only refusal never brings the lists it emptied back as a verified view', { timeout: 180000 }, async t => {
+  const f = await fixture(t);
+  const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
+  await f.write('core/embedded/plugins/publisher/package.json', manifest);
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { title: 'Publisher', type: 'publisher', version: '1.0.0' });
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  let finish!: () => void;
+  try {
+    await panel.loadInitialServices();
+    panel.discoveryMaxAgeMs = 0;
+    const discover = panel.discoverPluginServices.bind(panel), codeChanged = panel.codeChanged.bind(panel);
+    const busy = panel.jobs.start('cache-cleanup', null, 'a person\'s running job', () => new Promise<void>(resolve => { finish = resolve; }));
+    // Sources that moved on and need a restart: the lists are emptied without a swap.
+    const loadedRevision = panel.servicesRevision;
+    panel.codeChanged = () => true;
+    panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: 'moved-on' });
+    await panel.synchronizePluginServices(true).catch(() => {});
+    panel.codeChanged = codeChanged;
+    assert.equal(panel.publishers.found.length, 0);
+    assert.equal(panel.pluginServicesAbsent(), true, 'a restart-only refusal is answered as absent, so the page keeps drawing the last known platforms and tabs');
+    panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: loadedRevision, problem: 'Metadata is unreadable' });
+    await panel.synchronizePluginServices(true).catch(() => {});
+    panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: loadedRevision });
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(panel.publishers.found.length, 0, 'the unchanged scan loads nothing while the work runs');
+    assert.notEqual(panel.pluginServiceStatus().problem, null, 'and the warning stands: the empty lists are no view to restore');
+    finish(); await panel.jobs.wait(busy);
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(panel.publishers.found.length > 0, true, 'once the work ends the reload lists the plugins');
+  } finally { finish?.(); await server.close(); }
+});
+
 test('a panel that cold-starts with no usable copy rebuilds it by itself and then lists its plugins', { timeout: 180000 }, async t => {
   const f = await fixture(t);
   await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
