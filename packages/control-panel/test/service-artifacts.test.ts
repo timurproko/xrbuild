@@ -951,6 +951,82 @@ test('a save already past its first check is refused when the displayed fields c
   } finally { release(); await server.close(); }
 });
 
+test('a panel-settings write paused after its in-lock check is refused when the displayed generation changes before it commits', { timeout: 180000 }, async t => {
+  const f = await fixture(t);
+  const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
+  const meta = (version: string, key: string) => ({ title: 'Publisher', type: 'publisher', version, panel: { settings: [{ key, label: key, type: 'boolean', default: true }] } });
+  await f.write('core/embedded/plugins/publisher/package.json', manifest);
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0', 'first'));
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  let release!: () => void, arrived!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; }), reached = new Promise<void>(resolve => { arrived = resolve; });
+  t.after(() => release());
+  try {
+    await panel.loadInitialServices();
+    await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+    const url = `${server.url}api/plugins/manage/publisher`, headers = { origin: new URL(server.url).origin, 'content-type': 'application/json' };
+    const rowOf = async () => ((await (await fetch(`${server.url}api/plugins/manage`)).json()) as any).plugins.find((plugin: any) => plugin.key.endsWith(':publisher'));
+    const row = await rowOf();
+    // Only the write's own read of the displayed fields, under its lock, is held after it answered: the swap commits before the write does.
+    const listed = panel.listedCatalog.bind(panel);
+    let calls = 0, armed = false;
+    panel.listedCatalog = async (...args: unknown[]) => {
+      const answer = await listed(...args);
+      if (armed && ++calls === 2) { arrived(); await gate; }
+      return answer;
+    };
+    armed = true;
+    const saving = fetch(url, { method: 'PUT', headers, body: JSON.stringify({ panelSettings: { first: false }, schema: row.schemaRevision }) });
+    await reached;
+    armed = false;
+    await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('2.0.0', 'second'));
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    panel.discoveryMaxAgeMs = 0;
+    await panel.synchronizePluginServices(true);
+    assert.notEqual((await rowOf()).schemaRevision, row.schemaRevision, 'the swap committed other fields while the write waited');
+    release();
+    assert.equal((await saving).status, 409, 'the write made from the previous fields is refused at its commit');
+    const settings = await (await fetch(`${url}/settings`)).json() as any;
+    assert.deepEqual(Object.keys(settings.panel), ['second'], 'nothing of the refused write was stored');
+  } finally { release(); await server.close(); }
+});
+
+test('a failed swap and the recovery after it never put services the swap closed back on the page', { timeout: 180000 }, async t => {
+  const f = await fixture(t);
+  const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
+  const meta = (version: string) => ({ title: 'Publisher', type: 'publisher', version });
+  await f.write('core/embedded/plugins/publisher/package.json', manifest);
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0'));
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  try {
+    await panel.loadInitialServices();
+    panel.discoveryMaxAgeMs = 0;
+    const loaded = panel.publishers.found[0], discover = panel.discoverPluginServices.bind(panel);
+    // A failed scan backs the loaded lists up; the swap that follows closes those services and then fails on its own discovery.
+    panel.discoverPluginServices = async () => { throw new Error('Temporary metadata read error'); };
+    await panel.synchronizePluginServices(true);
+    assert.equal(panel.publishers.found.length, 0);
+    panel.discoverPluginServices = discover;
+    await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('2.0.0'));
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    let calls = 0;
+    panel.discoverPluginServices = async (...args: unknown[]) => {
+      const snapshot = await discover(...args);
+      return ++calls === 2 ? { ...snapshot, problem: 'The replacement could not be read' } : snapshot;
+    };
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.match(panel.pluginServiceStatus().problem ?? '', /replacement could not be read/, 'the swap failed after closing the previous services');
+    // The sources return to what the closed services were loaded from: the scan reads the revision they were loaded under.
+    const stillLoaded = panel.servicesRevision;
+    panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: stillLoaded });
+    await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0'));
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.equal(panel.publishers.found.includes(loaded), false, 'a service the swap closed is not listed again');
+  } finally { await server.close(); }
+});
+
 test('a panel that cold-starts with no usable copy rebuilds it by itself and then lists its plugins', { timeout: 180000 }, async t => {
   const f = await fixture(t);
   await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);

@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
   "tasksDigest": "62ffca3d8cd63b2610e69b2e64eb613b9e4492a93e664569f7c55f9e2ca6074c",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": [
-    "Not yet covered through the real routes: completed automatic cold and warm recovery, a ready restart deferred by activity and rechecked at admission, public platform, settings and status values across a swap commit, real Build, Publish and Run admission, a failed swap followed by a rescan, and a Headset read in flight during a swap."
+    "Not covered: the Wi-Fi transport session and the real Headset packager plugin, whose runtime callback the device poll test stands in for."
   ]
 }
 ```

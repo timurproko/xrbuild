@@ -584,6 +584,8 @@ export class Panel {
    * previous generation's descriptions until every new service has loaded, then switch in one step. Actions never read this.
    */
   private swapView: { packagers: PackagerDiscovery; publishers: PublisherDiscovery; runtime: string | null; extensions: ReturnType<PanelExtensions['statusSnapshot']> } | null = null;
+  /** Names the copy whose fields the Plugins page shows now: its sources' revision and the built copy it reads, so a save made from other fields is refused wherever it commits. */
+  private shownGeneration(): string { return `${this.servicesRevision}\0${this.swapView ? this.swapView.runtime : this.servicesRuntime}`; }
   private get shownPackagers(): PackagerDiscovery { return this.swapView?.packagers ?? this.packagerState; }
   private get shownPublishers(): PublisherDiscovery { return this.swapView?.publishers ?? this.publisherState; }
   /** publisher plugins found in the workspace (loadPublishers) */
@@ -1568,6 +1570,8 @@ export class Panel {
     // Only a swap to a new generation of the same plugins keeps showing their descriptions; after a selection change the
     // previous source is never retained as a fallback.
     if (!swap) this.swapView = null;
+    // Whatever a failed scan backed up belongs to services this reload retires, so it is never put back.
+    this.emptiedView = null;
     this.packagers = { found: [], problems: ['Plugin services are refreshing'] };
     this.publishers = { found: [], problems: ['Plugin services are refreshing'] };
     // A swap keeps the cached statuses read by the previous generation until the new one commits.
@@ -5290,14 +5294,14 @@ ${target.identity.slug}`;
     }
     if (api[0] === 'plugins' && api[1] === 'manage' && api.length >= 3) {
       const id = api[2];
-      const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), generation = this.servicesRevision;
+      const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), generation = this.shownGeneration();
       // Settings and configuration follow the fields the Plugins list shows; origin and folder actions stay on the live sources.
       const shown = pluginByReference(await this.listedCatalog(true, catalog), id), plugin = pluginByReference(catalog, id) ?? shown;
       if (!plugin) throw new HttpError(404, `no unambiguous plugin ${id}`);
       const schema = shown?.meta ?? plugin.meta;
       const staleFields = () => new HttpError(409, 'Plugins changed while saving; reload and save again', { stale: 'plugins' });
       // A save names the fields it was made from. They are checked against the fields now shown on arrival, again under the write's lock, and the swap generation once more where the write commits.
-      const assertGeneration = () => { if (this.servicesRevision !== generation) throw staleFields(); };
+      const assertGeneration = () => { if (this.shownGeneration() !== generation) throw staleFields(); };
       const assertShown = async (displayed: unknown, now = schema) => {
         assertGeneration();
         if (displayed !== undefined && displayed !== schemaRevision(now)) throw staleFields();
