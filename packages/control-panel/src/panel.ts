@@ -88,6 +88,7 @@ import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
+import { packagingProjectRoute } from './features/packaging/project-routes.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
@@ -4917,10 +4918,7 @@ ${target.identity.slug}`;
       if (method === 'DELETE') { sendJson(res, 202, jobSummary(this.cleanupWorkingCache(p, await readJson(req)))); return true; }
     }
     if (p.origin === 'bundled' && rest.length === 1 && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
-    if (rest.length === 2 && rest[0] === 'package' && rest[1] === 'setup-status' && method === 'GET') {
-      sendJson(res, 200, await this.packageSetupStatus(p));
-      return true;
-    }
+    if (await packagingProjectRoute(this, method, p, rest, req, res)) return true;
     if (method === 'GET' && rest.length === 2 && rest[0] === 'hand-timeline') {
       const trace = this.runner.handTimelines.download(p.id, rest[1]!);
       if (!trace) throw new HttpError(404, 'No completed hand timeline for this run');
@@ -4940,19 +4938,6 @@ ${target.identity.slug}`;
       case 'rebuild-app':
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
         return true;
-      case 'export-source':
-        sendJson(res, 202, jobSummary(await this.sourceExport(p, actionBody<RunAdmission>(await readJson(req), []))));
-        return true;
-      case 'package':
-        sendJson(res, 202, jobSummary(await this.packageBuild(p, actionBody<{ version?: string; confirm?: string[] }>(await readJson(req), ['version', 'confirm']))));
-        return true;
-      case 'package-setup': {
-        const body = await readJson<{ acceptTerms?: unknown; step?: unknown }>(req);
-        if (body.acceptTerms !== undefined && typeof body.acceptTerms !== 'boolean') throw new HttpError(400, 'acceptTerms must be a boolean');
-        if (body.step !== undefined && (typeof body.step !== 'string' || !/^[a-z0-9-]{1,40}$/.test(body.step))) throw new HttpError(400, 'step must be a setup step id');
-        sendJson(res, 202, jobSummary(await this.packageSetup(p, body.acceptTerms === true, body.step as string | undefined)));
-        return true;
-      }
       case 'publish':
         sendJson(res, 202, jobSummary(await this.publish(p, actionBody<{ version?: unknown; expectedRevision?: unknown }>(await readJson(req), ['version', 'expectedRevision']))));
         return true;
@@ -4968,9 +4953,6 @@ ${target.identity.slug}`;
       case 'publication-refresh':
         await this.refreshPublication(p);
         sendJson(res, 200, {});
-        return true;
-      case 'render-icon':
-        sendJson(res, 202, jobSummary(this.renderIcon(p)));
         return true;
       case 'delete':
         await this.deleteProject(p);
