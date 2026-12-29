@@ -2,7 +2,19 @@
 
 ### Requirement: Plugins stay listed while components are out of date
 
-While application components are out of date, being rebuilt, or failed or cancelled, the panel SHALL keep listing and using the last good built copy for the plugin list, names, platforms, settings and status. A new copy SHALL replace it in one step, only when complete, with no moment in which the list is empty. After a restart the panel SHALL use the last valid built copy on disk, and with none SHALL need a rebuild and start it at once. Out of date alone SHALL NOT make a plugin unavailable or hidden; only invalid, conflicting, crashed or missing files SHALL, and one such plugin SHALL NOT remove the others. A copy whose files differ from what its build recorded SHALL NOT be used.
+While application components are out of date, being rebuilt, failed or cancelled, the panel SHALL keep listing and using the last good verified built copy, and SHALL NOT hide a plugin for being out of date alone.
+
+#### Scenario: One step, one fault
+- **WHEN** a new copy completes, or one plugin has invalid or missing files
+- **THEN** the new copy replaces the old in one step with no empty list, and the other plugins stay listed
+
+#### Scenario: Copy changed on disk
+- **WHEN** a copy's files differ from what its build recorded
+- **THEN** that copy is not used
+
+#### Scenario: Restart with no valid copy
+- **WHEN** the panel starts and no valid copy exists
+- **THEN** a rebuild is needed and starts at once
 
 #### Scenario: Sources change
 - **WHEN** a source file of an embedded plugin package changes
@@ -30,7 +42,15 @@ While application components are out of date, Build, Publish and Run SHALL NOT u
 
 ### Requirement: A newer panel restarts by itself only when its replacement is ready and nothing runs
 
-When the panel's own code is newer than the running process, the panel SHALL restart by itself only while the application components are installed and current and no work is running. The panel SHALL check both again when the restart is admitted and SHALL drop the restart if the sources moved on, and a refused restart SHALL NOT delay the rebuild it still needs. A panel that starts with no usable copy and a receipt of its own SHALL start the one rebuild by itself; state it does not own SHALL be left for recovery.
+When the panel's own code is newer than the running process, the panel SHALL restart by itself only while its components are installed and current and no work is running, checking both again when the restart is admitted.
+
+#### Scenario: Refused restart
+- **WHEN** a restart is refused
+- **THEN** it does not delay the rebuild it still needs
+
+#### Scenario: Start with no usable copy
+- **WHEN** the panel starts with no usable copy and a receipt of its own
+- **THEN** it starts the one rebuild by itself, and state it does not own is left for recovery
 
 #### Scenario: Sources move on while the panel is busy
 - **WHEN** a newer version is ready but a project is running, and the sources change again before the project stops
