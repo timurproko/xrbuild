@@ -1,12 +1,10 @@
 // Pure platform state: Run's selected slot, surface switches and Run pins (selection), the queued platform writes
-// that carry presses (saves), and the slot order (order). Reducers take (state, event, context) and return
+// that carry presses (saves), and the per-surface tab orders. Reducers take (state, event, context) and return
 // { state, effects } as new data; an adapter performs the effects (storage, fetch, render, toasts) and feeds their
 // completions back as events with the request/press ids it supplied. Nothing here reads globals, storage or the clock.
 import { PLATFORM_SLOT_MAPPING } from './platform-declarations.ts';
-import { platformOrderSurface, platformSlotFor, platformSlotsFor, type PlatformSlotMapping } from './platform-order.ts';
-import type { PlatformSlotLayout } from './platform-order.ts';
-
-// Types of the pure platform state: selected slot, platform writes and the shared slot order.
+import { platformOrderFor, platformOrderSurface, platformSlotFor, type PlatformSlotLayout, type PlatformSlotMapping,
+  type PlatformTabOrders, type PlatformTabSurface } from './platform-order.ts';
 
 /** A storage snapshot: key -> stored string (absent keys read as null). Writes come back as effects. */
 export type StorageSnapshot = Readonly<Record<string, string | null | undefined>>;
@@ -101,29 +99,29 @@ export type SaveEvent =
   | { type: 'save-failed'; projectId: string; status?: number; needsConfirm?: boolean; fields?: unknown; error: unknown }
   | { type: 'rebase-settled'; projectId: string; status?: number; fields?: unknown; error?: unknown };
 
-export interface SavedPlatformOrder { revision: string | number; platformSlots: readonly string[] }
+export interface SavedPlatformOrder { revision: string | number; platformSlots: readonly string[]; platformTabOrders: PlatformTabOrders }
 export interface OrderLayout extends PlatformSlotLayout { revision?: string | number; [field: string]: unknown }
+export interface TabOrderEdit { surface: PlatformTabSurface; order: readonly string[] }
+type OrderFailure = { message?: string };
 export interface PlatformOrderState {
   layout: Readonly<OrderLayout>;
-  confirmed: readonly string[];
-  pending: number;
-  sequence: number;
-  /** Bumped by every local or accepted order; a projects load that began at another epoch keeps the slots. */
+  confirmed: PlatformSlotLayout;
+  /** A projects load that began before the latest order change must not replace it. */
   epoch: number;
   deferred: SavedPlatformOrder | null;
   /** Revisions of our own writes, oldest first, at most PLATFORM_ORDER_RECEIPTS. */
   receipts: readonly (string | number)[];
-  queue: readonly { slots: readonly string[]; sequence: number }[];
-  inFlight: { slots: readonly string[]; sequence: number; phase: 'write' | 'read'; error?: { message?: string } } | null;
+  queue: readonly TabOrderEdit[];
+  inFlight: (TabOrderEdit & ({ phase: 'write' } | { phase: 'read'; error: OrderFailure; beforeRead: SavedPlatformOrder | null })) | null;
 }
 export type OrderEffect =
   | { type: 'sync-order' }
-  | { type: 'write-order'; slots: readonly string[]; revision: string | number | undefined; sequence: number }
+  | ({ type: 'write-order'; revision: string | number | undefined } & TabOrderEdit)
   | { type: 'read-order' }
   | { type: 'organization-revision'; revision: string | number | undefined }
   | { type: 'toast'; toast: { id: string; title: string; message: string | undefined; tone: 'err' } };
 export type OrderEvent =
-  | { type: 'order-drop'; slots: readonly string[] }
+  | ({ type: 'order-drop' } & TabOrderEdit)
   | { type: 'order-write-acked'; saved: SavedPlatformOrder }
   | { type: 'order-write-failed'; error: { message?: string } }
   | { type: 'order-read-settled'; saved?: SavedPlatformOrder | null }
@@ -344,85 +342,80 @@ export function platformSaveReducer(state: PlatformSavesState, event: SaveEvent,
   }
 }
 
-// ---- Order: one revisioned slot order shared by every surface and project, distinct from selection. ----
+// ---- Workspace platform tab orders, distinct from platform selection. ----
 
 export const PLATFORM_ORDER_RECEIPTS = 64;
-export const createPlatformOrder = (layout: OrderLayout = { sections: [] } as OrderLayout): PlatformOrderState =>
-  ({ layout, confirmed: [], pending: 0, sequence: 0, epoch: 0, deferred: null, receipts: [], queue: [], inFlight: null });
-const sameSlots = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((slot, index) => slot === b[index]);
-const plainLayout = (layout: OrderLayout): OrderLayout => without(without(layout, 'platformOrder'), 'platformOrders');
-function accept(state: PlatformOrderState, saved: SavedPlatformOrder): Transition<PlatformOrderState, OrderEffect> {
-  const layout: OrderLayout = { ...plainLayout(state.layout as OrderLayout), revision: saved.revision, ...(state.pending ? {} : { platformSlots: [...saved.platformSlots] }) };
-  return { state: { ...state, epoch: state.epoch + 1, layout, confirmed: [...saved.platformSlots] }, effects: [{ type: 'organization-revision', revision: saved.revision }] };
+const ORDER_SURFACES = ['run', 'build'] as const;
+export const createPlatformOrder = (layout: OrderLayout = { sections: [] }): PlatformOrderState =>
+  ({ layout, confirmed: {}, epoch: 0, deferred: null, receipts: [], queue: [], inFlight: null });
+const sameOrder = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((choice, index) => choice === b[index]);
+const orderFields = ({ platformSlots, platformOrders, platformOrder, platformTabOrders }: PlatformSlotLayout): PlatformSlotLayout =>
+  ({ platformSlots, platformOrders, platformOrder, platformTabOrders });
+const withEdit = (orders: PlatformTabOrders | undefined, edit: TabOrderEdit): PlatformTabOrders => ({ ...orders, [edit.surface]: edit.order });
+
+function writeNext(state: PlatformOrderState): Transition<PlatformOrderState, OrderEffect> {
+  const [head, ...queue] = state.queue;
+  if (state.inFlight || !head) return { state, effects: [] };
+  return { state: { ...state, queue, inFlight: { ...head, phase: 'write' } }, effects: [{ type: 'write-order', ...head, revision: state.layout.revision }] };
 }
-const writeNext = (state: PlatformOrderState): Transition<PlatformOrderState, OrderEffect> => {
-  if (state.inFlight || !state.queue.length) return { state, effects: [] };
-  const [head, ...queue] = state.queue as PlatformOrderState['queue'] & [PlatformOrderState['queue'][number]];
-  return { state: { ...state, queue, inFlight: { ...head!, phase: 'write' } }, effects: [{ type: 'write-order', slots: head!.slots, revision: state.layout.revision, sequence: head!.sequence }] };
-};
-const showConfirmed = (state: PlatformOrderState): PlatformOrderState => ({ ...state, layout: { ...state.layout, platformSlots: [...state.confirmed] } });
-function finish(state: PlatformOrderState): Transition<PlatformOrderState, OrderEffect> {
-  let next: PlatformOrderState = { ...state, pending: state.pending - 1, inFlight: null }; const effects: OrderEffect[] = [];
-  if (!next.pending && next.deferred) {
-    const saved = next.deferred; next = { ...next, deferred: null };
-    if (!next.receipts.includes(saved.revision)) { const done = accept(next, saved); next = done.state; effects.push(...done.effects, { type: 'sync-order' }); }
+
+function finishOrder(state: PlatformOrderState, saved: SavedPlatformOrder | null | undefined, mapping: PlatformSlotMapping): Transition<PlatformOrderState, OrderEffect> {
+  const flight = state.inFlight;
+  let deferred = state.deferred;
+  if (saved && flight?.phase === 'read' && deferred === flight.beforeRead) deferred = null;
+  if (!state.queue.length && deferred) {
+    if (!state.receipts.includes(deferred.revision)) saved = deferred;
+    deferred = null;
   }
-  const queued = writeNext(next);
+  const confirmed = saved ? orderFields(saved) : state.confirmed;
+  // Overlay only edits that still have to write; a failed Run edit must not ride along with a queued Build edit.
+  const platformTabOrders = state.queue.reduce(withEdit, confirmed.platformTabOrders);
+  const revision = saved?.revision ?? state.layout.revision;
+  const layout = { ...state.layout, ...confirmed, platformTabOrders, revision };
+  const effects: OrderEffect[] = [];
+  if (saved) effects.push({ type: 'organization-revision', revision });
+  if (ORDER_SURFACES.some(surface => !sameOrder(platformOrderFor(layout, surface, mapping), platformOrderFor(state.layout, surface, mapping)))) effects.push({ type: 'sync-order' });
+  if (flight?.phase === 'read') effects.push({ type: 'toast', toast: { id: 'platform-order-save', title: 'Not saved', message: flight.error.message, tone: 'err' } });
+  const queued = writeNext({ ...state, layout, confirmed, deferred, inFlight: null, epoch: state.epoch + 1 });
   return { state: queued.state, effects: [...effects, ...queued.effects] };
 }
 
-/**
- * Events: order-drop (slots), order-write-acked (saved), order-write-failed (error), order-read-settled (saved?),
- * order-incoming (saved), projects-loaded (layout, epoch read when the load began). Writes run one at a time, each
- * sending the revision current when it starts.
- */
 export function platformOrderReducer(state: PlatformOrderState, event: OrderEvent, context: { mapping?: PlatformSlotMapping } = {}): Transition<PlatformOrderState, OrderEffect> {
   const mapping = context.mapping ?? PLATFORM_SLOT_MAPPING;
   switch (event.type) {
     case 'order-drop': {
-      const previous = platformSlotsFor(state.layout, mapping), slots = [...event.slots];
-      if (sameSlots(slots, previous)) return { state, effects: [{ type: 'sync-order' }] };
-      const sequence = state.sequence + 1;
-      const next: PlatformOrderState = { ...state, confirmed: state.pending ? state.confirmed : previous, sequence, epoch: state.epoch + 1,
-        layout: { ...state.layout, platformSlots: slots }, pending: state.pending + 1, queue: [...state.queue, { slots, sequence }] };
-      const queued = writeNext(next);
-      return { state: queued.state, effects: [{ type: 'sync-order' }, ...queued.effects] };
+      if (sameOrder(event.order, platformOrderFor(state.layout, event.surface, mapping))) return { state, effects: [{ type: 'sync-order' }] };
+      const edit = { surface: event.surface, order: [...event.order] };
+      const next = writeNext({ ...state, confirmed: state.inFlight ? state.confirmed : orderFields(state.layout), epoch: state.epoch + 1,
+        layout: { ...state.layout, platformTabOrders: withEdit(state.layout.platformTabOrders, edit) }, queue: [...state.queue, edit] });
+      return { state: next.state, effects: [{ type: 'sync-order' }, ...next.effects] };
     }
     case 'order-write-acked': {
       if (state.inFlight?.phase !== 'write') return { state, effects: [] };
       const revision = event.saved.revision;
-      let receipts: Array<string | number> = state.receipts.includes(revision) ? [...state.receipts] : [...state.receipts, revision];
-      if (receipts.length > PLATFORM_ORDER_RECEIPTS) receipts = receipts.slice(1);
-      const done = accept({ ...state, receipts }, event.saved);
-      const shown = state.inFlight.sequence === state.sequence ? showConfirmed(done.state) : done.state;
-      const finished = finish(shown);
-      return { state: finished.state, effects: [...done.effects, ...finished.effects] };
+      const receipts = state.receipts.includes(revision) ? state.receipts : [...state.receipts, revision].slice(-PLATFORM_ORDER_RECEIPTS);
+      return finishOrder({ ...state, receipts }, event.saved, mapping);
     }
     case 'order-write-failed': {
       if (state.inFlight?.phase !== 'write') return { state, effects: [] };
-      // A stale/failed write recovers the actual saved order, not another unconfirmed drag.
-      return { state: { ...state, inFlight: { ...state.inFlight, phase: 'read', error: event.error } }, effects: [{ type: 'read-order' }] };
+      // A notice already received is older than the recovery read, but useful if that read fails too.
+      return { state: { ...state, inFlight: { ...state.inFlight, phase: 'read', error: event.error, beforeRead: state.deferred } }, effects: [{ type: 'read-order' }] };
     }
-    case 'order-read-settled': {
-      if (state.inFlight?.phase !== 'read') return { state, effects: [] };
-      const effects: OrderEffect[] = []; let next = state;
-      if (event.saved) { const done = accept(next, event.saved); next = done.state; effects.push(...done.effects); }
-      if (state.inFlight.sequence === state.sequence) { next = showConfirmed(next); effects.push({ type: 'sync-order' }); }
-      effects.push({ type: 'toast', toast: { id: 'platform-order-save', title: 'Not saved', message: state.inFlight.error?.message, tone: 'err' } });
-      const finished = finish(next);
-      return { state: finished.state, effects: [...effects, ...finished.effects] };
-    }
+    case 'order-read-settled':
+      return state.inFlight?.phase === 'read' ? finishOrder(state, event.saved, mapping) : { state, effects: [] };
     case 'order-incoming': {
-      if (state.pending) return { state: { ...state, deferred: event.saved }, effects: [] };
       if (state.receipts.includes(event.saved.revision)) return { state, effects: [] };
-      const done = accept(state, event.saved);
-      return { state: done.state, effects: [...done.effects, { type: 'sync-order' }] };
+      if (state.inFlight) return { state: { ...state, deferred: event.saved }, effects: [] };
+      const { revision } = event.saved;
+      const confirmed = orderFields(event.saved);
+      return { state: { ...state, layout: { ...state.layout, ...confirmed, revision }, confirmed, epoch: state.epoch + 1 },
+        effects: [{ type: 'organization-revision', revision }, { type: 'sync-order' }] };
     }
     case 'projects-loaded': {
-      const incoming: OrderLayout = event.layout ?? { sections: [] } as OrderLayout;
-      if (!state.pending && event.epoch === state.epoch) return { state: { ...state, layout: incoming }, effects: [] };
+      const incoming: OrderLayout = event.layout ?? { sections: [] };
+      if (!state.inFlight && event.epoch === state.epoch) return { state: { ...state, layout: incoming }, effects: [] };
       const revision = state.layout.revision;
-      const layout: OrderLayout = { ...plainLayout(incoming), platformSlots: platformSlotsFor(state.layout, mapping), revision };
+      const layout: OrderLayout = { ...incoming, ...orderFields(state.layout), revision };
       return { state: { ...state, layout }, effects: [{ type: 'organization-revision', revision }] };
     }
     default: return { state, effects: [] };

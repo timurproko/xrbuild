@@ -3,7 +3,7 @@ import { PLATFORM_SLOT_MAPPING } from '../../../shared/models/platform-declarati
 import { platformChoices } from '../../../shared/models/platform-choice.ts';
 import { sizePairedPlatformSlots } from '../platform-slot-width.ts';
 import { refreshWorkflow } from '../workflow.js';
-import { platformOrderSurface, platformSlotsAfterDrop, platformSlotFor, orderedPlatformChoices } from '../../../shared/models/platform-order.ts';
+import { isPlatformTabSurface, platformOrderSurface, platformOrderAfterDrop, orderedPlatformChoices } from '../../../shared/models/platform-order.ts';
 import { horizontalDropSlot, unchangedHorizontalDrop } from '../../../design-system/enhancers/horizontal-drop.js';
 import { state } from '../core.js';
 import { busyFields } from '../api.js';
@@ -37,9 +37,9 @@ export function wirePlatformDrag(group) {
   const buttons = () => [...group.querySelectorAll('button[data-choice]')];
   const clear = () => group.querySelectorAll('.drop-before,.drop-after').forEach(button => button.classList.remove('drop-before', 'drop-after'));
   const resolveGroup = () => {
-    if (group.isConnected) return true;
     const p = selected();
     if (!p?.manifest || platformOrderSurface(projectSurface(p)) !== dragSurface) return false;
+    if (group.isConnected && group.contains(dragged)) return true;
     const next = document.querySelector('#settings .platform-options');
     const replacement = [...(next?.querySelectorAll('button[data-choice]') ?? [])].find(button => button.dataset.choice === dragged?.dataset.choice);
     if (!replacement) return false;
@@ -72,15 +72,17 @@ export function wirePlatformDrag(group) {
     if (!changed) return;
     if (group.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
     const order = buttons().map(button => button.dataset.choice);
-    platformFlow.reorder({ type: 'order-drop', slots: platformSlotsAfterDrop(state.layout, order, surface, platformSlotMapping()) });
+    platformFlow.reorder({ type: 'order-drop', surface, order: platformOrderAfterDrop(state.layout, order, surface, platformSlotMapping()) });
   };
   const cancel = event => { if (event.key === 'Escape') end(); };
   // Delegated: the card may add or make again the buttons while it stays drawn.
   group.addEventListener('dragstart', event => {
       const button = event.target.closest?.('button[data-choice]');
       if (!button) return;
-      dragSurface = platformOrderSurface(projectSurface(selected()));
-      if (!platformSlotFor(button.dataset.choice, dragSurface, platformSlotMapping())) { event.preventDefault(); dragSurface = null; return; }
+      const p = selected();
+      const surface = p?.manifest && platformOrderSurface(projectSurface(p));
+      if (button.disabled || !isPlatformTabSurface(surface)) { event.preventDefault(); return; }
+      dragSurface = surface;
       dragged = button;
       event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', button.dataset.choice);
       requestAnimationFrame(() => { if (dragged === button) button.classList.add('dragging'); });

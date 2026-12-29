@@ -14,7 +14,6 @@ import { handPresetReadiness, handPresetBadge } from '../../shared/models/hand-p
 import { PLATFORM_SLOT_MAPPING } from '../../shared/models/platform-declarations.ts';
 import { platformChoiceOf, platformChoices } from '../../shared/models/platform-choice.ts';
 import { sizePairedPlatformSlots } from './platform-slot-width.ts';
-import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from '../../shared/models/platform-order.ts';
 import { horizontalDropSlot, unchangedHorizontalDrop } from '../../design-system/enhancers/horizontal-drop.js';
 import { bumpPackageVersion, nextPublicationVersion, versionFieldProblem } from '../../shared/models/package-version.ts';
 import { failureSummary } from '../../shared/models/job-lines.ts';
@@ -241,7 +240,7 @@ platformFlow = createPlatformAdapters({
   syncOrder: () => syncPlatformOrder(),
   organizationRevision: (revision) => { for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = revision; },
   toast: (t) => toast(t),
-  writeOrder: ({ slots, revision }) => api('PATCH', '/api/layout/platform-slots', { revision, platformSlots: slots }),
+  writeOrder: (edit) => api('PATCH', '/api/layout/platform-slots', edit),
   readOrder: () => api('GET', '/api/layout/platform-slots'),
 });
 }

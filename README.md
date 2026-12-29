@@ -100,7 +100,8 @@ Everything else is a plugin in the selected workspace's or product `embedded/` w
 - **Settings:** `--plugin.<name>.<key>=<value>`, or the project's `plugins.<name>` section.
 
 Each app has one saved **Run platform** (Desktop, Browser or Headset) and, per platform, its own Run settings, kept by the
-panel on this machine, not in the browser or in the app's files. **Run**, **Build** and **Publish** start with exactly what
+panel on this machine, not in the browser or in the app's files. Drag the platform tabs on **Run** and **Build** to arrange
+and save each order separately. **Run**, **Build** and **Publish** start with exactly what
 the page shows when pressed; later edits do not reach a job that waits, and a page that is out of date is asked to reload.
 A missing screen, display, tracker or plugin refuses with its name. Nothing else is used in its place. Hand input is the
 exception: where its tracker cannot run on the Run platform, Input does not list **Hands** and **Run** goes without it, saying
