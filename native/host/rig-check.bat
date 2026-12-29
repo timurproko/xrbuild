@@ -11,5 +11,5 @@ set OUT=build\rig-check
 if not exist "%HOST%" (echo Build the host first: see README.md & exit /b 1)
 if not exist %OUT% mkdir %OUT%
 "%HOST%" --app-dir="%PAGE%" --config="%PAGE%\xrb-project.json" --record-hands=%OUT%\touch.hands
-copy /y "%LOCALAPPDATA%\app-host\logs\host.log" %OUT%\rig-check.log >nul
+copy /y "%LOCALAPPDATA%\Apps\Host\logs\host.log" %OUT%\rig-check.log >nul
 endlocal

@@ -1,0 +1,28 @@
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i;
+
+function checkedSegment(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.length === 0 || Buffer.byteLength(value, 'utf8') > 64 ||
+      /[\\/:*?"<>|\x00-\x1f]/.test(value) || /^\.+$/.test(value) || /[. ]$/.test(value) || WINDOWS_DEVICE.test(value)) {
+    throw new Error(`${label} must be a safe Windows folder name of at most 64 UTF-8 bytes`);
+  }
+  return value;
+}
+
+export function checkedDomain(value: unknown): string | null {
+  return value === undefined || value === null || value === '' ? null : checkedSegment(value, 'Domain');
+}
+
+export interface PackageStorage {
+  version: 1;
+  domain: string | null;
+  packageId: string;
+}
+
+export function checkedPackageStorage(domain: unknown, packageId: unknown): PackageStorage {
+  const normalizedDomain = checkedDomain(domain);
+  const id = checkedSegment(packageId, 'Package ID');
+  if (normalizedDomain === null && id.toLowerCase() === 'host') {
+    throw new Error('Host is reserved for the standalone host');
+  }
+  return { version: 1, domain: normalizedDomain, packageId: id };
+}

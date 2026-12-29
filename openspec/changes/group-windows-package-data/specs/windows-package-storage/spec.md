@@ -1,0 +1,57 @@
+## Purpose
+
+Defines per-app Windows package storage so domains group applications without redirecting earlier packages or their data.
+
+## ADDED Requirements
+
+### Requirement: Domain assignment is stored per app
+
+The panel SHALL offer an optional Domain on App General, persist it per app, and show the corresponding Windows storage path. Domain is one folder label, not a DNS name.
+
+#### Scenario: Assigned domain survives reopening
+- **WHEN** a person saves a valid domain for an app and reopens it
+- **THEN** the panel shows that domain and the path for that app's stable package ID
+
+#### Scenario: No domain
+- **WHEN** an app has no domain
+- **THEN** the hint shows its package under Local AppData's Apps folder
+
+### Requirement: New packages freeze their storage identity
+
+New Windows Desktop and station packages SHALL freeze a versioned storage contract containing the stable package ID and explicit domain assignment. Assigned packages SHALL use the Windows LocalAppDataLow known folder; unassigned packages SHALL use the LocalAppData known folder and Apps child.
+
+#### Scenario: Two assigned apps
+- **WHEN** two packages have different IDs and the same domain
+- **THEN** each uses its own ID directory under that domain
+
+#### Scenario: Assignment changes after Build
+- **WHEN** the person changes an app's domain after building a package
+- **THEN** that package keeps its frozen storage identity
+
+### Requirement: New storage roots start clean
+
+A new storage contract SHALL NOT read, copy, move or delete data from another root or reuse another root's cache. Existing package contracts SHALL retain their prior behavior.
+
+#### Scenario: Old data exists
+- **WHEN** a new package selects a different root from an older package
+- **THEN** the new package starts with its own settings and cache and leaves the old root unchanged
+
+### Requirement: Standalone host has a reserved identity
+
+A bare standalone host without a package or panel data override SHALL use LocalAppData Apps Host. An unassigned package SHALL NOT use Host as its ID, ignoring case. Panel data and log overrides SHALL retain precedence.
+
+#### Scenario: Reserved package ID
+- **WHEN** an unassigned package ID is Host in any capitalization
+- **THEN** Build and native startup refuse the collision
+
+### Requirement: Storage destinations are safe and owned
+
+Build and startup SHALL reject unsafe or invalid path segments. Startup SHALL refuse a foreign, inaccessible or unsafe destination instead of redirecting to a different root.
+
+#### Scenario: Invalid domain
+- **WHEN** a package declares a domain containing a path separator or a reserved Windows name
+- **THEN** the package is rejected without using a fallback directory
+
+#### Scenario: Foreign destination
+- **WHEN** the destination belongs to another app or cannot be accessed safely
+- **THEN** startup refuses it without modifying that destination
