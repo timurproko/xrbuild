@@ -133,6 +133,35 @@ test('shared tooltips replace native hints across dynamic controls and modal dia
     await evaluate(`document.querySelector('#new-hint').remove()`);
     await expectTooltip(null, 'removing the control dismisses its tooltip');
 
+    // Intent: the panel redraws its cards while it loads, making every control again under a resting pointer; the
+    // hovered control's tooltip stays open through such redraws, also two that land before the browser's hover update.
+    const redraw = (hint: string) => `(() => {
+      const made = document.createElement('template');
+      made.innerHTML = '<button id="redrawn" title="${hint}">Redrawn</button>';
+      document.querySelector('#redrawn').replaceWith(made.content.firstElementChild);
+    })()`;
+    await evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', '<button id="redrawn" title="Redrawn hint">Redrawn</button>')`);
+    await hover('#redrawn');
+    await expectTooltip('Redrawn hint', 'the control shows its tooltip before the redraw');
+    const throughRedraws = await evaluate(`(async () => {
+      ${redraw('Redrawn hint')};
+      await Promise.resolve();
+      ${redraw('Redrawn hint')};
+      await Promise.resolve();
+      const frames = [], start = performance.now();
+      while (performance.now() - start < 400) {
+        frames.push(${tooltipText});
+        await new Promise(requestAnimationFrame);
+      }
+      return { frames: [...new Set(frames)], describedBy: document.querySelector('#redrawn').getAttribute('aria-describedby') };
+    })()`);
+    assert.deepEqual(throughRedraws.frames, ['Redrawn hint'], 'the tooltip stays open on every frame through two redraws');
+    assert.match(throughRedraws.describedBy, /^ds-tooltip-/, 'the remade control is described by the tooltip');
+    const otherHint = await evaluate(`(async () => { ${redraw('Other hint')}; await Promise.resolve(); return ${tooltipText}; })()`);
+    assert.equal(otherHint, null, 'a control with another hint in its place does not take over the open tooltip');
+    await evaluate(`document.querySelector('#redrawn').remove()`);
+    await expectTooltip(null, 'removing the remade control dismisses its tooltip');
+
     await evaluate(`document.querySelector('#dialog').showModal()`);
     await hover('#modal');
     await expectTooltip('Modal hint', 'the modal control has a tooltip');
