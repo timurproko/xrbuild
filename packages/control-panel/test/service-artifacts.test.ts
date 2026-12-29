@@ -793,9 +793,12 @@ test('a plugin that loaded in the old copy and fails only in the replacement is 
     await panel.synchronizePluginServices(true).catch(() => {});
     assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'the degraded swap keeps the healthy plugin, loaded from the new copy');
     assert.match(JSON.stringify(panel.publishers.problems), /second/i, 'the broken plugin is named');
+    const restartStatus = () => { const status = panel.pluginServiceStatus(); return [status.recovery, /publisher second did not load from the new generation/.test(status.problem ?? '')]; };
+    assert.deepEqual(restartStatus(), ['restart', true], 'the load failure of a still-declared service asks for a restart');
     await panel.synchronizePluginServices(true).catch(() => {});
     assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'a rescan after the degraded swap still lists it');
     assert.match(JSON.stringify(panel.publishers.problems), /second/i, 'and still names the broken one');
+    assert.deepEqual(restartStatus(), ['restart', true], 'and the rescan keeps asking for it');
   } finally { await server.close(); }
 });
 
