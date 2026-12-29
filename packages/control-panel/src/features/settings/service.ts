@@ -3,9 +3,12 @@ import {
   selectRendering, isUpscalerType, isEyeWidthReport, isFoveationReport, UPSCALE_APPLIED, resolveCursorStyle,
   type RenderingChoice, type AppSettingValues,
 } from '@app/runtime';
-import { patchRenderIntent, renderForRuntime, renderIntent, type RenderBaseline, type RenderEdit } from '../../../ui/shared/models/render-settings.js';
-import { buildTargetOf, pointerErrors, type ControllerModelsMode, type Manifest, type Project } from '../../projects.ts';
-import { readProjectRunSettings, withRunSettings, type ProjectRunSettings } from '../../project-run-settings.ts';
+import path from 'node:path';
+import { patchRenderIntent, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../../../ui/shared/models/render-settings.js';
+import { buildTargetOf, ManifestConflictError, pointerErrors, projectManifest, readProject, saveManifest, type ControllerModelsMode, type Manifest, type Project } from '../../projects.ts';
+import { readProjectRunSettings, saveProjectRunSettings, withRunSettings, type ProjectRunSettings } from '../../project-run-settings.ts';
+import { withEmbeddedProjectLock } from '../../embedded-project-state.ts';
+import { assertEditableProject, assertWritablePath } from '../../project-access.ts';
 import { resolveAppControllerMapping, type ResolvedControllerMapping } from '../../controller-mappings-state.ts';
 import { stampedControllerMapping, type StampedControllerMapping } from '../../controller-mapping-document.ts';
 import type { PointerLook } from '@app/runtime/core';
@@ -16,6 +19,7 @@ import { RuntimeSettingsStore } from './runtime.ts';
 export interface SettingsServicePorts {
   core: string;
   workspace: string;
+  projects: string;
   runningManifest(project: Project): Manifest;
   run(): { busy: boolean; projectId: string | null; startedMs: number | null };
   previewScope(): { token: string; session: string; route: string } | null;
@@ -27,6 +31,12 @@ export interface SettingsServicePorts {
   saveProjectRunSettings(project: Project, overrides: unknown, revision: unknown): Promise<ProjectRunSettings>;
   projectSettingsSaved(projectId: string): void;
   assertProjectIdle(project: Project): void;
+  activeJobs(): Array<{ kind: string; projectId: string | null; title: string; state: string }>;
+  settingsWriteActive(projectId: string): boolean;
+  runnerProjectId(): string | null;
+  prepareProject(project: Project): Promise<Project>;
+  writableRoot(project: Project): string;
+  projectSettingsChanged(projectId: string): void;
 }
 
 export interface AppCursor { cursor?: string; cursorScale?: number }
@@ -63,6 +73,74 @@ export class SettingsService {
   withAppSettingsWrite<T>(project: Project, write: () => Promise<T>): Promise<T> {
     this.ports.assertProjectIdle(project);
     return this.ports.withSettingsWrite(project.id, write);
+  }
+
+  async saveAppCursor(project: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> {
+    if (!isCursorStyle(body.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
+    if (body.cursorScale !== undefined && !isCursorScale(body.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
+    if (!project.manifest) throw new HttpError(409, 'Project manifest unavailable');
+    const jobs = this.ports.activeJobs();
+    if (jobs.some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
+    const job = jobs.find(item => item.projectId === project.id);
+    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
+    if (this.ports.settingsWriteActive(project.id)) throw new HttpError(409, 'Settings are being saved; retry');
+    const cursor = body.cursor, cursorScale = body.cursorScale as number | undefined;
+    return this.ports.withSettingsWrite(project.id, async () => {
+      if (project.readOnly && project.origin === 'bundled') {
+        const current = await readProjectRunSettings(this.ports.core, this.ports.workspace, project);
+        const overrides: Record<string, unknown> = { ...current.overrides, cursor };
+        if (cursorScale === undefined) delete overrides.cursorScale; else overrides.cursorScale = cursorScale;
+        await saveProjectRunSettings(this.ports.core, this.ports.workspace, project, overrides, current.revision);
+      } else {
+        const write = async () => {
+          const fresh = await readProject(project.dir, project.id, project.section);
+          if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
+          const manifest: Manifest = { ...fresh.manifest, cursor };
+          if (cursorScale === undefined) delete manifest.cursorScale; else manifest.cursorScale = cursorScale;
+          const result = await saveManifest(project.dir, manifest, fresh.manifestMtimeMs).catch(error => {
+            if (error instanceof ManifestConflictError) throw new HttpError(409, error.message, { stale: 'manifest' });
+            throw error;
+          });
+          if (result.errors.length) throw new HttpError(400, 'invalid settings', result.errors);
+        };
+        // A running bundled app's own run holds its operation lock; this panel is that holder, so its save is atomic inside the run.
+        if (this.ports.runnerProjectId() === project.id) await write();
+        else await withEmbeddedProjectLock(this.ports.core, this.ports.projects, project, write);
+      }
+      this.ports.projectSettingsChanged(project.id);
+      return { cursor, cursorScale };
+    });
+  }
+
+  async saveAppRendering(project: Project, body: unknown): Promise<RenderIntent> {
+    const patch = renderEdit(body);
+    if (!project.manifest) throw new HttpError(409, 'Project manifest unavailable');
+    if (project.readOnly) this.ports.assertProjectIdle(project);
+    const jobs = this.ports.activeJobs();
+    if (jobs.some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
+    const job = jobs.find(item => item.projectId === project.id);
+    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
+    if (this.ports.settingsWriteActive(project.id)) throw new HttpError(409, 'Settings are being saved; retry');
+    return this.ports.withSettingsWrite(project.id, async () => {
+      const write = async () => {
+        const editable = project.readOnly ? await this.ports.prepareProject(project) : project;
+        assertEditableProject(this.ports.core, this.ports.projects, editable);
+        const fresh = await readProject(editable.dir, editable.id, editable.section);
+        if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
+        assertWritablePath(this.ports.core, this.ports.writableRoot(editable), path.join(editable.dir, projectManifest(fresh)));
+        const rendering = patchRenderIntent(fresh.manifest, renderIntent(fresh.manifest), patch);
+        const manifest = withRenderIntent(fresh.manifest, rendering);
+        const result = await saveManifest(editable.dir, manifest, fresh.manifestMtimeMs).catch(error => {
+          if (error instanceof ManifestConflictError) throw new HttpError(409, error.message, { stale: 'manifest' });
+          throw error;
+        });
+        if (result.errors.length) throw new HttpError(400, 'invalid settings', result.errors);
+        return rendering;
+      };
+      const saved = this.ports.runnerProjectId() === project.id ? await write() : await withEmbeddedProjectLock(this.ports.core, this.ports.projects, project, write);
+      this.ports.projectSettingsChanged(project.id);
+      return saved;
+    });
   }
 
   appCursor(project: Project): AppCursor {

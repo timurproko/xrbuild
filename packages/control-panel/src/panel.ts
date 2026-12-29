@@ -655,7 +655,7 @@ export class Panel {
     this.repo = repo;
     this.workspace = workspace;
     this.settingsFeature = new SettingsService({
-      core: repo, workspace,
+      core: repo, workspace, projects,
       runningManifest: project => this.runningManifest(project),
       run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs }; },
       previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
@@ -670,6 +670,12 @@ export class Panel {
       saveProjectRunSettings: (project, overrides, revision) => saveProjectRunSettings(this.repo, this.workspace, project, overrides, revision),
       projectSettingsSaved: projectId => this.events.emit('projects-changed', { projectId }),
       assertProjectIdle: project => this.assertProjectIdle(project),
+      activeJobs: () => this.jobs.active(),
+      settingsWriteActive: projectId => this.settingsWrites.has(projectId),
+      runnerProjectId: () => this.runner.projectId,
+      prepareProject: project => this.prepareProject(project),
+      writableRoot: project => this.writableRoot(project),
+      projectSettingsChanged: projectId => this.events.emit('projects-changed', { projectId }),
     });
     // The private ledger of the selected original home, which `pnpm cleanup:pending` reads (never a workspace or sandbox).
     // Inside a managed test run it lives in the run, so tests never write the real home.
@@ -3499,42 +3505,7 @@ ${target.identity.slug}`;
    * through `setRunSettings` instead, so it never lands here. Only these two fields change. A bundled app keeps them
    * with its personal run settings, any other app in its manifest.
    */
-  async saveAppCursor(p: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> {
-    if (!isCursorStyle(body.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
-    if (body.cursorScale !== undefined && !isCursorScale(body.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
-    if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-    const job = this.jobs.active().find(j => j.projectId === p.id);
-    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
-    if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
-    const cursor = body.cursor, cursorScale = body.cursorScale as number | undefined;
-    return this.withSettingsWrite(p.id, async () => {
-      if (p.readOnly && p.origin === 'bundled') {
-        const current = await readProjectRunSettings(this.repo, this.workspace, p);
-        const overrides: Record<string, unknown> = { ...current.overrides, cursor };
-        if (cursorScale === undefined) delete overrides.cursorScale; else overrides.cursorScale = cursorScale;
-        await saveProjectRunSettings(this.repo, this.workspace, p, overrides, current.revision);
-      } else {
-        // A running bundled app's own run holds its operation lock; this panel is that holder, and the save is one atomic
-        // manifest write of the two fields, so it goes ahead inside the run. Otherwise the lock is taken as for any save.
-        const write = async () => {
-          const fresh = await readProject(p.dir, p.id, p.section);
-          if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
-          const manifest: Manifest = { ...fresh.manifest, cursor };
-          if (cursorScale === undefined) delete manifest.cursorScale; else manifest.cursorScale = cursorScale;
-          const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
-            if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
-            throw e;
-          });
-          if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
-        };
-        if (this.runner.projectId === p.id) await write();
-        else await withEmbeddedProjectLock(this.repo, this.projects, p, write);
-      }
-      this.events.emit('projects-changed', { projectId: p.id });
-      return { cursor, cursorScale };
-    });
-  }
+  saveAppCursor(p: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> { return this.settingsFeature.saveAppCursor(p, body); }
 
   /**
    * The Render settings a running app reads live (GET /api/app-rendering): this run's temporary choice, else what is
@@ -3550,35 +3521,7 @@ ${target.identity.slug}`;
    * Saves an app's Render settings: a save, whenever it arrives. A change while the app runs is temporary and goes
    * through `setRunSettings` instead. A manifest edit to a bundled app goes into its working copy, never installed sources.
    */
-  async saveAppRendering(p: Project, body: unknown): Promise<RenderIntent> {
-    const patch = this.renderEdit(body);
-    if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-    if (p.readOnly) this.assertProjectIdle(p);
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-    const job = this.jobs.active().find(j => j.projectId === p.id);
-    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
-    if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
-    return this.withSettingsWrite(p.id, async () => {
-      const write = async () => {
-        const project = p.readOnly ? await this.prepareProject(p) : p;
-        assertEditableProject(this.repo, this.projects, project);
-        const fresh = await readProject(project.dir, project.id, project.section);
-        if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
-        assertWritablePath(this.repo, this.writableRoot(project), path.join(project.dir, projectManifest(fresh)));
-        const rendering = patchRenderIntent(fresh.manifest, renderIntent(fresh.manifest), patch);
-        const manifest = withRenderIntent(fresh.manifest, rendering);
-        const r = await saveManifest(project.dir, manifest, fresh.manifestMtimeMs).catch(e => {
-          if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
-          throw e;
-        });
-        if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
-        return rendering;
-      };
-      const saved = this.runner.projectId === p.id ? await write() : await withEmbeddedProjectLock(this.repo, this.projects, p, write);
-      this.events.emit('projects-changed', { projectId: p.id });
-      return saved;
-    });
-  }
+  saveAppRendering(p: Project, body: unknown): Promise<RenderIntent> { return this.settingsFeature.saveAppRendering(p, body); }
 
   private holdProjectRun(release: () => Promise<void>): boolean {
     if (!this.runner.busy) return false;
