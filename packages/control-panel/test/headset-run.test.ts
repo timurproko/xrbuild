@@ -1,6 +1,6 @@
 // Local Headset Run uses stand-in adb and WebXR; no phone, Quest or running panel is touched.
 import assert from 'node:assert/strict';
-import { cp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import fs from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { gunzipSync } from 'node:zlib';
@@ -1177,6 +1177,8 @@ const deviceOf = (serial: string) => createHash('sha256').update(serial).digest(
 const DEVICE = deviceOf('QUESTSERIAL0001');
 const wakeMarker = (device = DEVICE) => path.join(dataDir(), `headset-wake-${device}.json`);
 const markerText = (device = DEVICE) => readFile(wakeMarker(device), 'utf8').catch(() => null);
+// Only a missing file counts as cleared: recovery treats any existing record, empty or unreadable included, as pending.
+const markerAbsent = () => stat(wakeMarker(DEVICE)).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
 const dumpsys = (adb: StandInAdb) => adb.calls.findIndex(call => call.includes('dumpsys'));
 async function sleepingQuest(t: test.TestContext, power: StandInAdb['power'] = 'asleep') {
   // Records are kept in the shared data folder, so each test starts without another test's.
@@ -1208,7 +1210,7 @@ test('Play on a sleeping Quest sends the put-on, opens nothing during standby, o
   assert.deepEqual(adb.proximity, [PROX_CLOSE], 'Android accepting the launch is not the app opening');
   assert.equal((await frame(fixture, page, 'loaded', randomUUID())).status, 204);
   await until(async () => adb.proximity.includes(PROX_AUTOMATIC), 'the page loading hands the sensor back');
-  await until(async () => !(await markerText()), 'the record is cleared with the hand-back');
+  await until(markerAbsent, 'the record is cleared with the hand-back');
   assert.equal(launches(adb).length, 1);
   await stop(fixture);
 });
@@ -1273,7 +1275,7 @@ test('a launch Android refuses fails the run and hands the sensor back', { timeo
   adb.wakeReadings = ['awake'];
   assert.equal((await starting).status, 409);
   await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'a failed start hands the sensor back');
-  await until(async () => !(await markerText()), 'the record is cleared with the hand-back');
+  await until(markerAbsent, 'the record is cleared with the hand-back');
   await stop(fixture);
 });
 
@@ -1429,7 +1431,7 @@ test('when Meta Browser accepts the launch but never reaches the page, the senso
   adb.wakeReadings = ['awake'];
   await opened;
   await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'the sensor is handed back though no page loaded');
-  await until(async () => !(await markerText()), 'the record is cleared with the hand-back');
+  await until(markerAbsent, 'the record is cleared with the hand-back');
   assert.equal((await state(fixture)).phase, 'starting', 'the run itself is untouched');
   await stop(fixture); await starting.catch(() => {});
 });
