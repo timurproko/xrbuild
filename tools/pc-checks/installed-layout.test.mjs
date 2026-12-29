@@ -19,6 +19,9 @@ async function capture(t, domain, state) {
   const data = path.join(domain === null ? local : low, domain ?? 'Apps', 'Showroom');
   const old = path.join(local, domain === null ? 'Showroom' : 'Apps/Showroom', 'logs', 'host.log');
   const current = path.join(data, 'logs', 'host.log');
+  const cache = path.join(data, 'cache', 'hand-tensorrt', 'tracker.engine');
+  fs.mkdirSync(path.dirname(cache), { recursive: true });
+  fs.writeFileSync(cache, 'existing cache for this package');
   fs.mkdirSync(install, { recursive: true });
   fs.copyFileSync(process.execPath, exe);
   fs.writeFileSync(path.join(install, 'app.json'), JSON.stringify({ packageStorage: { version: 1, domain, packageId: 'Showroom' }, appVersion: '1.0.0' }));
@@ -38,7 +41,7 @@ async function capture(t, domain, state) {
     launch: (file, args, options) => spawn(file, [host, ...args], { ...options, stdio: 'pipe', env: { ...options.env, TEST_INSTALLED_HOST_STATE: state } }),
     close: child => child.stdin.end(),
   });
-  return { run, old, current, report };
+  return { run, old, current, cache, report };
 }
 
 for (const domain of [null, 'Example Company']) {
@@ -49,6 +52,7 @@ for (const domain of [null, 'Example Company']) {
     assert.ok(report.includes(`host.log of this installed run (${result.current}):\n${fs.readFileSync(result.current, 'utf8').trimEnd()}`));
     assert.doesNotMatch(report, /older root must not be used/);
     assert.equal(fs.readFileSync(result.old, 'utf8'), 'older root must not be used\n');
+    assert.equal(fs.readFileSync(result.cache, 'utf8'), 'existing cache for this package');
   });
   test(`approved installed capture rejects a stale ${domain === null ? 'unassigned' : 'assigned'} package log`, windows, async t => {
     const result = await capture(t, domain, 'stale');
