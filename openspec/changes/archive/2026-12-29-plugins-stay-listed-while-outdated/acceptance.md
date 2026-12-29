@@ -24,9 +24,9 @@ The maintainer integration decision accepts these scenarios:
     "A complete replacement takes over in one step and one broken plugin never removes the others.",
     "Build and Publish still refuse outdated code and wait for or start a rebuild."
   ],
-  "archiveDigest": "df326036405a3fe14b870c6b323a2f5853b873c1c2dc1909844a184e1261addf",
+  "archiveDigest": "f3844e2647717dd0877b92f9cc0bf5a38467000128186e60ab0f1eae38479d87",
   "specDigest": "56e5b3d82cda1452a7a88cca5a346ba5dacc443d4de2e7e336869e5a2f75518f",
-  "tasksDigest": "128d82a62a8b9c2e890277bbbbd93414dead28f03b0a37feef6f22d25d925e80",
+  "tasksDigest": "62ffca3d8cd63b2610e69b2e64eb613b9e4492a93e664569f7c55f9e2ca6074c",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": [
     "Not yet covered through the real routes: completed automatic cold and warm recovery, a ready restart deferred by activity and rechecked at admission, public platform, settings and status values across a swap commit, real Build, Publish and Run admission, a failed swap followed by a rescan, and a Headset read in flight during a swap."
