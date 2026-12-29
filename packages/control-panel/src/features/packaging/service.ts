@@ -17,7 +17,7 @@ import { resolvePluginCatalog, pluginOwnsPath } from '../../extension-catalog.ts
 import { meshPackageInput } from '../../hand-mesh-package.ts';
 import { exportSource as createSourceExport } from '../../source-export.ts';
 import { stampedControllerMapping } from '../../controller-mapping-document.ts';
-import { renderDeliveryOptions } from '../../../ui/shared/models/render-settings.ts';
+import { renderDeliveryOptions } from '../../../ui/shared/models/render-settings.js';
 import { resolveRun } from '../../../ui/shared/models/run-resolver.ts';
 import { isCursorScale, isCursorStyle, resolveAppSettings } from '@app/runtime';
 import { meshChoice } from '../../hand-mesh-state.ts';
