@@ -2,9 +2,41 @@
 #include "log.h"
 
 #include <windows.h>
+#include <winioctl.h>
+#include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <vector>
+
+static bool makeJunction(const std::filesystem::path& junction, const std::filesystem::path& target) {
+  const std::wstring substitute = L"\\??\\" + target.wstring();
+  const std::wstring display = target.wstring();
+  struct JunctionData {
+    DWORD tag;
+    WORD dataLength, reserved, substituteOffset, substituteLength, printOffset, printLength;
+    WCHAR path[1];
+  };
+  const size_t pathBytes = (substitute.size() + display.size() + 2) * sizeof(WCHAR);
+  std::vector<unsigned char> bytes(offsetof(JunctionData, path) + pathBytes);
+  auto* data = reinterpret_cast<JunctionData*>(bytes.data());
+  data->tag = IO_REPARSE_TAG_MOUNT_POINT;
+  data->dataLength = static_cast<WORD>(8 + pathBytes);
+  data->substituteLength = static_cast<WORD>(substitute.size() * sizeof(WCHAR));
+  data->printOffset = static_cast<WORD>((substitute.size() + 1) * sizeof(WCHAR));
+  data->printLength = static_cast<WORD>(display.size() * sizeof(WCHAR));
+  std::memcpy(data->path, substitute.c_str(), (substitute.size() + 1) * sizeof(WCHAR));
+  std::memcpy(reinterpret_cast<unsigned char*>(data->path) + data->printOffset, display.c_str(), (display.size() + 1) * sizeof(WCHAR));
+  if (!CreateDirectoryW(junction.c_str(), nullptr)) return false;
+  HANDLE directory = CreateFileW(junction.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                 FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (directory == INVALID_HANDLE_VALUE) return false;
+  DWORD returned = 0;
+  const bool created = DeviceIoControl(directory, FSCTL_SET_REPARSE_POINT, bytes.data(), static_cast<DWORD>(bytes.size()), nullptr, 0, &returned, nullptr) != 0;
+  CloseHandle(directory);
+  return created;
+}
 
 int main() {
   int failures = 0;
@@ -73,6 +105,13 @@ int main() {
     std::ofstream(local / L"NotDirectory") << "file";
     check(!logx::ownedStorageDir(local.wstring(), L"NotDirectory", L"Showroom", &chosen, &error), "non-directory group refused");
     check(!logx::ownedStorageDir(local.wstring(), L"..", L"Showroom", &chosen, &error), "unsafe group refused");
+    const auto foreignTarget = root / L"junction-target";
+    std::filesystem::create_directories(foreignTarget);
+    check(makeJunction(local / L"RedirectedGroup", foreignTarget), "group junction fixture created");
+    check(!logx::ownedStorageDir(local.wstring(), L"RedirectedGroup", L"Showroom", &chosen, &error), "group junction refused");
+    check(makeJunction(local / L"Apps" / L"RedirectedPackage", foreignTarget), "package junction fixture created");
+    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"RedirectedPackage", &chosen, &error), "package junction refused");
+    check(std::filesystem::is_empty(foreignTarget), "junction target unchanged");
     const auto low = root / L"LocalLow";
     std::filesystem::create_directories(low);
     check(logx::ownedStorageDir(low.wstring(), L"Example Company", L"Showroom", &chosen, &error), "assigned storage created");

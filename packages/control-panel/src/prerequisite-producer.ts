@@ -364,7 +364,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // The prerequisite runtime, its stores and verification, dependency pins and portable build recipe are unchanged.
 // Reviewed for the Session build version: main.cpp gives debug_topics.cpp the same validated launch version as
 // host info. Only core.session gains a field; setup resources, prerequisite admission and the build recipe are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'd0a7d68ea6e63fe0c754113043ea1c01ce7d789f44eb68e61eaadb5941288342';
+export const REVIEWED_PREREQUISITE_PRODUCER = '4dca7864ca156e981e68bc9cbdd6674697bf2678e60e62f30611faf68fab13ac';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
