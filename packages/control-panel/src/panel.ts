@@ -140,6 +140,8 @@ export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 function schemaRevision(meta: { settings?: unknown; panelSettings?: unknown; config?: unknown }): string {
   return createHash('sha256').update(JSON.stringify([meta.settings ?? null, meta.panelSettings ?? null, meta.config ?? null])).digest('hex');
 }
+/** The placeholder lists shown while a reload is under way: never a verified view to put back. */
+const REFRESHING_LISTS = 'Plugin services are refreshing';
 const OUTDATED_COMPONENTS = 'Application components changed or their rebuild failed or is unfinished; choose Rebuild to prepare them';
 const PENDING_DISCOVERY_MAX_AGE_MS = 1000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
@@ -487,7 +489,7 @@ export class Panel {
   private servicesNeedRestart = false;
   /** The verified lists a failed scan took off the page without unloading their services; an unchanged scan puts the same instances back. */
   private emptiedView: { packagers: PackagerDiscovery; publishers: PublisherDiscovery } | null = null;
-  private emptyListsKeeping(): void { if (!this.reloadingServices) this.emptiedView ??= { packagers: this.packagerState, publishers: this.publisherState }; }
+  private emptyListsKeeping(): void { if (this.packagerState.problems[0] !== REFRESHING_LISTS) this.emptiedView ??= { packagers: this.packagerState, publishers: this.publisherState }; }
   private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void; serviceChange: Promise<void> | null } | null = null;
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
@@ -1459,7 +1461,9 @@ export class Panel {
           // Embedders/tests may have supplied service objects directly; establish their initial boundary.
           this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); this.noteOutdated(snapshot); return;
         }
-        if (snapshot.revision === this.servicesRevision && !snapshot.problem) {
+        // Lists a failure emptied with no verified view to put back stay owed: the warning is not cleared until a reload lists them.
+        const listsOwed = Boolean(this.servicesProblem) && !this.servicesNeedRestart && !this.emptiedView && !this.packagerState.found.length && !this.publisherState.found.length;
+        if (snapshot.revision === this.servicesRevision && !snapshot.problem && !listsOwed) {
           // A failed scan emptied the lists while the services stayed loaded: show those same instances again, never new ones beside them.
           if (this.emptiedView && !this.servicesNeedRestart) { this.packagers = this.emptiedView.packagers; this.publishers = this.emptiedView.publishers; this.emptiedView = null; this.servicesPending = false; }
           // Sources back to what the loaded copy was built from end the wait by themselves.
@@ -1572,8 +1576,8 @@ export class Panel {
     if (!swap) this.swapView = null;
     // Whatever a failed scan backed up belongs to services this reload retires, so it is never put back.
     this.emptiedView = null;
-    this.packagers = { found: [], problems: ['Plugin services are refreshing'] };
-    this.publishers = { found: [], problems: ['Plugin services are refreshing'] };
+    this.packagers = { found: [], problems: [REFRESHING_LISTS] };
+    this.publishers = { found: [], problems: [REFRESHING_LISTS] };
     // A swap keeps the cached statuses read by the previous generation until the new one commits.
     if (!swap) this.publicationStatuses.clear();
     this.freshness = null; clearProviderCache();

@@ -29,6 +29,7 @@ The maintainer integration decision accepts these scenarios:
   "tasksDigest": "62ffca3d8cd63b2610e69b2e64eb613b9e4492a93e664569f7c55f9e2ca6074c",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": [
+    "Not proven: the idle Rebuild that restarts the panel by itself, the warm transfer to a replacement panel, and the public platform and status boundaries across a swap commit.",
     "Not covered: the Wi-Fi transport session and the real Headset packager plugin, whose runtime callback the device poll test stands in for."
   ]
 }

@@ -968,14 +968,19 @@ test('a panel-settings write paused after its in-lock check is refused when the 
     const url = `${server.url}api/plugins/manage/publisher`, headers = { origin: new URL(server.url).origin, 'content-type': 'application/json' };
     const rowOf = async () => ((await (await fetch(`${server.url}api/plugins/manage`)).json()) as any).plugins.find((plugin: any) => plugin.key.endsWith(':publisher'));
     const row = await rowOf();
-    // Only the write's own read of the displayed fields, under its lock, is held after it answered: the swap commits before the write does.
-    const listed = panel.listedCatalog.bind(panel);
-    let calls = 0, armed = false;
+    // The write is held after its in-lock check of the displayed fields has passed: at its next read of the preferences file, before it commits.
+    const listed = panel.listedCatalog.bind(panel), lstat = fs.lstat.bind(fs);
+    let calls = 0, armed = false, checked = false;
+    t.after(() => { fs.lstat = lstat; });
     panel.listedCatalog = async (...args: unknown[]) => {
       const answer = await listed(...args);
-      if (armed && ++calls === 2) { arrived(); await gate; }
+      if (armed && ++calls === 2) checked = true;
       return answer;
     };
+    fs.lstat = (async (file: any, ...rest: any[]) => {
+      if (checked && String(file).endsWith('xrb-plugins.json')) { checked = false; arrived(); await gate; }
+      return (lstat as any)(file, ...rest);
+    }) as typeof fs.lstat;
     armed = true;
     const saving = fetch(url, { method: 'PUT', headers, body: JSON.stringify({ panelSettings: { first: false }, schema: row.schemaRevision }) });
     await reached;
@@ -1024,6 +1029,8 @@ test('a failed swap and the recovery after it never put services the swap closed
     await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0'));
     await panel.synchronizePluginServices(true).catch(() => {});
     assert.equal(panel.publishers.found.includes(loaded), false, 'a service the swap closed is not listed again');
+    assert.equal(panel.publishers.found.length > 0 || panel.pluginServiceStatus().problem !== null, true, 'the warning stays until the plugins are listed again by a reload');
+    assert.equal(panel.publishers.found.length > 0, true, 'the unchanged scan reloads them');
   } finally { await server.close(); }
 });
 
