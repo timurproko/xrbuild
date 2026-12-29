@@ -13,7 +13,7 @@ body.ds-console-open > :is(.ds-workspace-layout, #hands-app > .ds-workspace-layo
 }
 /* A width-capped workspace still scrolls across the whole window, so its scrollbar sits at the window edge: past the cap,
    wider side padding centres the content instead of a narrower box. */
-body.ds-console-open > .ds-workspace-grid { max-width: none; padding-inline: var(--ds-content-inline); }
+body.ds-console-open > :is(.ds-workspace-grid, .debug-page) { max-width: none; padding-inline: var(--ds-content-inline); }
 body.ds-console-open > .ds-workspace-grid > .ds-sidebar-splitter { left: calc(var(--ds-content-inline) + var(--ds-sidebar-col)); }
 /* A sticky offset counts from inside the scroller's padding, which already holds the top gap: at 0 the sidebar rests
    level with the content. */
