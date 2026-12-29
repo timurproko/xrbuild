@@ -723,6 +723,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     workspace: workspaceRoutePort,
     screenshots: panel.screenshotService,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
+    hands: { sessions: panel.handSessions, tools: handsTools,
+      pageRoute: (method, path, req, res) => panel.route(method, path.split('/'), req, res) },
   };
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
@@ -741,7 +743,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const routeSegments = url.pathname.split('/').filter(Boolean);
     const routePath = routeSegments[0] === 'api' ? routeSegments.slice(1).join('/') : routeSegments.join('/');
     const calibrationToolPath = url.pathname.startsWith('/calibration/tools/');
-    const isFeatureRoute = routeSegments[0] === 'api' || url.pathname.startsWith('/panel-extensions/') || url.pathname.startsWith('/debug/tools/') || calibrationToolPath;
+    const isFeatureRoute = routeSegments[0] === 'api' || url.pathname.startsWith('/panel-extensions/') || url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/hands/tools/') || calibrationToolPath;
     const routeMatch = isFeatureRoute ? panelRouteDispatcher.match(method, routePath) : undefined;
     const routeContext: Omit<RouteContext, 'method' | 'path' | 'params'> = { url, req, res };
     let discoveryPending = false;
@@ -808,7 +810,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname === '/api/hands/session' || url.pathname.startsWith('/api/hands/session/')) {
       await panel.handSessions.handle(req, res); return;
     }
-    if (url.pathname === '/api/hands/tools' && method === 'GET') return sendJson(res, 200, await handsTools.status());
     if (url.pathname === '/api/headset/device' && method === 'GET') {
       const connection = url.searchParams.get('connection') ?? 'cable';
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
@@ -843,7 +844,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (await handsTools.handle(req, res)) return;
       throw new HttpError(404, 'not found');
     }
-
     if (autoRoute && isDocumentRefresh(method, req, url.pathname) && !['api', 'preview', 'vendor', 'sdk'].includes(parts[0])) {
       try {
         const destination = await refreshAutoRoute();

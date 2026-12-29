@@ -10,6 +10,7 @@ import { tools, type ManagedToolsRoutePorts } from './tools/routes.ts';
 import { workspace, type WorkspaceRoutePorts } from './workspace/routes.ts';
 import { screenshotRoutes } from './screenshots/routes.ts';
 import type { ScreenshotRoutePort } from './screenshots/contracts.ts';
+import { hands, type HandsApiPorts } from './hands/index.ts';
 
 export interface PanelFeaturePorts {
   debug: DebugRoutePorts;
@@ -21,10 +22,11 @@ export interface PanelFeaturePorts {
   workspace: WorkspaceRoutePorts;
   screenshots: ScreenshotRoutePort;
   jobs: JobsRoutePort;
+  hands: HandsApiPorts;
 }
 
 export const panelFeatures = { debug, calibration, panelExtensions, browserPolicy, navigation, tools, workspace,
-  screenshots: { id: 'screenshots', routes: screenshotRoutes }, jobs };
+  screenshots: { id: 'screenshots', routes: screenshotRoutes }, jobs, hands };
 
 export function createPanelRoutes(ports: PanelFeaturePorts): Route[] {
   return [
@@ -37,5 +39,6 @@ export function createPanelRoutes(ports: PanelFeaturePorts): Route[] {
     ...panelFeatures.workspace.routes(ports.workspace),
     ...panelFeatures.screenshots.routes(ports.screenshots),
     ...panelFeatures.jobs.routes(ports.jobs),
+    ...panelFeatures.hands.routes(ports.hands),
   ];
 }

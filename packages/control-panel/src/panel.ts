@@ -111,10 +111,11 @@ import { HAND_APPEARANCE_DEFAULTS, handProfile, resolvePointerLook, type HandPro
 import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plugins.ts';
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
+import { HandsService } from './features/hands/service.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
 import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
+import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readHandPresetsState, handPresetsList, mutateHandPresets } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.ts';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
 import { collectBuildInputs, localDependencyFingerprint, unreadableNow, type BuildInputs } from './build-inputs.ts';
@@ -356,17 +357,6 @@ function jobPreparation(kind: string, all = false): PanelPreparationRequest | nu
   }
 }
 
-/**
- * A selected setting value as the Hands section shows it before a run. A select stores a lower-case identifier
- * ("tensorrt") while its option label spells the name for people ("TensorRT (experimental)"), so when the label,
- * less its trailing note in parentheses, differs from the value only in case, the label's spelling shows. Only case is
- * taken, so a label that words the value otherwise ("Version 2" for "v2") leaves the value.
- */
-function selectedInUseValue(field: PluginSetting, value: SettingValue): string {
-  const text = String(value), label = field.options?.find(option => option.value === value)?.label.replace(/\s*\([^()]*\)$/, '');
-  return label !== undefined && label.toLowerCase() === text.toLowerCase() ? label : text;
-}
-
 type WarmHeadsetTransport = {
   device: { serial: string; id: string }; browser: HeadsetLaunch;
   runtime: { remote: string; identity: HeadsetRuntimeIdentity };
@@ -385,26 +375,10 @@ export class Panel {
   private meshRun: HandMeshRun | null = null;
   private meshStatus = 'None';
   private readonly meshRetirement = new HandMeshRetirement();
-  private get activeMeshRun(): HandMeshRun | null { return this.handSessions?.meshRun ?? this.meshRun; }
-  private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean {
-    if (!run) return false;
-    try {
-      const choice = meshChoice(state.raw.postprocessing);
-      // A layer switched off runs nothing, exactly like no layer.
-      const selected = choice.enabled === false ? null : choice.selected;
-      const plugin = selected ? registry.plugins.find(p => meshKey(p) === meshKey(selected)) : null;
-      const saved = selected ? choice.settings[meshKey(selected)] : null;
-      if (selected && (!plugin?.available || !saved || saved.version !== plugin.declaration.settingsVersion)) {
-        run.unavailable(state.revision); return false;
-      }
-      run.configure(plugin ?? null, saved?.values ?? {}, state.revision); return true;
-    } catch { run.unavailable(state.revision); return false; }
-  }
-  private async stopMesh(): Promise<void> {
-    const run = this.meshRun; this.meshRun = null;
-    const drained = await (run ? this.meshRetirement.retire(run) : this.meshRetirement.drain());
-    if (!drained) this.meshStatus = 'Skeleton fallback: mesh child cleanup failed; retry cleanup before using mesh';
-  }
+  private handsFeature!: HandsService;
+  private get activeMeshRun(): HandMeshRun | null { return this.handsFeature.activeMeshRun(); }
+  private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean { return this.handsFeature.applyMeshChoice(state, registry, run); }
+  private stopMesh(): Promise<void> { return this.handsFeature.stopMesh(); }
   private handRuntimeStates = new Map<string, string>();
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
@@ -451,40 +425,9 @@ export class Panel {
     if (!run || run.id !== id) throw new HttpError(409, 'Running app changed or stopped; reload Hands');
     return run;
   }
-  private async handsPreset(id?: unknown) {
-    if (isRunHandsId(id)) return this.requireRunHands(id).read();
-    return id === undefined ? readSelectedHandPreset(this.repo, this.workspace) : readHandPreset(this.repo, this.workspace, id);
-  }
-  /**
-   * The Hands page marks its edits as custom: an edit to the selected preset first copies it into the base settings
-   * (Custom) and selects those, so the stored preset only changes through Save preset. Other editors are unaffected.
-   */
-  private async customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> {
-    if (req.headers['x-ds-preset-edit'] !== 'custom' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
-    // An app's Hands dialog: the edit lands in that app's own Custom preset (made from the values in use on its first
-    // edit). No saved preset, no other app's values and not the workspace's Custom values or choice change.
-    const app = req.headers['x-ds-preset-app'];
-    if (typeof app === 'string' && app) {
-      const owner = decodeURIComponent(app);
-      if (await presetOwner(this.repo, this.workspace, preset.id) === owner) return preset;
-      const id = await copyIntoAppPreset(this.repo, this.workspace, preset.id, owner, body.revision);
-      const own = await this.handsPreset(id) as unknown as P & { state: { revision: string } };
-      body.revision = own.state.revision;
-      return own;
-    }
-    if (preset.id === 'default') return preset;
-    const base = await detachHandPreset(this.repo, this.workspace, preset.id, body.revision);
-    if (this.sessionHandPresetId === preset.id) this.sessionHandPresetId = 'default';
-    body.revision = base.revision;
-    return await this.handsPreset('default') as unknown as P;
-  }
-  private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState {
-    return async (core, workspace, revision, update) => {
-      if (isRunHandsId(id)) return this.requireRunHands(id).write(revision, update);
-      if (this.currentRunHands()) throw new HttpError(409, 'Hands is controlling the running app; reload before editing');
-      return writeHandPresetState(core, workspace, id, revision, update);
-    };
-  }
+  private handsPreset(id?: unknown) { return this.handsFeature.handsPreset(id); }
+  private customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> { return this.handsFeature.customHandsEdit(req, preset, body); }
+  private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState { return this.handsFeature.presetWriter(id); }
   /** Aborts the running post-processing install; its downloads are kept for the next Install. */
   private meshSetupAbort: AbortController | null = null;
   /** Chosen setup files by id: a private copy each, removed once its install ends. */
@@ -729,6 +672,10 @@ export class Panel {
           throw new HttpError(409, 'Wait for app, settings or provider preparation before Hands Start');
         return () => {};
       } });
+    this.handsFeature = new HandsService({ repo: this.repo, workspace: this.workspace, handSessions: this.handSessions, runner: this.runner,
+      activeHandPresetId: () => this.activeHandPresetId, sessionHandPresetId: () => this.sessionHandPresetId, setSessionHandPresetId: value => { this.sessionHandPresetId = value; },
+      currentRunHands: () => this.currentRunHands(), requireRunHands: id => this.requireRunHands(id), settingsInUse: this.settingsInUse,
+      meshRun: () => this.meshRun, setMeshRun: run => { this.meshRun = run; }, meshStatus: value => { this.meshStatus = value; }, meshRetirement: this.meshRetirement });
     this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
       status => events.emit('remote-update', status));
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
@@ -796,16 +743,7 @@ export class Panel {
    * Per enabled plugin setting that declares `inUse`: while a run reports it, what it actually uses (`running`);
    * otherwise the selected value, so the Hands section shows the version before anything runs.
    */
-  private handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> {
-    const prefs = catalog.prefs;
-    return catalog.selected.filter(plugin => pluginEnabled(plugin, prefs)).flatMap(plugin => {
-      const fields = plugin.meta?.settings ?? [], values = effectiveSettings(fields, pluginPreferenceValues(plugin, prefs));
-      return fields.filter(field => field.inUse && values[field.key] !== undefined && values[field.key] !== '').map(field => {
-        const reported = this.settingsInUse.get(`${plugin.key}\u0000${field.key}`);
-        return reported ? { text: reported, running: true } : { text: field.inUse!.text.replace('{1}', selectedInUseValue(field, values[field.key])), running: false };
-      });
-    });
-  }
+  private handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> { return this.handsFeature.handsInUse(catalog); }
 
   private async noteSettingsInUse(status: string) {
     try {
@@ -850,10 +788,7 @@ export class Panel {
     }
   }
 
-  private meshRunForPreset(id: string): HandMeshRun | null {
-    if (isRunHandsId(id)) { this.requireRunHands(id); return this.meshRun; }
-    return this.handSessions.busy && this.sessionHandPresetId === id ? this.handSessions.meshRun : this.runner.busy && this.activeHandPresetId === id ? this.meshRun : null;
-  }
+  private meshRunForPreset(id: string): HandMeshRun | null { return this.handsFeature.meshRunForPreset(id); }
   private setLiveHands(live: LiveHands | null, postprocessing?: unknown, context?: HandsRunContext, correction?: unknown): void {
     if (this.liveHands === live) return;
     if (this.liveHands) this.correctionArtifacts.retire(this.liveHands.envelope.runId);
