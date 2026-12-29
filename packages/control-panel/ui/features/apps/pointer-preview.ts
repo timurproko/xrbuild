@@ -81,7 +81,7 @@ export function createPointerPreview(canvas: HTMLCanvasElement): { show(state: P
     if (!canvas.isConnected || !canvas.clientWidth) return;
     models.setEnabled(state.models === 'realistic');
     rays.setLook(state.look);
-    models.update(state.models === 'realistic' ? [controller] : [], identity, false);
+    models.update(state.models === 'realistic' ? [controller] : [], identity);
     rays.update([{ id: 1, ray, beam: state.beam }], interaction, 1);
     renderer.render(scene, camera);
   };
