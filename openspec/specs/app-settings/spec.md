@@ -91,7 +91,7 @@ An opted-in app SHALL be able to synchronously read a setting by ID and subscrib
 
 ### Requirement: Delivery freezes saved App values in its page
 
-Build with embedded content and Publish SHALL stamp the saved effective values into their delivered page, not into source or shared build output. A package that opens a published page, including Headset, SHALL use that release's stamp. The panel SHALL explain that changing App settings for published content requires re-publishing rather than just rebuilding the launcher.
+Build with embedded content and Publish SHALL stamp the saved effective values into their delivered page, not into source or shared build output. A package that opens a published page, including Headset, SHALL use that release's stamp. Build SHALL NOT display a re-publishing hint for App settings.
 
 #### Scenario: Embedded package on another machine
 

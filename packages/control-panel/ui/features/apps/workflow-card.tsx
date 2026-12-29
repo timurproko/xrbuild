@@ -220,7 +220,6 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
           </div>
           <div className="package-extra-fields">{pkg.extra.map(field => <TextField key={field.name} {...field} />)}</div>
           {pkg.details.errors.map(message => <span key={message} className="field-error">{message}</span>)}
-          {pkg.hint ? <Help data-headset-publication-hint={pkg.hint.headset ? '' : undefined} data-app-publication-hint={pkg.hint.appSettings ? '' : undefined}>{pkg.hint.text}</Help> : null}
         </>
       ) : null}
       {form.publication ? <PublicationFields publication={form.publication} /> : null}

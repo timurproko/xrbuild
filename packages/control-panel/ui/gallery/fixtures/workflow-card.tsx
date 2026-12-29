@@ -56,7 +56,6 @@ const buildForm = {
     version: { name: 'plugins.desktop.version', value: '0.1.0', busy: false, error: state === 'build-error' ? 'version must be a number like 1.2.3' : null },
     extra: [text('Id', 'plugins.desktop.id', 'com.example.sample', { readOnly: true, title: 'Id is fixed after the first package' })],
     details: { errors: [] },
-    hint: { text: 'App settings take effect after re-publishing; rebuilding this package alone does not apply them.', headset: false, appSettings: true },
   },
   publication: null,
 };
