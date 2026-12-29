@@ -1353,16 +1353,68 @@ test('the headset check does not count a reload that began before its edit and d
   }
 });
 
-// XR2-763 part f-headset-render: the render check reports what the session read back, and says what that means for jagged edges.
-test('render results give each variant\'s readback and say whether Auto already has anti-aliasing', () => {
-  const read = (antialias, foveation) => ({ contextAntialias: antialias, layer: 'projection', width: 1680, height: 1760, foveation, foveationSupported: true, framebufferScale: 1, chosen: { antialias: 'auto', renderScale: 1, foveation } });
-  const variants = RENDER_VARIANTS.map(v => ({ ...v, before: read(v.render.antialias !== 'off', v.render.foveation ?? 0.5), after: v.live ? read(true, v.live.foveation) : null }));
-  const lines = renderResults(variants);
-  assert.match(lines.join('\n'), /Anti-aliasing Off: context antialias off, projection layer 1680x1760, foveation 0\.5/);
-  assert.match(lines.join('\n'), /after Foveation 1 while running: context antialias on, projection layer 1680x1760, foveation 1,/);
+function headsetRenderReadback(chosen, fixedFoveation, extra = {}) {
+  return { contextAntialias: true, layer: 'projection', width: 3360, height: 1760, foveation: fixedFoveation, foveationSupported: fixedFoveation !== null,
+    framebufferScale: 1, chosen: { antialias: 'auto', renderScale: 1, foveation: chosen }, ...extra };
+}
+
+// XR2-763: report Auto's real anti-aliasing. XR2-929: don't treat a choice, an unsupported layer or a pending one as a match.
+test('render results distinguish a wrong, unreadable and missing layer reading', () => {
+  const [auto, , off, , startup] = RENDER_VARIANTS;
+  const lines = renderResults([
+    { ...auto, before: headsetRenderReadback(0.5, 0.5) },
+    { ...off, before: headsetRenderReadback(0.5, 0.5, { contextAntialias: false }) },
+    { ...startup, before: headsetRenderReadback(0, 1), after: [headsetRenderReadback(1, null), null] },
+  ]);
+  const text = lines.join('\n');
+  assert.match(text, /Anti-aliasing Off: context antialias off, projection layer 3360x1760, fixedFoveation 0\.5/);
+  assert.match(text, /Foveation 0 at startup: .*fixedFoveation 1 \(does not match requested 0\)/);
+  assert.match(text, /after Foveation 1 while running: .*fixedFoveation not readable \(unsupported on this layer\)/);
+  assert.match(text, /after Foveation 0 while running: the page sent no active-layer readback/);
   assert.match(lines.at(-1), /Auto already creates the context with anti-aliasing and Off turns it off: the jagged edges are not from the Auto choice/);
-  assert.match(renderResults([{ ...RENDER_VARIANTS[0], before: read(false, 0.5) }]).at(-1), /Auto creates the context without anti-aliasing/);
-  assert.match(renderResults([{ ...RENDER_VARIANTS[0], before: null }]).at(-1), /no readback/);
+  assert.match(renderResults([{ ...auto, before: headsetRenderReadback(0.5, 0.5, { contextAntialias: false }) }]).at(-1), /Auto creates the context without anti-aliasing/);
+  assert.match(renderResults([{ ...auto, before: null }]).at(-1), /no readback/);
+});
+
+// XR2-929: the render check reads an activated layer at startup and waits for the real value after each live edit.
+test('headset Render check records startup 0, live 1, live 0 and a fresh startup 1', async () => {
+  let phase = 'idle', startedMs = 0, saved = 0, chosen = 0, fixed = 1, readingCount = 0;
+  const writes = [], starts = [];
+  const server = http.createServer(async (req, res) => {
+    const send = value => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    const body = async () => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString()); };
+    switch (`${req.method} ${req.url}`) {
+      case 'GET /api/run/state': return send({ phase, projectId: 'ui-kit', startedMs });
+      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true } } });
+      case 'GET /api/projects/ui-kit/portable-run': return send({ platform: 'headset', workingRevision: 'render-variant', receipt: {} });
+      case 'PUT /api/projects/ui-kit/portable-run': saved = (await body()).values.render.foveation; return send({});
+      case 'GET /api/headset/device?connection=cable': return send({ quest: { transport: 'usb' } });
+      case 'POST /api/projects/ui-kit/headset-run': phase = 'running'; startedMs++; starts.push(saved); chosen = saved; fixed = saved; readingCount = 0; return send({});
+      case 'POST /api/run/stop': phase = 'idle'; return send({});
+      case 'PUT /api/projects/ui-kit/runtime-settings': {
+        const { run, rendering } = await body();
+        writes.push([run, rendering.foveation]); chosen = rendering.foveation; readingCount = 0; return send({});
+      }
+      case 'GET /api/projects/ui-kit/runtime-settings': {
+        const pending = writes.length === 0 && startedMs === 1 && readingCount === 0;
+        if (++readingCount > 1) fixed = chosen;
+        const readback = pending ? headsetRenderReadback(0, 1, { layer: null, width: 0, height: 0, foveationSupported: false }) : headsetRenderReadback(chosen, fixed);
+        return send({ renderingBaseline: { foveation: { readback } } });
+      }
+      default: res.writeHead(404).end();
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const run = new AppRun({ port: server.address().port, project: { id: 'ui-kit' }, label: 'UI Kit' }, { say() {} });
+    const first = RENDER_VARIANTS.find(v => v.render.foveation === 0), fresh = RENDER_VARIANTS.find(v => v.render.foveation === 1);
+    const { before, after } = await run.runHeadsetRender(first.render, first.live, 0, () => {});
+    const restart = await run.runHeadsetRender(fresh.render, fresh.live, 0, () => {});
+    assert.deepEqual(starts, [0, 1]);
+    assert.deepEqual(writes, [[1, 1], [1, 0]], 'both edits belong to the first run');
+    assert.deepEqual([before, ...after, restart.before].map(r => [r.layer, r.foveation]), [['projection', 0], ['projection', 1], ['projection', 0], ['projection', 1]]);
+    assert.equal(phase, 'idle');
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
 // XR2-763 part b-vr-mr-mode: the mode check says which session each saved Mode really got and which lane started it.

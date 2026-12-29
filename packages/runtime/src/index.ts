@@ -310,6 +310,8 @@ export class Runtime {
   private renderingChoice: RenderingChoice;
   private authoredRendering: RenderingChoice;
   private managedRendering: { overrides: RenderingChoice; reporter: ReturnType<typeof appRenderingReporter> } | null = null;
+  private xrReadbackPending = false;
+  private drawnXrRendering: XrReadback | null = null;
   private readonly legacyResolutionScale: number | undefined;
   private upscaleState: UpscaleReport = { applied: 'unused', types: [] };
   private loggedScene: string | null = null;
@@ -919,6 +921,8 @@ export class Runtime {
   }
 
   private xrEnded(): void {
+    this.xrReadbackPending = false;
+    this.drawnXrRendering = null;
     this.handIngress.reset();
     this.xrControllers.detach();
     this.xrControllerStates = [];
@@ -1375,7 +1379,10 @@ export class Runtime {
       this.immersiveRun?.report('renderer');
       throw error;
     } finally { restoreUi?.(); endHandCompile?.(); }
-    if (trackedXrFrame) this.immersiveRun?.frame();
+    if (trackedXrFrame) {
+      this.reportDrawnXrRendering();
+      this.immersiveRun?.frame();
+    }
     const drawEnd = performance.now();
     this.renderMs = drawEnd - t0;
     if (!xr && this.channel) this.displayLead.drawn(now, drawEnd);
@@ -1461,34 +1468,36 @@ export class Runtime {
     for (const listener of this.renderingListeners) listener(next);
   }
 
-  /** Whether the open session's layer has a foveation the page can change (a projection layer or the base layer both can). */
-  private foveationSupported(): boolean {
-    const state = (this.renderer.xr.getSession() as unknown as { renderState?: { baseLayer?: object | null; layers?: readonly object[] } } | null)?.renderState;
-    return [state?.baseLayer, ...(state?.layers ?? [])].some(layer => !!layer && 'fixedFoveation' in layer);
-  }
-
-  /** Set the session's foveation from the Render choice and tell the panel whether the browser takes it and what the session reads back. */
   private applyFoveation(): void {
     if (!this.presenting) return;
-    const supported = this.foveationSupported();
-    if (supported) this.renderer.xr.setFoveation(this._rendering.foveation);
-    const readback = this.xrReadback();
-    this.managedRendering?.reporter.reportFoveation({ supported, ...(readback ? { readback } : {}) }, this.authoredRendering);
+    // Three.js creates the layer before WebXR publishes it in renderState at a frame boundary.
+    const layer = this.renderer.xr.getBaseLayer();
+    if (typeof layer?.fixedFoveation === 'number') layer.fixedFoveation = this._rendering.foveation;
+    this.xrReadbackPending = true;
   }
 
-  /**
-   * What the open headset session really uses, read back from the browser and not from the saved choice: the context's
-   * anti-aliasing, the session layer and its size, and the foveation it holds. Null outside a headset session.
-   */
+  private reportDrawnXrRendering(): void {
+    if (!this.xrReadbackPending) return;
+    const layer = this.renderer.xr.getBaseLayer();
+    const state = this.renderer.xr.getSession()?.renderState;
+    if (!layer || !state) return;
+    const projection = 'textureWidth' in layer;
+    if (projection ? !state.layers?.includes(layer) : state.baseLayer !== layer) return;
+    const foveation = typeof layer.fixedFoveation === 'number' ? layer.fixedFoveation : null;
+    const readback: XrReadback = {
+      contextAntialias: this.renderer.getContextAttributes?.()?.antialias ?? false, layer: projection ? 'projection' : 'base',
+      width: projection ? layer.textureWidth : layer.framebufferWidth, height: projection ? layer.textureHeight : layer.framebufferHeight,
+      foveation, foveationSupported: foveation !== null, framebufferScale: this._rendering.renderScale,
+      chosen: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale, foveation: this._rendering.foveation },
+    };
+    this.xrReadbackPending = false;
+    this.drawnXrRendering = readback;
+    this.managedRendering?.reporter.reportFoveation({ supported: readback.foveationSupported, readback }, this.authoredRendering);
+  }
+
+  /** The context and active headset layer read after drawing. Null until the first active-layer draw and after exit. */
   xrReadback(): XrReadback | null {
-    if (!this.presenting) return null;
-    const state = (this.renderer.xr.getSession() as unknown as { renderState?: { baseLayer?: { framebufferWidth?: number; framebufferHeight?: number } | null; layers?: ReadonlyArray<{ textureWidth?: number; textureHeight?: number }> } } | null)?.renderState;
-    const projection = state?.layers?.[0], base = state?.baseLayer;
-    const attributes = this.renderer.getContextAttributes?.();
-    return { contextAntialias: attributes?.antialias ?? false, layer: projection ? 'projection' : base ? 'base' : null,
-      width: projection?.textureWidth ?? base?.framebufferWidth ?? 0, height: projection?.textureHeight ?? base?.framebufferHeight ?? 0,
-      foveation: this.renderer.xr.getFoveation?.() ?? null, foveationSupported: this.foveationSupported(), framebufferScale: this._rendering.renderScale,
-      chosen: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale, foveation: this._rendering.foveation } };
+    return this.presenting ? this.drawnXrRendering : null;
   }
 
   /** Who applies Upscale in this run and which Upscaler types that route can run. */
