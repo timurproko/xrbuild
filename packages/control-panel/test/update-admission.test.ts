@@ -197,6 +197,20 @@ test('closing the panel stops a running app without starting the Update queued b
   assert.equal(f.core.head(), before);
 });
 
+test('XR2-832: plugin-service admission releases only its own activity hold', async t => {
+  const f = await serverFixture(t), panel = f.server.panel;
+  await panel.synchronizePluginServices(true);
+  panel.synchronizePluginServices = async () => {};
+  const releaseOtherConsumer = panel.activities.hold('pluginConsumers');
+  try {
+    assert.equal(panel.pluginConsumers, 1);
+    const service = panel as unknown as { withPluginServices<T>(work: () => Promise<T>): Promise<T> };
+    await service.withPluginServices(async () => { assert.equal(panel.pluginConsumers, 2); });
+    assert.equal(panel.pluginConsumers, 1);
+  } finally { releaseOtherConsumer(); }
+  assert.equal(panel.pluginConsumers, 0);
+});
+
 test('Update keeps active mutation, restart and setup guards despite the services-only recovery exception', async t => {
   const f = await serverFixture(t), panel = f.server.panel as unknown as Record<string, unknown>;
   for (const [field, value] of [['restartPending', true], ['changingPlugins', true], ['maintainingCache', true],
