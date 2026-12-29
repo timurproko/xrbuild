@@ -36,7 +36,7 @@ test('the requested conflict review and Update use the reviewed snapshot through
   const query = new URLSearchParams({ token: review.data.token, file: 'shared.txt' });
   const diff = await request('GET', `/api/update/conflict/diff?${query}`);
   assert.equal(diff.status, 200); assert.deepEqual(diff.data.lines, [
-    { kind: 'removed', text: 'Local shared work' }, { kind: 'added', text: 'Remote shared work' },
+    { kind: 'hunk', text: '@@ -1 +1 @@' }, { kind: 'removed', text: 'Local shared work' }, { kind: 'added', text: 'Remote shared work' },
   ]);
   assert.equal((await request('POST', '/api/update/conflict', { token: 'bad' })).status, 400);
   assert.equal(workspace.head(), before);
@@ -74,7 +74,7 @@ test('the requested conflict Update rejects a changed file through the panel wit
   assert.notEqual(replanned.data.review.token, review.data.token);
   const query = new URLSearchParams({ token: replanned.data.review.token, file: 'shared.txt' });
   assert.deepEqual((await request('GET', `/api/update/conflict/diff?${query}`)).data.lines, [
-    { kind: 'removed', text: 'New local work' }, { kind: 'added', text: 'Remote shared work' },
+    { kind: 'hunk', text: '@@ -1 +1 @@' }, { kind: 'removed', text: 'New local work' }, { kind: 'added', text: 'Remote shared work' },
   ]);
   assert.equal(workspace.head(), before);
   assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'New local work\n');

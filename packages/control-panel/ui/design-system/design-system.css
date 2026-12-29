@@ -1323,4 +1323,4 @@ dialog.ds-update-conflict { width: min(660px, calc(100vw - 32px)); }
 .ds-diff > span { display: block; padding-left: var(--ds-space-10); margin-right: -44px; padding-right: 44px; }
 .ds-diff .ds-diff-del { color: var(--ds-error); background: var(--ds-error-subtle); }
 .ds-diff .ds-diff-add { color: var(--ds-success); background: var(--ds-success-subtle); }
-.ds-diff .ds-diff-legend { color: var(--ds-text-secondary); }
+.ds-diff .ds-diff-legend, .ds-diff .ds-diff-hunk { color: var(--ds-text-secondary); }

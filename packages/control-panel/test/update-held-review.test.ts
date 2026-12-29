@@ -18,7 +18,7 @@ test('the requested file review compares the held local copy with the incoming f
   assert.deepEqual({ branch: review.branch, before: review.before, target: review.target, files: review.files },
     { branch: 'work', before, target, files: ['shared.txt'] });
   assert.deepEqual(await readHeldDiff(dir, f.runner, review.token, 'shared.txt'), [
-    { kind: 'removed', text: 'Local shared work' }, { kind: 'added', text: 'Remote shared work' },
+    { kind: 'hunk', text: '@@ -1 +1 @@' }, { kind: 'removed', text: 'Local shared work' }, { kind: 'added', text: 'Remote shared work' },
   ]);
   await assert.rejects(readHeldDiff(dir, f.runner, review.token, '../other.txt'), /plan Update again/);
   assert.equal(f.workspace.head(), before);

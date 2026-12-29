@@ -20,8 +20,9 @@ test('the approved Update conflict dialog keeps its files, diff and log in one f
     assert.equal(await evaluate(`${held}.querySelectorAll('.item').length`), 2);
     await evaluate(`${held}.querySelector('.item button').click()`);
     assert.equal(await evaluate(`new Promise(resolve => { const end = performance.now() + 5000; const check = () => ${held}.querySelector('.ds-diff-add') ? resolve(true) : performance.now() >= end ? resolve(false) : requestAnimationFrame(check); check(); })`), true);
-    assert.equal(await evaluate(`${held}.querySelector('.ds-diff-del').textContent`), '-const label = "Loading";');
-    assert.equal(await evaluate(`${held}.querySelector('.ds-diff-add').textContent`), '+const label = "Preparing";');
+    assert.equal(await evaluate(`${held}.querySelector('.ds-diff-hunk').textContent`), '@@ -43,4 +43,5 @@ export const warmShots');
+    assert.equal(await evaluate(`${held}.querySelector('.ds-diff-del').textContent`), "-export const HAND_PREPARING_TEXT = 'Preparing hand tracking…';");
+    assert.match(await evaluate(`${held}.querySelector('.ds-diff-add').textContent`), /^\+export const handPreparingLine/);
     assert.equal(await evaluate(`${held}.querySelector('.ds-update-conflict-panels').getBoundingClientRect().height`), 270);
     await evaluate(`${held}.querySelector('.ds-update-conflict-one button').click()`);
     assert.equal(await evaluate(`document.activeElement?.textContent`), 'View changes');

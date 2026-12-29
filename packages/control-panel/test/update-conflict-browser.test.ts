@@ -39,6 +39,7 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
     await navigate(server.url, `${button}?.checkVisibility()`);
     await evaluate(`${button}.click()`);
     await until(`${dialog}?.textContent.includes('shared.txt')`, 'the progress becomes a conflict review');
+    assert.match(await evaluate(`${dialog}.querySelector('.ds-dialog-description').textContent`), /^Core is up to date\./);
     assert.equal(f.workspace.head(), before);
     await evaluate(`${dialog}.querySelector('.item button').click()`);
     await until(`${dialog}.querySelector('.ds-diff-add')`, 'the held file comparison opens');

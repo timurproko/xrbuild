@@ -25,7 +25,10 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
   dialog.dataset.dsUpdateConflict = '';
   doc.body.append(dialog);
   let current = job, closed = false, logRead = 0, unsubscribe = null, started = false;
-  const model = { files: review.files, revision: review.token, mode: 'held', description: `Your copies clash with origin/${review.defaultBranch}. Review the files before updating.`,
+  const core = job?.result?.repositories?.find(repo => repo.role === 'core');
+  const coreText = core?.state === 'up-to-date' ? 'Core is up to date. ' : core?.state === 'updated' ? 'Core was updated. ' : core?.state === 'failed' ? 'Core needs attention. ' : '';
+  const model = { files: review.files, revision: review.token, incoming: `origin/${review.defaultBranch}`, mode: 'held',
+    description: `${coreText}Your copies of these workspace files and origin/${review.defaultBranch} change the same lines, so Update left them as they are.`,
     log: job?.lines?.join('\n') || 'No Update log is available.' };
   const paint = () => { view.render({ ...model }); dialog.setAttribute('aria-labelledby', dialog.querySelector('h3')?.id || ''); };
   const updateLog = next => {
@@ -44,7 +47,7 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
         void updateInPlace(origin, { onJob, onComplete });
         return;
       }
-      started = false; review = next.review; model.revision = review.token; model.files = review.files; model.mode = 'held'; model.blocked = false;
+      started = false; review = next.review; model.revision = review.token; model.files = review.files; model.incoming = `origin/${review.defaultBranch}`; model.mode = 'held'; model.blocked = false;
       model.description = `The files or remote changed. Review the current conflicts with origin/${review.defaultBranch}.`;
       model.log = `${model.log}\n${next.lines.join('\n')}`; paint();
     } catch (error) {

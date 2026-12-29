@@ -3,7 +3,7 @@ import { Button, CodeBlock, Item, ItemList, Spinner, Tabs } from '../../design-s
 import { Dialog, DialogActions } from '../../design-system/composites/index.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 
-export type ConflictLine = { kind: 'context' | 'removed' | 'added' | 'note'; text: string };
+export type ConflictLine = { kind: 'context' | 'removed' | 'added' | 'hunk' | 'note'; text: string };
 export interface ConflictModel {
   files: string[];
   mode: 'held' | 'busy' | 'done';
@@ -14,6 +14,7 @@ export interface ConflictModel {
   notice?: string;
   blocked?: boolean;
   revision?: string;
+  incoming?: string;
 }
 export interface ConflictHandlers {
   cancel(): void;
@@ -41,10 +42,11 @@ export function UpdateConflictContent({ model, handlers }: { model: ConflictMode
   };
   const hide = () => { restore.current = open; setOpen(null); };
   const copy = (text: string) => { void navigator.clipboard.writeText(text); };
+  const prefix = (line: ConflictLine) => line.kind === 'removed' ? '-' : line.kind === 'added' ? '+' : line.kind === 'context' ? ' ' : '';
   const diff = (file: string) => <CodeBlock variant="log" className="ds-diff" aria-label={`Changes in ${file}`} tabIndex={0}
-    copy={{ label: `Copy changes of ${file}`, onClick: () => copy(lines.map(line => `${line.kind === 'removed' ? '-' : line.kind === 'added' ? '+' : ' '}${line.text}`).join('\n')) }}>
-    <span className="ds-diff-legend">{done ? '- your copy (in the backup)   + current file' : '- your copy   + incoming update'}</span>
-    {lines.map((line, index) => <span key={index} className={line.kind === 'removed' ? 'ds-diff-del' : line.kind === 'added' ? 'ds-diff-add' : undefined}>{line.kind === 'removed' ? '-' : line.kind === 'added' ? '+' : ' '}{line.text}</span>)}
+    copy={{ label: `Copy changes of ${file}`, onClick: () => copy(lines.map(line => `${prefix(line)}${line.text}`).join('\n')) }}>
+    <span className="ds-diff-legend">{done ? '- your copy (in the backup)   + current file' : `- your copy   + ${model.incoming || 'incoming update'}`}</span>
+    {lines.map((line, index) => <span key={index} className={line.kind === 'removed' ? 'ds-diff-del' : line.kind === 'added' ? 'ds-diff-add' : line.kind === 'hunk' ? 'ds-diff-hunk' : undefined}>{prefix(line)}{line.text}</span>)}
   </CodeBlock>;
   const row = (file: string, expanded: boolean) => {
     const slash = file.lastIndexOf('/'), name = file.slice(slash + 1), folder = slash < 0 ? '' : file.slice(0, slash);

@@ -7,7 +7,7 @@ import { heldReviewToken } from './update-held.ts';
 import { HELD_MARKER, type GitRunner } from './update.ts';
 
 export interface HeldReview { token: string; branch: string; before: string; target: string; defaultBranch: string; files: string[] }
-export interface HeldDiffLine { kind: 'context' | 'removed' | 'added' | 'note'; text: string }
+export interface HeldDiffLine { kind: 'context' | 'removed' | 'added' | 'hunk' | 'note'; text: string }
 
 export async function readHeldReview(dir: string, git: GitRunner): Promise<HeldReview> {
   const { checked } = commands(dir, git);
@@ -42,7 +42,7 @@ async function diffCopies(dir: string, git: GitRunner, fromBytes: Buffer | strin
     const result: HeldDiffLine[] = [];
     let hunk = false;
     for (const line of diff.output.split('\n')) {
-      if (line.startsWith('@@ ')) { hunk = true; continue; }
+      if (line.startsWith('@@ ')) { hunk = true; result.push({ kind: 'hunk', text: line }); continue; }
       if (!hunk) continue;
       if (line.startsWith('+')) result.push({ kind: 'added', text: line.slice(1) });
       else if (line.startsWith('-')) result.push({ kind: 'removed', text: line.slice(1) });
