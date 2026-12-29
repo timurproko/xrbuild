@@ -43,6 +43,8 @@ export interface XrInputSourceEventLike extends Event {
 }
 export interface XrSessionLike extends EventTarget {
   inputSources: Iterable<XrInputSource>;
+  /** with the optional `tracked-sources` feature: every tracked source, including those that are not the active input */
+  trackedSources?: Iterable<XrInputSource> | null;
   end(): Promise<void>;
 }
 export interface XrFrameLike {
@@ -131,6 +133,51 @@ export async function detectMode(xr: XrSystemLike | null | undefined, mode: 'vr'
 /** Whether a page address asks to enter the headset session at once (`?app-xr=enter`). */
 export function wantsAutoEnter(search: string): boolean {
   return new URLSearchParams(search).get('app-xr') === 'enter';
+}
+
+/**
+ * The optional features a headset session asks for. `tracked-sources` comes only with both inputs ticked: it is what lets
+ * a hand and a controller be tracked at once, and a page that wants one input has no use for the other's positions.
+ */
+export function xrSessionFeatures(inputs: { hands: boolean; controllers: boolean }): string[] {
+  return [...(inputs.hands ? ['hand-tracking'] : []), ...(inputs.hands && inputs.controllers ? ['tracked-sources'] : [])];
+}
+
+export type XrSourceKind = 'hand' | 'unsupported-hand' | 'controller' | 'other';
+
+/**
+ * What an input source is, for frames and for button events alike. A source with joints is a hand, first, whatever its
+ * profiles say. A tracked pointer whose profiles are all hand-only (`generic-hand`, `generic-hand-select`) but that has no
+ * joints is a hand this page cannot read (`unsupported-hand`): neither drawn nor a controller. Any other tracked pointer is
+ * a controller, including one with a `generic-` profile such as `generic-trigger-squeeze-thumbstick`.
+ */
+export function classifySource(source: XrInputSource): XrSourceKind {
+  if (source.hand) return 'hand';
+  if ((source.targetRayMode ?? 'tracked-pointer') !== 'tracked-pointer' || !source.targetRaySpace) return 'other';
+  const profiles = source.profiles ?? [];
+  return profiles.length > 0 && profiles.every(id => id.startsWith('generic-hand')) ? 'unsupported-hand' : 'controller';
+}
+
+/** A source of the session and whether it is the active input (one of `inputSources`) or only tracked. */
+export interface XrSourceEntry { source: XrInputSource; active: boolean }
+
+/**
+ * The session's sources: `inputSources` first, then `trackedSources` that add something. A tracked source is dropped when
+ * it is an input source or when an active source of the same kind and hand exists (the same device seen twice), so the
+ * active one is always preferred and nothing is counted twice.
+ */
+export function sessionSources(session: XrSessionLike): XrSourceEntry[] {
+  const out: XrSourceEntry[] = [];
+  const seen = new Set<object>();
+  for (const source of session.inputSources) { seen.add(source); out.push({ source, active: true }); }
+  for (const source of session.trackedSources ?? []) {
+    if (seen.has(source)) continue;
+    seen.add(source);
+    const kind = classifySource(source);
+    const sameDevice = source.handedness !== 'none' && out.some(e => e.active && e.source.handedness === source.handedness && classifySource(e.source) === kind);
+    if (!sameDevice) out.push({ source, active: false });
+  }
+  return out;
 }
 
 /** The size of the virtual panel as the display the SDK renders for. */
@@ -244,11 +291,12 @@ export class XrHands {
   private nextId = 1;
   private seq = 0;
 
-  read(frame: XrFrameLike, space: unknown, panel: VirtualPanel, timeMs: number): HandsMessage {
+  /** `enabled` false (Hands is not ticked): the frame carries no hand, whatever the session reports. */
+  read(frame: XrFrameLike, space: unknown, panel: VirtualPanel, timeMs: number, enabled = true): HandsMessage {
     const hands: WireHand[] = [];
-    for (const source of frame.session.inputSources) {
-      if (!source.hand) continue;
-      const keypoints = handKeypoints(frame, source.hand, space, panel);
+    for (const { source } of enabled ? sessionSources(frame.session) : []) {
+      if (classifySource(source) !== 'hand') continue;
+      const keypoints = handKeypoints(frame, source.hand!, space, panel);
       if (!keypoints) continue;
       let id = this.ids.get(source);
       if (id === undefined) this.ids.set(source, (id = this.nextId++));
@@ -263,8 +311,8 @@ export class XrHands {
    */
   readRays(frame: XrFrameLike, space: unknown, panel: VirtualPanel): XrHandRayState[] {
     const out: XrHandRayState[] = [];
-    for (const source of frame.session.inputSources) {
-      if (!source.hand) continue;
+    for (const { source } of sessionSources(frame.session)) {
+      if (classifySource(source) !== 'hand') continue;
       const handId = this.ids.get(source);
       if (handId === undefined) continue;
       const pose = source.targetRaySpace ? frame.getPose?.(source.targetRaySpace, space) ?? null : null;
@@ -312,6 +360,11 @@ export interface XrControllerState {
   ray: { origin: Vec3; direction: Vec3 } | null;
   /** the grip pose; null without one */
   grip: { position: Vec3; orientation: [number, number, number, number] } | null;
+  /**
+   * The headset's active input. A tracked but inactive controller (only in `trackedSources`) is just a position: no ray,
+   * no buttons, no taps, no gamepad, so it never clicks or points.
+   */
+  active: boolean;
   pressed: Partial<Record<ControllerButtonInput, boolean>>;
   /** presses that started and ended since the last read (session events), per button */
   taps: Partial<Record<ControllerButtonInput, number>>;
@@ -347,7 +400,7 @@ const XR_STANDARD_BUTTONS: readonly [number, ControllerButtonInput, XrInputSourc
 ];
 
 /**
- * Reads the session's tracked controllers each frame: every tracked-pointer input source without a hand. Ids stay
+ * Reads the session's tracked controllers each frame: every source `classifySource` calls a controller, active or only tracked. Ids stay
  * stable per input source; a source that turns into a hand (or back) is a new source object, so its pointer leaves.
  * Trigger and squeeze also follow the session's select / squeeze events, so a press shorter than a frame counts.
  */
@@ -357,7 +410,7 @@ export class XrControllers {
   private session: XrSessionLike | null = null;
   private readonly onEvent = (e: Event): void => {
     const source = (e as XrInputSourceEventLike).inputSource;
-    if (!source || source.hand) return;
+    if (!source || classifySource(source) !== 'controller') return;
     const r = this.recordOf(source);
     const button = e.type.startsWith('select') ? 'trigger' : 'squeeze';
     if (e.type.endsWith('start')) {
@@ -390,9 +443,15 @@ export class XrControllers {
 
   read(frame: XrFrameLike, space: unknown, panel: VirtualPanel): XrControllerState[] {
     const out: XrControllerState[] = [];
-    for (const source of frame.session.inputSources) {
-      if (source.hand || (source.targetRayMode ?? 'tracked-pointer') !== 'tracked-pointer' || !source.targetRaySpace) continue;
+    for (const { source, active } of sessionSources(frame.session)) {
+      if (classifySource(source) !== 'controller') continue;
       const r = this.recordOf(source);
+      if (!active) {
+        const grip = source.gripSpace ? frame.getPose?.(source.gripSpace, space) ?? null : null;
+        out.push({ id: r.id, handedness: source.handedness, active: false, pressed: {}, taps: {}, repressed: {}, axes: { x: 0, y: 0 }, profiles: source.profiles ?? [],
+          gamepad: null, ray: null, grip: grip ? panelPose(grip, panel) : null });
+        continue;
+      }
       const rayPose = frame.getPose?.(source.targetRaySpace, space) ?? null;
       const gripPose = source.gripSpace ? frame.getPose?.(source.gripSpace, space) ?? null : null;
       const pad = source.gamepad ?? null;
@@ -419,7 +478,7 @@ export class XrControllers {
       r.endedHeld.trigger = r.endedHeld.squeeze = false;
       r.repressed.trigger = r.repressed.squeeze = false;
       out.push({
-        id: r.id, handedness: source.handedness, pressed, taps, repressed, axes, profiles: source.profiles ?? [],
+        id: r.id, handedness: source.handedness, active: true, pressed, taps, repressed, axes, profiles: source.profiles ?? [],
         gamepad: pad ? { buttons: pad.buttons.map((b) => ({ value: b.value ?? (b.pressed ? 1 : 0), pressed: !!b.pressed, touched: !!b.touched })), axes: [...pad.axes] } : null,
         ray: rayPose ? panelRay(rayPose, panel) : null,
         grip: gripPose ? panelPose(gripPose, panel) : null,

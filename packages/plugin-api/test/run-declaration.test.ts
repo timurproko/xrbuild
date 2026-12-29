@@ -85,7 +85,7 @@ const refusals: Array<[string, unknown, RegExp]> = [
   ['legacy record not admitted', { ...base([]), presets: { kind: 'visor', legacy: { fallback: true } } }, /reserved for reviewed compatibility owners/],
   ['record without legacy', base([sw('a', { record: { path: 'flag' } })]), /needs a legacy preset record/],
   ['unknown field', base([sw('a', { run: 'code' })]), /unknown field parameter a.run/],
-  ['unknown placement', base([sw('a', { placement: 'header' })]), /placement must be fields, platform-row or render/],
+  ['unknown placement', base([sw('a', { placement: 'header' })]), /placement must be fields, platform-row, render or pointer/],
   // Render takes switches only (Sync render with tracking): its dropdowns are the panel's own rendering choices.
   ['dropdown placed in Render', base([dd('a', ['x'], { placement: 'render' })]), /placement render is only a switch's/],
   ['unknown tab', base([], { tabs: [{ feature: 'cameras' }] }), /must name a feature/],

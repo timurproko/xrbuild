@@ -1,0 +1,52 @@
+import { componentSettingsEndpoint } from './component-settings-client.ts';
+import { isPointerColor, isPointerDotStyle, resolvePointerLook, type PointerLook } from './pointer-look.ts';
+import { isCursorScale } from './cursor-style.ts';
+
+/** What a headset Run changes while it plays: how controllers are drawn, the hand ray and the pointer's look. */
+export interface HeadsetPointerChoice { controllerModels: 'off' | 'simple' | 'realistic'; handRay: boolean; pointer: PointerLook }
+
+/** Where a run started from the panel reads these while it runs: the same managed launch scope as its cursor. */
+export function headsetPointerEndpoint(href: string): URL | null {
+  const endpoint = componentSettingsEndpoint(href);
+  if (endpoint) endpoint.pathname = '/api/headset-pointer';
+  return endpoint;
+}
+
+function validChoice(value: unknown): value is HeadsetPointerChoice {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const c = value as Record<string, unknown>, p = c.pointer as Record<string, unknown> | undefined;
+  return ['off', 'simple', 'realistic'].includes(c.controllerModels as string) && typeof c.handRay === 'boolean' && !!p && typeof p === 'object'
+    && isPointerColor(p.rayColor) && typeof p.rayDot === 'boolean' && isPointerDotStyle(p.dotStyle) && isCursorScale(p.dotScale) && isPointerColor(p.dotColor);
+}
+
+/**
+ * Serial bounded polling, as for the app cursor: each change made in the panel reaches `apply` within about a second. It
+ * stops when the panel says the run is over (404) or the returned function is called.
+ */
+export function watchHeadsetPointer(options: { href: string; apply(choice: HeadsetPointerChoice): void; fetch?: typeof fetch; intervalMs?: number }): (() => void) | null {
+  const endpoint = headsetPointerEndpoint(options.href), request = options.fetch ?? globalThis.fetch;
+  if (!endpoint || typeof request !== 'function') return null;
+  let stopped = false, last = '', timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined;
+  const read = async () => {
+    controller = new AbortController();
+    const timeout = setTimeout(() => controller?.abort(), 2000);
+    try {
+      const response = await request(endpoint, { signal: controller.signal, cache: 'no-store' });
+      if (response.status === 404) { stopped = true; return; }
+      if (!response.ok) return;
+      const text = await response.text();
+      if (stopped || text.length > 1024) return;
+      const value: unknown = JSON.parse(text);
+      if (!validChoice(value) || text === last) return;
+      last = text;
+      options.apply({ controllerModels: value.controllerModels, handRay: value.handRay, pointer: resolvePointerLook(value.pointer) });
+    } catch { /* keep the current look while the panel is unavailable */ }
+    finally { clearTimeout(timeout); controller = undefined; }
+  };
+  const poll = async () => {
+    await read();
+    if (!stopped) timer = setTimeout(poll, options.intervalMs ?? 1000);
+  };
+  void poll();
+  return () => { stopped = true; clearTimeout(timer); controller?.abort(); };
+}

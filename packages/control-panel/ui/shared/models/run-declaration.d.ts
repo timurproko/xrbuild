@@ -1,7 +1,7 @@
 // Types of the browser-safe version-one Run declaration contract (run-declaration.js).
 
 export type RunParameterControlV1 = 'dropdown' | 'multi-select' | 'switch';
-export type RunFeatureTabV1 = 'mouse' | 'hands' | 'controller-left' | 'controller-right' | 'debug';
+export type RunFeatureTabV1 = 'mouse' | 'pointer' | 'hands' | 'controller-left' | 'controller-right' | 'debug';
 export type RunContextFactV1 = 'surface' | 'running' | 'busy' | 'runReady' | 'viewSwitchable' | 'handsAvailable' | 'handsRun' | 'externalDisplay' | 'displayUnavailable' | 'devAvailable' | 'debugAvailable' | 'buildsForHeadset' | 'testProject';
 export type RunOptionSourceV1 = 'displays' | 'monitors';
 export type RunDefaultSourceV1 = 'runDefaults';
@@ -46,7 +46,7 @@ interface RunParameterBaseV1 {
    * `platform-row`: beside the platform choice on Run only, never in the Run dialog. `render` (a switch only): in the
    * Render section, or with the other switches where the app has no Render section.
    */
-  placement?: 'fields' | 'platform-row' | 'render';
+  placement?: 'fields' | 'platform-row' | 'render' | 'pointer';
   binding?: RunStorageV1;
   record?: RunStorageV1;
   defaultSource?: RunDefaultSourceV1;
@@ -110,7 +110,7 @@ export type CheckedRunParameterV1 = RunParameterV1 & {
   disabledWhen: Array<{ when: RunConditionV1; reason: string }>;
   preset: boolean;
   summary: boolean;
-  placement: 'fields' | 'platform-row' | 'render';
+  placement: 'fields' | 'platform-row' | 'render' | 'pointer';
 };
 export interface CheckedRunDeclarationV1 extends PlatformRunDeclarationV1 {
   parameters: CheckedRunParameterV1[];

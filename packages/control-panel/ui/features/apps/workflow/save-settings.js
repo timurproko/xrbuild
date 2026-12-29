@@ -14,6 +14,7 @@ import { ApiError } from '../../../shared/panel-api-error.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, refreshWorkflow } from './card.js';
 import { rebasePublicationSettings } from './platform-package.js';
+import { POINTER_FIELDS, POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.ts';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 
 const bundledDebugWrites = revisionedPatches({
@@ -80,6 +81,21 @@ export async function saveSettings(p, form, changedName, field = null) {
     }
     if (projectRunning(p)) return applyRunOverride(p, 'cursor', patch);
     await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
+  }
+  if (POINTER_FIELDS[changedName]) {
+    // Like the cursor: a run takes the edited choice alone; otherwise it is saved with the app's pointer group.
+    const key = POINTER_FIELDS[changedName];
+    let value;
+    if (key === 'rayDot') value = form.get(changedName) === 'on';
+    else if (key === 'dotScale') {
+      const typed = Number.parseFloat(get(changedName));
+      if (!Number.isFinite(typed)) return;
+      const bounded = Math.min(POINTER_DOT_SCALE.max, Math.max(POINTER_DOT_SCALE.min, typed));
+      value = Number((Math.round(bounded / POINTER_DOT_SCALE.step) * POINTER_DOT_SCALE.step).toFixed(1));
+    } else value = get(changedName);
+    const patch = { [key]: value };
+    if (projectRunning(p)) return applyRunOverride(p, 'headset', { pointer: patch });
+    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'pointer', patch)), { name: changedName }); return;
   }
   const tuning = GOVERNOR_TUNING.find(setting => setting.key === changedName);
   if (tuning) {
