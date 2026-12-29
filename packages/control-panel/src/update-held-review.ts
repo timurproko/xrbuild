@@ -53,7 +53,7 @@ export async function readHeldDiff(dir: string, git: GitRunner, token: string, f
       if (line.startsWith('+')) result.push({ kind: 'added', text: line.slice(1) });
       else if (line.startsWith('-')) result.push({ kind: 'removed', text: line.slice(1) });
       else if (line.startsWith(' ')) result.push({ kind: 'context', text: line.slice(1) });
-      else if (line.startsWith('\')) result.push({ kind: 'note', text: line });
+      else if (line.charCodeAt(0) === 92) result.push({ kind: 'note', text: line });
     }
     return result;
   } finally { await fs.rm(scratch, { recursive: true, force: true }); }
