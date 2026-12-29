@@ -800,6 +800,12 @@ test('a plugin that loaded in the old copy and fails only in the replacement is 
     assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'a rescan after the degraded swap still lists it');
     assert.match(JSON.stringify(panel.publishers.problems), /second/i, 'and still names the broken one');
     assert.deepEqual(restartStatus(), ['restart', true], 'and the rescan keeps asking for it');
+    // A later discovery problem is one more scan of a state only a restart ends: the healthy row stays listed and the warning is unchanged.
+    const warning = panel.pluginServiceStatus().problem, discover = panel.discoverPluginServices.bind(panel);
+    panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), problem: 'Metadata is unreadable' });
+    await panel.synchronizePluginServices(true).catch(() => {});
+    assert.deepEqual(shown(), { labels: [GOOD], loadedFrom: [second.runtime] }, 'a later discovery problem never hides the healthy plugin');
+    assert.equal(panel.pluginServiceStatus().problem, warning);
   } finally { await server.close(); }
 });
 
@@ -1109,6 +1115,13 @@ test('a restart-only refusal keeps its warning and its open services through eve
     assert.equal(panel.pluginServiceStatus().recovery, 'restart');
     assert.equal(panel.pluginServicesAbsent(), true, 'a restart-only refusal is answered as absent, so the page keeps drawing the last known platforms and tabs');
     const warning = panel.pluginServiceStatus().problem;
+    // Workspace creation loads both lists through these two calls: under the refusal neither builds a service.
+    await Promise.all([panel.loadPackagers(), panel.loadPublishers()]);
+    assert.deepEqual([panel.packagers.found.length, panel.publishers.found.length], [0, 0], 'workspace creation builds no service while a restart is owed');
+    // A scan of the loaded sources that no longer finds them out of date ends neither the action gate nor the warning.
+    panel.servicesOutdated = 'Plugin code is out of date';
+    await scan(value => ({ ...value, revision: loadedRevision, outdated: null }));
+    assert.deepEqual([panel.servicesPending, panel.servicesOutdated], [true, 'Plugin code is out of date'], 'the action gate stays closed with the refusal');
     // A failed scan, a second valid scan of other sources and a scan of the loaded sources change neither the warning nor the services.
     await scan(value => ({ ...value, revision: loadedRevision, problem: 'Metadata is unreadable' }));
     await scan(value => ({ ...value, revision: 'moved-on-again' }));
@@ -1200,7 +1213,7 @@ test('Plugins, platforms and saves keep the shown copy until its replacement com
   await f.write('core/embedded/plugins/publisher/packager.mjs', packager('demo-old'));
   await setupEmbeddedServices(f.core, f.user, f.ctx);
   const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
-  let release!: () => void, reached = false;
+  let release!: () => void, reached = false, resumeRead: () => void = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   const extensions = panel.extensions, refresh = extensions.refresh.bind(extensions);
   try {
@@ -1235,7 +1248,19 @@ test('Plugins, platforms and saves keep the shown copy until its replacement com
     const during = await shown();
     assert.equal(during.checking, 'checking', 'the Plugins list answers from the loaded copy while the scan runs');
     assert.deepEqual(during.view, before, 'every public value is still the previous copy\'s in the middle of the swap');
-    release(); await scanning;
+    // A Plugins read that has pinned the previous copy and is still running when the swap commits answers entirely from it.
+    const listedCatalog = panel.listedCatalog.bind(panel);
+    let holdRead = true, readReached!: () => void;
+    const readIn = new Promise<void>(resolve => { readReached = resolve; }), readOn = new Promise<void>(resolve => { resumeRead = resolve; });
+    panel.listedCatalog = async (...args: unknown[]) => { if (holdRead) { holdRead = false; readReached(); await readOn; } return listedCatalog(...args); };
+    const spanning = get('api/plugins/manage');
+    await Promise.race([readIn, sleep(20000)]);
+    assert.equal(holdRead, false, 'the Plugins read is held after it pinned the previous copy');
+    release(); await sleep(300);
+    resumeRead();
+    const spannedRow = (await spanning).json.plugins.find((plugin: any) => plugin.key.endsWith(':publisher'));
+    await scanning;
+    assert.deepEqual([spannedRow.version, (spannedRow.settings ?? []).map((field: any) => field.key), spannedRow.schemaRevision], [before.version, before.fields, before.revision], 'a read that spans the commit answers from the copy it pinned, never half of each');
     panel.discoveryMaxAgeMs = 3_600_000;
     const after = (await shown()).view, newPlatforms = await platforms();
     assert.deepEqual([after.version, after.fields, newPlatforms.names], ['2.0.0', ['second'], ['demo-new']], 'after the commit every public value is the new copy\'s');
@@ -1247,5 +1272,5 @@ test('Plugins, platforms and saves keep the shown copy until its replacement com
     assert.equal(late.status, 409, 'a save made from the fields the old copy showed is refused once the new copy shows others');
     const fresh = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { second: false }, schema: after.revision }) });
     assert.equal(fresh.status, 200, 'a save made from the fields now shown lands');
-  } finally { release(); await server.close(); }
+  } finally { release(); resumeRead(); await server.close(); }
 });

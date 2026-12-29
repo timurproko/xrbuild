@@ -37,6 +37,11 @@ test('approved warm handoff preserves requests and transfers a single plugin ser
   assert.ok(observations.length > 0);
   assert.ok(observations.every(status => status === 200), JSON.stringify(observations));
   assert.equal(await fs.readFile(lifecycle, 'utf8'), 'start\nstop\nstart\n');
+  // The replacement answers on the original address with the plugin listed and no refusal.
+  const listed = await fetch(`${origin}/api/plugins`).then(response => response.json()) as { packagers: string[] };
+  assert.deepEqual(listed.packagers, ['station'], 'the replacement lists the plugin on the address the page already uses');
+  const status = await fetch(`${origin}/api/plugins/manage`).then(response => response.json()) as { services: { problem: string | null } };
+  assert.equal(status.services.problem, null);
 });
 
 test('review choice closes the front for a full restart when its loaded file changes', { timeout: 30000 }, async t => {

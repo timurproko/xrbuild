@@ -1463,6 +1463,8 @@ export class Panel {
         }
         // Lists a failure emptied with no open services to put back stay owed: the warning stays until a reload lists them.
         const held = this.recovery.held, listsOwed = !!held && !held.view && !held.restart;
+        // Only a restart ends this refusal: no scan may touch its rows, its action gate or its warning, whatever it finds.
+        if (held?.restart) return;
         if (snapshot.revision === this.servicesRevision && !snapshot.problem && !listsOwed) {
           // A failed scan emptied the lists while the services stayed open: show those same instances again, never new ones beside them.
           if (held?.view && !held.restart) { this.packagers = held.view.packagers; this.publishers = held.view.publishers; this.recovery.clear(); this.servicesPending = false; }
@@ -1488,8 +1490,6 @@ export class Panel {
           this.packagers = { found: [], problems: [problem] }; this.publishers = { found: [], problems: [problem] };
           this.publicationStatuses.clear(); clearProviderCache(); return;
         }
-        // The loaded code cannot be replaced in place, and a reload would build services beside the open ones: only a restart ends this.
-        if (held?.restart) return;
         if (this.restartPreparing || this.restartPending || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
         markStage('service refresh');
         await changeServices(() => this.withPluginMutation(() => this.loadPluginServices()));
@@ -1500,7 +1500,7 @@ export class Panel {
       } catch (error) {
         if (this.disposing) return;
         // A swap that failed for one owner has already recorded its refusal and kept the healthy services listed.
-        if (this.reloadFallback && this.servicesNeedRestart) return;
+        if (this.servicesNeedRestart) return;
         this.servicesPending = true;
         const problem = this.recovery.refuse(`Plugin discovery unavailable: ${(error as Error).message}`);
         this.packagers = { found: [], problems: [problem] }; this.publishers = { found: [], problems: [problem] };
@@ -2915,6 +2915,7 @@ export class Panel {
 
   /** Finds the packager plugins; problems are logged, never fatal. */
   async loadPackagers(): Promise<void> {
+    if (this.servicesNeedRestart) return;
     this.packagers = await discoverPackagers(this.repo, this.workspace);
     await this.acceptExplicitServiceLoad();
     for (const f of this.packagers.found) log(`[panel] packager ${f.packager.name} from ${f.dir}`);
@@ -2922,6 +2923,7 @@ export class Panel {
   }
 
   async loadPublishers(): Promise<void> {
+    if (this.servicesNeedRestart) return;
     this.publishers = await discoverPublishers(this.workspace, this.repo);
     await this.acceptExplicitServiceLoad();
     for (const f of this.publishers.found) log(`[panel] publisher ${f.publisher.name} from ${f.dir}`);

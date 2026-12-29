@@ -181,10 +181,13 @@ test('Build > Headset is refused until the app is published, says so in one warn
         if (evidence) await fs.writeFile(path.join(evidence, `${name}.png`), Buffer.from(((await send('Page.captureScreenshot', { format: 'png' })) as { data: string }).data, 'base64'));
       };
       await screenshot('update-restart-ready');
-      const message = 'Plugin module code or dependencies changed; restart the panel before using plugins';
-      Object.assign(server.panel, { servicesNeedRestart: true, servicesPending: true, servicesProblem: message,
-        packagers: { found: [], problems: [message] }, publishers: { found: [], problems: [message] } });
-      assert.equal(server.panel.pluginServicesAbsent(), true);
+      // The refusal comes from a real scan that finds sources newer than the code the panel loaded, never from set fields.
+      const panel = server.panel as any, discover = panel.discoverPluginServices.bind(panel);
+      panel.discoveryMaxAgeMs = 0; panel.codeChanged = () => true;
+      panel.discoverPluginServices = async (...args: unknown[]) => ({ ...(await discover(...args)), revision: 'newer-sources' });
+      await panel.synchronizePluginServices(true).catch(() => {});
+      assert.equal(panel.pluginServiceStatus().recovery, 'restart');
+      assert.equal(panel.pluginServicesAbsent(), true);
       await navigate(server.url, `!!document.querySelector('body[data-panel-loaded] [data-surface="build"]')`);
       await until(`!!document.querySelector('[data-choice="webxr:headset"]')`);
       await screenshot('update-restart-absent');
@@ -192,6 +195,9 @@ test('Build > Headset is refused until the app is published, says so in one warn
       assert.deepEqual(absent.platforms, ready.platforms, 'the same platforms are drawn while the services are away');
       assert.deepEqual(absent.tabs.map((tab: string) => tab.replace(':disabled', '')), ready.tabs.map((tab: string) => tab.replace(':disabled', '')), 'the same tabs are drawn');
       assert.equal(await evaluate(`!!document.querySelector('#act-package:disabled')`), true, 'only the action that needs the services waits');
+      await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
+      await until(`!!document.querySelector('#act-publish:disabled')`);
+      assert.equal(await evaluate(`[...document.querySelectorAll('[data-surface]')].filter(tab => tab.disabled).length`), 0, 'no tab is disabled: Build and Publish are the only things that wait');
     });
   }
 });
