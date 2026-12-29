@@ -1079,9 +1079,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     if (is('GET', 'layout', 'platform-slots')) return sendJson(res, 200, await readPlatformSlots(projects));
     if (is('PATCH', 'layout', 'platform-slots')) {
-      const body = await readJson<{ revision?: unknown; platformSlots?: unknown }>(req);
+      const body = await readJson<{ revision?: unknown; surface?: unknown; order?: unknown }>(req);
       assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
-      const saved = await savePlatformSlots(projects, body.revision, body.platformSlots);
+      const saved = await savePlatformSlots(projects, body.revision, body.surface, body.order);
       // Presentation-only changes do not trigger project rediscovery/detail replacement in connected panels.
       hub.send('platform-slots-changed', saved);
       return sendJson(res, 200, saved);

@@ -1,5 +1,5 @@
 // Effect adapters for the platform reducers (platform-state.ts): selection (presses, surface switches, Run pins), saves
-// (one write per project, queued presses, 409 rebases) and the shared slot order. Every decision is the reducers'; an
+// (one write per project, queued presses, 409 rebases) and platform tab orders. Every decision is the reducers'; an
 // adapter only feeds events, performs the effects they return through the page's `io`, and feeds each completion back
 // bound to the write or order generation that started it, so a late answer never settles a newer write.
 import {
@@ -7,7 +7,7 @@ import {
   platformOrderReducer, platformSaveReducer, platformSelectionReducer,
   projectSurface as surfaceShown, slotChoice as storedSlotChoice,
   type OrderEvent, type OrderLayout, type PlatformOrderState, type PlatformProjectFacts, type PlatformSavesState,
-  type PlatformSelectionState, type RunSurfacePin, type SavedPlatformOrder, type Surface,
+  type PlatformSelectionState, type RunSurfacePin, type SavedPlatformOrder, type Surface, type TabOrderEdit,
 } from './platform-state.ts';
 
 export interface PlatformProject { id: string; manifest?: unknown; [field: string]: unknown }
@@ -39,7 +39,7 @@ export interface PlatformAdapterIO<P extends PlatformProject = PlatformProject> 
   syncOrder(): void;
   organizationRevision(revision: string | number): void;
   toast(toast: { id: string; title: string; message?: string; tone: string }): void;
-  writeOrder(write: { slots: readonly string[]; revision: string | number | undefined }): Promise<SavedPlatformOrder>;
+  writeOrder(write: TabOrderEdit & { revision: string | number | undefined }): Promise<SavedPlatformOrder>;
   readOrder(): Promise<SavedPlatformOrder>;
 }
 
@@ -196,7 +196,7 @@ export function createPlatformAdapters<P extends PlatformProject>(io: PlatformAd
       else if (effect.type === 'toast') io.toast(effect.toast);
       else if (effect.type === 'write-order') {
         const generation = ++orderGeneration, current = () => orderGeneration === generation;
-        void io.writeOrder({ slots: effect.slots, revision: effect.revision }).then(
+        void io.writeOrder({ surface: effect.surface, order: effect.order, revision: effect.revision }).then(
           saved => current() && reorder({ type: 'order-write-acked', saved } as OrderEvent),
           (error: unknown) => current() && reorder({ type: 'order-write-failed', error: { message: (error as { message?: string } | null)?.message } } as OrderEvent));
       } else if (effect.type === 'read-order') {

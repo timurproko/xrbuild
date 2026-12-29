@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { platformSlotsFor } from '../ui/shared/models/platform-order.ts';
+import { isPlatformTabSurface, platformSlotsFor, type PlatformTabSurface } from '../ui/shared/models/platform-order.ts';
 import { ARCHIVE, discoverProjects, heldByAnotherProgram, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, replaceFile, retryHeldRename, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
 
 export const LAYOUT_FILE = 'xrb-panel.json';
@@ -33,12 +33,11 @@ export interface Layout {
   colors?: Record<string, string>;
   /** archived project id (live form) -> the section it was archived from */
   archivedFrom?: Record<string, string>;
-  /** the order of the platform tabs (choice values like "host:" or "webxr:<name>"), arranged by dragging */
+  /** Legacy choice arrays and shared positions supply the existing order until a tab is dragged. */
   platformOrder?: string[];
-  /** Independent surface orders; absent entries inherit platformOrder, which scoped saves do not change. */
   platformOrders?: Partial<Record<'run' | 'build' | 'publish', string[]>>;
-  /** One shared position order; declarations map each slot to its platform on each surface. */
   platformSlots?: string[];
+  platformTabOrders?: Partial<Record<PlatformTabSurface, string[]>>;
   /** Source-scoped logical placement; installed folders never move. */
   embedded?: Record<string, { section: string; archived: boolean }>;
   revision?: string;
@@ -70,6 +69,9 @@ export function validateLayout(l: unknown): string | null {
   if (orders !== undefined && (!orders || typeof orders !== 'object' || Array.isArray(orders)
     || Object.entries(orders).some(([surface, order]) => !['run', 'build', 'publish'].includes(surface) || !validPlatformOrder(order)))) return 'platformOrders must contain valid surface orders';
   if ((l as Layout).platformSlots !== undefined && !validPlatformSlots((l as Layout).platformSlots)) return 'platformSlots must be unique slot identities';
+  const tabOrders = (l as Layout).platformTabOrders;
+  if (tabOrders !== undefined && (!tabOrders || typeof tabOrders !== 'object' || Array.isArray(tabOrders)
+    || Object.entries(tabOrders).some(([surface, order]) => !isPlatformTabSurface(surface) || !validPlatformOrder(order)))) return 'platformTabOrders must contain valid Run or Build orders';
   const colors = (l as Layout).colors;
   if (colors !== undefined) {
     if (!colors || typeof colors !== 'object' || Array.isArray(colors)) return 'colors must be an object';
@@ -132,7 +134,8 @@ async function save(ws: string, l: Layout): Promise<void> {
     ...(l.platformOrder?.length ? { platformOrder: l.platformOrder } : {}),
     ...(l.platformOrders && Object.keys(l.platformOrders).length ? { platformOrders: l.platformOrders } : {}),
   };
-  const clean: Layout = { sections: l.sections.map((s) => ({ name: s.name.trim(), items: s.items })), colors: l.colors ?? {}, archivedFrom: l.archivedFrom ?? {}, ...order, ...(l.embedded ? { embedded: l.embedded } : {}) };
+  const clean: Layout = { sections: l.sections.map((s) => ({ name: s.name.trim(), items: s.items })), colors: l.colors ?? {}, archivedFrom: l.archivedFrom ?? {}, ...order,
+    ...(l.platformTabOrders ? { platformTabOrders: l.platformTabOrders } : {}), ...(l.embedded ? { embedded: l.embedded } : {}) };
   const file = path.join(ws, LAYOUT_FILE), temp = `${file}.${randomUUID()}.tmp`;
   const handle = await fs.open(temp, 'wx', 0o600);
   try {
@@ -170,22 +173,23 @@ export async function readLayout(ws: string, live: Project[]): Promise<Layout> {
     const savedItems = saved.sections.find((s) => s.name.toLowerCase() === name.toLowerCase())?.items ?? [];
     return { name, items: ordered(items, savedItems) };
   });
-  return { sections, colors: saved.colors, archivedFrom: saved.archivedFrom, platformOrder: saved.platformOrder, platformOrders: saved.platformOrders, platformSlots: saved.platformSlots, embedded: saved.embedded, revision: revisionOf(saved) };
+  return { sections, colors: saved.colors, archivedFrom: saved.archivedFrom, platformOrder: saved.platformOrder, platformOrders: saved.platformOrders,
+    platformSlots: saved.platformSlots, platformTabOrders: saved.platformTabOrders, embedded: saved.embedded, revision: revisionOf(saved) };
 }
 
 /** Small authoritative snapshot: no project discovery or project-description work. */
 export async function readPlatformSlots(ws: string) {
   const saved = await readSaved(ws);
-  return { platformSlots: platformSlotsFor(saved), revision: revisionOf(saved) };
+  return { platformSlots: platformSlotsFor(saved), platformTabOrders: saved.platformTabOrders ?? {}, revision: revisionOf(saved) };
 }
-/** Save one slot order only, lazily replacing the obsolete shared/per-surface platform arrays. */
-export async function savePlatformSlots(ws: string, revision: unknown, platformSlots: unknown) {
+
+export async function savePlatformSlots(ws: string, revision: unknown, surface: unknown, order: unknown) {
   if (typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)) throw new HttpError(400, 'The current project layout revision is required');
-  if (!validPlatformSlots(platformSlots)) throw new HttpError(400, 'platformSlots must be unique slot identities');
-  const next = platformSlotsFor({ platformSlots });
-  if (next.length > 128) throw new HttpError(400, 'Too many platform slots');
+  if (!isPlatformTabSurface(surface)) throw new HttpError(400, 'Platform tab order must belong to Run or Build');
+  if (!validPlatformOrder(order)) throw new HttpError(400, 'Platform tab order must contain unique platform choices');
   return withLayoutWrite(ws, revision, async () => {
-    await save(ws, { ...await readSaved(ws), platformSlots: next });
+    const saved = await readSaved(ws);
+    await save(ws, { ...saved, platformTabOrders: { ...saved.platformTabOrders, [surface]: order } });
     return readPlatformSlots(ws);
   });
 }
@@ -263,7 +267,8 @@ async function applyLayoutUnlocked(ws: string, l: Layout, live: Project[], recyc
     if (existsSync(dir)) await recycle(dir);
   }
   await removeIfEmpty(path.join(ws, PROJECTS, UNSORTED));
-  await save(ws, { sections: l.sections, colors: l.colors ?? saved.colors, archivedFrom: saved.archivedFrom, platformOrder: l.platformOrder ?? saved.platformOrder, platformOrders: l.platformOrders ?? saved.platformOrders, platformSlots: l.platformSlots ?? saved.platformSlots, embedded });
+  await save(ws, { ...saved, sections: l.sections, colors: l.colors ?? saved.colors, platformOrder: l.platformOrder ?? saved.platformOrder,
+    platformOrders: l.platformOrders ?? saved.platformOrders, platformSlots: l.platformSlots ?? saved.platformSlots, embedded });
 }
 
 /** Archives a live project into projects/archive/, remembering its section for unarchive. */

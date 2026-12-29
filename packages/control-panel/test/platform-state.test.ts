@@ -1,12 +1,13 @@
-// Pure platform state: shared selected slot, surface switches, Run pins, platform writes and the shared slot order.
+// Pure platform state: shared selected slot, surface switches, Run pins, platform writes and per-surface orders.
 // Inputs are deep-frozen to catch mutation; expected states and effects are literals, never computed by the model.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createPlatformOrder, createPlatformSaves, createPlatformSelection, platformOrderReducer, platformSaveReducer,
   platformSelectionReducer, projectSurface, runPlatformChoice, slotChoice, surfacePlatformChoice,
+  type OrderEvent, type OrderLayout, type SavedPlatformOrder,
 } from '../ui/shared/models/platform-state.ts';
-import { platformOrderFor, platformSlotsAfterDrop } from '../ui/shared/models/platform-order.ts';
+import { platformOrderFor, type PlatformTabSurface } from '../ui/shared/models/platform-order.ts';
 
 const freeze = <T>(v: T): T => { if (v && typeof v === 'object') { for (const k of Object.keys(v)) freeze((v as any)[k]); Object.freeze(v); } return v; };
 /** Where this test's fake page keeps the app's slot. */
@@ -303,116 +304,112 @@ test('with a surface switch after it, the slot follows the newer press saved aft
 
 // ---- Order ----
 
-function order(layout: any) {
+function order(layout: OrderLayout) {
   let state = freeze(createPlatformOrder(layout));
-  return { get state() { return state; }, set state(v) { state = freeze(v); }, send(event: any) { const r = platformOrderReducer(state, freeze(event)); state = freeze(r.state); return r.effects; } };
+  return { get state() { return state; }, set state(v) { state = freeze(v); }, send(event: OrderEvent) { const r = platformOrderReducer(state, freeze(event)); state = freeze(r.state); return r.effects; } };
 }
-const LAYOUT = { revision: 1, sections: ['s'], platformSlots: ['desktop', 'alt', 'headset'] };
+const LAYOUT = { revision: 1, sections: [{ name: 'demos', items: ['launcher'] }], platformSlots: ['desktop', 'alt', 'headset'] };
+const RUN_DEFAULT = ['host:', 'webxr:', 'webxr:headset'];
+const BUILD_DEFAULT = ['host:', 'host:station', 'webxr:headset'];
+const RUN_BROWSER_FIRST = ['webxr:', 'host:', 'webxr:headset'];
+const BUILD_STATION_FIRST = ['host:station', 'webxr:headset', 'host:'];
 const orgRev = (revision: number) => ({ type: 'organization-revision', revision });
 const sync = { type: 'sync-order' };
+const drop = (surface: PlatformTabSurface, order: readonly string[]): OrderEvent => ({ type: 'order-drop', surface, order });
+const writeOrder = (surface: PlatformTabSurface, order: readonly string[], revision: number) => ({ type: 'write-order', surface, order, revision });
+const savedOrder = (revision: number, platformTabOrders: SavedPlatformOrder['platformTabOrders']): SavedPlatformOrder =>
+  ({ revision, platformSlots: LAYOUT.platformSlots, platformTabOrders });
 
-test('two quick cross-surface drags write in turn, each with the revision current when it starts', () => {
+// Platform targets spec: queued changes remain separate even though they share a layout revision.
+test('two quick cross-surface drags write in turn with the revision current when each starts', () => {
   const o = order(LAYOUT);
-  const first = platformSlotsAfterDrop(o.state.layout, ['webxr:', 'host:', 'webxr:headset'], 'run');
-  assert.deepEqual(o.send({ type: 'order-drop', slots: first }), [sync, { type: 'write-order', slots: ['alt', 'desktop', 'headset'], revision: 1, sequence: 1 }]);
-  const second = platformSlotsAfterDrop(o.state.layout, ['webxr:headset', 'host:station', 'host:'], 'build');
-  assert.deepEqual(o.send({ type: 'order-drop', slots: second }), [sync]);
-  assert.deepEqual(o.state.layout.platformSlots, ['headset', 'alt', 'desktop']);
-  assert.deepEqual(o.state.confirmed, ['desktop', 'alt', 'headset']);
-  assert.deepEqual(o.send({ type: 'order-write-acked', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } }),
-    [orgRev(2), { type: 'write-order', slots: ['headset', 'alt', 'desktop'], revision: 2, sequence: 2 }]);
-  assert.deepEqual(o.state.layout.platformSlots, ['headset', 'alt', 'desktop'], 'an older ACK does not replace the newer drag');
-  assert.deepEqual(o.send({ type: 'order-write-acked', saved: { revision: 3, platformSlots: ['headset', 'alt', 'desktop'] } }), [orgRev(3)]);
-  assert.deepEqual(o.state, { layout: { revision: 3, sections: ['s'], platformSlots: ['headset', 'alt', 'desktop'] }, confirmed: ['headset', 'alt', 'desktop'],
-    pending: 0, sequence: 2, epoch: 4, deferred: null, receipts: [2, 3], queue: [], inFlight: null });
-  assert.deepEqual(o.send({ type: 'order-write-acked', saved: { revision: 9, platformSlots: [] } }), [], 'a stale reply with nothing in flight is ignored');
+  assert.deepEqual(o.send(drop('run', RUN_BROWSER_FIRST)), [sync, writeOrder('run', RUN_BROWSER_FIRST, 1)]);
+  assert.deepEqual(o.send(drop('build', BUILD_STATION_FIRST)), [sync]);
+  assert.deepEqual(o.state.layout.platformTabOrders, { run: RUN_BROWSER_FIRST, build: BUILD_STATION_FIRST });
+  const first = savedOrder(2, { run: RUN_BROWSER_FIRST });
+  assert.deepEqual(o.send({ type: 'order-write-acked', saved: first }), [orgRev(2), writeOrder('build', BUILD_STATION_FIRST, 2)]);
+  assert.deepEqual(o.state.layout.platformTabOrders, { run: RUN_BROWSER_FIRST, build: BUILD_STATION_FIRST });
+  const second = savedOrder(3, { run: RUN_BROWSER_FIRST, build: BUILD_STATION_FIRST });
+  assert.deepEqual(o.send({ type: 'order-write-acked', saved: second }), [orgRev(3)]);
+  assert.deepEqual(o.send({ type: 'order-write-acked', saved: first }), []);
+  assert.deepEqual(o.state.layout.platformTabOrders, second.platformTabOrders);
 });
 
-test('a stale first reply recovers the saved order and the queued drag still writes on top of it', () => {
+test('a refused Run edit rolls back immediately without discarding the queued Build edit', () => {
   const o = order(LAYOUT);
-  o.send({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
-  o.send({ type: 'order-drop', slots: ['headset', 'alt', 'desktop'] });
+  o.send(drop('run', RUN_BROWSER_FIRST));
+  o.send(drop('build', BUILD_STATION_FIRST));
   assert.deepEqual(o.send({ type: 'order-write-failed', error: { message: 'Changed elsewhere' } }), [{ type: 'read-order' }]);
-  assert.deepEqual(o.send({ type: 'order-read-settled', saved: { revision: 5, platformSlots: ['desktop', 'headset', 'alt'] } }),
-    [orgRev(5), { type: 'toast', toast: { id: 'platform-order-save', title: 'Not saved', message: 'Changed elsewhere', tone: 'err' } },
-      { type: 'write-order', slots: ['headset', 'alt', 'desktop'], revision: 5, sequence: 2 }]);
-  assert.deepEqual(o.state.layout.platformSlots, ['headset', 'alt', 'desktop'], 'the newer drag stays shown');
-  o.send({ type: 'order-write-acked', saved: { revision: 6, platformSlots: ['headset', 'alt', 'desktop'] } });
-  assert.deepEqual([o.state.pending, o.state.receipts, o.state.layout.revision], [0, [6], 6]);
+  assert.deepEqual(o.send({ type: 'order-read-settled', saved: savedOrder(5, {}) }),
+    [orgRev(5), sync, { type: 'toast', toast: { id: 'platform-order-save', title: 'Not saved', message: 'Changed elsewhere', tone: 'err' } },
+      writeOrder('build', BUILD_STATION_FIRST, 5)]);
+  assert.deepEqual(platformOrderFor(o.state.layout, 'display'), RUN_DEFAULT);
+  assert.deepEqual(platformOrderFor(o.state.layout, 'build'), BUILD_STATION_FIRST);
 });
 
-test('a failed last drag rolls back on both surfaces, also when the recovery read is offline', () => {
-  for (const saved of [{ revision: 1, platformSlots: ['desktop', 'alt', 'headset'] }, undefined]) {
-    const o = order(LAYOUT);
-    o.send({ type: 'order-drop', slots: ['headset', 'desktop', 'alt'] });
-    o.send({ type: 'order-write-failed', error: { message: 'down' } });
-    const toast = { type: 'toast', toast: { id: 'platform-order-save', title: 'Not saved', message: 'down', tone: 'err' } };
-    assert.deepEqual(o.send({ type: 'order-read-settled', saved }), saved ? [orgRev(1), sync, toast] : [sync, toast]);
-    assert.deepEqual(platformOrderFor(o.state.layout, 'display'), ['host:', 'webxr:', 'webxr:headset']);
-    assert.deepEqual(platformOrderFor(o.state.layout, 'build'), ['host:', 'host:station', 'webxr:headset']);
-    assert.equal(o.state.pending, 0);
+test('a failed last Build edit restores its confirmed order even when the recovery read is offline', () => {
+  const previous = savedOrder(2, { run: RUN_BROWSER_FIRST });
+  for (const saved of [previous, undefined]) {
+    const o = order({ ...LAYOUT, ...previous });
+    o.send(drop('build', BUILD_STATION_FIRST));
+    o.send({ type: 'order-write-failed', error: { message: 'Offline' } });
+    const toast = { type: 'toast', toast: { id: 'platform-order-save', title: 'Not saved', message: 'Offline', tone: 'err' } };
+    assert.deepEqual(o.send({ type: 'order-read-settled', saved }), saved ? [orgRev(2), sync, toast] : [sync, toast]);
+    assert.deepEqual(platformOrderFor(o.state.layout, 'build'), BUILD_DEFAULT);
+    assert.deepEqual(platformOrderFor(o.state.layout, 'display'), RUN_BROWSER_FIRST);
   }
 });
 
-test('incoming layouts: deferred while writing, applied only when not our own receipt', () => {
-  const own = order(LAYOUT);
-  own.send({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
-  assert.deepEqual(own.send({ type: 'order-incoming', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } }), []);
-  assert.deepEqual(own.send({ type: 'order-write-acked', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } }), [orgRev(2)]);
-  assert.equal(own.state.deferred, null);
-  assert.deepEqual(own.send({ type: 'order-incoming', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } }), [], 'our own echo');
-  const other = order(LAYOUT);
-  other.send({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
-  other.send({ type: 'order-incoming', saved: { revision: 7, platformSlots: ['headset', 'desktop', 'alt'] } });
-  assert.deepEqual(other.send({ type: 'order-write-acked', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } }), [orgRev(2), orgRev(7), sync]);
-  assert.deepEqual(other.state.layout, { revision: 7, sections: ['s'], platformSlots: ['headset', 'desktop', 'alt'] });
-  assert.deepEqual(other.send({ type: 'order-incoming', saved: { revision: 8, platformSlots: ['desktop', 'alt', 'headset'] } }), [orgRev(8), sync]);
-  assert.deepEqual(other.state.layout.platformSlots, ['desktop', 'alt', 'headset']);
+test('notifications defer while writing and a delayed echo cannot replace another client’s order', () => {
+  const o = order(LAYOUT);
+  o.send(drop('run', RUN_BROWSER_FIRST));
+  const first = savedOrder(2, { run: RUN_BROWSER_FIRST });
+  assert.deepEqual(o.send({ type: 'order-incoming', saved: first }), []);
+  assert.deepEqual(o.send({ type: 'order-write-acked', saved: first }), [orgRev(2)]);
+  o.send(drop('run', RUN_DEFAULT));
+  const next = savedOrder(3, { run: RUN_DEFAULT });
+  const other = savedOrder(4, { run: RUN_DEFAULT, build: BUILD_STATION_FIRST });
+  assert.deepEqual(o.send({ type: 'order-incoming', saved: other }), []);
+  assert.deepEqual(o.send({ type: 'order-incoming', saved: first }), []);
+  assert.deepEqual(o.send({ type: 'order-write-acked', saved: next }), [orgRev(4), sync]);
+  assert.deepEqual(o.state.layout.platformTabOrders, { run: RUN_DEFAULT, build: BUILD_STATION_FIRST });
 });
 
 test('receipts stay bounded at 64, oldest first out', () => {
   const o = order(LAYOUT);
   o.state = { ...o.state, receipts: Array.from({ length: 64 }, (_, i) => i + 100) };
-  o.send({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
-  o.send({ type: 'order-write-acked', saved: { revision: 164, platformSlots: ['alt', 'desktop', 'headset'] } });
+  o.send(drop('run', RUN_BROWSER_FIRST));
+  o.send({ type: 'order-write-acked', saved: savedOrder(164, { run: RUN_BROWSER_FIRST }) });
   assert.equal(o.state.receipts.length, 64);
   assert.deepEqual([o.state.receipts[0], o.state.receipts[63]], [101, 164]);
 });
 
-test('a no-op drop writes nothing; old arrays and absent slots are preserved', () => {
-  const o = order({ revision: 4, platformOrders: { run: ['host:', 'webxr:headset', 'webxr:'] } });
-  const before = o.state;
-  assert.deepEqual(o.send({ type: 'order-drop', slots: ['desktop', 'headset', 'alt'] }), [sync]);
-  assert.equal(o.state, before, 'state unchanged, no write');
-  const p = order(LAYOUT);
-  const slots = platformSlotsAfterDrop(p.state.layout, ['host:station', 'host:'], 'build');
-  assert.deepEqual(slots, ['alt', 'desktop', 'headset'], 'Headset absent from Build keeps its slot');
-  assert.deepEqual(p.send({ type: 'order-drop', slots }), [sync, { type: 'write-order', slots: ['alt', 'desktop', 'headset'], revision: 1, sequence: 1 }]);
-});
-
-test('a projects load keeps local slots while writing or after a newer order, otherwise takes the incoming layout', () => {
-  const incoming = { revision: 9, sections: ['t'], platformOrder: ['webxr:headset'] };
+test('dropping the current order on either surface emits no write', () => {
   const o = order(LAYOUT);
-  const epoch = o.state.epoch;
-  assert.deepEqual(o.send({ type: 'projects-loaded', layout: incoming, epoch }), []);
-  assert.deepEqual(o.state.layout, incoming);
-  const p = order(LAYOUT);
-  const started = p.state.epoch;
-  p.send({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
-  assert.deepEqual(p.send({ type: 'projects-loaded', layout: incoming, epoch: started }), [orgRev(1)]);
-  assert.deepEqual(p.state.layout, { revision: 1, sections: ['t'], platformSlots: ['alt', 'desktop', 'headset'] });
-  p.send({ type: 'order-write-acked', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } });
-  assert.deepEqual(p.send({ type: 'projects-loaded', layout: incoming, epoch: started }), [orgRev(2)], 'a load begun before the ACK keeps it');
-  assert.deepEqual(p.send({ type: 'projects-loaded', layout: null, epoch: p.state.epoch }), []);
-  assert.deepEqual(p.state.layout, { sections: [] });
+  assert.deepEqual(o.send(drop('run', RUN_DEFAULT)), [sync]);
+  assert.deepEqual(o.send(drop('build', BUILD_DEFAULT)), [sync]);
+  assert.equal(o.state.layout.platformTabOrders, undefined);
 });
 
-test('order and selection are distinct state: a drop touches no project slot, a press no order', () => {
+test('a projects load begun before a drag or save keeps each newer order and the latest revision', () => {
+  const o = order(LAYOUT), epoch = o.state.epoch;
+  const incoming = { revision: 1, sections: [{ name: 'demos', items: ['plain', 'launcher'] }], platformSlots: LAYOUT.platformSlots };
+  o.send(drop('build', BUILD_STATION_FIRST));
+  assert.deepEqual(o.send({ type: 'projects-loaded', layout: incoming, epoch }), [orgRev(1)]);
+  assert.deepEqual(o.state.layout.sections, incoming.sections);
+  assert.deepEqual(o.state.layout.platformTabOrders, { build: BUILD_STATION_FIRST });
+  o.send({ type: 'order-write-acked', saved: savedOrder(2, { build: BUILD_STATION_FIRST }) });
+  assert.deepEqual(o.send({ type: 'projects-loaded', layout: incoming, epoch }), [orgRev(2)]);
+  assert.deepEqual(o.state.layout.platformTabOrders, { build: BUILD_STATION_FIRST });
+  assert.deepEqual(o.send({ type: 'projects-loaded', layout: null, epoch: o.state.epoch }), []);
+  assert.deepEqual(o.state.layout, { sections: [] });
+});
+
+test('a drop requests only a workspace order write; a platform press writes only selection', () => {
   const s = selection({ [SLOT]: 'desktop' }), o = order(LAYOUT);
-  s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
-  o.send({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
-  assert.deepEqual(Object.keys(o.state).sort(), ['confirmed', 'deferred', 'epoch', 'inFlight', 'layout', 'pending', 'queue', 'receipts', 'sequence']);
-  assert.deepEqual(Object.keys(s.state).sort(), ['pins', 'projects', 'requests']);
+  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' }),
+    [slotTo('alt'), save('display', 'webxr:', 'p1')]);
+  assert.deepEqual(o.send(drop('run', RUN_BROWSER_FIRST)), [sync, writeOrder('run', RUN_BROWSER_FIRST, 1)]);
   assert.deepEqual(s.storage, { [SLOT]: 'alt' });
 });
 
@@ -486,16 +483,16 @@ test('Run from Build or Publish: the Run tab\'s platform where Browser is not of
   assert.equal(projectSurface(noBrowser('host:'), pub.storage, pub.state.pins.a), 'publish', 'Publish stays selected');
 });
 
-test('a Run drag saved, then a newer Build drag refused: both surfaces roll back to the Run drag (platform-drag)', () => {
+test('a more recent Run edit remains visible when an earlier Run edit is refused', () => {
   const o = order(LAYOUT);
-  o.send({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
-  o.send({ type: 'order-drop', slots: ['headset', 'alt', 'desktop'] });
-  o.send({ type: 'order-write-acked', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } });
-  assert.deepEqual(o.send({ type: 'order-write-failed', error: { message: 'fixture layout refused' } }), [{ type: 'read-order' }]);
-  o.send({ type: 'order-read-settled', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } });
-  assert.deepEqual(platformOrderFor(o.state.layout, 'display'), ['webxr:', 'host:', 'webxr:headset']);
-  assert.deepEqual(platformOrderFor(o.state.layout, 'build'), ['host:station', 'host:', 'webxr:headset']);
-  assert.equal(o.state.pending, 0);
+  const latest = ['webxr:headset', 'host:', 'webxr:'];
+  o.send(drop('run', RUN_BROWSER_FIRST));
+  o.send(drop('run', latest));
+  o.send({ type: 'order-write-failed', error: { message: 'Changed elsewhere' } });
+  const effects = o.send({ type: 'order-read-settled', saved: savedOrder(5, { build: BUILD_STATION_FIRST }) });
+  assert.deepEqual(effects.at(-1), writeOrder('run', latest, 5));
+  assert.deepEqual(platformOrderFor(o.state.layout, 'display'), latest);
+  assert.deepEqual(platformOrderFor(o.state.layout, 'build'), BUILD_STATION_FIRST);
 });
 
 // platform-slot-rollback's 30 refusal rows above are complemented by success, network failure and a successful

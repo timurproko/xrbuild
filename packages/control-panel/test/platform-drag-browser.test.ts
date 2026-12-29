@@ -8,14 +8,14 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 
 const fakePackager = (name: string, target?: string) => ({ dir: '', packager: { name, label: name === 'headset' ? 'Headset' : 'Station', target,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds in UI fixture'); } } as any });
-const toBuild = (order: string[]) => order.map(id => ({ 'webxr:': 'host:station' })[id] ?? id);
 
-test('native paired-slot drops are instant, shared, persistent and rollback together', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+// Platform targets spec: native drag changes only the visible surface and keeps each order after reload.
+test('native platform drags keep Desktop first on Run and Station first on Build after reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: desktopPackager }, fakePackager('headset', 'webxr'), fakePackager('station')], problems: [] };
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const layout = (await f.request('GET', '/api/projects')).json.layout;
-  assert.equal((await f.request('PATCH', '/api/layout/platform-slots', { revision: layout.revision, platformSlots: ['desktop', 'headset', 'alt'] })).status, 200);
+  assert.equal((await f.request('PUT', '/api/layout', { ...layout, platformSlots: ['desktop', 'headset', 'alt'] })).status, 200);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const read=fetch;window.fetch=async(...args)=>{const response=await read(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};})()` });
@@ -63,42 +63,39 @@ test('native paired-slot drops are instant, shared, persistent and rollback toge
       await evaluate(`window.__holdLayout=false;window.__releaseLayout()`); await until(`window.__layoutDone===${count}`);
     };
     await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`); await ready();
-    assert.deepEqual(await evaluate(order), ['host:', 'webxr:headset', 'webxr:']);
-    const dropped = await nativeDrag('first', 'webxr:headset'), runFirst = ['webxr:headset', 'host:', 'webxr:'];
+    const runInitial = ['host:', 'webxr:headset', 'webxr:'];
+    const buildInitial = ['host:', 'webxr:headset', 'host:station'];
+    const runFirst = ['webxr:headset', 'host:', 'webxr:'];
+    const buildFirst = ['host:station', 'host:', 'webxr:headset'];
+    assert.deepEqual(await evaluate(order), runInitial);
+    const dropped = await nativeDrag('first', 'webxr:headset');
     assert.deepEqual(dropped.order, runFirst, 'same-event movement before the held reply');
     assert.equal(dropped.completed, 0); assert.equal(dropped.dragging, false); assert.equal(dropped.sameField, true); assert.equal(dropped.refreshing, false);
     assert.equal(dropped.selected, 'host:'); assert.equal(dropped.focused, 'webxr:headset');
-    assert.deepEqual((await f.request('GET', '/api/layout/platform-slots')).json.platformSlots, ['desktop', 'headset', 'alt']);
-    await release(1);
-    await until(`fetch('/api/layout/platform-slots').then(r=>r.json()).then(c=>JSON.stringify(c.platformSlots)==='["headset","desktop","alt"]')`);
-    assert.equal(await evaluate(`window.__displayBefore===document.querySelector('#component-settings [name="display"]')`), true);
-    await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`); await ready();
-    assert.deepEqual(await evaluate(order), runFirst, 'slots survive reload');
-    await switchSurface('build'); assert.deepEqual(await evaluate(order), toBuild(runFirst));
-    const buildFirst = (await nativeDrag('first', 'host:station')).order;
-    assert.deepEqual(buildFirst, ['host:station', 'webxr:headset', 'host:']);
-    await switchSurface('display'); assert.deepEqual(await evaluate(order), ['webxr:', 'webxr:headset', 'host:'], 'other surface uses the optimistic slots before acknowledgement');
-    await release(1);
-    await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`); await ready();
-    assert.deepEqual(await evaluate(order), ['webxr:', 'webxr:headset', 'host:']);
-    // Two quick drags on different surfaces share a queue and one optimistic order.
-    const runNext = (await nativeDrag('last')).order;
-    await switchSurface('build'); assert.deepEqual(await evaluate(order), toBuild(runNext));
-    const buildNext = (await nativeDrag('first', 'host:')).order;
-    assert.equal(await evaluate(`window.__layoutWrites`), 1); await release(2);
-    assert.deepEqual(await evaluate(order), buildNext);
+    await switchSurface('build');
+    assert.deepEqual(await evaluate(order), buildInitial, 'Build is unchanged while the Run save is pending');
+    assert.deepEqual((await nativeDrag('first', 'host:station')).order, buildFirst);
+    assert.equal(await evaluate(`window.__layoutWrites`), 1, 'the second surface waits for the current layout revision');
     await switchSurface('display');
+    assert.deepEqual(await evaluate(order), runFirst, 'Build did not replace the first optimistic order');
+    await release(2);
+    assert.deepEqual((await nativeDrag('first', 'host:')).order, runInitial);
+    await until(`window.__layoutDone===3`);
     await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`); await ready();
-    const runSaved = await evaluate(order); assert.deepEqual(toBuild(runSaved), buildNext);
-    await switchSurface('build'); assert.deepEqual(await evaluate(order), buildNext);
-    // The first save succeeds; the newer cross-surface save fails and both roll back to that confirmed order.
+    assert.deepEqual(await evaluate(order), runInitial, 'Desktop is still first on Run after reload');
+    await switchSurface('build');
+    assert.deepEqual(await evaluate(order), buildFirst, 'Station is still first on Build after reload');
+
     await switchSurface('display'); await evaluate(`window.__failAt=2`);
-    const confirmedRun = (await nativeDrag('last')).order;
-    await switchSurface('build'); assert.deepEqual(await evaluate(order), toBuild(confirmedRun));
-    const rejected = (await nativeDrag('last')).order; assert.notDeepEqual(rejected, toBuild(confirmedRun));
+    const confirmedRun = (await nativeDrag('last', 'host:')).order;
+    await switchSurface('build');
+    assert.deepEqual(await evaluate(order), buildFirst);
+    const rejected = (await nativeDrag('last', 'host:station')).order;
+    assert.notDeepEqual(rejected, buildFirst);
     await release(2); await until(`document.body.textContent.includes('fixture layout refused')`);
-    await until(`JSON.stringify(${order})===${JSON.stringify(JSON.stringify(toBuild(confirmedRun)))}`);
-    await switchSurface('display'); assert.deepEqual(await evaluate(order), confirmedRun, 'both surfaces roll back to one confirmed slot order');
+    assert.deepEqual(await evaluate(order), buildFirst, 'the refused Build drag rolls back its own tab order');
+    await switchSurface('display');
+    assert.deepEqual(await evaluate(order), confirmedRun, 'the earlier successful Run order remains in place');
     await evaluate(`window.__failAt=0`);
     const writes = await evaluate(`window.__layoutWrites`); await nativeDrag('self');
     assert.equal(await evaluate(`window.__layoutWrites`), writes);
