@@ -24,15 +24,15 @@ A target SHALL be able to request the staged source tree as a second read-only i
 
 ### Requirement: Embed option per platform
 
-Every package platform except Headset SHALL offer an Embed setting, checked by default. When checked, the package SHALL contain the built app and run it locally. When unchecked, the package SHALL open the app's published address, and Build SHALL be refused before a job starts while the app has no published address. Headset SHALL instead use its fixed published immersive launch policy.
+Every selectable package platform SHALL offer an Embedded setting, checked by default. When checked, the package SHALL contain the built app and run it locally. When unchecked, the package SHALL open the app's published address and Build SHALL be refused before a job starts while the app has no published address.
 
 #### Scenario: Default package
-- **WHEN** an app is packaged for a non-Headset platform without changing Embed
+- **WHEN** an app is packaged without changing Embedded
 - **THEN** the package contains the built app and runs without network access
 
 #### Scenario: Unembedded package of an unpublished app
-- **WHEN** Embed is unchecked on a non-Headset platform and the app has no published address
-- **THEN** Build is disabled and its tooltip says to publish the app first or check Embedded, with no error shown
+- **WHEN** Embedded is unchecked and the app has no published address
+- **THEN** Build shows a publication notice with a Publish button and does not start a package job
 
 ### Requirement: Hosted hand targets expose reconstructable output
 
@@ -435,40 +435,59 @@ The headless models SHALL preserve field order, option order, defaults, locks, t
 - **THEN** the selected display shows as unavailable, the saved Fullscreen intent is retained and Run refuses rather than launching a different display
 - **AND** forced or unavailable runtime values do not change preset matching
 
-### Requirement: Headset has one published immersive launch policy
+### Requirement: Headset supports embedded and published immersive launch
 
-Headset SHALL package only the canonical published HTTPS destination through its existing browser launcher, which requests XR entry. It SHALL expose no Embedded, Framed or startup choice in UI, presets, saved output or packager input. No local WebView or bundled-content execution path SHALL remain. The source archive, signing identity and final-artifact integrity checks remain supported.
+Headset SHALL offer embedded and published immersive launch modes through Meta's browser, without using a local Android WebView. Both modes SHALL preserve the source archive, signing identity and final-artifact integrity checks.
 
 #### Scenario: Ordinary Headset package
-- **WHEN** the person builds a current published app for Headset
+- **WHEN** the person builds a current published app for Headset with Embedded off
 - **THEN** the APK points its launcher at that HTTPS app with the existing XR-entry request, independently of local Headset Run
-- **AND** the verified source inventory remains included, without executable built-app assets or a local-content server
+- **AND** the verified source inventory remains included without executable built-app assets or a local-content server
 
 #### Scenario: Legacy Embedded setting
-- **WHEN** a Headset project or preset contains an old Embedded value, including an explicit enabled value or the old implicit default
-- **THEN** reading it neither rewrites storage nor reports an error, and the launcher policy still targets its published page with an XR-entry request
-- **AND** an explicit settings or preset save omits that obsolete Headset choice without dropping other settings, and no Embedded input reaches the Headset target
+- **WHEN** a Headset project contains an Embedded choice
+- **THEN** reading and saving preserves that choice without dropping other settings
+- **AND** an absent choice selects Embedded by default
 
-### Requirement: Headset Build requires a live publication
+#### Scenario: Embedded Headset package
+- **WHEN** the person builds a Headset package with Embedded on
+- **THEN** the APK includes the verified built app and opens it in Meta's immersive browser through its own localhost server with the XR-entry request
+- **AND** it serves an association naming its package and signing certificate
 
-Headset Build SHALL require a live canonical HTTPS publication of the app, read from the publication status the panel already shows for Publish. Without one, Build SHALL be disabled with a short message in a warning-tone row in the Builds row style, with no button of its own, and the server SHALL refuse a direct Build request before any job starts, without publishing automatically or accepting a caller-provided launch URL. With one, Build SHALL package the launcher for that URL.
+#### Scenario: Local server isolation
+- **WHEN** another host, a traversal path or a method other than GET or HEAD is requested
+- **THEN** the server refuses the request and serves no outside file
+- **AND** valid localhost requests support byte ranges and appropriate media types
+
+#### Scenario: Stable origin and lifecycle
+- **WHEN** the same package ID is built at another version
+- **THEN** its localhost port stays unchanged and its service lasts for the browser task
+- **AND** a conflicting port stops launch rather than opening another server
+
+### Requirement: Published package builds require a live publication
+
+A package that opens a published page SHALL require a live canonical HTTPS publication of the app. Without one, Build SHALL show the platform-specific Publish notice and the server SHALL refuse a direct Build request before any job starts. Embedded packages SHALL NOT require publication or show that notice.
 
 #### Scenario: Not published
-- **WHEN** the app has no live publication at its selected route
-- **THEN** Build is disabled and a yellow warning row reads "Publish this app before building for Headset." with no Go to Publish button, and no job starts
+- **WHEN** the app has no live publication and Embedded is off
+- **THEN** Build shows "Publish this app before building for Headset." on Headset, with a Publish button, and no package job starts
 
 #### Scenario: Published
 - **WHEN** the app's selected HTTPS route is live
 - **THEN** no publication warning is shown and Build is available subject to existing toolchain, signing and job checks
-- **AND** the package opens whatever is live at that URL, with no check that it matches the local source
+- **AND** an online package opens whatever is live at that URL, with no check that it matches the local source
 
 #### Scenario: Request bypasses the page
-- **WHEN** a Build request for an unpublished app reaches the server directly
+- **WHEN** an online Build request for an unpublished app reaches the server directly
 - **THEN** it is refused with 409 before any job starts and the project is not rewritten
 
 #### Scenario: Other platforms
 - **WHEN** an app is built for Desktop, Browser or Station
-- **THEN** their Embed choice and publication behavior are unchanged
+- **THEN** the Publish notice appears only when Embedded is off and the app is unpublished
+
+#### Scenario: Embedded without publication
+- **WHEN** Embedded is on and the app has no publication
+- **THEN** Build does not require a published destination and no publication notice is shown
 
 ### Requirement: Headset publication uses the selected Run choice
 
@@ -497,12 +516,12 @@ Publishing or updating with Headset as the current Run platform SHALL stamp the 
 - **THEN** the published output includes the required model files, manifest, licence and notice at the runtime's same-origin paths
 - **AND** Off or Simple ray does not add those model assets
 
-### Requirement: Headset Build explains publication-owned input settings
+### Requirement: Headset Build explains settings updates
 
-Headset Build SHALL show one existing-style help line stating that changing its input settings or controller mappings requires re-publishing and that rebuilding the launcher alone does not apply them. This SHALL NOT introduce freshness detection, an extra publication state, automatic publishing or another Publish settings card.
+Headset Build SHALL explain when input settings, controller mappings and applicable App settings take effect. Embedded packages SHALL require a rebuild; published packages SHALL require re-publishing rather than a launcher rebuild.
 
 #### Scenario: Changed settings on an already published app
-- **WHEN** the person changes a Headset input option, Run preset or controller binding after publishing
+- **WHEN** the person changes a Headset input option, Run preset or controller binding after publishing and selects published mode
 - **THEN** Build explains that the settings require re-publishing while remaining available under the existing live-publication guard
 - **AND** building alone leaves the live page unchanged
 
@@ -513,6 +532,10 @@ Headset Build SHALL show one existing-style help line stating that changing its 
 #### Scenario: Unrelated platforms
 - **WHEN** the selected Build slot is not Headset
 - **THEN** its publication and input behavior is unchanged and no Headset re-publish hint is shown
+
+#### Scenario: Embedded settings change
+- **WHEN** the person changes applicable settings and selects Embedded on Headset
+- **THEN** Build explains that a rebuilt package is needed to apply them
 
 ### Requirement: Platform parameters extend Run by declaration alone
 
@@ -772,10 +795,10 @@ A saved Hand input whose tracker cannot run on the platform SHALL stay saved but
 
 ### Requirement: Headset packages open immersive in Meta's browser
 
-A Headset package SHALL open the app's published page through Meta's Android Browser Helper, with its focus activity, `horizonos.pwa.APP_MODE` set to `immersive` and the VR launcher category, so Meta's browser shows the page in its immersive WebXR tab. The helper SHALL be acknowledged in Setup, digest-checked before every build and never stored in the repository. The package SHALL carry no executable copy of the app, only the retained source archive.
+A Headset package SHALL open either the embedded app on localhost or its published page through Meta's Android Browser Helper, with its focus activity, `horizonos.pwa.APP_MODE` set to `immersive` and the VR launcher category. The helper SHALL be acknowledged in Setup, digest-checked before every build and never stored in the repository. Both modes SHALL retain the source archive; only Embedded SHALL carry an executable copy of the app.
 
 #### Scenario: Package of a published app
-- **WHEN** the person builds a headset package for a published app
+- **WHEN** the person builds a headset package with Embedded off for a published app
 - **THEN** the package declares Meta's helper, the immersive app mode and the VR launcher category, and opens the published address. Build downloads nothing: it reuses the verified helper from Setup's cache and runs Gradle offline from the Packaging library's read-only dependency cache
 
 #### Scenario: Setup before first use
