@@ -20,6 +20,7 @@ let reading: { epoch: number; work: Promise<void> } | undefined;
 let installation: { checking: boolean; success: boolean; confirmAt: number } | null = null;
 let installTicket: symbol | undefined, runtimeTicket: symbol | undefined;
 let removalCheckAt = 0;
+let missedCablePoll = false;
 let toolsAvailable = true;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
@@ -43,8 +44,8 @@ async function readDevice(connection: HeadsetConnection): Promise<HeadsetStatus>
 }
 
 /**
- * Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off, in the
- * tooltip only: a read fails while the panel restarts, and that must not flash a warning.
+ * A failed panel request is not an ADB inventory. Give an already confirmed cable link one poll to answer before
+ * treating repeated request failures as unavailable; a completed ADB diagnosis still takes effect immediately.
  */
 export function refreshHeadsetStatus(): Promise<void> {
   const connection = headsetConnection(), started = epoch;
@@ -52,6 +53,7 @@ export function refreshHeadsetStatus(): Promise<void> {
   const current = () => started === epoch && connection === headsetConnection();
   const work = readDevice(connection).then(next => {
     if (!current()) return;
+    missedCablePoll = false;
     const wasInstalling = !!installation;
     if (installation) {
       if (!installation.checking) return;
@@ -75,6 +77,10 @@ export function refreshHeadsetStatus(): Promise<void> {
       if (installation.checking && !installation.success) installation = null;
       return; // A transport failure does not say whether an install succeeded.
     }
+    if (connection === 'cable' && status?.quest && !status.problem && !missedCablePoll) {
+      missedCablePoll = true;
+      return;
+    }
     status = { tools: true, quest: null, reason: error.message, problem: false };
   }).finally(() => {
     if (reading?.work === work) reading = undefined;
@@ -86,7 +92,7 @@ export function refreshHeadsetStatus(): Promise<void> {
 
 export function setHeadsetConnection(connection: HeadsetConnection): void {
   writeStored(CONNECTION_KEY, connection);
-  epoch++; installation = null; removalCheckAt = 0;
+  epoch++; installation = null; removalCheckAt = 0; missedCablePoll = false;
   status = null;
   notify();
   void refreshHeadsetStatus();
@@ -140,7 +146,7 @@ export function watchHeadset(onChange: () => void): () => void {
     if (!listeners.size) {
       clearInterval(timer); timer = undefined;
       // Selecting Headset again needs a fresh result, not a reading from before polling stopped.
-      if (!installation) { epoch++; status = null; removalCheckAt = 0; }
+      if (!installation) { epoch++; status = null; removalCheckAt = 0; missedCablePoll = false; }
     }
   };
 }

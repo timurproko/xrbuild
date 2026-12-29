@@ -680,6 +680,45 @@ test('no XR Build Dev page or frame cannot leave its loading activity in front',
   await stop(f);
 });
 
+test('a pending optional runtime lookup does not hide a confirmed cable connection (stable cable Run)', { timeout: 15_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb } = fixture;
+  await withRuntime(fixture, false);
+  const lookup = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), run = adb.run;
+  onTeardown(t, () => release.resolve());
+  adb.run = async (args, options) => {
+    if (args.includes('pm') && args.includes(HEADSET_RUNTIME_ID)) { lookup.resolve(); await release.promise; }
+    return run(args, options);
+  };
+  const status = device(fixture);
+  try {
+    await lookup.promise;
+    const deadline = AbortSignal.timeout(7_000);
+    const beforeRuntime = Promise.race([status, new Promise<never>((_, reject) => {
+      deadline.addEventListener('abort', () => reject(new Error('Cable status waited for the optional runtime lookup')), { once: true });
+    })]);
+    assert.deepEqual(await beforeRuntime, readyQuest);
+  } finally { release.resolve(); }
+  await until(async () => (await device(fixture)).runtime?.installed === false, 'a completed runtime lookup can offer Install');
+});
+
+test('Play opens the app after a missed inventory read on the cable (stable cable Run)', { timeout: 20_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb } = fixture;
+  const run = adb.run;
+  let missed = false;
+  adb.run = async (args, options) => {
+    if (args[0] === 'devices' && !missed) {
+      missed = true;
+      return { code: 0, stdout: 'List of devices attached\r\n\r\n', stderr: '' };
+    }
+    return run(args, options);
+  };
+  assert.equal((await startHeadset(fixture)).status, 200);
+  assert.equal(missed, true);
+  assert.deepEqual(launches(adb).map(command => command[1]), [adb.quest.cable]);
+  assert.equal(adb.activity?.searchParams.get('app-project'), 'launcher');
+  await stop(fixture);
+});
+
 test('foreign installed runtime never replaces or stops the other PC package; licence must be explicit', async t => {
   const f = await headsetFixture(t), { adb, panel } = f, prepares = await withRuntime(f);
   adb.runtimeSigner = 'foreign';

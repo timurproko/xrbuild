@@ -33,6 +33,7 @@ const noTools = { tools: false, quest: null, reason: HEADSET_ANDROID_TOOLS_SETUP
 const adbSetup = { ...noTools, reason: HEADSET_ANDROID_TOOLS, setup: { label: 'Android platform-tools (adb)', termsUrl: 'https://developer.android.com/studio/terms' } };
 const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset': connected,
+  'run-headset-asleep': { ...connected, quest: { ...connected.quest, asleep: true } },
   'run-headset-cable': { ...disconnected, reason: HEADSET_CABLE_FIRST },
   'run-headset-wifi': { ...disconnected, reason: HEADSET_WIFI_FIRST },
   'run-headset-adb': adbSetup,

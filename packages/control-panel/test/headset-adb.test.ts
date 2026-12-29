@@ -92,10 +92,36 @@ test('the status names the one Quest, or says why none can run and whether that 
   assert.equal(noAdb.tools, false); assert.equal(noAdb.reason, 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).'); assert.equal(noAdb.problem, true);
 });
 
-test('a Quest still asking to allow USB debugging blocks a cable run with that reason, not a plug-in hint', async () => {
+test('cable status confirms a temporary inventory gap before reporting Disconnected (stable cable Run)', async () => {
+  const adb = new StandInAdb(), run = adb.run;
+  let missed: AdbResult | undefined;
+  adb.run = async (args, options) => {
+    if (args[0] === 'devices' && missed) { const result = missed; missed = undefined; return result; }
+    return run(args, options);
+  };
+  const headset = link(adb);
+  const incomplete: AdbResult[] = [
+    { code: 0, stdout: 'List of devices attached\r\n\r\n', stderr: '' },
+    { code: -1, stdout: '', stderr: '', transportFailure: 'timeout' },
+  ];
+  for (const result of incomplete) {
+    missed = result;
+    const found = await headset.status('cable');
+    assert.equal(found.quest?.name, 'Meta Quest 3');
+    assert.equal(found.reason, null);
+  }
+  adb.quest.cable = null;
+  const unplugged = await headset.status('cable');
+  assert.equal(unplugged.quest, null);
+  assert.match(unplugged.reason!, /Plug in the Quest/);
+  await assert.rejects(headset.connect('cable', () => {}), /Plug in the Quest/);
+});
+
+test('USB debugging refusal blocks cable Run without waiting for a retry (stable cable Run)', async () => {
   const adb = new StandInAdb();
   adb.quest.state = 'unauthorized';
   await assert.rejects(link(adb).connect('cable', () => {}), /allow USB debugging/);
+  assert.deepEqual(adb.calls, [['devices', '-l']]);
 });
 
 test('Headset setup\'s adb is its platform-tools step\'s, else the one in its Android SDK, and none before either is installed', async t => {

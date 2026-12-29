@@ -10,8 +10,12 @@ async function fixture(t: TestContext, start: HeadsetStatus) {
   const local = new Map<string,string>(), original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   Object.defineProperty(globalThis,'localStorage',{ configurable:true,value:{getItem:(key:string)=>local.get(key),setItem:(key:string,value:string)=>local.set(key,value)} });
   t.after(() => { if (original) Object.defineProperty(globalThis,'localStorage',original); else Reflect.deleteProperty(globalThis,'localStorage'); });
-  const requests: Array<{ connection:string | null; answer(status:HeadsetStatus):void }> = [];
-  t.mock.method(globalThis,'fetch',(url:string) => new Promise(resolve => requests.push({ connection:new URL(url,'http://fixture').searchParams.get('connection'), answer:s=>resolve(Response.json(s)) })));
+  const requests: Array<{ connection: string | null; answer(status: HeadsetStatus): void; fail(): void }> = [];
+  t.mock.method(globalThis, 'fetch', (url: string) => new Promise<Response>((resolve, reject) => requests.push({
+    connection: new URL(url, 'http://fixture').searchParams.get('connection'),
+    answer: status => resolve(Response.json(status)),
+    fail: () => reject(new TypeError('Failed to fetch')),
+  })));
   const link = await import(`../ui/features/apps/headset-link.ts?fixture=${encodeURIComponent(t.name)}`) as typeof import('../ui/features/apps/headset-link.ts');
   const seen: Array<HeadsetStatus | null> = [];
   const done = link.watchHeadset(()=>seen.push(link.headsetStatus()));
@@ -42,6 +46,33 @@ test('polling keeps the known Quest, but a new selection rejects even a late rep
   assert.equal(link.headsetStatus(), null, 'returning to Headset does not reuse an unwatched connection');
   requests.shift()!.answer(ready()); await link.refreshHeadsetStatus();
   assert.deepEqual(link.headsetStatus(), ready());
+});
+
+test('one missed cable poll keeps Play available, but a second failure or confirmed unplug does not (stable cable Run)', async t => {
+  const { link, requests } = await fixture(t, ready());
+  const miss = async () => {
+    const pending = link.refreshHeadsetStatus();
+    requests.shift()!.fail();
+    await pending;
+  };
+  const answer = async (status: HeadsetStatus) => {
+    const pending = link.refreshHeadsetStatus();
+    requests.shift()!.answer(status);
+    await pending;
+  };
+  await miss();
+  assert.deepEqual(link.headsetStatus(), ready());
+  assert.equal(link.headsetBlocker(), null);
+  await answer(ready());
+  await miss();
+  assert.equal(link.headsetBlocker(), null, 'a successful poll restores the confirmation allowance');
+  await miss();
+  assert.equal(link.headsetStatus()?.quest, null);
+  assert.equal(link.headsetBlocker(), 'Failed to fetch');
+  await answer(ready());
+  await answer({ tools: true, quest: null, reason: 'Plug in the Quest with a USB cable and turn on Developer Mode', problem: false });
+  assert.equal(link.headsetStatus()?.quest, null);
+  assert.match(link.headsetBlocker()!, /Plug in the Quest/);
 });
 
 test('a stalled connection check expires, accepts a retry and ignores its late answer', async t => {

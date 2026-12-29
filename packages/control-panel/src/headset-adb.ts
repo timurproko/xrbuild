@@ -30,7 +30,7 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
  * the open; a Quest that is simply not plugged in is not one.
  */
 export interface HeadsetStatus {
-  tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
+  tools: boolean; quest: { name: string; transport: 'usb' | 'wifi'; asleep?: true } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
   runtime?: { installed: boolean; termsUrl: string; reason?: string; outdated?: boolean };
 }
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
@@ -162,6 +162,21 @@ export function isHeadsetLaunchCrash(log: string, since: number): boolean {
 /** Only fixed diagnostics. Safe to echo into the install job even if adb returned a serial or socket path. */
 export class RuntimePackageLookupError extends HeadsetError {}
 
+const CABLE_READ_MS = 1_200;
+const CABLE_CONFIRM_MS = 200;
+class DeviceInventoryError extends HeadsetError {
+  readonly retryable: boolean;
+  constructor(result: AdbResult) {
+    super(`adb could not list devices: ${said(result)}`);
+    this.retryable = result.transportFailure === 'timeout' || (!result.transportFailure &&
+      /daemon (?:not running|started|is starting)|server (?:is )?(?:out of date|starting)|connection reset|broken pipe|protocol fault/i.test(`${result.stdout}\n${result.stderr}`));
+  }
+}
+const cableDevices = (devices: AdbDevice[]) => devices.filter(device => device.transport === 'usb');
+const cableBlocker = (device: AdbDevice) => device.state === 'unauthorized' || device.state === 'no permissions'
+  ? headsetDebugging(device.state)
+  : `The Quest cable connection is ${device.state}. Check the cable and try again.`;
+
 export interface HeadsetLinkOptions {
   /** The adb Headset setup installed, or null while it has installed none. */
   run: AdbRun | null;
@@ -178,10 +193,23 @@ export class HeadsetLink {
 
   private async devices(timeoutMs?: number): Promise<AdbDevice[]> {
     const result = await this.run(['devices', '-l'], { timeoutMs });
-    if (result.code !== 0) throw new HeadsetError(`adb could not list devices: ${said(result)}`);
+    if (result.code !== 0) throw new DeviceInventoryError(result);
     // adb learns a device's model only once the device allows USB debugging, so a Quest still asking lists none.
     return parseDevices(result.stdout).filter(device => isQuest(device) || device.state !== 'device');
   }
+
+  private async readCable(): Promise<AdbDevice[]> {
+    try {
+      const first = cableDevices(await this.devices(CABLE_READ_MS));
+      if (first.some(device => device.state === 'device' || device.state === 'unauthorized' || device.state === 'no permissions')) return first;
+    } catch (error) {
+      if (!(error instanceof DeviceInventoryError) || !error.retryable) throw error;
+    }
+    // ADB can momentarily omit or list a restarting transport as offline. Only fresh inventory can admit a Run.
+    await sleep(CABLE_CONFIRM_MS);
+    return cableDevices(await this.devices(CABLE_READ_MS));
+  }
+
   private async tryWifi(address: string, timeoutMs: number): Promise<boolean> {
     const result = await this.run(['connect', address], { timeoutMs });
     if (/failed to authenticate|authentication failed|\bunauthorized\b/i.test(result.stdout + '\n' + result.stderr))
@@ -208,11 +236,11 @@ export class HeadsetLink {
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
-  async status(connection: HeadsetConnection, runtime?: (serial: string) => Promise<HeadsetStatus['runtime']>): Promise<HeadsetStatus> {
+  async status(connection: HeadsetConnection, runtime?: (device: AdbDevice) => Promise<HeadsetStatus['runtime']>): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
     let quests: AdbDevice[], remembered: string | null = null;
     try {
-      quests = await this.devices();
+      quests = await (connection === 'cable' ? this.readCable() : this.devices());
       if (connection === 'wifi' && !quests.some(device => device.transport === 'wifi' && device.state === 'device')) {
         remembered = await this.o.wifi.read();
         if (remembered && await this.tryWifi(remembered, 3_000)) quests = await this.devices();
@@ -224,14 +252,18 @@ export class HeadsetLink {
     const candidates = wanted.length || connection === 'cable' ? wanted : usable.filter(device => device.transport === 'usb');
     if (candidates.length > 1) return { tools: true, quest: null, reason: HEADSET_MULTIPLE, problem: true };
     if (candidates.length === 1) {
-      const device = candidates[0], quest = { name: questName(device), transport: device.transport };
-      try { await this.selectLaunch(device.serial); }
+      const device = candidates[0];
+      const asleep = connection === 'cable' && await this.power(device.serial) === 'asleep';
+      const quest: NonNullable<HeadsetStatus['quest']> = {
+        name: questName(device), transport: device.transport, ...(asleep ? { asleep: true } : {}),
+      };
+      try { await this.selectLaunch(device.serial, connection === 'cable' ? 3_000 : undefined); }
       catch (error) { return { tools: true, quest, reason: (error as Error).message, problem: true }; }
-      const optional = await runtime?.(device.serial).catch(() => undefined);
+      const optional = await runtime?.(device).catch(() => undefined);
       return { tools: true, quest, reason: null, problem: false, ...(optional ? { runtime: optional } : {}) };
     }
     const blocked = quests.find(device => device.state !== 'device');
-    if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
+    if (blocked) return { tools: true, quest: null, reason: connection === 'cable' ? cableBlocker(blocked) : headsetDebugging(blocked.state), problem: true };
     return { tools: true, quest: null, reason: connection === 'wifi' ? (remembered ? wifiUnreachable() : WIFI_FIRST) : PLUG_IN, problem: false };
   }
 
@@ -250,13 +282,13 @@ export class HeadsetLink {
    * The serial to run on. Prefer the already active or listening Wi-Fi transport before restarting adbd through USB.
    */
   async connect(connection: HeadsetConnection, log: (line: string) => void, timing?: HeadsetRunTiming): Promise<string> {
-    const quests = await headsetStep(timing, 'Android device inventory', () => this.devices()), ready = quests.filter(device => device.state === 'device');
+    const quests = await headsetStep(timing, 'Android device inventory', () => connection === 'cable' ? this.readCable() : this.devices());
+    const ready = quests.filter(device => device.state === 'device');
     if (connection === 'cable') {
-      const usb = ready.filter(device => device.transport === 'usb');
-      if (usb.length > 1) throw new HeadsetError('More than one Quest is connected by cable; unplug the ones you do not want to run on');
-      if (!usb.length) throw new HeadsetError(quests.find(device => device.transport === 'usb' && device.state !== 'device') ? 'Put the headset on and allow USB debugging' : PLUG_IN);
-      log(`Running on ${questName(usb[0])} over the cable`);
-      return usb[0].serial;
+      if (ready.length > 1) throw new HeadsetError('More than one Quest is connected by cable; unplug the ones you do not want to run on');
+      if (!ready.length) throw new HeadsetError(quests[0] ? cableBlocker(quests[0]) : PLUG_IN);
+      log(`Running on ${questName(ready[0])} over the cable`);
+      return ready[0].serial;
     }
     const wifi = this.wifiDevice(ready), remembered = await this.o.wifi.read();
     const finish = async (device: AdbDevice) => {
@@ -515,9 +547,9 @@ export class HeadsetLink {
   }
 
   /** Preference order is product policy, not a saved app setting. Check only the chosen Quest. */
-  async selectLaunch(serial: string): Promise<HeadsetLaunch> {
+  async selectLaunch(serial: string, timeoutMs?: number): Promise<HeadsetLaunch> {
     for (const lane of HEADSET_LAUNCHES) {
-      const result = await this.run(['-s', serial, 'shell', 'pm', 'path', lane.packageId]);
+      const result = await this.run(['-s', serial, 'shell', 'pm', 'path', lane.packageId], { timeoutMs });
       const output = withoutDaemonNotices(result.stdout), diagnostics = withoutDaemonNotices(result.stderr);
       if (result.code === 0 && /^package:\/[^\r\n]+/m.test(output)) return lane;
       if (!absentPackage(result, output, diagnostics)) throw new HeadsetError(`Could not check for ${lane.label} on the selected headset`);

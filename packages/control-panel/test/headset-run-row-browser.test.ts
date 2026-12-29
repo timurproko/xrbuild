@@ -15,7 +15,7 @@ const packager = (name: string, label: string, webxr = false) => ({ name, label,
 
 // The status after the Headset tab as the person reads it: its words, its badge tone and what pointing at it says.
 const STATUS = `(() => { const badge = document.querySelector('[data-headset-status]'); return badge && {
-  text: badge.textContent, tone: ['neutral', 'ok'].filter(tone => badge.classList.contains('state') && badge.classList.contains(tone)).join(),
+  text: badge.textContent, tone: ['neutral', 'ok', 'busy'].filter(tone => badge.classList.contains('state') && badge.classList.contains(tone)).join(),
   hint: badge.getAttribute('data-ds-tooltip-title') }; })()`;
 
 test('Headset Run accents either connection choice and keeps its Quest status badge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
@@ -229,5 +229,51 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-installed]').textContent`), `XR Build Dev from another PC is installed on this Quest.Remove`);
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime-install], [data-headset-runtime-offer]')`), false);
     await save('runtime-foreign');
+  });
+});
+
+test('Headset Run shows confirmed sleep without turning off Play (Asleep badge)', { skip: !process.env.XRB_TEST_BROWSER, timeout: 55_000 }, async t => {
+  const f = await componentSettingsFixture(t), panel = f.server.panel;
+  panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', true) as any, run: HEADSET_DECLARATION }], problems: [] };
+  panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  const p = await f.get();
+  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', scripts: { dev: 'dev' } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
+  await runSettingsClient(f.server.url).platform('launcher', 'headset');
+
+  const adb = new StandInAdb();
+  panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, wifi: { read: async () => null, write: async () => {} } });
+  await withBrowser(async ({ evaluate, navigate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('body[data-panel-loaded] [data-id="launcher"]')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+    const expect = async (text: string, tone: string, runs: boolean) => {
+      const button = `document.querySelector('#run-dock button')`;
+      for (let i = 0; i < 160; i++) {
+        if (await evaluate(`${STATUS}?.text === ${JSON.stringify(text)} && ${button}?.disabled === ${!runs}`)) {
+          assert.equal((await evaluate(STATUS)).tone, tone);
+          return;
+        }
+        await sleep(50);
+      }
+      assert.fail(`Expected ${text} and Play ${runs ? 'enabled' : 'disabled'}, saw ${JSON.stringify(await evaluate(STATUS))}`);
+    };
+    const save = async (name: string) => {
+      const root = process.env.XRB_HEADSET_PROOF;
+      if (!root) return;
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(path.join(root, `headset-cable-${name}.png`), Buffer.from(image.data, 'base64'));
+    };
+    await expect('Connected', 'ok', true);
+    await save('connected');
+    adb.power = 'asleep';
+    await expect('Asleep', 'busy', true);
+    await save('asleep');
+    adb.power = 'unreadable';
+    await expect('Connected', 'ok', true);
+    adb.quest.cable = null;
+    await expect('Disconnected', 'neutral', false);
+    await save('disconnected');
+    assert.ok(!adb.calls.some(call => call.includes('broadcast')), 'polling never wakes the headset');
   });
 });
