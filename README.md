@@ -100,7 +100,8 @@ Everything else is a plugin in the selected workspace's or product `embedded/` w
 - **Settings:** `--plugin.<name>.<key>=<value>`, or the project's `plugins.<name>` section.
 
 Each app has one saved **Run platform** (Desktop, Browser or Headset) and, per platform, its own Run settings, kept by the
-panel on this machine, not in the browser or in the app's files. **Run**, **Build** and **Publish** start with exactly what
+panel on this machine, not in the browser or in the app's files. Drag the platform tabs on **Run** and **Build** to arrange
+and save each order separately. **Run**, **Build** and **Publish** start with exactly what
 the page shows when pressed; later edits do not reach a job that waits, and a page that is out of date is asked to reload.
 A missing screen, display, tracker or plugin refuses with its name. Nothing else is used in its place. Hand input is the
 exception: where its tracker cannot run on the Run platform, Input does not list **Hands** and **Run** goes without it, saying
@@ -287,13 +288,16 @@ A lightweight check for new commits on either repository's remote default branch
 The panel lists the selected project root's projects while loading plugins and generated state from the integration workspace. It builds projects, runs them with their providers and live status, switches a 3D display between 2D
 and 3D, shows the input provider's camera view and renders app icons.
 
-**Update** freshly fetches and fast-forwards both the running core checkout and the selected workspace to each
-`origin`'s default branch. Current repositories succeed even with local work; safe non-overlapping source edits stay
+**Update** freshly fetches `origin`'s default branch and brings both the running core checkout and the selected workspace
+up to it: a fast-forward, or a move past local commits a merged pull request already carries. Current repositories succeed even with local work; safe non-overlapping source edits stay
 in place. Workspace settings, untracked projects and deliberate deletions always stay local; skipped defaults are
 reported for explicit adoption, while tracked project files you have not changed take incoming changes and ones you
 edited are merged cleanly or held. A workspace on a live branch takes origin's default into that branch: it
-fast-forwards, or gets a merge commit when the branch has commits of its own, and uncommitted work stays. A conflicting
-merge leaves the workspace untouched and names the files in Logs and the Update tooltip. A workspace with unsuitable
+fast-forwards, or gets a merge commit when the branch has commits of its own that no merged pull request carries, and uncommitted work stays. A conflicting
+merge leaves the workspace untouched and names the files in Logs and the Update tooltip, which says whether to merge, to save or undo an unsaved line, or to resolve a local commit; the core refuses instead, a separate core included. After that move or a merge commit a separate core merges unsaved edits on other lines of a file; it refuses a same-line clash, an untracked file at an incoming path or a deleted file, naming the file, and an ordinary fast-forward keeps the checkout's own refusal. A file or folder that became a link is left as it is. When local commits were already squash-merged through a pull request (found with Git alone), Update moves the
+branch to the merged commit, keeps your unsaved edits and leaves the old tip at a hidden backup ref named in Logs with
+the undo command; commits outside any pull request are replayed on top or merged, and a same-line clash with an unsaved
+edit holds the branch naming the file. A workspace with unsuitable
 upstream tracking can return to origin's default branch when it has no uncommitted changes or commits outside that
 branch. A branch whose local default has unmerged commits stays in place with a quiet notice; when the workspace cannot
 update safely for another reason, the dialog explains why. The other checkout is still attempted, and any

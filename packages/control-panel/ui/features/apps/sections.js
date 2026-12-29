@@ -24,7 +24,7 @@ export function saveLayout(change, revealIndex, refusedTitle = 'Not saved') {
   const queued = layoutSavesPending > 0;
   const show = (fresh) => {
     const layout = typeof change === 'function' ? change(cloneLayout()) : fresh ? { ...change, revision: state.layout.revision } : change;
-    state.layout = layout;
+    state.layout = { ...state.layout, sections: layout.sections, colors: layout.colors };
     renderProjects();
     return layout;
   };
@@ -46,7 +46,7 @@ export function saveLayout(change, revealIndex, refusedTitle = 'Not saved') {
 }
 
 
-export const cloneLayout = () => ({ revision: state.layout.revision, sections: state.layout.sections.map((s) => ({ name: s.name, items: [...s.items] })), colors: { ...(state.layout.colors ?? {}) }, platformOrder: [...(state.layout.platformOrder ?? [])], platformOrders: structuredClone(state.layout.platformOrders ?? {}), ...(state.layout.platformSlots ? { platformSlots: [...state.layout.platformSlots] } : {}) });
+export const cloneLayout = () => ({ revision: state.layout.revision, sections: state.layout.sections.map((s) => ({ name: s.name, items: [...s.items] })), colors: { ...(state.layout.colors ?? {}) } });
 
 export const visibleSectionIndices = () => [...$('#projects').querySelectorAll('.sec')].map((sec) => Number(sec.dataset.sec)).filter((index) => index >= 0);
 

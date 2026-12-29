@@ -170,7 +170,7 @@ async function firstProjectsAnswer(afterDiscovery) {
 }
 
 async function loadProjectsOnce(afterDiscovery) {
-  const sequence = ++projectsLoadSequence, slotEpoch = platformFlow.orderEpoch();
+  const sequence = ++projectsLoadSequence, orderEpoch = platformFlow.orderEpoch();
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
   let r;
@@ -204,8 +204,8 @@ async function loadProjectsOnce(afterDiscovery) {
   state.archived = served.slice(r.projects.length).map((project) => presentProject(project));
   state.projectProblems = r.problems ?? [];
   state.publicationStatusRevision = r.publicationStatusRevision ?? null;
-  // An order saved or dropped since this load began keeps its slots and revision (platform-state.js).
-  platformFlow.reorder({ type: 'projects-loaded', layout: r.layout ?? { sections: [] }, epoch: slotEpoch });
+  // This read can arrive after a drag or save; only its project organization belongs to the older revision.
+  platformFlow.reorder({ type: 'projects-loaded', layout: r.layout ?? { sections: [] }, epoch: orderEpoch });
   state.unregistered = r.unregistered;
   if (emptyUserProjectWorkspace()) {
     state.view = 'projects';

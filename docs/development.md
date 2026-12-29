@@ -109,8 +109,11 @@ supplied data and return data and effects. The page consumes them through thin a
 - The page draws no Run summary chips: the Runtime header shows the checked preset instead, and `run-page-model.ts` has no
   summary composition. `run-parameter-summary.ts` and the chip observations in `run-model.ts` remain only for the
   declaration parity tests.
-- `platform-adapters.ts` performs the platform selection, save, Run pin and slot-order reducers' effects through
+- `platform-adapters.ts` performs the platform selection, save, Run pin and tab-order reducers' effects through
   page IO, binding each completion to the write that started it (`test/platform-adapters.test.ts` traces them).
+  `xrb-panel.json` stores explicit Run and Build choice orders in `platformTabOrders`. A surface without an order
+  still reads the old shared slot order. `PATCH /api/layout/platform-slots` updates just the named surface using
+  the workspace layout revision; section saves preserve both orders.
 
 `run-resolver.ts` is the typed boundary for saved intent, availability by field and effective Run values. The page and
 server supply observations and already-read settings; the resolver does not read or write stores. Run, Publish, Build and
@@ -131,7 +134,7 @@ No declaration means no unchecked preset list or application. The synthetic publ
 `run-declaration-extension.test.ts` covers their pure contract and `run-declaration-extension-browser.test.ts`
 covers real discovery, UI saving and reload.
 Their table tests run in about a second with no browser, server or files (the
-HTTP slot-order store case is in `test/platform-order-store.test.ts`):
+HTTP tab-order store cases are in `test/platform-order-store.test.ts`):
 
 ```bash
 pnpm --filter @xr-build/control-panel test:run-model

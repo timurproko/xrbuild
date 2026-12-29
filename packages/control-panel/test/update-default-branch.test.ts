@@ -49,6 +49,7 @@ test('default rename is discovered despite stale origin HEAD and removed upstrea
   assert.deepEqual(await snapshot(f.core.checkout), before, 'also refuses when the upstream ref was already pruned');
 });
 
+// Diverged refuses when the reach stops at pull-request-merged commits (`carry`); the default reach merges instead (update-adopt-merged-pr.test.ts).
 for (const state of ['unstaged', 'staged', 'untracked', 'deleted', 'detached', 'no-upstream', 'other-upstream', 'other-remote', 'diverged']) {
   test(`unsafe ${state} refuses without changing HEAD, branch, index or files`, async t => {
     const f = await fixture(t);
@@ -68,7 +69,7 @@ for (const state of ['unstaged', 'staged', 'untracked', 'deleted', 'detached', '
       git(f.core.checkout, 'commit', '-qam', 'local');
     }
     const before = await snapshot(f.core.checkout);
-    await assert.rejects(fastForward(f.core.checkout, f.ctx, { ...options, git: f.runner }), /retry.*Update/);
+    await assert.rejects(fastForward(f.core.checkout, f.ctx, { ...options, git: f.runner, reach: 'carry' }), /retry.*Update/);
     assert.deepEqual(await snapshot(f.core.checkout), before);
     assert.ok(!f.calls.some(({ args }) => ['reset', 'stash', 'checkout', 'switch'].includes(args[0]!)));
   });
