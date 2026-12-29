@@ -96,7 +96,7 @@ export function savedRunValues(p, kind) {
   if (kind === 'rendering') return renderIntent(m);
   if (kind === 'headset') {
     const saved = m.headset ?? {};
-    return { ...(saved.controllerModels !== undefined ? { controllerModels: saved.controllerModels } : {}), ...(saved.handRay !== undefined ? { handRay: saved.handRay } : {}), pointer: { ...saved.pointer } };
+    return { hands: saved.hands !== false, controllers: saved.controllers !== false, ...(saved.controllerModels !== undefined ? { controllerModels: saved.controllerModels } : {}), ...(saved.handRay !== undefined ? { handRay: saved.handRay } : {}), pointer: { ...saved.pointer } };
   }
   return { ...(m.cursor !== undefined ? { cursor: m.cursor } : {}), ...(typeof m.cursorScale === 'number' ? { cursorScale: m.cursorScale } : {}) };
 }
@@ -155,7 +155,7 @@ export async function hydrateRunOverrides() {
 export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$/;
 
 /** Declared Run fields on the Pointer tab: a running Headset app takes them live. */
-export const LIVE_RUN_PARAMS = new Set(['controllerModels', 'handRay']);
+export const LIVE_RUN_PARAMS = new Set(['inputs', 'controllerModels', 'handRay']);
 
 export const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|pointer(?:RayColor|RayDot|DotStyle|DotScale|DotColor)$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$)/;
 

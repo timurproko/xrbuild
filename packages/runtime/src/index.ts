@@ -481,8 +481,8 @@ export class Runtime {
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
     // Present whenever controllers are on, so Realistic can be chosen while the app runs; it asks for no file until then.
-    this.controllerModelsObject = this.xrInputs.controllers ? new ControllerModels() : null;
-    this.controllerModelsObject?.setEnabled(this.xrInputs.controllerModels === 'realistic');
+    this.controllerModelsObject = this.xrInputs.controllers || this.xrInputs.live ? new ControllerModels() : null;
+    this.controllerModelsObject?.setEnabled(this.xrInputs.controllers && this.xrInputs.controllerModels === 'realistic');
     this.controllersObject.setLook(this.xrInputs.pointer);
     if (this.controllerModelsObject) this.controllerOverlay.add(this.controllerModelsObject);
     this.interaction = new Interactor({ ...options.interaction, now: () => this.nativeHands?.active ? this.handIngress.inputClock() : options.interaction?.now?.() ?? performance.now() });
@@ -747,7 +747,8 @@ export class Runtime {
   private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean): Promise<void> {
     if (this.immersiveRun?.automatic) this.immersiveRun.report('xr-requested');
     let session: XrSessionLike;
-    try { session = await xr.requestSession(mode, { optionalFeatures: xrSessionFeatures(this.xrInputs) }); }
+    // A Run can turn either input on while it plays, so it asks for both inputs' features whatever Input it started with.
+    try { session = await xr.requestSession(mode, { optionalFeatures: xrSessionFeatures(this.xrInputs.live ? { hands: true, controllers: true } : this.xrInputs) }); }
     catch (error) { this.immersiveRun?.report('rejected'); this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }
     if (!current()) { await this.endXrSession(session); return; }
     this.xrPendingSession = session;
@@ -771,7 +772,7 @@ export class Runtime {
     this.applyFoveation();
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
-    if (this.xrInputs.controllers) this.xrControllers.attach(session);
+    if (this.xrInputs.controllers || this.xrInputs.live) this.xrControllers.attach(session);
     // The headset moved its origin (the user recentred the headset): place the panel in front of them again.
     this.renderer.xr.getReferenceSpace()?.addEventListener('reset', () => this.recenter());
     if (this.xrButton) this.xrButton.style.display = 'none';
@@ -959,9 +960,11 @@ export class Runtime {
    */
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
-    this.xrInputs = { ...this.xrInputs, controllerModels: choice.controllerModels, handRay: this.xrInputs.hands && choice.handRay, pointer: choice.pointer };
+    const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
+    const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;
+    this.xrInputs = { ...this.xrInputs, hands, controllers, controllerModels: choice.controllerModels, handRay: hands && choice.handRay, pointer: choice.pointer };
     this.controllersObject.setLook(choice.pointer);
-    this.controllerModelsObject?.setEnabled(choice.controllerModels === 'realistic');
+    this.controllerModelsObject?.setEnabled(controllers && choice.controllerModels === 'realistic');
     if (!this.xrInputs.handRay) { this.xrHandRayStates = []; this.handRays.reset(); }
   }
 

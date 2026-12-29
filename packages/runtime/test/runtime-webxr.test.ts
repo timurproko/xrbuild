@@ -720,11 +720,60 @@ test('a headset page asks for hand tracking, and tracked sources with both input
     const requests = setXr(['immersive-ar']);
     const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
     await tick();
-    assert.deepEqual(runtime.xrInputs, { ...inputs, pointer: DEFAULT_POINTER_LOOK });
+    assert.deepEqual(runtime.xrInputs, { ...inputs, live: false, pointer: DEFAULT_POINTER_LOOK });
     await runtime.enterXR();
     assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: features } }], `${policy} ${JSON.stringify(declared)}`);
     await runtime.exitXR();
   }
+});
+
+// Source: part live-input of the controller pointer plan: Input changes while a Run plays, with no new session.
+test('a Run page asks for hand tracking even with Hands off, and Hands and Controllers turned on mid-session work at once', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
+  const requests = currentXr!.requests;
+  assert.deepEqual(requests, [{ mode: 'immersive-vr', init: { optionalFeatures: ['hand-tracking'] } }], 'one session, hand tracking optional');
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const c = s.controller();
+  c.aim(0.005);
+  s.frame();
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(s.runtime.controllers.length, 0, 'Controllers off: the controller is not an input');
+  assert.equal(clicks, 0);
+  const h = s.hand(0.005, 0, 0.003);
+  h.set(false); s.frame(); s.frame();
+  assert.equal(s.runtime.currentHands.length, 0, 'Hands off: a tracked hand is not an input');
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: true, controllers: true });
+  s.frame();
+  s.frame();
+  assert.equal(s.runtime.currentHands.length, 1, 'Hands on: the hand is an input in the same session');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(s.runtime.controllers.length, 1, 'Controllers on: the controller is an input');
+  assert.equal(clicks, 1, 'the controller trigger clicks');
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: false, controllers: false });
+  // The hand input keeps a hand that stops arriving for a short hold before it is gone.
+  for (let i = 0; i < 60; i++) s.frame();
+  assert.equal(s.runtime.currentHands.length, 0, 'Hands off again releases the hand');
+  assert.equal(s.runtime.controllers.length, 0, 'Controllers off again releases the controller');
+  assert.equal(requests.length, 1, 'no new session was asked for');
+  await s.runtime.exitXR();
+});
+
+test('a page that is not a Run ignores Input from the live channel and asks for nothing it was not built with', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: true, handRay: false, controllerModels: 'simple' };
+  const s = await controllerSession();
+  assert.deepEqual(currentXr!.requests, [{ mode: 'immersive-vr', init: { optionalFeatures: [] } }]);
+  s.runtime.applyHeadsetPointer({ controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK, hands: true, controllers: false });
+  assert.equal(s.runtime.xrInputs.hands, false);
+  assert.equal(s.runtime.xrInputs.controllers, true);
+  await s.runtime.exitXR();
 });
 
 test('a baked controller mapping applies before the first frame and names its schema', async (t) => {

@@ -312,11 +312,11 @@ export interface RuntimeSettings {
   renderingBaseline?: RenderBaseline;
   /** The cursor chosen during this run, replacing the saved one for this run only. */
   cursor?: AppCursor;
-  /** A headset run's Controller models, Hand ray and pointer look chosen during this run: only the fields changed. */
+  /** A headset run's Input (Hands, Controllers), Controller models, Hand ray and pointer look chosen during this run: only the fields changed. */
   headset?: HeadsetLive;
 }
 /** The live-changeable Headset values: Controller models, Hand ray and the pointer's look. */
-export interface HeadsetLive { controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> }
+export interface HeadsetLive { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> }
 
 /** What a Build has resolved its package to need; the prepared-runtimes entry of the preparation list reads it. */
 // `mesh` is the selected mesh layer: it owns plugin dependencies its payload needs, not delivery runtimes.
@@ -3704,12 +3704,13 @@ ${target.identity.slug}`;
       const h = body.headset as Record<string, unknown> | null;
       if (!h || typeof h !== 'object' || Array.isArray(h)) throw new HttpError(400, 'headset must be an object');
       if (!this.previewProjection?.headset || this.previewProjection.projectId !== p.id) throw new HttpError(409, 'This run is not a headset run');
-      for (const key of Object.keys(h)) if (!['controllerModels', 'handRay', 'pointer'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
+      for (const key of Object.keys(h)) if (!['hands', 'controllers', 'controllerModels', 'handRay', 'pointer'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
       if (h.controllerModels !== undefined && !CONTROLLER_MODES.includes(h.controllerModels as ControllerModelsMode)) throw new HttpError(400, `controllerModels must be one of ${CONTROLLER_MODES.join(', ')}`);
       if (h.handRay !== undefined && typeof h.handRay !== 'boolean') throw new HttpError(400, 'handRay must be true or false');
+      for (const key of ['hands', 'controllers'] as const) if (h[key] !== undefined && typeof h[key] !== 'boolean') throw new HttpError(400, `${key} must be true or false`);
       if (h.pointer !== undefined) { const errors = pointerErrors(h.pointer); if (errors.length) throw new HttpError(400, errors[0][1], errors.map(([field, message]) => ({ field: `pointer.${field}`, message }))); }
       const held = current.headset ?? {};
-      next.headset = { ...held, ...(h.controllerModels !== undefined ? { controllerModels: h.controllerModels as ControllerModelsMode } : {}), ...(h.handRay !== undefined ? { handRay: h.handRay } : {}),
+      next.headset = { ...held, ...(h.hands !== undefined ? { hands: h.hands as boolean } : {}), ...(h.controllers !== undefined ? { controllers: h.controllers as boolean } : {}), ...(h.controllerModels !== undefined ? { controllerModels: h.controllerModels as ControllerModelsMode } : {}), ...(h.handRay !== undefined ? { handRay: h.handRay } : {}),
         ...(h.pointer !== undefined ? { pointer: { ...held.pointer, ...h.pointer as Partial<PointerLook> } } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
@@ -3727,11 +3728,11 @@ ${target.identity.slug}`;
     return this.setRuntimeSettings(p.id, next);
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
-  headsetPointer(p: Project): { controllerModels: ControllerModelsMode; handRay: boolean; pointer: PointerLook } | null {
+  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; handRay: boolean; pointer: PointerLook } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
-    return { controllerModels: live.controllerModels ?? admitted.controllerModels, handRay: live.handRay ?? admitted.handRay, pointer: look };
+    return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels, handRay: live.handRay ?? admitted.handRay, pointer: look };
   }
   /** The running app as it was admitted; another app as it is. */
   private runningManifest(p: Project): Manifest { return this.activeRun?.projectId === p.id ? this.activeRun.manifest : this.manifestOf(p); }
@@ -3768,10 +3769,13 @@ ${target.identity.slug}`;
     const session = randomUUID();
     await headsetStep(timing, 'recheck Run capabilities', () => this.runSettings.recheck(settings));
     // A headset takes its own WebXR hands and the controller bindings its Run values carry, as a publication does.
-    const selection = await headsetStep(timing, 'resolve preview inputs', () => this.deliverySelection(m, settings));
+    const delivered = await headsetStep(timing, 'resolve preview inputs', () => this.deliverySelection(m, settings));
+    // Input changes while a headset Run plays, so a Run always stamps the WebXR hand policy and prepares the hand correction,
+    // whatever Input was saved; the page gates hands and controllers from the live value. Build and Publish keep the saved Input.
+    const selection = connection ? { ...delivered, handPolicy: 'webxr' as const } : delivered;
     const controllers = connection ? (await headsetStep(timing, 'resolve controller mapping', () => this.admitDelivery(p, 'headset-run', { settings }))).controllers : null;
     timing?.mark('preview settings checked');
-    const headset = connection && selection.headsetInputs ? { inputs: selection.headsetInputs, controllers: controllers ? stampedControllerMapping(controllers) : null } : undefined;
+    const headset = connection && selection.headsetInputs ? { inputs: { ...selection.headsetInputs, live: true }, controllers: controllers ? stampedControllerMapping(controllers) : null } : undefined;
     const headsetBuilt = headset && mode === 'built' ? { project: p, entry: bundledOutput?.entry ?? await projectPath(p, m.entry ?? defaultEntry(m.kind)), timing } : undefined;
     const mouseEnabled = selection.inputs.includes('mouse');
     this.activeHandSource = selection.handSource;

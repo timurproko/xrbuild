@@ -8,8 +8,9 @@ export const RUN_DECLARATION = Object.freeze({
   presets: { kind: 'headset', legacy: { marker: 'headset', constants: { display: 'desktop', monitor: 0, fullscreen: false, flat: false } } },
   capabilities: {},
   parameters: [
-    // Hands and Controllers both on by default (a headset uses both); each stored only when turned off.
-    { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'], disabledWhen: RUNNING,
+    // Hands and Controllers both on by default (a headset uses both); each stored only when turned off. They change while the
+    // app runs: a Run always asks for hand tracking and attaches controllers, and the page gates each from the live value.
+    { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'],
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },

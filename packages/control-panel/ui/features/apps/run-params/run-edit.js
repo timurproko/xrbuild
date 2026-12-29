@@ -107,8 +107,11 @@ export async function editRunParameter(project, input, { dialog = false, after =
     return;
   }
   if (projectRunning(p)) {
-    // Controller models and Hand ray take effect in the running headset app and are not saved.
-    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id)) { await applyRunOverride(p, 'headset', { [edit.param.id]: edit.value }); after(); }
+    // Input, Controller models and Hand ray take effect in the running headset app and are not saved.
+    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id)) {
+      const change = edit.param.id === 'inputs' ? { hands: edit.value.includes('hand'), controllers: edit.value.includes('controller') } : { [edit.param.id]: edit.value };
+      await applyRunOverride(p, 'headset', change); after();
+    }
     return;
   }
   if (!sharedRun(p)) {
