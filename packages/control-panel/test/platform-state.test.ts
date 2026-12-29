@@ -375,6 +375,19 @@ test('notifications defer while writing and a delayed echo cannot replace anothe
   assert.deepEqual(o.state.layout.platformTabOrders, { run: RUN_DEFAULT, build: BUILD_STATION_FIRST });
 });
 
+test('a recovery read wins over an older layout notice from another client', () => {
+  const o = order(LAYOUT);
+  o.send(drop('run', RUN_BROWSER_FIRST));
+  o.send({ type: 'order-incoming', saved: savedOrder(2, { build: BUILD_STATION_FIRST }) });
+  o.send({ type: 'order-write-failed', error: { message: 'Changed elsewhere' } });
+
+  const latestBuild = ['webxr:headset', 'host:station', 'host:'];
+  o.send({ type: 'order-read-settled', saved: savedOrder(3, { build: latestBuild }) });
+  assert.equal(o.state.layout.revision, 3);
+  assert.deepEqual(platformOrderFor(o.state.layout, 'display'), RUN_DEFAULT);
+  assert.deepEqual(platformOrderFor(o.state.layout, 'build'), latestBuild);
+});
+
 test('receipts stay bounded at 64, oldest first out', () => {
   const o = order(LAYOUT);
   o.state = { ...o.state, receipts: Array.from({ length: 64 }, (_, i) => i + 100) };
