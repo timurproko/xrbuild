@@ -95,7 +95,7 @@ test('a conflicting branch commit writes nothing to the workspace, still updates
   assert.equal(f.core.head(), coreTarget);
   const workspace = result.repositories.find(repo => repo.role === 'workspace')!;
   assert.equal(workspace.state, 'up-to-date');
-  assert.equal(result.title, 'Updated; workspace branch needs a merge');
+  assert.equal(result.title, 'Updated; workspace needs your choice');
   assert.match(result.repositoryLines.find(line => line.startsWith('Workspace'))!, /left as it is; origin\/main conflicts with it in shared\.txt/);
   assert.deepEqual(workspace.held, ['shared.txt']);
   assert.equal(workspace.recoveryBlock, undefined);

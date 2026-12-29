@@ -488,7 +488,9 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   // A conflict in the core is a refusal naming the files, never a success that leaves the old core to be built.
   const hold = (files: string[], reason: HeldReason, message: string, refuseCore = true): Hold => {
     if (refuseCore && options.role === 'core') throw fail('check', `Branch ${branch} was left as it is: ${message}`, files);
-    ctx.line(`${prefix}branch ${branch} was left as it is: ${message}`);
+    const conflict = reason === 'unsaved' ? `your unsaved edits clash with origin/${defaultBranch}`
+      : reason === 'commit' ? `a local commit clashes with origin/${defaultBranch}` : `origin/${defaultBranch} conflicts with the branch`;
+    ctx.line(`${prefix}branch ${branch} was left as it is: ${conflict} in ${files.map(file => JSON.stringify(file)).join(', ')}. Review the conflicting files in Update.`);
     return { landing: before, plan: null, held: files, merge: false, reason };
   };
   const quote = (files: string[]) => files.map(file => JSON.stringify(file)).join(', ');
@@ -956,8 +958,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
     const label = repo.roles.map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
     const range = `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
     return `${label}: ${range}; ${repo.state === 'failed' ? repo.error?.replace(/\.$/, '') : repo.state === 'up-to-date'
-      ? repo.held?.length ? `left as it is: ${repo.heldReason === 'unsaved' ? `your unsaved edits clash with the move to origin/${repo.defaultBranch} in ${repo.held.join(', ')}; save or undo that line`
-        : repo.heldReason === 'commit' ? `a local commit clashes with origin/${repo.defaultBranch} in ${repo.held.join(', ')}; resolve that commit yourself` : `origin/${repo.defaultBranch} conflicts with it in ${repo.held.join(', ')}`}` : `nothing to pull after fresh fetch of origin/${repo.defaultBranch}` : `fetched origin/${repo.defaultBranch}, ${repo.commits} commit(s) in update${repo.pending ? ', setup/build pending' : ''}`}.`;
+      ? repo.held?.length ? `left as it is: origin/${repo.defaultBranch} conflicts with your copies in ${repo.held.join(', ')}; review the conflicting files in Update` : `nothing to pull after fresh fetch of origin/${repo.defaultBranch}` : `fetched origin/${repo.defaultBranch}, ${repo.commits} commit(s) in update${repo.pending ? ', setup/build pending' : ''}`}.`;
   });
   const setupSummary = `Core dependencies: ${coreDependencies}.`;
   const buildSummary = followUp.length ? `Follow-up: ${steps.map(step => `${step.label} ${step.state}`).join('; ')}.`

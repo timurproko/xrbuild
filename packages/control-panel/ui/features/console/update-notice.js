@@ -14,11 +14,7 @@ const CARRY_MS = 30 * 60_000;
 
 export const repoLabel = repo => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
 
-/** Every repository's full revisions and problem, then unfinished steps: the copyable block of an Update result. */
-/** Why a held branch needs the person, in the words of the recorded hold reason: a merge, an unsaved clash or a local commit. */
-const heldProblem = (repo, files) => repo.heldReason === 'unsaved' ? `moving it to origin/${repo.defaultBranch ?? 'main'} clashes with your unsaved edits in ${files}. Save or undo that line in each file, then run Update again.`
-  : repo.heldReason === 'commit' ? `one of your local commits clashes with origin/${repo.defaultBranch ?? 'main'} in ${files}. Resolve that commit yourself, then run Update again.`
-  : `origin/${repo.defaultBranch ?? 'main'} conflicts with it in ${files}. Merge it into the branch yourself, then run Update again.`;
+const heldProblem = (repo, files) => `origin/${repo.defaultBranch ?? 'main'} conflicts with your copies in ${files}. Review the conflicting files in Update.`;
 
 /** The core cannot hold a branch, so it refuses with the hold's own words: keep that recovery advice next to the files instead of the generic overwrite line. */
 export const heldRefusal = repo => /was left as it is:/.test(repo.error ?? '') ? repo.error.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '') : null;
