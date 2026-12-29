@@ -4,7 +4,7 @@
 
 ### Requirement: Update a Git workspace
 
-Update SHALL freshly fetch origin's advertised default and bring it into the current branch, preserving local work and downloading required LFS content first. Unsuitable tracking MAY be recovered only in a clean independent workspace with no commits outside that history. Dirty state alone SHALL NOT block Update. Detached checkouts SHALL remain refused. A diverged checkout SHALL be refused unless its local commits are proven merged by a pull request or the default branch takes a merge commit as a live branch does (see Update adopts local commits that a merged pull request carries). Update SHALL NOT stash, reset, force or rebase. Rebuild SHALL remain independent of Git advancement.
+Update SHALL freshly fetch origin's advertised default and bring it into the current branch, preserving local work and downloading required LFS content first. Dirty state alone SHALL NOT block Update. Detached checkouts SHALL remain refused. A diverged checkout SHALL be refused unless its commits are proven merged by a pull request or the default branch takes a merge commit. Update SHALL NOT stash, reset, force or rebase. Rebuild SHALL remain independent of Git advancement.
 
 #### Scenario: Workspace behind its upstream
 
@@ -105,7 +105,7 @@ Update SHALL freshly fetch origin's advertised default and bring it into the cur
 
 ### Requirement: Update merges the fetched default into the workspace branch
 
-Update SHALL bring the freshly fetched default into the workspace's current branch when it has uncommitted work or commits missing from the default. A branch with no commits of its own SHALL fast-forward, keeping its name and tracking. A branch with its own commits that a merged pull request already carries SHALL instead move to the fetched commit (see Update adopts local commits that a merged pull request carries). Any other branch with its own commits SHALL receive a merge commit (first parent HEAD, second the fetched commit, message `Merge origin/<default> into <branch>`) built by `git merge-tree --write-tree` and advanced through the recoverable checkout.
+Update SHALL bring the fetched default into the workspace's current branch. A branch with no commits of its own SHALL fast-forward. A branch whose commits a merged pull request already carries SHALL move to the fetched commit. Any other branch with its own commits SHALL receive a merge commit (first parent HEAD, second the fetched commit) built by `git merge-tree --write-tree` and advanced through the recoverable checkout.
 
 #### Scenario: Branch behind only
 - **WHEN** the workspace branch has uncommitted work and no commits outside the fetched default
@@ -123,7 +123,7 @@ Update SHALL bring the freshly fetched default into the workspace's current bran
 
 ### Requirement: Update adopts local commits that a merged pull request carries
 
-When local commits and the fetched default each have commits the other lacks, Update SHALL, before refusing and before merging a live branch, find merged pull request heads with Git alone: the `(#N)` in an incoming first-parent squash subject, otherwise the newest 20 `refs/pull/*/head` refs of origin without a `/merge` ref, all fetched together. A pull request SHALL count only when an incoming commit S has `git merge-tree --write-tree S^1 <head>` equal to S's tree. Local non-merge commits inside such a head SHALL be adopted. With no pull request found, Update SHALL also adopt when merging HEAD into the fetched commit changes nothing.
+Before refusing or merging a live branch, Update SHALL find merged pull request heads with Git alone: the `(#N)` in an incoming squash subject, else the newest 20 origin heads without a `/merge` ref. A pull request SHALL count only when an incoming commit S has `git merge-tree --write-tree S^1 <head>` equal to S's tree. Local non-merge commits inside such a head SHALL be adopted. With none found, Update SHALL adopt when merging HEAD into the fetched commit changes nothing.
 
 #### Scenario: Squash tree differs from the pull request head
 
@@ -137,7 +137,7 @@ When local commits and the fetched default each have commits the other lacks, Up
 
 ### Requirement: An adopted move is backed up, journaled and quiet
 
-When every local commit is adopted, Update SHALL write `refs/xrb-update/backup/<branch>-<sha12>` at the old HEAD only when the move happens, and move the branch to the fetched commit through the journaled recoverable checkout, from the command line too. The journal SHALL carry the backup ref so the fast-forward assertion and a resume accept this move and no other non-fast-forward. Unsaved files SHALL be planned as for a fast-forward: a same-line clash holds the branch without writing, names the file and asks the person to save or undo that line. Logs SHALL name the pull request, the backup ref and the undo command, and no notice appears.
+When every local commit is adopted, Update SHALL write `refs/xrb-update/backup/<branch>-<sha12>` at the old HEAD, then move the branch to the fetched commit through the journaled recoverable checkout, from the command line too. The journal SHALL carry the backup ref, which is the only non-fast-forward a resume accepts. Logs SHALL name the pull request, the backup ref and the undo command, and no notice appears.
 
 #### Scenario: Squash-merged commits with unsaved edits
 
@@ -156,7 +156,7 @@ When every local commit is adopted, Update SHALL write `refs/xrb-update/backup/<
 
 ### Requirement: Commits outside a merged pull request are replayed or merged
 
-Update SHALL treat a local commit outside every proven pull request as follows; the panel and the command line both ship the full behavior, and no setting is exposed. When a pull request is proven, Update SHALL replay each such commit onto the fetched commit with `git merge-tree --merge-base` and `git commit-tree`, holding on a clash and skipping a commit whose change the fetched commit already holds. When no pull request is proven, the default branch SHALL take a merge commit, as a live branch does, keeping its history. A local merge commit outside a proven pull request SHALL stop Update naming it, since its resolution may exist nowhere else. Logs SHALL say how many commits were replayed rather than already in the pull request. A hold SHALL say why: merge, save or undo an unsaved line, or resolve a local commit. In the core a conflict SHALL fail Update naming the files instead of holding.
+When a pull request is proven, Update SHALL replay each commit outside it onto the fetched commit, holding on a clash. When none is proven, the default branch SHALL take a merge commit. A local merge commit outside a proven pull request SHALL stop Update naming it. A hold SHALL say why: merge, save or undo an unsaved line, or resolve a local commit. The core SHALL fail naming the files instead of holding.
 
 #### Scenario: Commit outside a proven pull request
 
@@ -177,3 +177,18 @@ Update SHALL treat a local commit outside every proven pull request as follows; 
 
 - **WHEN** Update made a merge commit and an unsaved edit clashes with the incoming change on the same line
 - **THEN** the core refusal names the file and asks to save or undo that line, and no merge commit is kept
+
+#### Scenario: Unsaved lines on an adopted move
+
+- **WHEN** an adopted move meets unsaved or staged edits
+- **THEN** other lines merge, and a same-line clash holds the branch without writing, names the file and asks the person to save or undo that line
+
+#### Scenario: Replay is counted apart
+
+- **WHEN** commits were replayed rather than already in the pull request
+- **THEN** Logs say how many were replayed, and a commit the fetched commit already holds is not counted
+
+#### Scenario: Unfinished backup write
+
+- **WHEN** an interruption leaves the backup written and the branch unmoved
+- **THEN** the next Update completes the move and keeps one backup
