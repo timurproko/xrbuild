@@ -8,7 +8,7 @@ Describes control-panel actions that maintain the selected workspace and its nat
 
 ### Requirement: Update a Git workspace
 
-Update SHALL freshly fetch origin's advertised default and bring it into the current branch, preserving local work and downloading required LFS content first. Unsuitable tracking MAY be recovered only in a clean independent workspace with no commits outside that history. Dirty state alone SHALL NOT block Update. Detached checkouts SHALL remain refused. A diverged checkout SHALL be refused unless its commits are proven merged or the default branch takes a merge commit. Update SHALL NOT stash, reset, force or rebase. Rebuild SHALL remain independent of Git advancement.
+Update SHALL fetch origin's default into the current branch, keeping local work and fetching LFS content first. Unsuitable tracking MAY be recovered only in a clean independent workspace without outside commits. Dirty state alone SHALL NOT block Update. Detached checkouts SHALL remain refused. A diverged checkout SHALL be refused unless its commits are proven merged or the default branch is merged in. Update SHALL NOT stash, reset, force or rebase. Rebuild SHALL NOT depend on it.
 
 #### Scenario: Workspace behind its upstream
 
