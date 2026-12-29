@@ -85,6 +85,12 @@ export class PanelExtensions {
     return null;
   }
   has(key: string) { return this.loaded.has(key); }
+  /** Which plugins have a loaded panel part and which need a restart, read at one moment, so a response can describe one state. */
+  statusSnapshot(): { has: (key: string) => boolean; needsRestart: (key: string) => boolean } {
+    const keys = [...new Set([...this.loaded.keys(), ...this.failed.keys(), ...this.restartOwners, ...this.executed.keys()])];
+    const loaded = new Set(this.loaded.keys()), restart = new Set(keys.filter(key => this.needsRestart(key)));
+    return { has: key => loaded.has(key), needsRestart: key => restart.has(key) };
+  }
   needsRestart(key?: string): boolean {
     return key ? this.failed.has(key) || this.restartOwners.has(key) || this.blocked && this.executed.has(key)
       : [...this.wanted].some(owner => this.needsRestart(owner));

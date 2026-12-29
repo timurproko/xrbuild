@@ -579,7 +579,7 @@ export class Panel {
    * While a new generation replaces the loaded one in place, the lists, names, platforms, settings and status read the
    * previous generation's descriptions until every new service has loaded, then switch in one step. Actions never read this.
    */
-  private swapView: { packagers: PackagerDiscovery; publishers: PublisherDiscovery; runtime: string | null } | null = null;
+  private swapView: { packagers: PackagerDiscovery; publishers: PublisherDiscovery; runtime: string | null; extensions: ReturnType<PanelExtensions['statusSnapshot']> } | null = null;
   private get shownPackagers(): PackagerDiscovery { return this.swapView?.packagers ?? this.packagerState; }
   private get shownPublishers(): PublisherDiscovery { return this.swapView?.publishers ?? this.publisherState; }
   /** publisher plugins found in the workspace (loadPublishers) */
@@ -1268,7 +1268,7 @@ export class Panel {
   /** What a response shows, taken in one synchronous step before it awaits anything: a swap committing meanwhile cannot mix two generations in it. */
   private presentedView() {
     return { packagers: this.shownPackagers, publishers: this.shownPublishers, runtime: this.swapView ? this.swapView.runtime : this.servicesRuntime,
-      status: this.pluginServiceStatus(), absent: this.pluginServicesAbsent() };
+      status: this.pluginServiceStatus(), absent: this.pluginServicesAbsent(), extensions: this.swapView?.extensions ?? this.extensions.statusSnapshot() };
   }
   private async listedCatalog(includeDisabled = true, resolved?: PluginCatalog, view?: { runtime: string | null }): Promise<PluginCatalog> {
     const live = resolved ?? await resolvePluginCatalog(this.workspace, this.repo, includeDisabled);
@@ -1456,7 +1456,7 @@ export class Panel {
         if (snapshot.revision === this.servicesRevision && !snapshot.problem) {
           // Sources back to what the loaded copy was built from end the wait by themselves.
           if (this.servicesProblem && !this.servicesNeedRestart) this.servicesProblem = null;
-          if (this.servicesOutdated && !snapshot.outdated) { this.servicesOutdated = null; this.servicesRuntime = null; this.servicesPending = false; }
+          if (this.servicesOutdated && !snapshot.outdated) { this.servicesOutdated = null; this.servicesRuntime = snapshot.runtime ?? null; this.servicesPending = false; }
           else this.noteOutdated(snapshot);
           return;
         }
@@ -1542,7 +1542,7 @@ export class Panel {
     this.reloadingServices = true;
     // Offered from the start so no read sees services absent while the swap is still being worked out; a refresh that turns
     // out not to be a swap withdraws it before the lists are emptied.
-    this.swapView = !expected && !prepared && (this.packagerState.found.length || this.publisherState.found.length) ? { packagers: this.packagerState, publishers: this.publisherState, runtime: this.servicesRuntime } : null;
+    this.swapView = !expected && !prepared && (this.packagerState.found.length || this.publisherState.found.length) ? { packagers: this.packagerState, publishers: this.publisherState, runtime: this.servicesRuntime, extensions: this.extensions.statusSnapshot() } : null;
     try { await this.replacePluginServices(expected, prepared); } finally { this.reloadingServices = false; this.swapView = null; }
   }
 
@@ -1554,6 +1554,8 @@ export class Panel {
       const undeclared = [...new Set(retiring.filter(entry => !entry.inPlace).map(entry => entry.owner))].sort();
       if (undeclared.length) throw this.swapFallback(`${undeclared.join(', ')} ${undeclared.length === 1 ? 'does' : 'do'} not declare xrBuild.reload "in-place"`);
     }
+    // No Headset callback is admitted on a retiring packager once the drain below has been counted; one admitted earlier is in the set.
+    if (swap) this.closeHeadsetFence();
     const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []).concat([...this.headsetStatusReads]);
     // Only a swap to a new generation of the same plugins keeps showing their descriptions; after a selection change the
     // previous source is never retained as a fallback.
@@ -2775,8 +2777,8 @@ export class Panel {
         return config?.publisher !== undefined || config?.publishers !== undefined && (!Array.isArray(config.publishers) || !config.publishers.length || config.publishers.some((item: any) => !item?.setting || values[item.setting] !== false));
       });
       const needsService = panelPart || isPackager || publisherPart;
-      const unavailable = panelPart && !this.extensions.has(plugin.key) || isPackager && !loadedPackager || publisherPart && !publisher;
-      const restart = unavailable && ((panelPart && this.extensions.needsRestart(plugin.key)) || view.status.recovery === 'restart');
+      const unavailable = panelPart && !view.extensions.has(plugin.key) || isPackager && !loadedPackager || publisherPart && !publisher;
+      const restart = unavailable && ((panelPart && view.extensions.needsRestart(plugin.key)) || view.status.recovery === 'restart');
       const availability = enabled && !problem && built && needsService ? unavailable
         ? { state: 'unavailable' as const, recovery: restart ? 'restart' as const : null, reason: restart ? 'Restart the panel to use this plugin.' : 'Reconnecting.' }
         : { state: 'ready' as const } : undefined;
@@ -4060,6 +4062,9 @@ ${target.identity.slug}`;
   };
   private headsetStatusByConnection = new Map<string, Promise<HeadsetStatus>>();
   private headsetStatusReads = new Set<Promise<void>>();
+  /** Closed when the Headset packager a read captured is retired; a new one stands for the next. */
+  private headsetFence = { closed: false };
+  private closeHeadsetFence(): void { this.headsetFence.closed = true; this.headsetFence = { closed: false }; }
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
@@ -4068,15 +4073,15 @@ ${target.identity.slug}`;
     const key = JSON.stringify(connection);
     // During a swap the previous generation's last status of this connection stands; none cached means adb alone is asked, never a retiring service's callback.
     if (this.swapView) return this.headsetStatusByConnection.get(key) ?? this.headsetAdb().then(link => link.status(connection));
-    const runtime = this.headsetRuntime();
-    const status = this.headsetAdb().then(link => link.status(connection, runtime ? serial => this.headsetPackagerCall(async () => {
+    const runtime = this.headsetRuntime(), fence = this.headsetFence;
+    const status = this.headsetAdb().then(link => link.status(connection, runtime ? serial => this.headsetPackagerCall(fence, async () => {
       const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);
       // Only a copy whose build number differs from this PC's runtime is outdated; an unreadable build number is not.
       const build = state?.identity && state.remote ? await link.runtimeVersion(serial, state.remote).catch(() => null) : null;
       const outdated = !!state?.identity && headsetRuntimeOutdated(state.identity.version, build);
       return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
     }) : undefined)).then(async found => {
-      if (runtime && !found.runtime) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
+      if (runtime && !found.runtime && !fence.closed) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
@@ -4088,7 +4093,9 @@ ${target.identity.slug}`;
     return status;
   }
   /** A swap lets a call already made on the Headset packager end before that packager closes. Only such calls are drained: the rest of a read may wait for the swap itself. */
-  private headsetPackagerCall<T>(call: () => Promise<T>): Promise<T> {
+  private headsetPackagerCall<T>(fence: { closed: boolean }, call: () => Promise<T>): Promise<T> {
+    // A read that paused (for example in adb) and reaches its callback after the packager was retired never calls it.
+    if (fence.closed) return Promise.reject(new Error('Plugin services were replaced'));
     const running = call(), open = running.then(() => {}, () => {}).finally(() => this.headsetStatusReads.delete(open));
     this.headsetStatusReads.add(open);
     return running;
@@ -4098,7 +4105,7 @@ ${target.identity.slug}`;
   private headsetToolsStep(): Promise<PackagerSetupStep | undefined> {
     return this.withPluginServices(async () => {
       const packager = packagerFor(this.packagers, 'headset')?.packager;
-      const status = packager?.setupStatus ? await this.headsetPackagerCall(async () => packager.setupStatus!()) : undefined;
+      const status = packager?.setupStatus ? await this.headsetPackagerCall(this.headsetFence, async () => packager.setupStatus!()) : undefined;
       return validSetupStatus(status) ? status.steps?.find(step => step.id === HEADSET_TOOLS_STEP) : undefined;
     });
   }
@@ -6018,6 +6025,7 @@ ${target.identity.slug}`;
 
   beginDisposal(): void {
     this.disposing = true;
+    this.closeHeadsetFence();
     this.clearHeadsetWarm();
     this.keeper?.close(); this.keeper = null;
     this.appAi.close();

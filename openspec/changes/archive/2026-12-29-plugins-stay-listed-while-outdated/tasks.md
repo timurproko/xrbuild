@@ -10,5 +10,5 @@
 
 ## 3. Tests
 
-- [x] 3.1 Cover changed sources, running, failed and cancelled rebuilds, the swap, restart with and without a copy, and one broken plugin
-- [ ] 3.2 Cover through the real routes and restart: completed automatic recovery (cold and warm), a ready restart deferred by activity and rechecked at admission, public platform, settings and status values across a swap commit, real Build, Publish and Run admission, a failed swap followed by a rescan, and a Headset status read in flight during a swap
+- [x] 3.1 Cover changed sources, running, failed and cancelled rebuilds, restart with and without a copy, and a plugin that fails to load beside a healthy one
+- [ ] 3.2 Cover what 3.1 does not, through the real routes and restart: the swap itself, completed automatic recovery (cold and warm), a ready restart deferred by activity and rechecked at admission, public platform, settings and status values across a swap commit, real Build, Publish and Run admission, a failed swap followed by a rescan, and a Headset status read in flight during a swap

@@ -117,7 +117,12 @@ async function outputMissing(saved: any, workspace: string): Promise<boolean> {
 /** Under the producer lock: the receipt is still one an automatic write may replace (owned and well-formed). Recovery of a missing copy also needs a complete receipt's output absent rather than damaged; the keeper also rebuilds where no receipt exists yet. */
 async function recoveryStillSafe(root: string, core: string, workspace: string, mode: 'missing-copy' | 'automatic'): Promise<boolean> {
   const saved = await containedPath(root, SERVICE_RECEIPT).then(buildJson).catch(() => null);
-  if (mode === 'automatic') return recoverableReceipt(saved, core) || (saved === null && !await fs.lstat(path.join(root, SERVICE_RECEIPT)).then(() => true, () => false));
+  if (mode === 'automatic') {
+    // The keeper rebuilds a stale copy, so an intact complete output is fine; output that is there but fails its recorded fingerprint is kept for inspection, as are unreadable records.
+    if (saved === null) return await fs.lstat(path.join(root, SERVICE_RECEIPT)).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
+    if (!recoverableReceipt(saved, core)) return false;
+    return saved.status !== 'complete' || await outputMissing(saved, workspace) || await lastGoodGeneration(core, workspace, root, saved).catch(() => null) !== null;
+  }
   return recoverableReceipt(saved, core) && (saved.status !== 'complete' || await outputMissing(saved, workspace));
 }
 /** A receipt that unlocked readiness would also accept: owned, a known status and, when complete, a well-formed pointer. */

@@ -630,6 +630,11 @@ test('the background keeper rebuilds a first, stale or owned copy, and never rep
   await fs.writeFile(record, '{ not json');
   await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: 'automatic' }), /record changed before automatic recovery/);
   assert.equal(await fs.readFile(record, 'utf8'), '{ not json', 'a malformed record is left as found');
+  // A complete record whose output is there but no longer matches what its build recorded is kept for inspection.
+  await fs.writeFile(record, JSON.stringify(original));
+  await fs.writeFile(path.join(first.runtime, 'damage.txt'), 'changed after the build');
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx, { recovery: 'automatic' }), /record changed before automatic recovery/);
+  assert.equal(await fs.readFile(record, 'utf8'), JSON.stringify(original), 'a record over damaged output is left as found');
 });
 
 test('a save made from fields the Plugins list no longer shows is refused before it writes', { timeout: 120000 }, async t => {
@@ -668,5 +673,35 @@ test('an invalid packager declaration beside a publisher removed on purpose does
     await server.panel.synchronizePluginServices(true).catch(() => {});
     assert.equal(server.panel.publishers.found.length, 0, 'the publisher the new copy no longer declares is gone');
     assert.equal((server.panel as any).reloadFallback, null, 'a removal on purpose asks for no restart, whatever its folder-mate declares');
+  } finally { await server.close(); }
+});
+
+test('a panel whose copy is current keeps listing that copy when the sources change before it has scanned again', { timeout: 120000 }, async t => {
+  const f = await fixture(t), meta = path.join(f.embedded, 'plugins/publisher/xrb-plugin.json');
+  const declared = JSON.parse(await fs.readFile(meta, 'utf8'));
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { ...declared, settings: [{ key: 'mode', label: 'Mode', type: 'boolean', default: true }] });
+  const built = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  try {
+    await server.panel.prepareInitialServices(); await server.panel.loadInitialServices();
+    await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+    assert.equal((server.panel as any).servicesRuntime, built.runtime, 'the copy it loaded is the one it lists from, though it is current');
+    // A Rebuild starts: the sources already say something else while no scan has run.
+    await f.write('core/embedded/plugins/publisher/xrb-plugin.json', { ...declared, settings: [{ key: 'renamed', label: 'Mode', type: 'boolean', default: true }] });
+    const listed = (await (await fetch(`${server.url}api/plugins/manage`)).json()).plugins.find((plugin: { id: string; key: string }) => plugin.id === 'publisher' || plugin.key.endsWith(':publisher'));
+    assert.deepEqual(listed.settings.map((field: { key: string }) => field.key), ['mode'], 'the list shows the fields of the services it runs');
+  } finally { await server.close(); }
+});
+
+test('a Headset read that reaches its callback after the packager was retired never calls it', { timeout: 60000 }, async t => {
+  const f = await fixture(t), server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  try {
+    const captured = panel.headsetFence;
+    let calls = 0;
+    await panel.headsetPackagerCall(captured, async () => { calls++; });
+    panel.closeHeadsetFence();
+    await assert.rejects(panel.headsetPackagerCall(captured, async () => { calls++; }), /replaced/);
+    assert.equal(calls, 1, 'the callback admitted before the swap ran; the one after it did not');
+    assert.equal(await panel.headsetPackagerCall(panel.headsetFence, async () => 7), 7, 'the next generation is admitted');
   } finally { await server.close(); }
 });

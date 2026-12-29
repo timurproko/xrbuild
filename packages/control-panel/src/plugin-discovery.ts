@@ -108,5 +108,5 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     const stamp = await fs.lstat(file).then(stat => `${stat.ino}:${stat.size}:${stat.mtimeMs}`, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return 'absent'; throw error; });
     hash.update(`config\0${plugin.key}\0${stamp}\0`);
   }
-  return { revision: hash.digest('hex'), code, roots, problem, problemCode, outdated, ...(outdated && runtime ? { runtime } : {}), catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
+  return { revision: hash.digest('hex'), code, roots, problem, problemCode, outdated, ...(runtime ? { runtime } : {}), catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
 }

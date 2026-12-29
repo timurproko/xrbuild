@@ -28,6 +28,8 @@ The maintainer integration decision accepts these scenarios:
   "specDigest": "a1bc73f4b072ccf201088cb6a01c7a6e6b860baae164b9cafdca92f7b613ef87",
   "tasksDigest": "5112e094fd3ad08d7a6068741b77d67574e76aeecc4f075a4164e564a7179427",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-  "knownGaps": []
+  "knownGaps": [
+    "Not yet covered through the real routes: completed automatic cold and warm recovery, a ready restart deferred by activity and rechecked at admission, public platform, settings and status values across a swap commit, real Build, Publish and Run admission, a failed swap followed by a rescan, and a Headset read in flight during a swap."
+  ]
 }
 ```
