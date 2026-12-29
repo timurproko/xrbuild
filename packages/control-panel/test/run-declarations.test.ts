@@ -42,7 +42,7 @@ test('the public Headset declaration gives the base Headset fields and is admitt
   const laidOut = [...d.filter((p: any) => p.control !== 'switch'), ...d.filter((p: any) => p.control === 'switch')];
   assert.deepEqual(laidOut.map((p: any) => [p.id, p.label, p.control, p.default]), [...base.fields.map(f => [f.id, f.label, f.control, f.default]), ...base.switches.map(f => [f.id, f.label, 'switch', f.default]), ['dev', 'Dev server', 'switch', false]]);
   assert.deepEqual(d[2].options, [['off', 'Off'], ['simple', 'Simple ray'], ['realistic', 'Realistic']], 'Off first');
-  assert.deepEqual(HEADSET_DECLARATION.tabs.map(t => t.feature), ['hands', 'controller-left', 'controller-right'], 'a headset tracks hands itself; its Hands tab holds the preset layers');
+  assert.deepEqual(HEADSET_DECLARATION.tabs.map(t => t.feature), ['pointer', 'hands', 'controller-left', 'controller-right'], 'a headset has a Pointer tab for its rays; it tracks hands itself, so its Hands tab holds the preset layers');
   assert.deepEqual(HEADSET_DECLARATION.capabilities, {}, 'no Debug overlay on Headset');
   const workspaceCopy = admitRunDeclaration(HEADSET_RUN, { pluginKey: 'workspace:platform-headset', platform: 'headset', where: 'workspace:platform-headset' });
   assert.equal(workspaceCopy.declaration, null);
