@@ -5,7 +5,7 @@
 - FROM: `### Requirement: Headset Build requires a live publication`
 - TO: `### Requirement: Published package builds require a live publication`
 - FROM: `### Requirement: Headset Build explains publication-owned input settings`
-- TO: `### Requirement: Headset Build explains settings updates`
+- TO: `### Requirement: Headset Build preserves settings delivery`
 
 ## MODIFIED Requirements
 
@@ -103,13 +103,13 @@ A package that opens a published page SHALL require a live canonical HTTPS publi
 - **WHEN** Embedded is on and the app has no publication
 - **THEN** Build does not require a published destination and no publication notice is shown
 
-### Requirement: Headset Build explains settings updates
+### Requirement: Headset Build preserves settings delivery
 
-Headset Build SHALL explain when input settings, controller mappings and applicable App settings take effect. Embedded packages SHALL require a rebuild; published packages SHALL require re-publishing rather than a launcher rebuild.
+Headset package settings SHALL retain their publication and Embedded behavior without displaying settings-update guidance in Build. Build SHALL retain the existing unpublished notice when the package opens a published page and the app is unpublished.
 
 #### Scenario: Changed settings on an already published app
 - **WHEN** the person changes a Headset input option, Run preset or controller binding after publishing and selects published mode
-- **THEN** Build explains that the settings require re-publishing while remaining available under the existing live-publication guard
+- **THEN** Build does not display a re-publishing hint and remains available under the existing live-publication guard
 - **AND** building alone leaves the live page unchanged
 
 #### Scenario: Publication updates an existing launcher
@@ -118,8 +118,8 @@ Headset Build SHALL explain when input settings, controller mappings and applica
 
 #### Scenario: Unrelated platforms
 - **WHEN** the selected Build slot is not Headset
-- **THEN** its publication and input behavior is unchanged and no Headset re-publish hint is shown
+- **THEN** its publication and input behavior is unchanged and no settings re-publishing hint is shown
 
 #### Scenario: Embedded settings change
 - **WHEN** the person changes applicable settings and selects Embedded on Headset
-- **THEN** Build explains that a rebuilt package is needed to apply them
+- **THEN** Build does not display a settings-update hint and a rebuilt package is needed to apply them
