@@ -32,6 +32,7 @@ test('the approved Update conflict dialog keeps its files, diff and log in one f
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     assert.equal(await evaluate(`${held}.querySelector('[role=tab][data-tab=log]').getAttribute('aria-selected')`), 'true');
     assert.match(await evaluate(`${held}.querySelector('[aria-label="Update log"]').textContent`), /step fetch/);
+    assert.equal(await evaluate(`${held}.querySelector('[aria-label="Update log"]').getBoundingClientRect().height`), 270);
     const busy = `document.querySelector('dialog[aria-label="busy Update conflict"]')`;
     assert.deepEqual(await evaluate(`[...${busy}.querySelectorAll('.ds-dialog-actions button')].map(button => button.disabled)`), [true, true]);
     const done = `document.querySelector('dialog[aria-label="done Update conflict"]')`;
