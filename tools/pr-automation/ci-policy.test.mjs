@@ -262,15 +262,41 @@ test('the footprint merge runs after the test jobs whenever the plan succeeded, 
   assert.equal(runs('push', passed), false);
 });
 
-test('retry shards check out the pinned merge and do not write default-branch caches', () => {
+// Intent: the failed-file retry adoption keeps ordinary and fresh merges on the existing checkout.
+// A stale retry passes the planner's receipt unchanged to the only checkout that can reproduce its merge.
+test('control-panel uses exactly one checkout for normal CI and each retry path', () => {
+  const steps = [...job('control-panel').matchAll(/^      - uses: (\S+)[^\n]*\n((?:^ {8}[^\n]*\n)*)/gm)];
+  const checkout = steps.filter(([, action]) => /^(?:actions\/checkout|timurproko\/MyWorkflows\/actions\/ci-retry-checkout)@/.test(action));
+  assert.equal(checkout.length, 2);
+  const value = (step, key, contexts) => {
+    const expression = step[2].match(new RegExp(`^ {8,10}${key}: \\$\\{\\{ (.+) \\}\\}$`, 'm'))?.[1];
+    assert.ok(expression, `${step[1]} should read ${key} from the workflow context`);
+    return evaluate(expression, contexts);
+  };
+
+  const sha = 'd7e7ce8d8a0b8042eff836a5bef12562c5799877';
+  const merge = '161aa6eab8155e144930d0a4e0b26828ae85d757';
+  const staleBase = 'b79f8cecec3df7297db1b00d61d6fd6b1e406440';
+  const staleRetry = JSON.stringify({ merge, staleBase });
+  for (const [kind, outputs, action, input, expected] of [
+    ['normal', { checkout: '', retry: '' }, 'actions/checkout', 'ref', sha],
+    ['fresh', { checkout: merge, retry: JSON.stringify({ merge }) }, 'actions/checkout', 'ref', merge],
+    ['stale', { checkout: merge, retry: staleRetry }, 'timurproko/MyWorkflows/actions/ci-retry-checkout', 'retry', staleRetry],
+  ]) {
+    const contexts = { needs: { plan: { outputs } }, github: { sha }, fromJSON: JSON.parse };
+    const enabled = checkout.filter(step => value(step, 'if', contexts));
+    assert.deepEqual(enabled.map(step => step[1].split('@')[0]), [action], kind);
+    assert.equal(value(enabled[0], input, contexts), expected, kind);
+  }
+});
+
+test('retry shards do not write default-branch caches', () => {
   const panel = job('control-panel');
-  const checkout = panel.match(/^          ref: \$\{\{ (.+) \}\}$/m)?.[1];
   const pnpmCache = panel.match(/^          cache: \$\{\{ (.+) \}\}$/m)?.[1];
   const autoCache = panel.match(/^          package-manager-cache: \$\{\{ (.+) \}\}$/m)?.[1];
   const meshCache = panel.match(/- id: mesh-cache\n        if: \$\{\{ (.+) \}\}/)?.[1];
-  for (const [merge, retry_run, cached] of [['', '', true], ['test-merge-sha', '123', false]]) {
-    const contexts = { needs: { plan: { outputs: { checkout: merge } } }, github: { sha: 'event-sha' }, inputs: { retry_run } };
-    assert.equal(evaluate(checkout, contexts), merge || 'event-sha');
+  for (const [retry_run, cached] of [['', true], ['123', false]]) {
+    const contexts = { inputs: { retry_run } };
     assert.equal(evaluate(pnpmCache, contexts), cached ? 'pnpm' : '');
     assert.equal(evaluate(autoCache, contexts), cached);
     assert.equal(evaluate(meshCache, contexts), cached);

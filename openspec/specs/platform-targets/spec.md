@@ -812,7 +812,19 @@ A Headset package SHALL open either the embedded app on localhost or its publish
 
 #### Scenario: Helper not installed
 - **WHEN** Setup has not recorded Meta's helper or the recorded copy fails its digest, including on a hand-made toolchain
-- **THEN** Setup shows the helper step as not ready, Setup's installer refuses a present copy that fails the pin and leaves it for the person to remove, and Build refuses before removing any earlier package, using only a cache-only digest check
+- **THEN** Setup shows the helper step as not ready, and Build refuses before removing any earlier package, using only a cache-only digest check
+
+#### Scenario: An older managed offline cache
+- **WHEN** Setup checks a managed Packaging library cache that was not warmed for the pinned helper
+- **THEN** it marks the library row not ready, offers its existing license-gated Install action once the prerequisites and helper are verified, and marks the row ready after a successful refresh. Status checks download nothing and do not require a custom toolchain or an already-current cache to refresh
+
+#### Scenario: Repair a corrupt managed helper
+- **WHEN** the person acknowledges the helper license and runs its Setup step with a corrupt regular file at the managed path
+- **THEN** Setup replaces that copy only after verifying the downloaded bytes against the pin. A failed verification or cancellation before replacement preserves the existing copy
+
+#### Scenario: A linked helper path
+- **WHEN** the helper file or an ancestor is a link, or the helper file has multiple hard links
+- **THEN** the installer refuses without deleting the link or changing its target
 
 #### Scenario: Helper differs from its pin
 - **WHEN** the cached helper does not match the pinned digest

@@ -227,8 +227,8 @@ test("Meta's helper is used only when it matches its pinned digest, whether down
  await assert.rejects(fs.access(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`)),'a mismatching download is never kept');
  await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'tampered');
  assert.equal(await verifiedMetaHelper(dir),null,'a cache-only check never accepts or repairs a corrupt copy');
- await assert.rejects(metaHelper(dir,{log(){},fetchImpl:()=>assert.fail('a present copy is never replaced')}),/does not match its pin/);
- assert.equal(await fs.readFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'utf8'),'tampered','Setup leaves the corrupt file with its original bytes');
+ await assert.rejects(metaHelper(dir,{log(){},fetchImpl:()=>assert.fail('the shared fetch path does not repair unless Setup opts in')}),/does not match its pin/);
+ assert.equal(await fs.readFile(path.join(dir,`androidbrowserhelper-${META_HELPER.version}.aar`),'utf8'),'tampered','the shared fetch path leaves the corrupt file intact');
 });
 
 // Source: the panel's tool sandbox refuses a read grant that overlaps the output folder, which holds the helper cache, so the
@@ -247,7 +247,7 @@ test('Build never reaches a download when Setup has not recorded the helper or t
  const corrupt=await fixture(t);
  for(const f of [unrecorded,corrupt]){
   const p=await createPackager(f.context,{loadToolchain:async()=>({}),metaHelper:async()=>{downloads++;return STUB_HELPER;}});
-  await assert.rejects(p.prepare(f.options),/Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand/);
+  await assert.rejects(p.prepare(f.options),/Meta's Android Browser Helper is missing or fails its pin; use Headset Setup to install or repair it/);
  }
  assert.equal(downloads,0);assert.equal(fetches,0);
 });
@@ -258,14 +258,14 @@ test('a hand-made toolchain is not ready, and the build preflight refuses, until
  await f.write(path.join(f.config,'installed.json'),JSON.stringify({}));
  const p=await createPackager(f.context),status=await p.setupStatus({identity:f.options.project.identity});
  assert.equal(status.steps.find(s=>s.id==='meta-helper').state,'missing');assert.notEqual(status.state,'ready');
- await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand/);
+ await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Meta's Android Browser Helper is missing or fails its pin; use Headset Setup to install or repair it/);
 });
 
 // Source: Build checks the recorded helper's digest before replacing anything, so an invalid copy leaves the earlier APK in place.
 test('the build preflight verifies the recorded helper\'s digest, so an invalid copy refuses before any replacement, and Setup shows it missing',async t=>{
  const f=await fixture(t);
  const p=await createPackager(f.context,{loadToolchain:async()=>({}),ensureIdentity:async()=>{throw Error('preflight went past the helper check');}});
- await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand/);
+ await assert.rejects(p.prepareBuild({identity:f.options.project.identity,log(){}}),/Meta's Android Browser Helper is missing or fails its pin; use Headset Setup to install or repair it/);
  assert.equal((await p.setupStatus({identity:f.options.project.identity})).steps.find(s=>s.id==='meta-helper').state,'missing');
 });
 

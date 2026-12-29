@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import ts from 'typescript';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { runtimeSettingShown } from '../ui/shared/models/plugin-model.ts';
 import { appSource } from './app-source.ts';
 import { loadReactIn } from './helpers/react-markup.ts';
 
@@ -45,8 +46,8 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const state = { managedPlugins: [options.plugin] };
   const code = ['pluginPaused', 'savePluginSettings'].map(declaration).join('\n');
-  const ui = new Function('state', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', 'extensionGap', `${code}\nreturn { savePluginSettings };`)(
-    state, options.request, { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}), () => null,
+  const ui = new Function('state', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', 'extensionGap', 'runtimeSettingShown', `${code}\nreturn { savePluginSettings };`)(
+    state, options.request, { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}), () => null, runtimeSettingShown,
   ) as { savePluginSettings(form: unknown): Promise<void> };
   return {
     render(scope: 'settings' | 'panelSettings' = 'settings', divided = false): string {
