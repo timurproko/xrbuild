@@ -9,7 +9,7 @@ export type HeldContents = Record<string, string>;
 
 async function fileDigest(dir: string, file: string): Promise<string> {
   const parts = file.split('/');
-  if (!file || parts.some(part => !part || part === '.' || part === '..' || /[\\r\n\0]/.test(part)) || parts[0]?.toLowerCase() === '.git')
+  if (!file || parts.some(part => !part || part === '.' || part === '..' || /[\\\r\n\0]/.test(part)) || parts[0]?.toLowerCase() === '.git')
     throw new Error('Unsafe held file path');
   let current = dir;
   for (const [index, part] of parts.entries()) {
