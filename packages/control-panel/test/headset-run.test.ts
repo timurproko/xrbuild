@@ -669,6 +669,20 @@ test('no XR Build Dev page or frame cannot leave its loading activity in front',
   await stop(f);
 });
 
+// A verified Headset plugin from before versions were reported must not make its working APK look outdated (Run would offer Remove).
+test('an installed runtime is outdated only when this PC reports a build number that differs', async t => {
+  const f = await headsetFixture(t), { adb, packager } = f;
+  await withRuntime(f);
+  adb.runtimeVersionCode = 1;
+  const legacy = await device(f);
+  assert.equal(legacy.runtime.installed, true);
+  assert.equal(legacy.runtime.outdated, undefined, 'a versionless verified identity beside a readable APK build is not outdated');
+  const runtime = (packager as any).developmentRuntime, local = await runtime.identity();
+  runtime.identity = async () => ({ ...local, version: 2 });
+  await sleep(1100);
+  assert.equal((await device(f)).runtime.outdated, true, 'a known newer local build still marks the installed one outdated');
+});
+
 test('foreign installed runtime never replaces or stops the other PC package; licence must be explicit', async t => {
   const f = await headsetFixture(t), { adb, panel } = f, prepares = await withRuntime(f);
   adb.runtimeSigner = 'foreign';

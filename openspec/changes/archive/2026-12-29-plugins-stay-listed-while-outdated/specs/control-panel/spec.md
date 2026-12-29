@@ -14,11 +14,11 @@ While application components are out of date, being rebuilt, failed or cancelled
 
 #### Scenario: Restart with no valid copy
 - **WHEN** the panel starts and no valid copy exists
-- **THEN** the plugins show the last verified list, names, platforms, settings and status they had, the Rebuild hint stays, and a rebuild starts by itself only when the receipt is the product's own, nothing else holds the producer lock and the output is not damaged; foreign, malformed or damaged state is preserved for Rebuild
+- **THEN** no copy is listed, the Rebuild hint stays, and a foreign, malformed or damaged record is preserved for Rebuild instead of being run or replaced
 
 #### Scenario: Sources change
 - **WHEN** a source file of an embedded plugin package changes
-- **THEN** the Headset, WebXR and Station plugins stay listed with their platforms and without a problem
+- **THEN** the Headset, WebXR and Station plugins stay listed with the last verified list, names, platforms, settings and status, the Rebuild hint stays, and no problem is shown
 
 #### Scenario: Rebuild fails or is cancelled
 - **WHEN** a component rebuild fails or is cancelled
@@ -50,7 +50,7 @@ When the panel's own code is newer than the running process, the panel SHALL res
 
 #### Scenario: Start with no usable copy
 - **WHEN** the panel starts with no usable copy and a receipt of its own
-- **THEN** it starts the one rebuild by itself, and state it does not own is left for recovery
+- **THEN** it waits while another producer holds the lock, checks again when that producer releases it, and starts the one rebuild by itself only when the receipt is its own and the output is not damaged
 
 #### Scenario: Sources move on while the panel is busy
 - **WHEN** a newer version is ready but a project is running, and the sources change again before the project stops
