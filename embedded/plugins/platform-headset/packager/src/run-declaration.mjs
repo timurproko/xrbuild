@@ -13,13 +13,19 @@ export const RUN_DECLARATION = Object.freeze({
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
-    // Far pointing with a tracked hand; off by default, only while Hands is selected.
-    { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, disabledWhen: RUNNING,
+    // VR or MR: what the session shows behind the app. MR is the default and is never stored.
+    { id: 'mode', label: 'Mode', control: 'dropdown', default: 'mr', disabledWhen: RUNNING,
+      tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
+      options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
+      binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
+    // Far pointing with a tracked hand; off by default, only while Hands is selected. It turns rays on, so it sits in the
+    // Pointer tab with Controller models, and changes while the app runs.
+    { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, placement: 'pointer',
       binding: { path: 'headset.handRay', elideDefault: true }, record: { path: 'headset.handRay' } },
-    // Off first, then Realistic (default) and Simple ray; only while Controllers is selected.
-    { id: 'controllerModels', label: 'Controller models', control: 'dropdown', default: 'realistic', visibleWhen: CONTROLLERS, disabledWhen: RUNNING,
-      tooltip: 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).',
-      options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }],
+    // Off, Simple ray, then Realistic (default); only while Controllers is selected. Off draws no ray, only the dot.
+    { id: 'controllerModels', label: 'Controller models', control: 'dropdown', default: 'realistic', visibleWhen: CONTROLLERS, placement: 'pointer',
+      tooltip: 'How controllers look in the headset: no ray (only the dot where it points), a simple ray, or realistic models with their buttons moving.',
+      options: [{ value: 'off', label: 'Off' }, { value: 'simple', label: 'Simple ray' }, { value: 'realistic', label: 'Realistic' }],
       binding: { path: 'headset.controllerModels', elideDefault: true }, record: { path: 'headset.controllerModels' } },
     // The same switch Desktop has: edits show live on the headset instead of the last build. Core keeps the choice on this PC.
     { id: 'dev', label: 'Dev server', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run from source with live reload instead of the last build.',
@@ -29,6 +35,8 @@ export const RUN_DECLARATION = Object.freeze({
   ],
   tabs: [
     // A headset's hands come from WebXR, so the Hands tab holds the preset's appearance, drawing and correction, not a tracker.
+    // Rays and the dot where a ray meets a control: shown whenever a hand or a controller points.
+    { feature: 'pointer', visibleWhen: { any: [HANDS, CONTROLLERS] } },
     { feature: 'hands', visibleWhen: HANDS },
     { feature: 'controller-left', visibleWhen: CONTROLLERS },
     { feature: 'controller-right', visibleWhen: CONTROLLERS },

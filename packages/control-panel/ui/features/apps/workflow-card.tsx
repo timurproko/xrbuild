@@ -371,6 +371,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
           </Flex>
           {headset ? <><HeadsetProblem actions={actions} /><HeadsetRuntimeOffer actions={actions} /></> : null}
           {headset && model.headsetRuntimeMessage ? <Notice tone="info" data-headset-runtime-fallback="" message={model.headsetRuntimeMessage} /> : null}
+          {headset && model.headsetModeMessage ? <Notice tone="info" data-headset-mode-fallback="" message={model.headsetModeMessage} /> : null}
           {publicationNotice}
           {publicationText ? null : <span className="field-error">{model.generalError}</span>}
         </Flex>

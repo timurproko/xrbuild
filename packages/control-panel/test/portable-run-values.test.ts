@@ -14,6 +14,7 @@ const FULL = {
   desktop: { general: { display: 'provider:stereo-panel', monitor: 'slot:left-wall', inputs: ['keyboard'], fullscreen: true, perspective: false }, mouse: { cursor: 'arrow', cursorScale: 5 },
     hands: { presetId: 'p-1' }, debug: { layoutIds: ['fps', 'latency'] }, render: { renderScale: 0.5 }, plugins: [block] },
   headset: { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' }, hands: { presetId: 'p-headset' },
+    pointer: { rayColor: '#ff8800', rayDot: false, dotStyle: 'ring-dot', dotScale: 2.7, dotColor: '#112233' },
     controllers: { left: { trigger: 'press' }, right: { trigger: 'press', 'button-a': 'fire' } }, plugins: [block] },
 };
 
@@ -85,12 +86,15 @@ test('fields outside the portable payload are refused, not stripped', () => {
   for (const key of ['mouse', 'debug']) refused('headset', { [key]: (FULL.desktop as any)[key] });
   for (const bad of [{ ambientOcclusion: 'off' }, { upscale: '50' }, { eyeWidth: 'panel' }, { quality: 'high' }, { preset: 'low' }]) refused('headset', { render: bad });
   for (const key of ['monitor', 'fullscreen', 'perspective']) refused('headset', { general: { [key]: (FULL.desktop.general as any)[key] } });
+  for (const mode of ['vr', 'mr'] as const) assert.deepEqual(parsePortableRunValues('headset', { general: { mode } }), { general: { mode } });
+  refused('desktop', { general: { mode: 'vr' } });
+  refused('browser', { general: { mode: 'vr' } });
   for (const key of ['handRay', 'controllerModels']) refused('desktop', { general: { [key]: (FULL.headset.general as any)[key] } });
 });
 test('wrong types, nesting and prototype tricks are refused', () => {
   for (const raw of [null, undefined, [], 'x', 1, new Date(), new Map(), Object.create({ general: {} })]) refused('browser', raw);
   for (const general of [null, [], 'x', { fullscreen: 'yes' }, { perspective: 1 }, { inputs: 'mouse' }, { inputs: ['mouse', 'mouse'] }, { inputs: ['controller'] }, { inputs: ['none'] }, { inputs: [['mouse']] }]) refused('browser', { general });
-  for (const general of [{ inputs: ['mouse'] }, { inputs: ['hand', 'hand'] }, { handRay: 'on' }, { handRay: null }, { controllerModels: 'ghost' }, { controllerModels: true }]) refused('headset', { general });
+  for (const general of [{ inputs: ['mouse'] }, { inputs: ['hand', 'hand'] }, { handRay: 'on' }, { handRay: null }, { controllerModels: 'ghost' }, { controllerModels: true }, { mode: 'ar' }, { mode: 'VR' }, { mode: true }]) refused('headset', { general });
   refused('browser', JSON.parse('{"__proto__":{"general":{}}}'), '__proto__');
   refused('browser', JSON.parse('{"general":{"__proto__":{"fullscreen":true}}}'), 'nested __proto__');
   refused('browser', { constructor: {} }); refused('browser', { general: { toString: true } }, 'toString');
@@ -155,4 +159,13 @@ test('Run presets accept Upscale and Upscaler and refuse values the runtime woul
 test('Run presets accept Eye width and refuse values the runtime would refuse', () => {
   for (const eyeWidth of ['full', 'panel']) assert.deepEqual(parsePortableRunValues('browser', { render: { eyeWidth } }), { render: { eyeWidth } });
   for (const bad of [{ eyeWidth: 'half' }, { eyeWidth: 1 }, { eyeWidth: null }]) refused('browser', { render: bad });
+});
+
+// Intent: the Pointer tab's saved look travels with a headset preset, and a bad value is refused instead of kept.
+test('a headset Pointer look is kept whole or in part, and any bad field is refused', () => {
+  assert.deepEqual(parsePortableRunValues('headset', { pointer: { dotScale: 2.7 } }), { pointer: { dotScale: 2.7 } });
+  assert.deepEqual(parsePortableRunValues('headset', { pointer: { rayDot: false } }), { pointer: { rayDot: false } });
+  for (const pointer of [{ rayColor: 'red' }, { rayColor: '#fff' }, { rayDot: 'on' }, { dotStyle: 'star' }, { dotScale: 2.74 }, { dotScale: 5.1 }, { dotScale: 0.9 }, { dotColor: 3 }, { extra: 1 }, []])
+    refused('headset', { pointer });
+  refused('desktop', { pointer: { rayDot: true } }); refused('browser', { pointer: { rayDot: true } });
 });

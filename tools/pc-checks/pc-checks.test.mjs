@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -37,9 +37,11 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\)\./);
+  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 17 \(mode\), 18 \(inputs\)\./);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
+  assert.equal(parseCommand(['17']).check, 'mode');
+  assert.equal(parseCommand(['18']).check, 'inputs');
   assert.equal(parseCommand(['11']).check, 'headset');
   assert.equal(parseCommand(['12']).check, 'shake');
   assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
@@ -950,6 +952,19 @@ async function standInRun(t, { statuses, lateS = () => 0 }) {
   return { run, requests, log: () => fs.readFileSync(file, 'utf8') };
 }
 
+// Intent (saved plan, part 1): the panel keeps each app's host log in its workspace, so the check reads the log of the
+// app it ran there, never another app's.
+test('the check reads the host log of the app it ran from the panel\'s workspace', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'pc-checks-workspace-logs' });
+  const logs = id => path.join(workspace, 'logs', 'apps', id);
+  fs.mkdirSync(logs('apps-ascendis'), { recursive: true });
+  fs.mkdirSync(logs('launcher'), { recursive: true });
+  fs.writeFileSync(path.join(logs('apps-ascendis'), 'host.log'), '    0.001 [host] ascendis line\n');
+  fs.writeFileSync(path.join(logs('launcher'), 'host.log'), '    0.001 [host] launcher line\n');
+  assert.deepEqual(await readHostLog(workspace, 'apps/ascendis'), ['    0.001 [host] ascendis line']);
+  assert.deepEqual(await readHostLog(workspace, 'launcher'), ['    0.001 [host] launcher line']);
+});
+
 test('a started app is held only once its hand tracking runs, and the log says what the tracker said meanwhile', async t => {
   const preparing = poll => PREPARING.replace('65 s', `${65 + poll} s`);
   const { run, log } = await standInRun(t, { statuses: (_, poll) => poll < 4 ? runStatus('starting', preparing(poll)) : runStatus('running', TRACKING, 45) });
@@ -1327,6 +1342,40 @@ test('render results give each variant\'s readback and say whether Auto already 
   assert.match(lines.at(-1), /Auto already creates the context with anti-aliasing and Off turns it off: the jagged edges are not from the Auto choice/);
   assert.match(renderResults([{ ...RENDER_VARIANTS[0], before: read(false, 0.5) }]).at(-1), /Auto creates the context without anti-aliasing/);
   assert.match(renderResults([{ ...RENDER_VARIANTS[0], before: null }]).at(-1), /no readback/);
+});
+
+// XR2-763 part b-vr-mr-mode: the mode check says which session each saved Mode really got and which lane started it.
+test('mode results name the session each Mode got and the lane, and ask for the other lane', () => {
+  const reading = (over = {}) => ({ lane: 'XR Build Dev', runtimeInstalled: true, drawn: true, fellBack: false, stillRunning: true, ...over });
+  const text = variants => modeResults(variants).join('\n');
+  assert.deepEqual(MODE_VARIANTS.map(v => v.mode), ['vr', 'mr']);
+  const both = text(MODE_VARIANTS.map(v => ({ ...v, reading: reading() })));
+  assert.match(both, /VR saved: VR, started through XR Build Dev/);
+  assert.match(both, /MR saved: MR, started through XR Build Dev/);
+  assert.match(both, /again with XR Build Dev removed/);
+  assert.match(text([{ ...MODE_VARIANTS[1], reading: reading({ fellBack: true, lane: 'Meta Browser' }) }]), /MR saved: VR \(MR was not available, the blue notice shows\), started through Meta Browser[\s\S]*again with XR Build Dev installed/);
+  assert.match(text([{ ...MODE_VARIANTS[0], reading: reading({ drawn: false }) }]), /no immersive frame was drawn/);
+  assert.match(text([{ ...MODE_VARIANTS[1], reading: null }]), /MR: no reading/);
+});
+
+// XR2-763 part c-hands-and-controllers: the inputs check says what each tick combination really reported and flags an input that works while unticked.
+test('inputs results judge each choice against its ticks and say whether hand and controller were seen together', () => {
+  const read = (seen, over = {}) => ({ lane: 'XR Build Dev', seen, stillRunning: true, ...over });
+  const text = variants => inputsResults(variants).join('\n');
+  assert.deepEqual(INPUT_VARIANTS.map(v => [v.hands, v.controllers, v.inputs]), [[true, false, ['hand']], [false, true, ['controller']], [true, true, null]]);
+  const [handsOnly, controllersOnly, both] = INPUT_VARIANTS;
+  const good = text([{ ...handsOnly, reading: read([{ hands: 2, controllers: 0, tracked: 0 }]) }, { ...controllersOnly, reading: read([{ hands: 0, controllers: 2, tracked: 0 }]) }]);
+  assert.match(good, /Hands only: 2:0:0 {2}\(hands:controllers:tracked\) {2}matches the ticks/);
+  assert.match(good, /Controllers only: 0:2:0 {2}\(hands:controllers:tracked\) {2}matches the ticks/);
+  const wrong = text([{ ...handsOnly, reading: read([{ hands: 1, controllers: 0, tracked: 0 }, { hands: 1, controllers: 1, tracked: 0 }]) }, { ...controllersOnly, reading: read([{ hands: 1, controllers: 1, tracked: 0 }]) }]);
+  assert.match(wrong, /Hands only: .*WRONG: a controller was read although Controllers is off/);
+  assert.match(wrong, /Controllers only: .*WRONG: a hand was drawn although Hands is off/);
+  const together = text([{ ...both, reading: read([{ hands: 0, controllers: 2, tracked: 0 }, { hands: 1, controllers: 1, tracked: 1 }]) }]);
+  assert.match(together, /hand and controller at the same time: seen/);
+  assert.match(together, /a controller tracked but not active: seen/);
+  assert.match(text([{ ...both, reading: read([{ hands: 1, controllers: 0, tracked: 0 }, { hands: 0, controllers: 1, tracked: 0 }]) }]), /at the same time: not seen \(this headset or browser may only switch/);
+  assert.match(text([{ ...both, reading: read([]) }]), /Both: the page reported no inputs/);
+  assert.match(text([{ ...both, reading: null }]), /Both: no reading/);
 });
 
 // Asked for: "Add check handpresets ... running the app with the first two Hands presets by itself", so the captain compares presets

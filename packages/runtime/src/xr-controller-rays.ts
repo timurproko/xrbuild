@@ -2,10 +2,13 @@
 // cursor where the ray meets a control. Controller models are drawn separately by xr-controller-models.ts.
 import * as THREE from 'three';
 import type { Interactor } from './interaction/core/interactor.ts';
+import { RING_DOT_RATIO, RING_HOVER_SCALE, RING_INNER_RATIO } from './interaction/core/cursor-drawing.ts';
+import { DEFAULT_POINTER_LOOK, resolvePointerLook, type PointerDotStyle, type PointerLook } from './pointer-look.ts';
 import { clearOverlayDepth } from './stereo.ts';
 
-/** Sizes in metres. */
-export const CONTROLLER_RAY_LOOK = { beamRadius: 0.0012, length: 0.6, cursorRadius: 0.005, color: '#ffffff', hitColor: '#7cc4ff' } as const;
+/** Sizes in metres; the colours are the defaults of `PointerLook`. */
+export const CONTROLLER_RAY_LOOK = { beamRadius: 0.0012, length: 0.6, cursorRadius: 0.005, color: DEFAULT_POINTER_LOOK.rayColor, hitColor: DEFAULT_POINTER_LOOK.dotColor } as const;
+const BEAM_OPACITY = 0.55, BEAM_OPACITY_OVER_TARGET = 1, DOT_OPACITY = 0.95, DOT_PRESSED_SCALE = 0.6;
 
 /** A controller's ray this frame (world coordinates); null without a pose. */
 export interface ControllerRayInput {
@@ -17,21 +20,33 @@ export interface ControllerRayInput {
 
 interface Drawn {
   beam: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
-  cursor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  cursor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
 const eye = new THREE.Vector3();
 
+const circle = (radius: number) => { const s = new THREE.Shape(); s.absarc(0, 0, radius, 0, Math.PI * 2, false); return s; };
+/** A circle with a hole: one flat shape, so a ring turns toward the eye like the dot does. */
+const ringShape = () => { const s = circle(1); s.holes.push(circle(RING_INNER_RATIO)); return s; };
+
 export class ControllerRays extends THREE.Group {
   private readonly drawn = new Map<number, Drawn>();
   private readonly beamGeometry = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
-  private readonly cursorGeometry = new THREE.CircleGeometry(1, 24);
+  private readonly dotGeometries: Record<PointerDotStyle, THREE.BufferGeometry> = {
+    dot: new THREE.CircleGeometry(1, 48),
+    ring: new THREE.ShapeGeometry(ringShape(), 48),
+    'ring-dot': new THREE.ShapeGeometry([ringShape(), circle(RING_DOT_RATIO)], 48),
+  };
+  private look: PointerLook = { ...DEFAULT_POINTER_LOOK };
 
   constructor() {
     super();
     this.name = 'controller-rays';
   }
+
+  /** The ray and dot look of every pointer, from the next update on. */
+  setLook(look: Partial<PointerLook>): void { this.look = resolvePointerLook(look); }
 
   /** True while at least one beam or cursor is shown. */
   get showing(): boolean {
@@ -41,26 +56,33 @@ export class ControllerRays extends THREE.Group {
 
   /**
    * Places each controller's beam and cursor: the beam ends where the ray meets the target it hovers or holds, else a
-   * control's surface, else after a fixed length; the cursor shows only on a hit. Controllers not listed are removed.
+   * control's surface, else after a fixed length; the cursor shows only on a hit, and with the look's ray Dot on (a
+   * pointer without a beam always shows it). Over a control the beam brightens in its colour and the cursor tightens;
+   * while pressed the cursor dips. Controllers not listed are removed.
    */
   update(controllers: readonly ControllerRayInput[], interaction: Interactor, unitsPerMetre: number): void {
-    const present = new Set<number>();
+    const present = new Set<number>(), look = this.look;
     for (const c of controllers) {
       present.add(c.id);
       const d = this.drawnOf(c.id);
       if (!c.ray) { d.beam.visible = d.cursor.visible = false; continue; }
-      const hit = interaction.rayPointer(c.id)?.hit ?? interaction.surfaceUnder(c.ray);
+      const pointer = interaction.rayPointer(c.id), onTarget = !!pointer?.target, beam = c.beam !== false;
+      const hit = pointer?.hit ?? interaction.surfaceUnder(c.ray);
       const length = hit ? hit.distanceTo(c.ray.origin) : CONTROLLER_RAY_LOOK.length * unitsPerMetre;
       const r = CONTROLLER_RAY_LOOK.beamRadius * unitsPerMetre;
-      d.beam.visible = c.beam !== false;
+      d.beam.visible = beam;
       d.beam.position.copy(c.ray.origin).addScaledVector(c.ray.direction, length / 2);
       d.beam.quaternion.setFromUnitVectors(UP, c.ray.direction);
       d.beam.scale.set(r, length, r);
-      d.beam.material.color.set(hit ? CONTROLLER_RAY_LOOK.hitColor : CONTROLLER_RAY_LOOK.color);
-      d.cursor.visible = !!hit;
-      if (hit) {
+      d.beam.material.color.set(look.rayColor);
+      d.beam.material.opacity = onTarget ? BEAM_OPACITY_OVER_TARGET : BEAM_OPACITY;
+      d.cursor.visible = !!hit && (!beam || look.rayDot);
+      if (d.cursor.visible && hit) {
+        d.cursor.geometry = this.dotGeometries[look.dotStyle];
+        d.cursor.material.color.set(look.dotColor);
         d.cursor.position.copy(hit).addScaledVector(c.ray.direction, -0.001 * unitsPerMetre);
-        d.cursor.scale.setScalar(CONTROLLER_RAY_LOOK.cursorRadius * unitsPerMetre);
+        const tighten = (onTarget ? RING_HOVER_SCALE : 1) * (pointer?.down ? DOT_PRESSED_SCALE : 1);
+        d.cursor.scale.setScalar(CONTROLLER_RAY_LOOK.cursorRadius * look.dotScale * tighten * unitsPerMetre);
       }
     }
     for (const [id, d] of [...this.drawn]) if (!present.has(id)) this.drop(id, d);
@@ -74,14 +96,14 @@ export class ControllerRays extends THREE.Group {
   dispose(): void {
     this.clearRays();
     this.beamGeometry.dispose();
-    this.cursorGeometry.dispose();
+    for (const g of Object.values(this.dotGeometries)) g.dispose();
   }
 
   private drawnOf(id: number): Drawn {
     let d = this.drawn.get(id);
     if (!d) {
-      const look = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
-      d = { beam: new THREE.Mesh(this.beamGeometry, look(CONTROLLER_RAY_LOOK.color, 0.55)), cursor: new THREE.Mesh(this.cursorGeometry, look(CONTROLLER_RAY_LOOK.hitColor, 0.95)) };
+      const look = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+      d = { beam: new THREE.Mesh(this.beamGeometry, look(this.look.rayColor, BEAM_OPACITY)), cursor: new THREE.Mesh(this.dotGeometries[this.look.dotStyle], look(this.look.dotColor, DOT_OPACITY)) };
       for (const m of [d.beam, d.cursor]) { m.raycast = () => {}; m.renderOrder = 1001; m.visible = false; m.name = `controller-${id}`; }
       d.cursor.material.depthTest = false;
       d.cursor.renderOrder = 1002;

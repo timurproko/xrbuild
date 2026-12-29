@@ -117,7 +117,7 @@ test('only realistic headset staging carries the models, inventoried with their 
     const folder = path.join(root, name, 'inputs');
     return stageResolvedInputs(await resolvePackagerInputs(options(name, extra), false, folder), folder);
   };
-  const inputs = (controllerModels: string, controllers = true) => ({ headsetInputs: { hands: true, controllers, handRay: false, controllerModels } });
+  const inputs = (controllerModels: string, controllers = true) => ({ headsetInputs: { hands: true, controllers, handRay: false, controllerModels, mode: 'mr' as const } });
 
   const realistic = await stage('realistic', inputs('realistic'));
   const tree = realistic.stagedTree!;

@@ -49,13 +49,17 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
+  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
+  { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
 ];
+/** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
+const numberOf = (c, i) => c.number ?? i + 1;
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
 
 export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
-  `Checks: ${CHECKS.map((c, i) => `${i + 1} ${c.id}`).join(', ')}`,
+  `Checks: ${CHECKS.map((c, i) => `${numberOf(c, i)} ${c.id}`).join(', ')}`,
   '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last; the scene check runs Ascendis)',
   '  --seconds <n>      how long the hands check (default 60) or the record, turn and tune checks (default 20) record, 10 to 600',
   '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
@@ -93,9 +97,9 @@ export function parseCommand(words) {
       continue;
     }
     if (options.check) throw new Error(`Choose one check; got ${options.check} and ${word}.`);
-    const byNumber = /^\d+$/.test(word) ? CHECKS[Number(word) - 1] : undefined;
+    const byNumber = /^\d+$/.test(word) ? CHECKS.find((c, i) => numberOf(c, i) === Number(word)) : undefined;
     const check = byNumber ?? CHECKS.find(c => c.id === word.toLowerCase());
-    if (!check) throw new Error(`There is no check ${word}. Choose ${CHECKS.map((c, i) => `${i + 1} (${c.id})`).join(', ')}.`);
+    if (!check) throw new Error(`There is no check ${word}. Choose ${CHECKS.map((c, i) => `${numberOf(c, i)} (${c.id})`).join(', ')}.`);
     options.check = check.id;
   }
   const tuning = [options.render, options.tracking, options.step];
@@ -478,6 +482,84 @@ export class AppRun {
     }
   }
 
+
+  /**
+   * One Mode on the Quest, by itself: the disposable app saves the Mode, starts over the cable, and the panel's own reading of the
+   * run is taken once the app has drawn. Resolves to what the run really used: the lane (XR Build Dev or Meta Browser), whether
+   * the panel saw a fallback from MR to VR, and whether XR Build Dev is installed on the Quest.
+   */
+  async runHeadsetMode(mode, seconds, step) {
+    await this.stopAny();
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
+    const { mode: _saved, ...general } = view.values.general ?? {};
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: mode === 'vr' ? { ...general, mode } : general } });
+    view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    this.started = true;
+    try {
+      await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
+      let drawn = null, prompted = false;
+      for (const deadline = Date.now() + 240000; Date.now() < deadline && !drawn; await sleep(500)) {
+        const { state } = await api(this.port, 'GET', '/api/run');
+        if (state.projectId !== this.project.id) continue;
+        if (state.phase === 'running' && state.headset?.frameReady) drawn = state.headset;
+        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; step('press Enter in Meta Browser on the headset to continue.'); }
+      }
+      if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
+      await sleep(seconds * 1000);
+      const { state } = await api(this.port, 'GET', '/api/run');
+      const now = state.projectId === this.project.id ? state.headset : null;
+      return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: state.phase === 'running' };
+    } finally {
+      const active = await this.state();
+      if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
+      this.started = false;
+    }
+  }
+
+  /**
+   * One Input choice on the Quest, by itself: the disposable app saves the ticks (`inputs`, the Display > Input list; null keeps
+   * both), starts over the cable, and for `seconds` the panel's reading of what the page's session reported is polled twice a
+   * second. Resolves to every distinct reading in the order first seen, and the lane.
+   */
+  async runHeadsetInputs(inputs, seconds, step) {
+    await this.stopAny();
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
+    const { inputs: _saved, ...general } = view.values.general ?? {};
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: inputs ? { ...general, inputs } : general } });
+    view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    this.started = true;
+    try {
+      await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
+      let drawn = null, prompted = false;
+      for (const deadline = Date.now() + 240000; Date.now() < deadline && !drawn; await sleep(500)) {
+        const { state } = await api(this.port, 'GET', '/api/run');
+        if (state.projectId !== this.project.id) continue;
+        if (state.phase === 'running' && state.headset?.frameReady) drawn = state.headset;
+        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; step('press Enter in Meta Browser on the headset to continue.'); }
+      }
+      if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
+      const seen = [];
+      let running = true;
+      for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(500)) {
+        const { state } = await api(this.port, 'GET', '/api/run');
+        running = state.projectId === this.project.id && state.phase === 'running';
+        const now = state.projectId === this.project.id ? state.headset?.inputs : null;
+        if (now && !seen.some(r => r.hands === now.hands && r.controllers === now.controllers && r.tracked === now.tracked)) seen.push({ hands: now.hands, controllers: now.controllers, tracked: now.tracked });
+      }
+      return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', seen, stillRunning: running };
+    } finally {
+      const active = await this.state();
+      if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
+      this.started = false;
+    }
+  }
+
   /**
    * Saves a Hands preset as the app's own for the next start, on Desktop where hands run, and keeps the values it replaced for
    * restoreHandPreset. Nothing else of the app's Run values changes.
@@ -694,16 +776,23 @@ export class AppRun {
       try { await this.stopRun(); } catch (error) { this.note(`Could not close ${this.label}: ${error.message}`); }
     }
     // Before this run started the app, host.log still holds an earlier run.
-    return { panelLines, hostLines: this.started ? await readHostLog() : null };
+    return { panelLines, hostLines: this.started ? await readHostLog(this.workspace, this.project?.id) : null };
   }
 }
 
-/** The host's log of its last run; the host keeps it open while it runs. */
-async function readHostLog() {
-  const file = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'XRBuild', 'logs', 'host.log');
-  for (let i = 0; i < 20; i++) {
-    try { return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean); }
-    catch (error) { if (error.code === 'ENOENT') return null; await sleep(500); }
+/**
+ * The host's log of its last run; the host keeps it open while it runs. The panel writes it to
+ * <workspace>\logs\apps\<app id>\host.log (the id with \ / : * ? " < > | cut to -, as the panel does); a panel from before
+ * that kept it in %LOCALAPPDATA%\XRBuild\logs.
+ */
+export async function readHostLog(workspace, projectId) {
+  const name = String(projectId ?? '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+|[. ]+$/g, '').slice(0, 80) || 'app';
+  const legacy = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'XRBuild', 'logs', 'host.log');
+  for (const file of [...(workspace ? [path.join(workspace, 'logs', 'apps', name, 'host.log')] : []), legacy]) {
+    for (let i = 0; i < 20; i++) {
+      try { return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean); }
+      catch (error) { if (error.code === 'ENOENT') break; await sleep(500); }
+    }
   }
   return null;
 }
@@ -1307,6 +1396,58 @@ export function renderResults(variants) {
   return lines;
 }
 
+/** The Modes the mode check starts, each by itself. */
+export const MODE_VARIANTS = [{ mode: 'vr', name: 'VR' }, { mode: 'mr', name: 'MR' }];
+
+/**
+ * One line per Mode of what the run really used, then what the lane means. The panel reports a fallback only for MR, so an MR run
+ * with no fallback was accepted as mixed reality and a VR run was always VR.
+ */
+export function modeResults(variants) {
+  const lines = ['Headset Mode (what the run used, not what was saved):'];
+  for (const v of variants) {
+    const r = v.reading;
+    if (!r) { lines.push(`  ${v.name}: no reading`); continue; }
+    const used = !r.drawn ? 'no immersive frame was drawn' : v.mode === 'vr' ? 'VR' : r.fellBack ? 'VR (MR was not available, the blue notice shows)' : 'MR';
+    lines.push(`  ${v.name} saved: ${used}, started through ${r.lane}${r.stillRunning ? '' : ', but the run had ended when it was read'}`);
+  }
+  const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
+  lines.push('', lanes.length ? `Lane covered by this run: ${lanes.join(', ')}. Run the check again with XR Build Dev ${lanes[0] === 'XR Build Dev' ? 'removed (Remove under Headset in the panel)' : 'installed (Install under Headset in the panel)'} to cover the other lane.` : 'No lane was read.');
+  return lines;
+}
+
+/** The Input ticks the inputs check starts, each by itself: what is saved (`null`: nothing, so both are ticked) and what to do. */
+export const INPUT_VARIANTS = [
+  { name: 'Hands only', inputs: ['hand'], hands: true, controllers: false, cue: 'raise your hands in front of you, then pick up a controller and press its trigger: only the hands should work.' },
+  { name: 'Controllers only', inputs: ['controller'], hands: false, controllers: true, cue: 'pick up the controllers, then put them down and raise your hands: only the controllers should work.' },
+  { name: 'Both', inputs: null, hands: true, controllers: true, cue: 'put the controllers down and touch a button with a hand, pick one up, then hold one controller and touch with the other hand.' },
+];
+
+/**
+ * One line per Input choice: the distinct readings the page's session reported, in order, as hands drawn : active controllers :
+ * controllers only tracked, and whether they match the ticks. Hand and controller at once is reported, never required: it depends
+ * on Meta's browser, and a headset that only switches between them never shows a reading with both.
+ */
+export function inputsResults(variants) {
+  const lines = ['Headset Hands and Controllers (what the session reported, not what was saved):'];
+  for (const v of variants) {
+    const seen = v.reading?.seen;
+    if (!seen) { lines.push(`  ${v.name}: no reading`); continue; }
+    if (!seen.length) { lines.push(`  ${v.name}: the page reported no inputs`); continue; }
+    const most = key => Math.max(...seen.map(r => r[key]));
+    const wrong = [!v.hands && most('hands') > 0 ? 'a hand was drawn although Hands is off' : '', !v.controllers && most('controllers') + most('tracked') > 0 ? 'a controller was read although Controllers is off' : ''].filter(Boolean);
+    lines.push(`  ${v.name}: ${seen.map(r => `${r.hands}:${r.controllers}:${r.tracked}`).join('  ')}  (hands:controllers:tracked)  ${wrong.length ? `WRONG: ${wrong.join('; ')}` : 'matches the ticks'}${v.reading.stillRunning ? '' : ', but the run had ended when it was read'}`);
+    if (v.hands && v.controllers) {
+      const together = seen.some(r => r.hands > 0 && r.controllers > 0);
+      lines.push(`    hand and controller at the same time: ${together ? 'seen' : 'not seen (this headset or browser may only switch between them, or you did not hold both)'}`);
+      lines.push(`    a controller tracked but not active: ${seen.some(r => r.tracked > 0) ? 'seen' : 'not seen'}`);
+    }
+  }
+  const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
+  lines.push('', lanes.length ? `Lane: ${lanes.join(', ')}.` : 'No lane was read.');
+  return lines;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The checks. Each one starts the app, holds its phases and returns the lines of its Results section.
 // docs/pc-checks.md says how to add one.
@@ -1424,6 +1565,26 @@ const RUNNERS = {
       variants.push({ ...variant, ...await run.runHeadsetRender(variant.render, variant.live, seconds, step) });
     }
     return { phases: [], results: renderResults(variants) };
+  },
+
+  // Each Mode starts the app again, so a refused or unsupported MR in one never reaches the other.
+  async mode(run, options, step) {
+    const seconds = secondsOf('mode', options), variants = [];
+    for (const variant of MODE_VARIANTS) {
+      step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at whether the room or the app's own background is behind it.`);
+      variants.push({ ...variant, reading: await run.runHeadsetMode(variant.mode, seconds, step) });
+    }
+    return { phases: [], results: modeResults(variants) };
+  },
+
+  // Each choice starts the app again, so the ticks of one never reach the next.
+  async inputs(run, options, step) {
+    const seconds = secondsOf('inputs', options), variants = [];
+    for (const variant of INPUT_VARIANTS) {
+      step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and ${variant.cue}`);
+      variants.push({ ...variant, reading: await run.runHeadsetInputs(variant.inputs, seconds, step) });
+    }
+    return { phases: [], results: inputsResults(variants) };
   },
 
   async shake(run, options, step) {
@@ -2123,7 +2284,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -2168,7 +2329,7 @@ export async function runCheck(options) {
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
-    if (check.id === 'headset' || check.id === 'render') {
+    if (check.id === 'headset' || check.id === 'render' || check.id === 'mode' || check.id === 'inputs') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
@@ -2187,7 +2348,7 @@ export async function runCheck(options) {
   }
   step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-  const putBack = check.id !== 'headset' && check.id !== 'render' && run ? await run.restorePlatform() : null;
+  const putBack = check.id !== 'headset' && check.id !== 'render' && check.id !== 'mode' && check.id !== 'inputs' && run ? await run.restorePlatform() : null;
   try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
   for (const signal of INTERRUPTS) process.off(signal, interrupted);
   step('results');
@@ -2247,7 +2408,7 @@ async function chooseFromMenu(argv) {
   try {
     console.log('XR Build PC checks. Each check asks you to move a hand and writes its log beside this script. A check');
     console.log('that runs an app runs the one XR Build is running or ran last, unless you add --app <name>.\n');
-    CHECKS.forEach((c, i) => console.log(`  ${i + 1}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
+    CHECKS.forEach((c, i) => console.log(`  ${numberOf(c, i)}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
     console.log('');
     for (;;) {
       const answer = await rl.question('Type the number an agent gave you (and any options it gave) and press Enter: ');
@@ -2278,7 +2439,7 @@ async function main(argv) {
   try { options = parseCommand(argv); }
   catch (error) { console.error(`${error.message}\n\n${USAGE}`); return 2; }
   if (options.help) { console.log(USAGE); return 0; }
-  if (options.list) { CHECKS.forEach((c, i) => console.log(`${i + 1} ${c.id}: ${c.title}, ${c.about(c.seconds)}`)); return 0; }
+  if (options.list) { CHECKS.forEach((c, i) => console.log(`${numberOf(c, i)} ${c.id}: ${c.title}, ${c.about(c.seconds)}`)); return 0; }
   if (options.file) {
     const trace = JSON.parse(fs.readFileSync(options.file, 'utf8'));
     console.log(timelineReport(analyseTimeline(trace), trace.meta?.app ?? path.basename(options.file)));

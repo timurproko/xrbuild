@@ -156,9 +156,13 @@ test('trigger and thumbstick move their nodes; hands hide the models; models tak
   h.models.update([input({ gamepad: pad(0.5) })], world);
   assert.ok(Math.abs(node('trigger_value').position.y - -0.005) < 1e-9, 'half pulled: half way');
 
-  h.models.update([input()], world, true);
-  assert.equal(h.models.showing, false, 'a tracked hand hides the models');
-  h.models.update([input()], world, false);
+  h.models.update([input({ hidden: true })], world);
+  assert.equal(h.models.showing, false, 'a tracked hand of its side hides the model');
+  h.models.update([input({ hidden: true }), input({ id: -2, handedness: 'left' })], world);
+  await settle(); await settle();
+  h.models.update([input({ hidden: true }), input({ id: -2, handedness: 'left' })], world);
+  assert.ok(h.models.showing, 'the other controller stays drawn');
+  h.models.update([input()], world);
   assert.ok(h.models.showing, 'shown again without hands');
   h.models.update([input({ grip: null })], world);
   assert.equal(h.models.showing, false, 'no grip pose: hidden');
@@ -178,4 +182,21 @@ test('the loader names no remote host, no remote profile list and no model facto
   assert.doesNotMatch(source, /https:\/\/|cdn|jsdelivr|unpkg|profilesList|XRControllerModelFactory|motion-controllers/i);
   assert.doesNotMatch(source, /^import .*GLTFLoader/m, 'no static import of the glTF loader');
   assert.match(source, /await import\('three\/examples\/jsm\/loaders\/GLTFLoader\.js'\)/);
+});
+
+// Intent: Controller models can be switched at runtime. Off loads nothing and shows nothing; turning Realistic on loads the models then.
+test('models switched off load nothing and hide the shown model; switching them on loads on first use', async () => {
+  const h = harness(files(['maker-pad-3']));
+  const world = new THREE.Matrix4();
+  h.models.setEnabled(false);
+  h.models.update([input()], world); await settle(); await settle(); h.models.update([input()], world);
+  assert.deepEqual(h.fetched, [], 'Off: no request');
+  assert.equal(h.models.showing, false);
+  h.models.setEnabled(true);
+  h.models.update([input()], world); await settle(); await settle(); h.models.update([input()], world);
+  assert.deepEqual(h.loaded, ['https://app.local/xr-controllers/p/maker-pad-3/right.glb']);
+  assert.ok(h.models.showing);
+  h.models.setEnabled(false);
+  h.models.update([input()], world);
+  assert.equal(h.models.showing, false, 'turned off again while a model is loaded');
 });

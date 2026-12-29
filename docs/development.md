@@ -986,8 +986,13 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `<exe>\app.json` (packages have one), else desktop + none, standalone. The panel runs a project with
 `--config=` holding its manifest's `{ input, display, platform, plugins }`. Built-in provider keys:
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
-Logs: `%LOCALAPPDATA%\XRBuild\logs\host.log` when the panel runs the host (it passes `APP_HOST_DATA_DIR`); a packaged
-app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
+Logs: when the panel runs the host it passes `APP_HOST_DATA_DIR` (`%LOCALAPPDATA%\XRBuild`, where the browser cache stays) and
+`APP_HOST_LOG_DIR`, the workspace's `logs\apps\<app id>`, so each app keeps its own `host.log` and `cef.log`; the panel's own
+log is `logs\panel\control-panel.log` there. A packaged app keeps its logs and browser cache in
+`%LOCALAPPDATA%\<shared folder>\<package ID>`. The shared folder is one workspace setting (Settings, Apps, Shared data
+folder; blank is `Apps`) checked at Build and written into the package's `app.json` as `dataFolder`. The host reads that one
+key before anything else, because it opens its log first, and moves the app's earlier `%LOCALAPPDATA%\<package ID>` folder
+in whole: an existing target or a failed move leaves the earlier folder untouched, and a package without `dataFolder` keeps it.
 
 The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
 After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads and Stop do
@@ -1003,7 +1008,7 @@ A page read starts a new discovery only when the last one is over 30 seconds old
 services wait to load a found change or report a problem; every action rescans first. Open pages poll gated reads
 several times a second, so a shorter age keeps discovery running most of the time.
 When diagnosing, try `/api/ping` and `/api/run/state` first. Discovery lasting over two seconds writes stage
-timings to `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`. If ping itself stalls, investigate the process or main thread instead.
+timings to the workspace's `logs\panel\control-panel.log`. If ping itself stalls, investigate the process or main thread instead.
 Discovery is thousands of awaited file reads, and each waits for a turn of the panel's thread: CPU work on that thread
 slows it many times over while ping still answers. A package build therefore hashes, copies and scans every file above
 4 MiB on worker threads (`byte-workers.ts`); keep other heavy work off the panel's thread too.

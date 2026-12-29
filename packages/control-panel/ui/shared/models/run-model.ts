@@ -397,7 +397,7 @@ export function runFields(declaration: Readonly<CheckedRunDeclarationV1>, { valu
     const reason = forced ? forced.reason : firstHolding(p.disabledWhen, context, 'reason');
     const field: Manifest = {
       id: p.id, label: p.label, control: p.control,
-      group: p.placement === 'platform-row' || p.placement === 'render' ? p.placement : p.control === 'switch' ? 'switches' : 'dropdowns',
+      group: p.placement === 'platform-row' || p.placement === 'render' || p.placement === 'pointer' ? p.placement : p.control === 'switch' ? 'switches' : 'dropdowns',
       value: null, options: null, tooltip: forced ? forced.reason : firstHolding(p.tooltipWhen, context, 'text') ?? p.tooltip ?? null,
       disabled: !!reason, reason, forced: !!forced, refreshing: false,
     };

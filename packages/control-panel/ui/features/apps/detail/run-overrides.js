@@ -94,6 +94,10 @@ export async function applyAppRunSetting(p, id, value, slider) {
 export function savedRunValues(p, kind) {
   const m = p.manifest ?? {};
   if (kind === 'rendering') return renderIntent(m);
+  if (kind === 'headset') {
+    const saved = m.headset ?? {};
+    return { ...(saved.controllerModels !== undefined ? { controllerModels: saved.controllerModels } : {}), ...(saved.handRay !== undefined ? { handRay: saved.handRay } : {}), pointer: { ...saved.pointer } };
+  }
   return { ...(m.cursor !== undefined ? { cursor: m.cursor } : {}), ...(typeof m.cursorScale === 'number' ? { cursorScale: m.cursorScale } : {}) };
 }
 
@@ -109,7 +113,8 @@ export async function applyRunOverride(p, kind, changed) {
     state.runtime = { ...state.runtime, [p.id]: { startedMs, values } };
   };
   const base = previous ?? savedRunValues(p, kind);
-  show(kind === 'rendering' ? patchRenderIntent(p.manifest, base, changed, runOverrides(p)?.renderingBaseline) : { ...base, ...changed });
+  show(kind === 'rendering' ? patchRenderIntent(p.manifest, base, changed, runOverrides(p)?.renderingBaseline)
+    : kind === 'headset' ? { ...base, ...changed, ...(changed.pointer ? { pointer: { ...base.pointer, ...changed.pointer } } : {}) } : { ...base, ...changed });
   renderDetail(true);
   try {
     const send = () => api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
@@ -122,7 +127,7 @@ export async function applyRunOverride(p, kind, changed) {
     if (runOverrideSeq.get(key) !== seq) return;
     show(previous);
     toast({ id: `runtime-${kind}-${p.id}`, title: 'Not applied', message: error.message, tone: 'err' });
-    if (selected()?.id === p.id && state.run?.startedMs === startedMs) renderSettingsRollback('cursorScale' in changed ? 'cursorScale' : undefined);
+    if (selected()?.id === p.id && state.run?.startedMs === startedMs) renderSettingsRollback('cursorScale' in changed ? 'cursorScale' : changed.pointer && 'dotScale' in changed.pointer ? 'pointerDotScale' : undefined);
   }
 }
 
@@ -149,7 +154,10 @@ export async function hydrateRunOverrides() {
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
 export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$/;
 
-export const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$)/;
+/** Declared Run fields on the Pointer tab: a running Headset app takes them live. */
+export const LIVE_RUN_PARAMS = new Set(['controllerModels', 'handRay']);
+
+export const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|pointer(?:RayColor|RayDot|DotStyle|DotScale|DotColor)$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$)/;
 
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
@@ -172,7 +180,7 @@ export function lockSavedSettingsWhileRunning(p) {
     return;
   }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
-    if (LIVE_SETTINGS.test(input.name) || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
+    if (LIVE_SETTINGS.test(input.name) || LIVE_RUN_PARAMS.has(input.dataset.runParam) || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
     const owner = input.closest('label, .field, .dropdown');
     lock(input, owner);
     const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');

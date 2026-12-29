@@ -736,7 +736,7 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.equal(opening.phase, 'starting');
   assert.deepEqual(opening.headset, { stage: 'opening', pageLoaded: false, frameReady: false });
   const html = await (await fetch(page)).text();
-  assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple"\}/);
+  assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple","mode":"mr","pointer":\{"rayColor":"#ffffff","rayDot":true,"dotStyle":"dot","dotScale":1,"dotColor":"#7cc4ff"\}\}/);
   assert.match(html, /__APP_CONTROLLER_MAPPING__/);
   assert.equal((await fetch(new URL('/api/headset/frame', f.server.url), { method: 'POST', headers: { origin: 'http://127.0.0.1:65534' },
     body: JSON.stringify({ token: page.searchParams.get('app-immersive-run'), stage: 'loaded', document }) })).status, 404);
@@ -958,6 +958,50 @@ test('manual startup has load/frame deadlines but no deadline for Enter, and rel
   await sleep(80);
   assert.match(problems[1]!, /did not load with a compatible runtime/);
   load.revoke();
+});
+
+// A saved MR that runs in VR is the page's report for this run: it shows while that run lasts and no earlier run can change it.
+test('the MR to VR fallback notice follows the run: set by its page, cleared by MR, never changed by an old run', () => {
+  const seen: Array<boolean | undefined> = [], first = randomUUID(), later = randomUUID();
+  const old = new ManualHeadsetStartup('http://127.0.0.1:15620/', () => {}, () => {});
+  const current = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => seen.push(s.mrFallback), () => {});
+  const send = (run: ManualHeadsetStartup, stage: string, document = first) => run.receive(run.address.origin, { token: run.token, stage, document });
+  assert.equal(send(current, 'mr-fallback'), 404, 'no page owns the run yet');
+  assert.equal(send(current, 'loaded'), 204);
+  assert.equal(seen.at(-1), undefined);
+  assert.equal(send(current, 'mr-fallback'), 204);
+  assert.equal(seen.at(-1), true);
+  // A report from the earlier run carries that run's token: this run neither accepts nor changes for it.
+  assert.equal(send(old, 'loaded'), 204);
+  assert.equal(current.receive(current.address.origin, { token: old.token, stage: 'mr-active', document: first }), 404);
+  assert.equal(seen.at(-1), true);
+  assert.equal(send(current, 'mr-fallback', later), 404, 'nor does another document of this run');
+  assert.equal(send(current, 'mr-active'), 204);
+  assert.equal(seen.at(-1), undefined, 'MR working clears it');
+  assert.equal(send(current, 'mr-fallback'), 204);
+  current.revoke();
+  assert.equal(send(current, 'mr-active'), 404, 'a stopped run takes no report');
+  old.revoke();
+});
+
+// XR2-763 part c-hands-and-controllers: the inputs check reads what the session saw from the page's own report of this run.
+test('the input summary follows the run: only inside a session, from its page, cleared when the session ends', () => {
+  const seen: Array<unknown> = [], doc = randomUUID();
+  const run = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => seen.push(s.inputs), () => {});
+  const send = (stage: string, token: unknown = run.token) => run.receive(run.address.origin, { token, stage, document: doc });
+  assert.equal(send('loaded'), 204);
+  assert.equal(send('inputs:1:0:0'), 204, 'before a session it is ignored, never refused');
+  assert.equal(seen.at(-1), undefined);
+  assert.equal(send('session'), 204);
+  assert.equal(send('inputs:1:0:0'), 204);
+  assert.deepEqual(seen.at(-1), { hands: 1, controllers: 0, tracked: 0 });
+  assert.equal(send('inputs:0:1:1'), 204);
+  assert.deepEqual(seen.at(-1), { hands: 0, controllers: 1, tracked: 1 });
+  assert.equal(send('inputs:0:1:1', randomUUID()), 404, 'another run cannot change it');
+  assert.equal(send('inputs:x:1:1'), 404, 'a malformed summary is not one');
+  assert.equal(send('exited'), 204);
+  assert.equal(seen.at(-1), undefined, 'the session ending clears it');
+  run.revoke();
 });
 
 const toolsStep = { id: 'platform-tools', label: 'Android platform-tools (adb)', installable: true, termsUrl: 'https://developer.android.com/studio/terms', detail: 'Runs apps on a Quest over USB or Wi-Fi without publishing' };

@@ -25,7 +25,7 @@ const dropdown = { raw: true, defaultLabel: '', disabledOptions: [], busyLabel: 
 const general = (running: boolean) => ({
   dropdowns: [
     { ...dropdown, label: 'Input', name: 'headsetInputs', value: ['hand', 'controller'], options: ['hand', 'controller'], labels: { hand: 'Hands', controller: 'Controllers' }, multiple: true, disabled: running, attributes: { 'data-run-param': 'inputs' } },
-    { ...dropdown, label: 'Controller models', name: 'headsetControllerModels', value: 'realistic', options: ['off', 'realistic', 'simple'], labels: { off: 'Off', realistic: 'Realistic', simple: 'Simple ray' }, multiple: false, disabled: running, attributes: { 'data-run-param': 'controllerModels' } },
+    { ...dropdown, label: 'Controller models', name: 'headsetControllerModels', value: 'realistic', options: ['off', 'simple', 'realistic'], labels: { off: 'Off', realistic: 'Realistic', simple: 'Simple ray' }, multiple: false, disabled: running, attributes: { 'data-run-param': 'controllerModels' } },
   ],
   switches: [{ labelId: 'sample-hand-ray-label', label: 'Hand ray', tooltip: null, checked: false, disabled: running, attributes: { id: 'sample-hand-ray' }, inverted: false, sides: null }],
 });
