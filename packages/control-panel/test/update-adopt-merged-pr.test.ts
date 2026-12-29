@@ -6,6 +6,7 @@ import { fastForward, runUpdate, runUpdateCommand, workspaceUpdateStatus, WORKSP
 import { checkoutFetchedCommit, resumeProtectedCheckout } from '../src/update-checkout.ts';
 import type { Reach } from '../src/update-adopt.ts';
 import { heldWorkspaceEntry, updateDetails } from '../ui/features/console/update-notice.js';
+import { updateFailureNotice } from '../ui/features/console/rebuild-dialog.js';
 import { fixture, git } from './helpers/update-fixture.ts';
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -518,4 +519,30 @@ test('an unsaved symbolic link in place of a source file holds the move instead 
   assert.equal(f.workspace.head(), mine);
   assert.ok((await fs.lstat(path.join(dir, source))).isSymbolicLink(), 'the link is still a link');
   assert.equal(await read(f, 'linked.txt'), base, 'nothing was written through the link');
+});
+
+// Intent (review of this change): every view of a hold, including the command line and a refused core, names the recorded reason.
+test('the command line summary of a held workspace says to save or undo the line, and exits cleanly', async t => {
+  const f = await fixture(t);
+  await seed(f);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await squash(f, { later: true });
+  await write(f, file, 'a\nLOCAL\nc\nd\nE-unsaved\n');
+  assert.equal(await runUpdateCommand(f.workspace.checkout, f.ctx, { core: f.core.checkout, git: f.runner, rebuild: async () => [] }), 0);
+  assert.match(logs(f), /Workspace: [^\n]*left as it is: your unsaved edits clash with the move to origin\/main in projects\/app\/edited\.txt; save or undo that line/);
+  assert.doesNotMatch(logs(f), /conflicts with it in projects\/app\/edited\.txt/);
+});
+
+test('a refused shared core keeps its save-or-undo reason in the details and the dialog message', async t => {
+  const f = await fixture(t);
+  await seed(f);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await squash(f, { later: true });
+  await write(f, file, 'a\nLOCAL\nc\nd\nE-unsaved\n');
+  const refusal = await fastForward(f.workspace.checkout, f.ctx, { role: 'core', lfs: 'optional', marker: 'xrb-core-update', git: f.runner, reach: 'full', workspaceData: true }).then(() => null, (error: Error & { blockingFiles?: string[] }) => error);
+  assert.ok(refusal?.blockingFiles?.length);
+  const repo = { role: 'core', roles: ['core'], state: 'failed', step: 'check', error: `Check: Core: ${refusal!.message}`, blockingFiles: refusal!.blockingFiles };
+  const notice = updateFailureNotice({ result: { repositories: [repo], steps: [] } });
+  assert.match(updateDetails({ repositories: [repo] }).join('\n'), /clashes with your unsaved edits in "projects\/app\/edited\.txt"\. Save or undo that line/);
+  assert.match(notice.message, /Save or undo that line in each file, then retry/);
 });

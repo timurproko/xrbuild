@@ -18,12 +18,15 @@ const heldProblem = (repo, files) => repo.heldReason === 'unsaved' ? `moving it 
   : repo.heldReason === 'commit' ? `one of your local commits clashes with origin/${repo.defaultBranch ?? 'main'} in ${files}. Resolve that commit yourself, then run Update again.`
   : `origin/${repo.defaultBranch ?? 'main'} conflicts with it in ${files}. Merge it into the branch yourself, then run Update again.`;
 
+/** The core cannot hold a branch, so it refuses with the hold's own words: keep that recovery advice next to the files instead of the generic overwrite line. */
+export const heldRefusal = repo => /was left as it is:/.test(repo.error ?? '') ? repo.error.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '') : null;
+
 export function updateDetails(result, error = '') {
   const repos = result?.repositories ?? [];
   const pending = result?.steps?.filter(step => ['failed', 'deferred', 'pending-activation'].includes(step.state)) ?? [];
   const lines = repos.flatMap(repo => {
     const revision = repo.held?.length ? 'left as it was' : repo.state === 'up-to-date' ? 'already up to date' : `${repo.from ?? 'unknown'} → ${repo.to ?? 'unknown'}`;
-    const problem = repo.held?.length ? heldProblem(repo, repo.held.join(', ')) : repo.blockingFiles?.length ? 'local changes would be overwritten' : repo.error?.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '');
+    const problem = repo.held?.length ? heldProblem(repo, repo.held.join(', ')) : repo.blockingFiles?.length ? (heldRefusal(repo) ?? 'local changes would be overwritten') : repo.error?.replace(/^\w+:\s*(?:Core|Workspace):\s*/i, '');
     return [`${repoLabel(repo)}: ${revision}${problem ? `; ${problem}` : ''}`,
       ...(repo.blockingFiles ?? []).map(file => `  ${JSON.stringify(file)}`),
       ...(repo.retained?.length ? ['  Kept local defaults:', ...repo.retained.map(file => `  ${JSON.stringify(file)}`)] : [])];

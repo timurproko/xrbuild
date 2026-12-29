@@ -5,7 +5,7 @@ import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {showErrorDialog} from '../../design-system/enhancers/error-dialog.js';
 import {followLog, installJobLogCopy, readJobLog} from '../../design-system/enhancers/job-log.js';
 import {toast} from '../../design-system/enhancers/toast.js';
-import {announceUpdateNotice, repoLabel, updateDetails} from './update-notice.js';
+import {announceUpdateNotice, heldRefusal, repoLabel, updateDetails} from './update-notice.js';
 import {displayJobLines, failureSummary, jobFailureMessage, queuedJobText, stageProgress} from '../../shared/job-lines.js';
 
 const controllers = new WeakMap();
@@ -146,7 +146,11 @@ export function updateFailureNotice(job, error = '') {
     check: `Could not check the ${where}. Review its Git status, then retry.`,
   };
   const diverged = refused?.step === 'fetch' && /\bbranches have diverged\b/i.test(refused.error ?? '');
-  const message = conflict ? `Local changes in the ${repoLabel(conflict).toLowerCase().replace('/', ' and ')} would be overwritten. Reconcile them, then retry.`
+  const advice = conflict && heldRefusal(conflict);
+  const named = advice ? /save or undo that line/i.test(advice) ? 'Save or undo that line in each file, then retry.'
+    : /resolve that commit yourself/i.test(advice) ? 'Resolve that commit yourself, then retry.' : 'Merge the default branch into it yourself, then retry.' : '';
+  const message = advice ? `The ${repoLabel(conflict).toLowerCase().replace('/', ' and ')} was left as it is. ${named}`
+    : conflict ? `Local changes in the ${repoLabel(conflict).toLowerCase().replace('/', ' and ')} would be overwritten. Reconcile them, then retry.`
     : diverged ? `The local and remote branches for the ${where} have diverged. Reconcile them, then retry.`
     : refused ? summary[refused.step] || 'A repository could not be updated. Review the details, then retry.'
     : pending.length ? 'Some preparation could not finish. Resolve the listed steps, then retry.'

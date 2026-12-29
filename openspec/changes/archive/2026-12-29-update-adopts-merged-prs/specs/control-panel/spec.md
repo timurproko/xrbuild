@@ -4,7 +4,7 @@
 
 ### Requirement: Update a Git workspace
 
-Update SHALL freshly fetch origin's advertised default and bring it into the current branch, preserving local work and downloading required LFS content first. Dirty state alone SHALL NOT block Update. Detached checkouts SHALL remain refused. A diverged checkout SHALL be refused unless its commits are proven merged by a pull request or the default branch takes a merge commit. Update SHALL NOT stash, reset, force or rebase. Rebuild SHALL remain independent of Git advancement.
+Update SHALL freshly fetch origin's advertised default and bring it into the current branch, preserving local work and downloading required LFS content first. Unsuitable tracking MAY be recovered only in a clean independent workspace with no commits outside that history. Dirty state alone SHALL NOT block Update. Detached checkouts SHALL remain refused. A diverged checkout SHALL be refused unless its commits are proven merged or the default branch takes a merge commit. Update SHALL NOT stash, reset, force or rebase. Rebuild SHALL remain independent of Git advancement.
 
 #### Scenario: Workspace behind its upstream
 
@@ -128,7 +128,7 @@ Before refusing or merging a live branch, Update SHALL find merged pull request 
 #### Scenario: Squash tree differs from the pull request head
 
 - **WHEN** no incoming commit's tree equals the merge of its parent with the pull request head
-- **THEN** that pull request is not used, and the branch takes a merge commit without a backup ref
+- **THEN** that pull request is not used; the identical-work check may still adopt the change, otherwise the default branch takes a merge commit, or holds naming the files when that merge conflicts, and no backup ref is written
 
 #### Scenario: Live branch
 
