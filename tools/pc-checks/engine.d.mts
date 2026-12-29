@@ -1,0 +1,11 @@
+import type { CheckItem } from '../../packages/control-panel/ui/shared/models/debug-tests.ts';
+export function catalog(): CheckItem[];
+export interface CheckIO {
+  sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
+  part(id: string): void; instruction(text: string): void;
+  answer(question: string, choices: string[], signal: AbortSignal): Promise<string>;
+  reading(value: Record<string, unknown>): void;
+  createLog(file: string): { say(text?: string): void; record(text?: string): void; progress(text: string, keep: boolean): void; endProgress(): void; clearProgress(): void };
+  measurements(outcome: { phases?: { name: string; samples: Record<string, unknown>[] }[] }): void;
+}
+export function executeCheck(options: { check: string; part: string; app: string | null; platform: string; port: number; out: string; exe: string | null; render: null; step: null; tracking: null }, io: CheckIO): Promise<string[]>;

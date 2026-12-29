@@ -147,7 +147,8 @@ async function api(port, method, route, body, timeoutMs = 120000) {
   const headers = { accept: 'application/json' };
   // The panel refuses a write without a same-origin Origin header.
   if (method !== 'GET') { headers.origin = base; headers['content-type'] = 'application/json'; }
-  const res = await fetch(base + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+  if (context().sessionHeader) headers['x-xrb-check-session'] = context().sessionHeader;
+  const res = await fetch(base + route, { redirect: 'error', method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   const text = await res.text();
   let data = text;
   try { data = JSON.parse(text); } catch { data = text; }
@@ -208,7 +209,7 @@ async function scanPanels(ports, app, needApp) {
       if (app === null) return { ...where, projects, ...await currentApp(port, projects) };
       seen.push(`port ${port}: ${projects.map(appName).filter(Boolean).join(', ') || 'no apps'}`);
       const want = app.toLowerCase();
-      const project = projects.find(p => p.id === app) ?? projects.find(p => appName(p).toLowerCase() === want) ?? projects.find(p => String(p.id).toLowerCase().split('/').pop() === want);
+      const project = projects.find(p => p.id === app) ?? (context().ownedOnly ? null : projects.find(p => appName(p).toLowerCase() === want) ?? projects.find(p => String(p.id).toLowerCase().split('/').pop() === want));
       if (project) return { ...where, projects, project, label: appName(project), why: null };
     } catch { /* nothing, or not a panel, answers on this port */ }
   }
@@ -299,7 +300,8 @@ export class AppRun {
       if (state.phase === 'idle' || !this.started || state.projectId !== this.project?.id) return;
       await api(this.port, 'POST', '/api/run/stop-owned', { projectId: this.project.id, startedMs: this.startedMs ?? state.startedMs });
     } else await api(this.port, 'POST', '/api/run/stop', {});
-    for (let i = 0; i < 60 && (await this.state()).phase !== 'idle'; i++) await sleep(500);
+    for (let i = 0; i < 60; i++) { if ((await this.state()).phase === 'idle') return; await sleep(500); }
+    throw new Error('Could not close the owned app within 30 seconds.');
   }
 
   /**
@@ -393,11 +395,12 @@ export class AppRun {
           if (state.projectId === this.project.id) {
             const { frameReady, frameDocument, automatic } = state.headset ?? {};
             if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument && (previousDocument === null || state.startedMs === runStartedMs)) {
-              if (previousDocument === null) runStartedMs = state.startedMs;
+              if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
               return { document: frameDocument, runtime: automatic === true };
             }
             if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
               prompted = true;
+              context().instruction?.('Press Enter in Meta Browser on the headset to continue the check.');
               this.note('Press Enter in Meta Browser on the headset to continue the check.');
             }
           }
@@ -412,6 +415,7 @@ export class AppRun {
       const first = await waitForDraw(null, 600000);
       const lane = draw => draw.runtime ? 'XR Build Dev' : 'Meta Browser';
       this.note(`Panel confirmed the first immersive draw over ${connection} (${lane(first)}). Check that the app is visible.`);
+      context().reading?.({label:'Initial draw',lane:lane(first),document:first.document});
       await afterStart();
       // The reload must follow the test's own edit. A reload that began earlier (for example during the unplug wait) may
       // still be under way, so edit only once this Run shows a drawn document, and take that one as the baseline.
@@ -426,6 +430,7 @@ export class AppRun {
 <!-- PC check ${connection} full reload -->
 `);
       const reload = await waitForDraw(baseline, 45000);
+      context().reading?.({label:'Reload',lane:lane(reload),document:reload.document});
       this.note(`Panel confirmed a fresh immersive draw after the source edit over ${connection} (${lane(reload)}). Check that the app is visible again.`);
       await sleep(seconds * 1000);
       const after = await this.state();
@@ -456,13 +461,17 @@ export class AppRun {
       return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
     };
     try {
-      await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-      let before = null;
-      for (const deadline = Date.now() + 240000; Date.now() < deadline; await sleep(1000)) {
-        const { state } = await api(this.port, 'GET', '/api/run');
-        if (state.projectId === this.project.id && state.phase === 'running' && state.headset?.frameReady && (before = await readback())) { this.startedMs = state.startedMs; break; }
-      }
-      if (before) await sleep(seconds * 1000);
+      const job = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
+      const head = await freshImmersion(this, job, api, sleep, step);
+      const read = async () => {
+        const {state} = await api(this.port,'GET','/api/run');
+        if (state.startedMs !== this.startedMs || state.projectId !== this.project.id || state.headset?.frameDocument !== head.frameDocument || !state.headset.frameReady) throw new Error('The rendered document changed before readback.');
+        return readback();
+      };
+      await sleep(seconds * 1000);
+      let before;
+      for (let i=0;i<20 && !(before=await read());i++) await sleep(500);
+      if (!before) throw new Error('No active-layer readback from the fresh immersive session.');
       const after = [];
       let previous = before;
       for (const foveation of live) {
@@ -477,7 +486,7 @@ export class AppRun {
         // A return to 0 with no report for the preceding choice could still be the startup report.
         if (previous && previous.chosen?.foveation !== foveation) {
           for (let i = 0; i < 20; i++) {
-            const reading = await readback();
+            const reading = await read();
             if (reading?.chosen?.foveation === foveation) {
               observed = reading;
               if (!reading.foveationSupported || reading.foveation === foveation) break;
@@ -489,6 +498,7 @@ export class AppRun {
         after.push(observed);
         previous = observed;
       }
+      context().reading?.({label:'Rendering',document:head.frameDocument,lane:head.automatic ? 'XR Build Dev':'Meta Browser',before,after});
       return { before, after };
     } finally {
       const active = await this.state();
@@ -514,18 +524,12 @@ export class AppRun {
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
     try {
-      await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-      let drawn = null, prompted = false;
-      for (const deadline = Date.now() + 240000; Date.now() < deadline && !drawn; await sleep(500)) {
-        const { state } = await api(this.port, 'GET', '/api/run');
-        if (state.projectId !== this.project.id) continue;
-        if (state.phase === 'running' && state.headset?.frameReady) drawn = state.headset;
-        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; step('press Enter in Meta Browser on the headset to continue.'); }
-      }
-      if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
+      const job = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
+      const drawn = await freshImmersion(this, job, api, sleep, step);
       await sleep(seconds * 1000);
-      const { state } = await api(this.port, 'GET', '/api/run');
-      const now = state.projectId === this.project.id ? state.headset : null;
+      const state = await this.state(), now = state.headset;
+      if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
+      context().reading?.({label:'Mode',lane:drawn.automatic?'XR Build Dev':'Meta Browser',mode:now.mrFallback?'vr':mode,document:drawn.frameDocument});
       return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: state.phase === 'running' };
     } finally {
       const active = await this.state();
@@ -665,7 +669,7 @@ export class AppRun {
     let kept = -10, nudged = false;
     while (Date.now() - begun < seconds * 1000) {
       const state = await this.state();
-      if (state.phase !== 'running' || state.projectId !== this.project.id) throw new Error(`${this.label} stopped during "${name}". ${(state.last?.lines ?? []).slice(-5).join(' | ')}`);
+      if (state.phase !== 'running' || state.projectId !== this.project.id || context().ownedOnly && state.startedMs !== this.startedMs) throw new Error(`${this.label} stopped during "${name}". ${(state.last?.lines ?? []).slice(-5).join(' | ')}`);
       const t = state.handTimeline;
       if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
       const elapsed = Math.floor((Date.now() - begun) / 1000), s = state.status ?? {};
@@ -788,7 +792,7 @@ export class AppRun {
       try { panelLines = ((await api(this.port, 'GET', '/api/run')).log ?? []).filter(line => line.startsWith('[panel]')); } catch { panelLines = []; }
     }
     if (this.started) {
-      try { await this.stopRun(); } catch (error) { this.note(`Could not close ${this.label}: ${error.message}`); }
+      try { await this.stopRun(); } catch (error) { if (context().ownedOnly) throw error; this.note(`Could not close ${this.label}: ${error.message}`); }
     }
     // Before this run started the app, host.log still holds an earlier run.
     return { panelLines, hostLines: this.started ? await readHostLog(this.workspace, this.project?.id) : null };
@@ -1125,7 +1129,7 @@ const observationIO = (run, step) => ({ step, api, sleep, ask, reading: value =>
 } });
 const RUNNERS = {
   async 'headset-package'(run, options, step) {
-    return headsetPackageCheck(run, step, api, sleep, { begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
+    return headsetPackageCheck(run, step, api, sleep, { reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
   },
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
@@ -1144,7 +1148,7 @@ const RUNNERS = {
       let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
       if (view.platform !== platform) view = await run.runOnDesktop(view, platform);
       const route = platform === 'headset' ? 'headset-run' : platform === 'browser' ? 'preview' : 'run';
-      const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform !== 'desktop' ? { token: randomUUID() } : {}) }, 600000);
+      const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) }, 600000);
       run.started = true; run.startedMs = null;
       if (platform === 'headset') {
         previous = (await freshImmersion(run, job, api, sleep, step, previous)).frameDocument;
@@ -1407,6 +1411,7 @@ const RUNNERS = {
       const [index, engine] = options.part.split('-');
       const command = ['turn','fresh','sweep'][Number(index)];
       const choice = wanted.find(w => w.command === command && (!w.engine || w.engine === engine));
+      if (!choice) throw new Error('Unavailable benchmark part.');
       if (choice.missing) throw new Error(choice.missing);
       const result = await replayComparison(run, command, { args: replayArgs(command, folder, tag, needs, command === 'sweep' ? choice.extra : `--engines ${engine}`), total: command === 'sweep' ? SWEEP_RUNS : 2, tag, engine });
       return { results: comparisonSection({ ...choice, ...result }), appendix: runReports(result.runs) };
@@ -1791,7 +1796,7 @@ function recordCameras(workspace, folder, seconds, log) {
   return runBench(workspace, `record --seconds ${seconds} --out "${folder}"`, log, {
     tick: (elapsed, say) => {
       const next = recordingCue(elapsed, seconds);
-      if (next !== cue) { cue = next; say(`[${clock()}] ${cue}`); }
+      if (next !== cue) { cue = next; context().instruction?.(cue); say(`[${clock()}] ${cue}`); }
       log.progress(`Recording: ${elapsed} of about ${seconds} s`, elapsed % 10 === 0);
     },
   });
@@ -1941,12 +1946,15 @@ const RUN_NAMES = {
  * its lines and each run's result file (and, for turn and fresh, report and the comparison file saved). Throws when it stops.
  */
 async function replayComparison(run, command, { args, total, tag, engine }) {
-  let current = null, n = 0;
+  let current = null, n = 0, lastPart;
   const bench = await runBench(run.workspace, args, run.log, {
     onLine: (line, say) => {
       const started = new RegExp(`^${command}: (\\S+)`).exec(line);
       const name = started && RUN_NAMES[command](started[1], engine, tag);
       if (!name) return;
+      const key = command === 'sweep' ? engine : new RegExp(`^${command}-(tensorrt|cuda)-`).exec(started[1])?.[1];
+      const part = command === 'turn' && context().check === 'turn' ? (key === 'cuda' ? 'cuda' : 'trt') : `${['turn','fresh','sweep'].indexOf(command)}-${key}`;
+      if (key && part !== lastPart) { lastPart = part; context().part?.(part); }
       current = { name, begun: Date.now() };
       say(`[${clock()}] Run ${++n} of ${total}: ${name}.`);
     },
@@ -2059,7 +2067,7 @@ const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
 export function executeCheck(options, interaction = {}) {
-  return execution.run({ ...interaction, jobs: new Map() }, () => captureCheck({ ...options }));
+  return execution.run({ ...interaction, check:options.check, jobs: new Map() }, () => captureCheck({ ...options }));
 }
 
 async function captureCheck(options) {
@@ -2093,10 +2101,10 @@ async function captureCheck(options) {
   const capture = async () => {
     context().signal?.throwIfAborted();
     if (installed) {
-      step('choosing the installed Windows package executable');
+      step('verifying the installed Windows package executable');
       const exe = options.exe ?? await context().chooseExe(context().signal);
       const results = await captureInstalledPackage(exe, {
-        seconds: secondsOf(check.id, options), waitSeconds: HANDS_WAIT_S, signal: context().signal, log, step, move: MOVE, prepared: () => begin(options, 'installed'),
+        seconds: secondsOf(check.id, options), waitSeconds: HANDS_WAIT_S, signal: context().signal, log, step, move: MOVE, reading: context().reading, prepared: () => begin(options, 'installed'),
       });
       outcome = { results };
       return;
@@ -2109,7 +2117,9 @@ async function captureCheck(options) {
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
+    const frozen = context().ownedOnly && needApp ? await api(panel.port, 'GET', `/api/projects/${panel.project.id.split('/').map(encodeURIComponent).join('/')}/portable-run/platform/${options.platform}`) : null;
     if (check.id === 'headset-package') {
+      if (context().ownedOnly && options.app !== panel.project.id) throw new Error('Select the bundled UI Kit for the embedded package check.');
       const adb = await headsetPackageAdb(panel.workspace);
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'Embedded Check';
@@ -2137,7 +2147,12 @@ async function captureCheck(options) {
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
     } else run = new AppRun(panel, log);
-    if (partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
+    if (sample && frozen) {
+      let view = await api(panel.port, 'GET', `/api/projects/${run.id}/portable-run`);
+      if (view.platform !== options.platform) view = await run.runOnDesktop(view, options.platform);
+      await api(panel.port, 'PUT', `/api/projects/${run.id}/portable-run`, {action:'write',platform:options.platform,revision:view.workingRevision,values:frozen.values});
+    }
+    if (check.id !== 'record' && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
     outcome = await RUNNERS[check.id](run, options, step);
   };
   try { await capture(); } catch (error) { failure = error; }

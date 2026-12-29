@@ -1,0 +1,182 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { catalog, executeCheck, type CheckIO } from '../../../tools/pc-checks/engine.mjs';
+import { HttpError, readJson, sendJson } from './http.ts';
+import { shareReading, stageOf } from './debug-test-readings.ts';
+import { TestArchive } from './debug-test-archive.ts';
+import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
+import type { CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.ts';
+
+const exec = promisify(execFile);
+const choices = catalog();
+const picker = "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) }; $d.Dispose()";
+type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; log(text: string): void; available(): Promise<boolean>; hold(): () => void };
+export class DebugTests {
+  private readonly ports: Ports;
+  private active: CheckRun | null = null;
+  private cancel: AbortController | null = null;
+  private leaseHeader: string | null = null;
+  ownsRequest(req: IncomingMessage) { return !!this.leaseHeader && this.leaseHeader === req.headers['x-xrb-check-session']; }
+  private respond: ((answer: string) => void) | null = null;
+  private selectedExe: { file: string; id: string; size: number; mtime: number } | null = null;
+  private work: Promise<void> | null = null;
+  private pending = false;
+  private closing = false;
+  private recovered: Promise<void> | null = null;
+  private saveError: string | null = null;
+  constructor(ports: Ports) { this.ports = ports; }
+  async close() { this.closing = true; this.cancel?.abort(); await this.work; }
+  private async pick() {
+    if (process.platform !== 'win32') throw new HttpError(409, 'Choose an installed application on Windows.');
+    const result = await exec('powershell.exe', ['-NoProfile','-NonInteractive','-STA','-Command',picker], { windowsHide: true, timeout: 120000, maxBuffer: 32768 });
+    const file = result.stdout.trim();
+    if (file) {
+      if (!path.isAbsolute(file) || path.extname(file).toLowerCase() !== '.exe') throw new HttpError(400, 'Choose an installed .exe.');
+      await plainDirectoryParents(path.dirname(file));
+      const stat = await fs.promises.lstat(file);
+      if (!stat.isFile() || stat.nlink !== 1) throw new HttpError(400, 'Choose a regular installed executable.');
+      this.selectedExe = { file, id: randomUUID(), size: stat.size, mtime: stat.mtimeMs };
+    }
+    return this.exeChoice();
+  }
+  private exeChoice() { return this.selectedExe ? { id: this.selectedExe.id, name: path.basename(this.selectedExe.file) } : null; }
+  private async start(body: Record<string, unknown>) {
+    const { check, part, platform, app } = body, spec = choices.find(c => c.id === check);
+    if (!spec || typeof part !== 'string' || part !== 'all' && !spec.parts.some(p => p.id === part) || typeof platform !== 'string' || !spec.platforms.includes(platform) || typeof app !== 'string' || app.length > 200) throw new HttpError(400, 'Choose a compatible test, part and platform.');
+    const exe = spec.id === 'installed-package' && body.exe === this.selectedExe?.id ? this.selectedExe : null;
+    if (spec.id === 'installed-package' && !exe) throw new HttpError(400, 'Choose the installed Windows application first.');
+    if (spec.id !== 'installed-package' && !['record','turn','tune'].includes(spec.id) && !app) throw new HttpError(400, 'Choose a workspace app.');
+    if (this.active || this.pending || this.closing || this.ports.busy()) throw new HttpError(409, 'Stop the existing run before starting a test.');
+    this.pending = true;
+    let lease: ExclusiveLock | null = null, release: (() => void) | undefined;
+    try {
+      if (exe) {
+        const stat = await fs.promises.lstat(exe.file);
+        if (!stat.isFile() || stat.size !== exe.size || stat.mtimeMs !== exe.mtime) throw new HttpError(409, 'The installed app changed. Choose it again.');
+      }
+      lease = await this.ports.archive.lock(); await this.ports.archive.recover();
+      if (this.closing || this.ports.busy()) throw new HttpError(409, 'Another run started before this test.');
+      release = this.ports.hold();
+      let build = 'unavailable';
+      try { build = execFileSync('git',['-C',this.ports.core,'rev-parse','HEAD'],{ encoding:'utf8', windowsHide:true, timeout:3000 }).trim(); } catch { /* An installed distribution need not contain Git metadata. */ }
+      const selection: CheckSelection = { check: spec.id, part, platform, app };
+      const run: CheckRun = { ...selection, id: randomUUID(), build, start: Date.now(), status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Preparing the selected check.', attempt:1, files:[] };
+      await this.ports.archive.begin(run);
+      const cancel = new AbortController(); this.active = run; this.cancel = cancel; this.leaseHeader = randomUUID(); this.saveError = null;
+      this.work = this.execute(run, exe?.file ?? null, cancel.signal).catch(error => { this.saveError = 'Could not save the finalized report.'; this.ports.log(`${this.saveError} ${(error as Error).message}`); }).finally(async () => {
+        this.respond = null; this.leaseHeader = null; this.cancel = null; this.active = null;
+        try { await lease!.release(); } finally { release!(); }
+      });
+      return run;
+    } catch (error) { await lease?.release(); release?.(); throw error; }
+    finally { this.pending = false; }
+  }
+  private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
+    const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
+    let writes = Promise.resolve(), journalError: unknown, incomplete = false;
+    const startedParts: string[] = [];
+    const update = (stage: string) => {
+      if (events.length < 1000) events.push({ at: Date.now(), stage });
+      const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events);
+      writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
+      this.ports.log(`${run.check}: ${run.instruction}`);
+    };
+    const question = async (text: string, options: string[], recovery = false) => {
+      signal.throwIfAborted();
+      run.prompt = { id: randomUUID(), question: text, choices: options, recovery }; run.instruction = text; update(recovery ? 'recovery' : 'observation');
+      let stop: () => void = () => {};
+      try { return await new Promise<string>((resolve, reject) => {
+        this.respond = resolve; stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
+      }); } finally { signal.removeEventListener('abort', stop); this.respond = null; run.prompt = null; }
+    };
+    const io: CheckIO = {
+      ownedOnly:true, signal, sessionHeader:this.leaseHeader!,
+      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (run.current && run.current !== id && !run.completed.includes(run.current)) run.completed.push(run.current); run.current = id; update('part:'+id); },
+      instruction: text => { if (!signal.aborted) { run.instruction = text; update(stageOf(text)); } },
+      answer: async (text, options) => {
+        const answer = await question(text, options);
+        // Free text stays with the local capture. Only the runner's finite answer set can enter a shareable report.
+        if (['Could not tell','Could not compare','Reference unavailable'].includes(answer)) incomplete = true;
+        observations.push({ part: run.current, attempt:run.attempt, question: text, answer: options.includes(answer) ? answer : 'Custom observation (local only)' });
+        fs.appendFileSync(path.join(archive.folder(run.id), 'observations.txt'), `${text}\n${answer}\n`, {mode:0o600});
+        update('answer'); return answer;
+      },
+      reading: value => {
+        const evidence = shareReading(value);
+        if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
+        if (evidence.installedBuild) run.build = evidence.installedBuild;
+        observations.push({part:run.current,attempt:run.attempt,...evidence}); update('measurement');
+      },
+      measurements: outcome => {
+        for (const [index,phase] of (outcome.phases ?? []).entries()) observations.push({ part:startedParts[index] ?? run.current, samples: phase.samples.map(sample => Object.fromEntries(Object.entries(sample).filter(([key,value]) => ['t','pageFps','frameMs','handsHz','hands','eyeW','eyeH'].includes(key) && typeof value === 'number' && Number.isFinite(value)))) });
+      },
+      createLog: file => {
+        fs.writeFileSync(file, '', { flag:'wx', mode:0o600 });
+        const record = (line = '') => fs.appendFileSync(file, line+'\n');
+        return { record, say: record, progress: (line, keep) => { if (keep) record(line); }, clearProgress() {}, endProgress() {} };
+      },
+    };
+    try {
+      for (;;) {
+        try {
+          await executeCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
+          signal.throwIfAborted();
+          if (run.current && !run.completed.includes(run.current)) run.completed.push(run.current);
+          const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
+          if (!parts.every(p=>run.completed.includes(p.id))) incomplete = true;
+          run.outcome = incomplete ? 'incomplete':'recorded'; run.instruction = incomplete ? 'Required observations are missing.' : 'Measurements recorded.'; break;
+        } catch (error) {
+          signal.throwIfAborted();
+          const reason = (error as Error).message; run.instruction = reason; update('failed');
+          const stalled = /did not (draw|confirm)|without an immersive frame|did not report a fresh|without a fresh|manual entry did not/i.test(reason);
+          if (run.attempt > 1 || run.current && !stalled || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
+          const retry = stalled ? 'Relaunch step' : 'Retry preparation';
+          if (await question(reason, [retry,'Save failure'], true) !== retry) throw error;
+          run.attempt++; run.current = null; run.instruction = 'Checking prerequisites again.'; update('retry');
+        }
+      }
+    } catch (error) { run.outcome = signal.aborted ? 'stopped' : 'failed'; run.instruction = signal.aborted ? 'Stopped.' : (error as Error).message; }
+    finally {
+      run.prompt = null; update(run.outcome); await writes;
+      if (journalError) throw journalError;
+      await archive.finish({...run,status:'Done'}, observations, events);
+    }
+  }
+  async handle(req: IncomingMessage, res: ServerResponse, route: string) {
+    if (!await this.ports.available()) throw new HttpError(404, 'Debug is unavailable.');
+    res.setHeader('cache-control','no-store');
+    if (req.method === 'GET' && route === '') {
+      await (this.recovered ??= this.ports.archive.recoverIfIdle());
+      const history = await this.ports.archive.history();
+      sendJson(res,200,{ catalog:choices, active:this.active, history, exe:this.exeChoice(), error:this.saveError }); return true;
+    }
+    if (req.method !== 'POST') throw new HttpError(405,'Unsupported test operation.');
+    const body = await readJson<Record<string,unknown>>(req);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400,'Expected a test selection.');
+    if (route === '/pick') { if (this.active || this.pending) throw new HttpError(409,'A test is running.'); sendJson(res,200,await this.pick()); }
+    else if (route === '/start') sendJson(res,202,await this.start(body));
+    else if (route === '/answer' || route === '/stop') {
+      const run = this.active; if (!run || body.run !== run.id) throw new HttpError(409,'This run is no longer active.');
+      if (route === '/stop') this.cancel?.abort();
+      else {
+        const value = body.answer;
+        if (!run.prompt || body.prompt !== run.prompt.id || !this.respond || typeof value !== 'string' || !value.trim() || !run.prompt.choices.includes(value) && (run.prompt.recovery || value.length > 40 || /[\x00-\x1f]/.test(value))) throw new HttpError(409,'Answer the current question.');
+        const accept = this.respond; this.respond = null; accept(value.trim());
+      }
+      sendJson(res,200,{ accepted:true });
+    } else if (['/file','/locate','/path'].includes(route) && typeof body.run === 'string' && typeof body.artifact === 'string') {
+      const file = await this.ports.archive.file(body.run, body.artifact, route === '/file');
+      if (route === '/locate') {
+        if (process.platform !== 'win32') throw new HttpError(409,'Explorer is available on Windows.');
+        const child = spawn('explorer.exe',[`/select,"${file.full}"`],{detached:true,stdio:'ignore',windowsVerbatimArguments:true});
+        await new Promise<void>((resolve,reject) => child.once('spawn',resolve).once('error',reject)); child.unref();
+      }
+      sendJson(res,200,route === '/file' ? {text:file.text} : route === '/path' ? {path:file.full} : {revealed:true});
+    } else throw new HttpError(404,'Unknown test operation.');
+    return true;
+  }
+}

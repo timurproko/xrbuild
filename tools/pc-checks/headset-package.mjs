@@ -28,7 +28,7 @@ export async function headsetPackageAdb(workspace) {
   throw new Error(`The selected workspace has no recorded Android platform-tools. ${setup}`);
 }
 
-export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer }) {
+export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading }) {
   const root = run.workspace, adb = run.packageAdb;
   const status=await api(run.port,'GET','/api/headset/device?connection=cable');
   if(!status.quest || status.quest.transport!=='usb' || status.problem)throw new Error(status.reason ?? 'Connect one Quest by USB and allow debugging.');
@@ -77,6 +77,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     step('verifying the installed package on this headset');
     installedPath=await command('shell','pm','path',ID);
     if(!/^package:\/[^\r\n]+$/.test(installedPath))throw new Error('Could not identify the installed test package.');
+    reading?.({label:'Package verified'});
     const activities=(dump,onlyResumed)=>{
       const task=new RegExp(`Task\\{[^\\n]*#(\\d+)[^\\n]*\\bA=[^\\s]*:${ID.replaceAll('.', '\\.')}(?:\\s|\\})`);
       const ids=new Set([...dump.matchAll(new RegExp(task.source,'g'))].map(match=>match[1]));
@@ -98,7 +99,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
       return `${label}: wearer confirmed immersive with hands.`;
     };
     const results=[];
-    if(begin('library')) { await open();results.push(await observe('First launch')); }
+    if(begin('library')) { await open();reading?.({label:'Activity resumed'});results.push(await observe('First launch')); }
     if(begin('ten-min')) {
     if(!wants('library'))await open();
     step('keeping the app open for ten minutes, then reading its page through adb');
@@ -106,6 +107,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     await sleep(600000);
     const page=await fetch(`http://127.0.0.1:${port}/`,{headers:{host:`localhost:${port}`},signal:AbortSignal.timeout(10000)});
     if(!page.ok || !(await page.text()).length)throw new Error(`The embedded page was unavailable after ten minutes (HTTP ${page.status}).`);
+    reading?.({label:'Serving after ten minutes'});
     results.push('Embedded page still serving after ten minutes.');
     }
     if(begin('offline')) {
@@ -120,7 +122,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
       if(!/wi-?fi is disabled/i.test(current))throw new Error('The Quest did not report Wi-Fi disabled.');
     }
     await command('shell','am','force-stop',ID);
-    await open();results.push(await observe('Offline launch'));
+    await open();reading?.({label:'Offline activity resumed'});results.push(await observe('Offline launch'));
     }
     return {phases:[],results};
   } finally { await cleanup();run.cleanup=null; }

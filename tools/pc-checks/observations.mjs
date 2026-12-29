@@ -7,8 +7,13 @@ export async function collectInputs(run, variant, io) {
     const general = { inputs: variant.inputs ?? ['hand','controller'], ...(style ? { controllerModels: style } : {}) };
     await observeHeadset(run, { general }, api, sleep, step, async (read, settings) => {
       const sample = async (label) => {
-        const head = await read();
-        const row = { ...settings, label, hands: head.inputs?.hands ?? null, controllers: head.inputs?.controllers ?? null, tracked: head.inputs?.tracked ?? null, diagnostic: head.diagnostic ?? null };
+        const initial = await read(); let head = initial;
+        // Pickup and aim need a sample after the wearer's answer, not the last second's pose.
+        for (const until = Date.now()+3500; Date.now()<until; ) {
+          await sleep(100); head = await read();
+          if (head.diagnostic && head.diagnostic !== initial.diagnostic) break;
+        }
+        const row = { ...settings, label, hands: head.inputs?.hands ?? null, controllers: head.inputs?.controllers ?? null, tracked: head.inputs?.tracked ?? null, diagnostic: head.diagnostic !== initial.diagnostic ? head.diagnostic ?? null : null };
         rows.push(row); reading(row);
       };
       if (style) {
@@ -38,6 +43,7 @@ export async function collectAppearance(run, part, presets, io) {
   if (style === 'Meta OS') await ask('Look at your hands in the headset system menu. Bend your fingers and inspect the wrist edge, then return.', ['Reference seen','Reference unavailable']);
   return observeHeadset(run, { general: { mode, inputs: ['hand'] }, hands: { presetId: preset.id } }, api, sleep, step, async (read, settings) => {
     reading({ ...settings, style });
+    if (mode !== settings.mode) throw new Error(`The requested ${mode.toUpperCase()} appearance is unavailable in this session.`);
     const choices = style === 'Meta OS' ? ['Matches reference','Different','No hands','Could not compare'] : style === 'Off' ? ['Not visible','Still visible','Could not tell'] : ['Skeleton visible','Unexpected appearance','No hands','Could not tell'];
     await ask(`${style} in ${mode.toUpperCase()}: bend your fingers. How do they look?`, choices);
     await ask('Look at the wrist edge. What do you see?', choices);

@@ -958,6 +958,8 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-copy-status { min-height: 1.45em; margin: var(--ds-space-4) var(--ds-space-2) 0; color: var(--ds-text-secondary); font-size: var(--ds-font-size-xs); line-height: var(--ds-line-height-snug); }
 /* Copy confirmation: a small status pill (like Hands' Ready) just before the copy icon, fading in and out. */
 .ds-copy-block > .ds-copy-pill { position: absolute; z-index: var(--ds-z-raised); top: var(--ds-space-6); right: var(--ds-space-40); pointer-events: none; opacity: 0; transform: translateX(4px); transition: opacity var(--ds-duration-fast), transform var(--ds-duration-fast); }
+.ds-copy-row { display: inline-flex; align-items: center; gap: var(--ds-space-4); }
+.ds-copy-row > .ds-copy-pill:not(.is-shown) { visibility: hidden; }
 .ds-copy-block > .ds-copy-pill.is-shown { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .ds-copy-block > .ds-copy-pill { transition: none; } }
 /* The same pill for an icon button whose work happens outside the page (Open folder): it floats just left of the icon,

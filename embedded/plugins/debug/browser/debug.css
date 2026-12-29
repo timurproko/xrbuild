@@ -55,3 +55,20 @@
 .debug-shortcut-button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .debug-library-group > h2 { margin: 0; padding: 0; border: 0; background: none; }
 .debug-widget-items { grid-template-columns: minmax(0, 1fr); }
+
+.test-workspace { min-width: 0; gap: var(--ds-workspace-gap); }
+.test-workspace .ds-workspace-sidebar { max-height: calc(100dvh - var(--top-h) - 6rem); }
+.test-header-run { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.test-workspace .test-step { display: flex; justify-content: space-between; text-align: start; }
+.test-workspace .test-step[aria-pressed="true"] { border-color: var(--ds-accent); }
+.test-workspace [role="tabpanel"] { margin-top: var(--ds-space-12); }
+.test-run-dialog { max-width: min(42rem, 92vw); padding: var(--ds-space-24); }
+.test-run-dialog .ds-dialog-title { display: block; }
+.test-run-dialog .ds-dialog-header { padding-right: 5rem; }
+.test-run-dialog .test-instruction { font-size: var(--ds-font-size-lg); }
+.test-run-dialog .ds-stack button { min-height: 44px; }
+@media (max-width: 680px) {
+  .debug-tool-page:has(.test-workspace) .ds-app-bar, .debug-tool-page:has(.test-workspace) main { min-width: 0; }
+  .test-workspace { grid-template-columns: minmax(0, 1fr); }
+  .test-workspace .ds-workspace-sidebar { position: static; max-height: 32vh; }
+}

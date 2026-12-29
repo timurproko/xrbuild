@@ -72,6 +72,9 @@ import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
 import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
 import { HandsTools } from './hands-tools.ts';
+import { DebugTests } from './debug-tests.ts';
+import { TestArchive } from './debug-test-archive.ts';
+import { dataDir } from './env.ts';
 import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
@@ -145,6 +148,7 @@ export interface ServerOptions {
   workspace?: string;
   /** the project repository root (explicit value, else the integration workspace) */
   projects?: string;
+  diagnosticsDir?: string;
   port?: number;
   frontPid?: number;
   workspaceKind?: WorkspaceKind;
@@ -644,7 +648,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     allow: () => allowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
     disallow: () => disallowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
   };
+  const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(dataDir(), 'diagnostics')),
+    busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
+    hold: () => panel.acquireTestCapture(), log: text => panel.activity.append({ source: 'panel', text }) });
   const debugRoutePort: PanelFeaturePorts['debug'] = {
+    tests: ({ req, res, url }) => debugTests.handle(req, res, url.pathname.slice('/api/debug/tests'.length)),
     status: () => debugTools.status(),
     topics: async () => {
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
@@ -1372,7 +1380,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('access-control-allow-origin', localRead && req.headers.origin === 'https://app.local' ? 'https://app.local' : loopbackOrigin);
       res.setHeader('vary', 'Origin');
     }
-    handlers.set(req, route(req, res).catch((e: unknown) => {
+    const dispatch = () => route(req, res);
+    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch) : dispatch()).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();
@@ -1406,6 +1415,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await managedTools.close();
       await handsTools.close();
       await calibrationTools.close();
+      await debugTests.close();
       await debugSession.close();
       await debugTools.close();
       await panel.dispose();

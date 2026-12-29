@@ -88,7 +88,7 @@ async function askForApp(projects) {
     for (;;) {
       const answer = (await rl.question('Type its number and press Enter: ')).trim();
       const project = projects[Number(answer) - 1];
-      if (/^\d+$/.test(answer) && project) return { project, label: appName(project), why: 'chosen from the list' };
+      if (/^\d+$/.test(answer) && project) return { project, label: names[Number(answer) - 1], why: 'chosen from the list' };
     }
   } finally { rl.close(); }
 }

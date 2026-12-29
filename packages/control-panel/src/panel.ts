@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 // The panel's services behind the HTTP routes: jobs (web build, package build, host rebuild,
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
@@ -512,8 +513,19 @@ export class Panel {
     let released = false;
     return () => { if (!released && this.captureOwner === owner) this.captureOwner = null; released = true; };
   }
+  private readonly diagnosticScope = new AsyncLocalStorage<object>();
+  private diagnosticOwner: object | null = null;
+  acquireTestCapture(): () => void {
+    const release = this.acquireCapture('Debug Test');
+    this.diagnosticOwner = this.captureOwner;
+    return () => { this.diagnosticOwner = null; release(); };
+  }
+  withTestCapture<T>(operation: () => T): T {
+    if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
+    return this.diagnosticScope.run(this.diagnosticOwner, operation);
+  }
   private refuseCaptureConflict(): void {
-    if (this.captureOwner) throw new HttpError(409, `${this.captureOwner.label} owns capture. Stop it first.`);
+    if (this.captureOwner && this.captureOwner !== this.diagnosticScope.getStore()) throw new HttpError(409, `${this.captureOwner.label} owns capture. Stop it first.`);
   }
   private readonly restartFileWrites = new Map<AbortController, Promise<void>>();
   private refuseRestartFileWrite(): void {
