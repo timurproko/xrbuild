@@ -4,7 +4,7 @@ import { issueDevelopmentIdentityStore } from './dev-identity-store.ts';
 import { useDevelopmentIdentityStore } from './plugin-service.ts';
 import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
-import { log, openLog } from './env.ts';
+import { log, openLog, panelLogFile, WORKSPACE } from './env.ts';
 import { keepServingAfterStrayErrors } from './stray-errors.ts';
 import { ServiceRebuildRequired } from './service-artifacts.ts';
 
@@ -41,7 +41,7 @@ process.on('message', message => {
     const command = message as { type: string; options?: ServerOptions; message?: string; code?: 'rebuild-required'; recoverInitial?: boolean };
     if (command.type === 'prepare' && state === 'empty' && command.options) {
       state = 'preparing';
-      openLog(false);
+      openLog(false, panelLogFile(command.options.workspace ?? WORKSPACE));
       panel = createServer(command.options);
       panel.panel.warmRestartEnabled = true;
       Object.assign(process.env, pluginEnvironment(panel.panel.repo));

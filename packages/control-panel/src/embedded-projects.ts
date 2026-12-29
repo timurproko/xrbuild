@@ -49,7 +49,7 @@ export async function packagedProjectEntry(p: Project): Promise<string> {
   return entry;
 }
 
-const OMIT = new Set(['.git', '.gitmodules', '.xrb', '.xrbuild', '.artifacts', '.cache', '.vite', '.vscode', '.idea', 'node_modules', 'build', 'builds', 'coverage', 'config', 'recordings', 'screenshots', 'logs', 'third_party', '.npmrc', '.pnpmfile.cjs', 'pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'jsconfig.json', 'xrb-panel.json', 'xrb-plugins.json', 'xrb-app.json']);
+const OMIT = new Set(['.git', '.gitmodules', '.xrb', '.xrbuild', '.artifacts', '.cache', '.vite', '.vscode', '.idea', 'node_modules', 'build', 'builds', 'coverage', 'config', 'recordings', 'screenshots', 'logs', 'third_party', '.npmrc', '.pnpmfile.cjs', 'pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'jsconfig.json', 'xrb-panel.json', 'xrb-plugins.json', 'xrb-app-data.json', 'xrb-app.json']);
 const omitted = (name: string, hasBuild: boolean) => {
   const lower = name.toLowerCase();
   return OMIT.has(lower) || isCoreCopyBackup(name) || lower === 'dist' && hasBuild || lower.startsWith('.env') || /\.(?:pem|key|pfx|p12|jks|keystore|log|zip)$/i.test(name);

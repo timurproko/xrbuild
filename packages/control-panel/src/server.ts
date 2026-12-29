@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { automaticDevLaunch } from '@xr-build/dev-panel';
 import { defaultIcon } from '@xr-build/app-icon';
-import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
+import { DEFAULT_PORT, log, openLog, panelLogFile, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
 import { isHeadsetConnection } from './headset-adb.ts';
@@ -1612,7 +1612,7 @@ async function main(): Promise<void> {
   const projects = selection?.projects ?? explicitProjects ?? projectsDir(process.env, workspace);
   const port = selection?.port ?? panelPort(explicitWorkspace, process.env, explicitProjects ?? process.env.XRB_PROJECTS_HOME);
   const workspaceKind: WorkspaceKind = selection?.kind ?? (explicitWorkspace ? 'repository' : 'user');
-  openLog((await probe(port)) === 'free');
+  openLog((await probe(port)) === 'free', panelLogFile(workspace));
   if (workspaceSelected?.reason) log(`[panel] workspace ${workspaceSelected.path}: ${workspaceSelected.reason}`);
   const r = await launchFront({
     port,

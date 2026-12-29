@@ -8,6 +8,7 @@ import { isPluginDiscoveryPending } from './panel-availability.ts';
 // panel server owns its shape (src/portable-run-values.ts) and this copy only passes it on.
 type View = Record<string, any>;
 type Values = Record<string, any>;
+type LibraryEdit = Record<string, unknown>;
 type Group = 'mouse' | 'render' | 'hands' | 'debug' | 'general';
 
 /** Browser choices of earlier versions: the chosen Run preset and Debug layout per app. Only their own keys are removed. */
@@ -64,9 +65,9 @@ export interface PageRunSettings {
   resetKept(id: string): ReadonlyArray<{ document: string; reason: string }>;
   edit(id: string, change: (view: any) => any): Promise<any>; clear(id: string, expected?: string): Promise<any>; apply(id: string, presetId: string, revision?: string, working?: string, expected?: string): Promise<any>;
   monitor(id: string, handle: string): Promise<any>; overlay(id: string, enabled: boolean): Promise<any>; platform(id: string, platform: string): Promise<any>;
-  library(id: string, edit: object, revision?: string, expected?: string): Promise<any>; receipt(id: string): Promise<{ platform: string; revision: string; hands?: string }>;
+  library(id: string, edit: LibraryEdit | ((view: View) => LibraryEdit), revision?: string, expected?: string): Promise<any>; receipt(id: string): Promise<{ platform: string; revision: string; hands?: string }>;
   settled(id: string): Promise<any>; prefetch(id: string): void; previewViews(id: string): View[];
-  refresh(id: string, options?: { forReceipt?: boolean }): Promise<any>; workingRevision(id: string): string | null;
+  refresh(id: string, options?: { forReceipt?: boolean }): Promise<any>;
   waitForWrites(id: string): Promise<void>;
 }
 
@@ -259,19 +260,18 @@ export function createRunSettings({ request, route, changed, surface = 'run', pr
       // A partial reset succeeded. Keep its complete report visible and let Settings render any read error inline.
       return app.resetKept.length ? refreshed.catch(() => app.view) : refreshed;
     },
-    /** The working revision of what was last served (no edit under way counted). */
-    workingRevision: id => apps.get(id)?.view?.workingRevision ?? null,
     /** `pendingMonitor` is the picked screen until the panel names its slot. */
     monitor: (id, handle) => act(id, 'monitor', () => ({ handle }), view => ({ ...view, pendingMonitor: handle,
       values: view.platform === 'desktop' ? withGroup(view.values, 'general', { display: 'desktop' }) : view.values })),
     overlay: (id, enabled) => write(id, view => request('PUT', `${route(id)}/portable-run/overlay`, on({ enabled, revision: view.localRevision })), view => ({ ...view, debugOverlayEnabled: enabled })),
     platform: (id, platform) => write(id, view => request('PUT', `${route(id)}/active-run-slot`, { platform, revision: view.slotRevision }), undefined, true, true),
-    /** A change of the presets of the app's platform; `revision` is what the menu showed. Returns the library's answer. */
+    /** `revision` is the library the menu showed. A snapshot edit reads the acknowledged values after earlier writes. */
     async library(id, edit, revision, expected) {
       let saved: unknown;
       await write(id, async view => {
         samePlatform(view, expected);
-        saved = await request('PUT', '/api/portable-presets', { platform: view.platform, revision: revision ?? view.libraryRevision, edit }); return null;
+        const change = typeof edit === 'function' ? edit(view) : edit;
+        saved = await request('PUT', '/api/portable-presets', { platform: view.platform, revision: revision ?? view.libraryRevision, edit: change }); return null;
       });
       return saved;
     },

@@ -87,13 +87,30 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       assert.equal(await evaluate(`document.querySelector('#component-settings [data-headset-input="handRay"]').checked`), true, 'the hidden Hand ray kept its saved value');
       await pick(['hand', 'controller']);
       await until(`!!${models} && ${models}.textContent.trim() === 'Off'`);
-      // The reload can draw the default Headset controls before the saved Run settings arrive.
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('run-settings-shown', event => {
-        if (event.detail.id === 'headset-proof') window.headsetRunSettingsShown = true;
-      });` });
-      await navigate(server.url, `window.headsetRunSettingsShown === true && !!document.querySelector('#component-settings [name="headsetInputs"]')`);
-      await until(`${idle('#component-settings [data-headset-input="handRay"]')} && !!${models}`);
-      assert.deepEqual(await general(), { inputs: ['hand', 'controller'], ray: true, models: 'Off', top: [] }, 'the choices survive a reload');
+      // The reload waits for both stores before revealing the page. Release Build from inside the new document,
+      // after a Run or preview update emits the same event, so the test cannot mistake that update for Build's own read.
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+        const fetchFromPanel = window.fetch.bind(window);
+        const earlierUpdate = new Promise(resolve => {
+          document.addEventListener('run-settings-shown', event => {
+            if (event.detail.id === 'headset-proof') resolve();
+          });
+        });
+        window.fetch = async (...args) => {
+          const response = await fetchFromPanel(...args);
+          if (new URL(args[0], location.href).pathname === '/api/projects/headset-proof/portable-run/build') {
+            await earlierUpdate;
+            window.headsetBuildReplyReleased = true;
+          }
+          return response;
+        };
+      }` });
+      await navigate(server.url, `window.headsetBuildReplyReleased && !!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`{ const build = document.querySelector('[data-surface="build"]'); if (build.getAttribute('aria-selected') !== 'true') build.click(); }`);
+      await until(`document.querySelector('#component-settings [data-headset-input="handRay"]')?.checked && ${models}?.textContent.trim() === 'Off'`);
+      const restored = await general();
+      assert.deepEqual(restored, { inputs: ['hand', 'controller'], ray: true, models: 'Off', top: [] }, 'the choices survive a reload');
+      t.diagnostic(`After Build's saved view: ${JSON.stringify(restored)}`);
       assert.equal(await evaluate(`${mode}.textContent.trim()`), 'VR', 'the Mode survives a reload');
       // A running app locks Mode; a Mode of MR that runs in VR says so in a blue notice, not an error, and MR working or Stop removes it.
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);

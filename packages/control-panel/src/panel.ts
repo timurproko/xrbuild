@@ -52,7 +52,8 @@ import { controllerMappingDocument, controllerMappingLog, stampedControllerMappi
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
-import { dataDir, log } from './env.ts';
+import { appLogDir, dataDir, log } from './env.ts';
+import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
 import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
@@ -3314,6 +3315,8 @@ ${target.identity.slug}`;
     const identity = { ...baseIdentity, version };
     // The package shows the version it is built with (host info `appVersion`).
     if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
+    // The shared folder the package keeps its data in; read once here so the host gets it from its checked app.json.
+    if (config) Object.assign(config, { dataFolder: await readAppDataFolder(this.workspace) });
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
     const confirm = new Set(body.confirm ?? []);
@@ -4543,7 +4546,7 @@ ${target.identity.slug}`;
     try {
       await this.runner.start({
         screenshotPlatform: selection.platform ? 'station' : 'desktop',
-        projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
+        projectId: p.id, projectName: m.name, logDir: appLogDir(this.workspace, p.id), ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
@@ -5189,6 +5192,18 @@ ${target.identity.slug}`;
       if (!(await this.packages.delete(channel, file, folder))) throw new HttpError(404, `no package ${file}`);
       sendJson(res, 200, { deleted: file });
       return true;
+    }
+    if (api[0] === 'app-data-folder' && api.length === 1) {
+      if (method === 'GET') { sendJson(res, 200, { folder: await readAppDataFolder(this.workspace) }); return true; }
+      if (method === 'PUT') {
+        const body = await readJson<{ folder?: unknown }>(req);
+        let folder: string;
+        try { folder = checkedAppDataFolder(body.folder); } catch (error) { throw new HttpError(400, (error as Error).message); }
+        assertWritablePath(this.repo, this.workspace, path.join(this.workspace, APP_DATA_FILE));
+        sendJson(res, 200, { folder: await writeAppDataFolder(this.workspace, folder) });
+        return true;
+      }
+      return false;
     }
     if (api[0] === 'controllers' && api[1] === 'mappings') {
       if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace)); return true; }
