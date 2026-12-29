@@ -34,6 +34,38 @@ export class ActivityRegistry {
   }
 }
 
+import { throwIfJobCancelled, type JobContext } from '../../jobs.ts';
+
+export async function cancellableLaunch<T>(ctx: JobContext, launch: () => Promise<T>, stop: () => void): Promise<T> {
+  ctx.signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const result = await launch();
+    throwIfJobCancelled(ctx);
+    return result;
+  } finally { ctx.signal?.removeEventListener('abort', stop); }
+}
+
+export async function withSettingsWrite<T>(
+  activities: ActivityRegistry,
+  track: () => () => void,
+  write: () => Promise<T>,
+): Promise<T> {
+  const release = activities.hold('settingsWrites'), untrack = track();
+  try { return await write(); }
+  finally { release(); untrack(); }
+}
+
+export async function withRestartFileWrite<T>(
+  work: (check: () => void) => Promise<T>,
+  track: (controller: AbortController, done: Promise<void>) => () => void,
+): Promise<T> {
+  const controller = new AbortController();
+  const check = () => controller.signal.throwIfAborted();
+  const done = Promise.resolve().then(() => { check(); return work(check); });
+  const release = track(controller, done.then(() => {}, () => {}));
+  try { return await done; } finally { release(); }
+}
+
 export interface ProjectAdmissionJob {
   kind: string;
   projectId: string | null;

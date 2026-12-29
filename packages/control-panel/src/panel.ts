@@ -87,7 +87,7 @@ import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
-import { ActivityRegistry, projectAdmissionRefusal, type ActivityKind } from './platform/jobs/admission.ts';
+import { ActivityRegistry, cancellableLaunch as runCancellableLaunch, projectAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite, type ActivityKind } from './platform/jobs/admission.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
@@ -544,18 +544,18 @@ export class Panel {
   }
   async withRestartFileWrite<T>(work: (check: () => void) => Promise<T>): Promise<T> {
     this.refuseRestartFileWrite();
-    const controller = new AbortController();
-    const check = () => controller.signal.throwIfAborted();
-    const done = Promise.resolve().then(() => { check(); return work(check); });
-    this.restartFileWrites.set(controller, done.then(() => {}, () => {}));
-    try { return await done; } finally { this.restartFileWrites.delete(controller); }
+    return runRestartFileWrite(work, (controller, done) => {
+      this.restartFileWrites.set(controller, done);
+      return () => this.restartFileWrites.delete(controller);
+    });
   }
   private readonly settingsWrites = new Map<string, Set<object>>();
-  private async withSettingsWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
-    const activity = {}, release = this.activities.hold('settingsWrites'), writes = this.settingsWrites.get(id) ?? new Set<object>();
-    writes.add(activity); this.settingsWrites.set(id, writes);
-    try { return await write(); }
-    finally { release(); writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); }
+  private withSettingsWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
+    return runSettingsWrite(this.activities, () => {
+      const activity = {}, writes = this.settingsWrites.get(id) ?? new Set<object>();
+      writes.add(activity); this.settingsWrites.set(id, writes);
+      return () => { writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); };
+    }, write);
   }
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
@@ -1551,12 +1551,7 @@ export class Panel {
    */
   private async cancellableLaunch<T>(ctx: JobContext, launch: () => Promise<T>): Promise<T> {
     const stop = () => { this.endRun(); void this.runner.stop().catch(() => {}); };
-    ctx.signal?.addEventListener('abort', stop, { once: true });
-    try {
-      const result = await launch();
-      throwIfJobCancelled(ctx);
-      return result;
-    } finally { ctx.signal?.removeEventListener('abort', stop); }
+    return runCancellableLaunch(ctx, launch, stop);
   }
 
   /** An Update pressed while an app ran: accepted, fetched at once, and started by itself when the app stops. */
