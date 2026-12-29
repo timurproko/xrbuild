@@ -3000,7 +3000,7 @@ ${target.identity.slug}`;
     return {
       registry: this.packagers,
       deliveryManifest: project => this.runSettings.deliveryManifest(project),
-      editableManifest: project => { this.editableManifest(project); },
+      editableManifest: project => this.editableManifest(project),
       setupStatus: (project, manifest) => this.packageSetupStatus(project, manifest),
       startJob: (projectId, title, work) => this.startJob('packager-setup', projectId, title, work),
       checkEffectiveManifest: project => this.checkEffectiveManifest(project),
