@@ -68,3 +68,25 @@ export async function saveHeldBackup(dir: string, git: GitRunner, options: {
     await fs.rm(scratch, { recursive: true, force: true });
   }
 }
+
+export async function saveHeldBackupFromMarker(dir: string, git: GitRunner, marker: string): Promise<{
+  ref: string; commit: string; branch: string; before: string; target: string; defaultBranch: string; files: string[];
+}> {
+  const value: unknown = JSON.parse(await fs.readFile(marker, 'utf8'));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Held update needs replanning');
+  const held = value as Record<string, unknown>;
+  if (typeof held.branch !== 'string' || typeof held.before !== 'string' || typeof held.target !== 'string'
+    || typeof held.defaultBranch !== 'string' || !Array.isArray(held.files) || !held.files.every(file => typeof file === 'string')
+    || !held.contents || typeof held.contents !== 'object' || Array.isArray(held.contents)
+    || !Object.values(held.contents).every(hash => typeof hash === 'string'))
+    throw new Error('Held update needs replanning');
+  const { checked, run } = commands(dir, git);
+  if ((await run(['check-ref-format', `refs/heads/${held.defaultBranch}`])).code
+    || (await checked(['rev-parse', '--verify', `refs/remotes/origin/${held.defaultBranch}^{commit}`])).trim() !== held.target)
+    throw new Error('Remote update changed; plan Update again');
+  const options = { branch: held.branch, before: held.before, target: held.target, defaultBranch: held.defaultBranch,
+    files: held.files as string[], contents: held.contents as HeldContents };
+  const ref = await saveHeldBackup(dir, git, options);
+  const commit = (await checked(['rev-parse', '--verify', `${ref}^{commit}`])).trim();
+  return { ref, commit, branch: options.branch, before: options.before, target: options.target, defaultBranch: options.defaultBranch, files: options.files };
+}

@@ -670,7 +670,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
         ctx.line(`${prefix}could not capture held-file contents; Update must replan before replacing them.`);
         return null;
       });
-      await fs.writeFile(heldMarker, `${JSON.stringify({ branch, target, files: held, reason: heldReason, contents })}\n`);
+      await fs.writeFile(heldMarker, `${JSON.stringify({ branch, before, target, defaultBranch, files: held, reason: heldReason, contents })}\n`);
     } else await fs.rm(heldMarker, { force: true });
   }
   return { before: attemptBefore, from, to, commits: Number(count), ahead, defaultBranch, fetched: true, verifiedTip, pending: !!pending, marker, retained,
