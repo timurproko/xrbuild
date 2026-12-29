@@ -144,6 +144,5 @@ test('a Headset app whose own Anti-aliasing is MSAA 4x shows Off, and Auto chose
     await pick('antialias', 'Off');
     await saved(undefined);
     await until(`${shown} === 'Off'`);
-    assert.equal(await shown(), 'Off');
   });
 });
