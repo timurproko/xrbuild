@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { projectAdmissionRefusal, type ProjectAdmissionJob } from '../src/platform/job-admission.ts';
+import { ActivityRegistry, projectAdmissionRefusal, type ProjectAdmissionJob } from '../src/platform/jobs/admission.ts';
+
+test('XR2-832: named activity holds remain busy until every release runs', () => {
+  const activity = new ActivityRegistry();
+  const releaseFirst = activity.hold('savingHands');
+  const releaseSecond = activity.hold('savingHands');
+  assert.equal(activity.busy(['savingHands']), true);
+  releaseFirst();
+  releaseFirst();
+  assert.equal(activity.busy(['savingHands']), true, 'one hold cannot clear another hold');
+  releaseSecond();
+  assert.equal(activity.busy(['savingHands']), false);
+});
 
 test('XR2-832: project admission preserves update, runner, then project-job refusal order', () => {
   const activeJobs: ProjectAdmissionJob[] = [

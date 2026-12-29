@@ -87,7 +87,7 @@ import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
-import { projectAdmissionRefusal } from './platform/job-admission.ts';
+import { ActivityRegistry, projectAdmissionRefusal, type ActivityKind } from './platform/jobs/admission.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
@@ -409,7 +409,33 @@ export class Panel {
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
   /** Per project: the Build platform (`target:platform`) whose package version a run from Build shows. */
-  private savingHands = false;
+  readonly activities = new ActivityRegistry();
+  private readonly legacyActivityHolds = new Map<ActivityKind, () => void>();
+  private readonly legacyConsumerHolds: Array<() => void> = [];
+  private setLegacyActivity(kind: ActivityKind, busy: boolean): void {
+    if (busy === this.legacyActivityHolds.has(kind)) return;
+    if (busy) this.legacyActivityHolds.set(kind, this.activities.hold(kind));
+    else { this.legacyActivityHolds.get(kind)?.(); this.legacyActivityHolds.delete(kind); }
+  }
+  private setLegacyConsumerCount(count: number): void {
+    while (this.legacyConsumerHolds.length > count) this.legacyConsumerHolds.pop()!();
+    while (this.legacyConsumerHolds.length < count) this.legacyConsumerHolds.push(this.activities.hold('pluginConsumers'));
+  }
+  private get savingHands(): boolean { return this.activities.busy(['savingHands']); }
+  private set savingHands(value: boolean) { this.setLegacyActivity('savingHands', value); }
+  private get preparingNativeRun(): boolean { return this.activities.busy(['preparingNativeRun']); }
+  private set preparingNativeRun(value: boolean) { this.setLegacyActivity('preparingNativeRun', value); }
+  private get preparingPreview(): boolean { return this.activities.busy(['preparingPreview']); }
+  private set preparingPreview(value: boolean) { this.setLegacyActivity('preparingPreview', value); }
+  private get changingPlugins(): boolean { return this.activities.busy(['changingPlugins']); }
+  private set changingPlugins(value: boolean) { this.setLegacyActivity('changingPlugins', value); }
+  private get maintainingCache(): boolean { return this.activities.busy(['maintainingCache']); }
+  private set maintainingCache(value: boolean) { this.setLegacyActivity('maintainingCache', value); }
+  private get restartPending(): boolean { return this.activities.busy(['restartPending']); }
+  set restartPending(value: boolean) { this.setLegacyActivity('restartPending', value); }
+  private get pluginConsumers(): number { return this.activities.count('pluginConsumers'); }
+  private set pluginConsumers(value: number) { this.setLegacyConsumerCount(value); }
+
   private activeHandPresetId = 'default';
   private sessionHandPresetId = 'default';
   private runHands: HandsRunOverrides | null = null;
@@ -466,12 +492,8 @@ export class Panel {
   private meshSetupInputs = new Map<string, { owner: string; file: string }>();
   openSetupHelp: (url: string) => Promise<void> = openSetupHelp;
   designSetupHelp?: () => Promise<SetupHelpLink>;
-  private preparingNativeRun = false;
-  private preparingPreview = false;
-  private changingPlugins = false;
-  private maintainingCache = false;
+
   private readonly workspaceInstalls = new Set<{ jobId?: number; done: Promise<void> }>();
-  private pluginConsumers = 0;
   private disposing = false;
   private servicesRevision: string | null = null;
   private servicesPending = false;
@@ -492,7 +514,6 @@ export class Panel {
   discoverPluginServices = pluginDiscoverySnapshot;
   onPluginSourcesInvalidated: () => void = () => {};
   onPluginSourcesChanged: () => Promise<void> = async () => {};
-  restartPending = false;
   private quitPending = false;
   warmRestartEnabled = false;
   restartPreparing = false;
@@ -531,10 +552,10 @@ export class Panel {
   }
   private readonly settingsWrites = new Map<string, Set<object>>();
   private async withSettingsWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
-    const activity = {}, writes = this.settingsWrites.get(id) ?? new Set<object>();
+    const activity = {}, release = this.activities.hold('settingsWrites'), writes = this.settingsWrites.get(id) ?? new Set<object>();
     writes.add(activity); this.settingsWrites.set(id, writes);
     try { return await write(); }
-    finally { writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); }
+    finally { release(); writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); }
   }
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
