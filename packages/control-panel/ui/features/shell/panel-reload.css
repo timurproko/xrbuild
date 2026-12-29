@@ -4,4 +4,4 @@
 :root[data-restart-handoff]::view-transition-new(root) { animation: none; opacity: 0; }
 @keyframes ds-hold-reload-frame { from, to { opacity: 1; } }
 /* The replacement shows the standard loading card from its first paint, before its scripts mount it; the card's hidden attribute, which design-system.css forces to none, is overridden only here. */
-[data-restart-handoff] > body[data-page-shell-pending] > [data-page-loading] { display: block !important; }
+[data-restart-handoff]:not([data-restart-handoff="update"]) > body[data-page-shell-pending] > [data-page-loading] { display: block !important; }

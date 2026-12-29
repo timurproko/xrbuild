@@ -503,7 +503,7 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
 
 // More groups the visibility checkboxes under Panels, separated from the maintenance actions.
 // Every tab starts shown and the choice is kept across reloads.
-test('More\'s checkboxes show or hide each console tab in the status bar, kept across reloads and pages', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('More\'s checkboxes keep tab visibility across pages and follow a drag without reopening', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     const shownReady = `!!document.xrbConsole && !!document.querySelector('.ds-status-bar [data-console-item="log"]') && !!document.querySelector('.ds-status-bar [data-console-item="screenshots"]')`;
@@ -547,16 +547,25 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
       assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:false', 'Logs:true', 'Debug:false', 'Screenshots:true', 'Recordings:true', '---', 'Rebuild', 'Restart'], `${page}: More shows the kept choice`);
       await evaluate(`document.body.click()`);
     }
-    // A tab ticked again returns to its place in the dragged order, and More lists the tabs in that order.
     await evaluate(`window.recordings.dispose();true`);
     await openMore();
     await tick('jobs'); await tick('debug');
-    await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
-      from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
-    assert.equal(await evaluate(bar), 'log,debug,jobs,screenshots');
-    await evaluate(`document.body.click()`);
-    await openMore();
-    assert.deepEqual(await evaluate(menu), ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', 'Screenshots:true', '---', 'Rebuild', 'Restart']);
+    const afterDrop = await evaluate(`(() => {
+      const from = document.querySelector('#activity-jobs-tab'), to = document.querySelector('#activity-debug-tab');
+      const rect = to.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: rect.right - 2, clientY: rect.top + 4 };
+      from.dispatchEvent(new DragEvent('dragstart', at));
+      to.dispatchEvent(new DragEvent('dragover', at));
+      to.dispatchEvent(new DragEvent('drop', at));
+      const result = { open: !document.querySelector('.ds-status-more-menu').hidden, bar: ${bar}, menu: ${menu} };
+      from.dispatchEvent(new DragEvent('dragend', at));
+      return result;
+    })()`);
+    assert.deepEqual(afterDrop, {
+      open: true,
+      bar: 'log,debug,jobs,screenshots',
+      menu: ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', 'Screenshots:true', '---', 'Rebuild', 'Restart'],
+    }, 'the reported stale order is gone at drop, without closing More');
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,jobs,screenshots');
     await tick('debug');

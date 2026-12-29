@@ -54,7 +54,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { appLogDir, dataDir, log } from './env.ts';
 import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
-import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
+import { HeadsetWake, ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { prepareHeadsetDev, type PreparedHeadsetDev } from './headset-dev-prewarm.ts';
@@ -63,6 +63,7 @@ import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
+import { takeExclusiveLock } from './private-storage.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
@@ -87,6 +88,8 @@ import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
+import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
+import { admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite } from './features/jobs/service.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
@@ -335,7 +338,6 @@ const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const PLUGIN_SETUP_JOBS = new Set<Job['kind']>(['packager-setup', 'publisher-setup']);
 const QUEUED_UPDATE_RETRY_MS = 2_000;
-const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', 'headset-runtime', ...PLUGIN_SETUP_JOBS]);
 const RESTART_SETUP_TIMEOUT_MS = 15 * 60_000;
 const READY: PreparationCheck = { ready: true };
 /** The entries only a resolved package can check: what the package itself needs on this machine. */
@@ -407,8 +409,33 @@ export class Panel {
   private handRuntimeStates = new Map<string, string>();
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
-  /** Per project: the Build platform (`target:platform`) whose package version a run from Build shows. */
-  private savingHands = false;
+  readonly activities = new ActivityRegistry();
+  private readonly legacyActivityHolds = new Map<ActivityKind, () => void>();
+  private readonly legacyConsumerHolds: Array<() => void> = [];
+  private setLegacyActivity(kind: ActivityKind, busy: boolean): void {
+    if (busy === this.legacyActivityHolds.has(kind)) return;
+    if (busy) this.legacyActivityHolds.set(kind, this.activities.hold(kind));
+    else { this.legacyActivityHolds.get(kind)?.(); this.legacyActivityHolds.delete(kind); }
+  }
+  private setLegacyConsumerCount(count: number): void {
+    while (this.legacyConsumerHolds.length > count) this.legacyConsumerHolds.pop()!();
+    while (this.legacyConsumerHolds.length < count) this.legacyConsumerHolds.push(this.activities.hold('pluginConsumers'));
+  }
+  private get savingHands(): boolean { return this.activities.busy(['savingHands']); }
+  private set savingHands(value: boolean) { this.setLegacyActivity('savingHands', value); }
+  private get preparingNativeRun(): boolean { return this.activities.busy(['preparingNativeRun']); }
+  private set preparingNativeRun(value: boolean) { this.setLegacyActivity('preparingNativeRun', value); }
+  private get preparingPreview(): boolean { return this.activities.busy(['preparingPreview']); }
+  private set preparingPreview(value: boolean) { this.setLegacyActivity('preparingPreview', value); }
+  private get changingPlugins(): boolean { return this.activities.busy(['changingPlugins']); }
+  private set changingPlugins(value: boolean) { this.setLegacyActivity('changingPlugins', value); }
+  private get maintainingCache(): boolean { return this.activities.busy(['maintainingCache']); }
+  private set maintainingCache(value: boolean) { this.setLegacyActivity('maintainingCache', value); }
+  get restartPending(): boolean { return this.activities.busy(['restartPending']); }
+  set restartPending(value: boolean) { this.setLegacyActivity('restartPending', value); }
+  get pluginConsumers(): number { return this.activities.count('pluginConsumers'); }
+  private set pluginConsumers(value: number) { this.setLegacyConsumerCount(value); }
+
   private activeHandPresetId = 'default';
   private sessionHandPresetId = 'default';
   private runHands: HandsRunOverrides | null = null;
@@ -465,12 +492,8 @@ export class Panel {
   private meshSetupInputs = new Map<string, { owner: string; file: string }>();
   openSetupHelp: (url: string) => Promise<void> = openSetupHelp;
   designSetupHelp?: () => Promise<SetupHelpLink>;
-  private preparingNativeRun = false;
-  private preparingPreview = false;
-  private changingPlugins = false;
-  private maintainingCache = false;
+
   private readonly workspaceInstalls = new Set<{ jobId?: number; done: Promise<void> }>();
-  private pluginConsumers = 0;
   private disposing = false;
   private servicesRevision: string | null = null;
   private servicesPending = false;
@@ -491,7 +514,6 @@ export class Panel {
   discoverPluginServices = pluginDiscoverySnapshot;
   onPluginSourcesInvalidated: () => void = () => {};
   onPluginSourcesChanged: () => Promise<void> = async () => {};
-  restartPending = false;
   private quitPending = false;
   warmRestartEnabled = false;
   restartPreparing = false;
@@ -503,37 +525,30 @@ export class Panel {
   private markWarmActivity(kind: string) { this.warmActivityIds.set(kind, {}); }
   restartActivities: () => object[] = () => [];
   restartWorkPending = () => this.restartActivities().length > 0 || this.extensions.busy;
-  private captureOwner: { label: string } | null = null;
+  private readonly captureRegistry = new CaptureRegistry();
+  private get captureOwner(): { label: string } | null { return this.captureRegistry.owner; }
   /** Shared exclusion for explicit acquisition tools and app launch preparation. */
   acquireCapture(label: string): () => void {
-    if (this.handSessions.busy || this.captureOwner || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.restartPending || this.changingPlugins || this.maintainingCache || this.pluginConsumers || this.settingsWrites.size || this.jobs.active().length)
-      throw new HttpError(409, this.captureOwner ? `${this.captureOwner.label} owns capture. Stop it first.` : 'Another app or panel operation owns acquisition. Stop it first.');
-    const owner = { label }; this.captureOwner = owner;
-    let released = false;
-    return () => { if (!released && this.captureOwner === owner) this.captureOwner = null; released = true; };
+    return this.captureRegistry.acquire(label, () => this.handSessions.busy || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.restartPending || this.changingPlugins || this.maintainingCache || this.pluginConsumers > 0 || this.settingsWritesBusy() || this.jobs.active().length > 0);
   }
-  private refuseCaptureConflict(): void {
-    if (this.captureOwner) throw new HttpError(409, `${this.captureOwner.label} owns capture. Stop it first.`);
-  }
+  private refuseCaptureConflict(): void { captureConflictRefusal(this.captureOwner); }
   private readonly restartFileWrites = new Map<AbortController, Promise<void>>();
-  private refuseRestartFileWrite(): void {
-    if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
-    if (this.restartPreparing) throw new HttpError(409, 'Wait for the panel restart before changing runtime files');
-  }
+  private refuseRestartFileWrite(): void { restartFileWriteRefusal(this.restartPending, this.restartPreparing); }
   async withRestartFileWrite<T>(work: (check: () => void) => Promise<T>): Promise<T> {
     this.refuseRestartFileWrite();
-    const controller = new AbortController();
-    const check = () => controller.signal.throwIfAborted();
-    const done = Promise.resolve().then(() => { check(); return work(check); });
-    this.restartFileWrites.set(controller, done.then(() => {}, () => {}));
-    try { return await done; } finally { this.restartFileWrites.delete(controller); }
+    return runRestartFileWrite(work, (controller, done) => {
+      this.restartFileWrites.set(controller, done);
+      return () => this.restartFileWrites.delete(controller);
+    });
   }
   private readonly settingsWrites = new Map<string, Set<object>>();
-  private async withSettingsWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
-    const activity = {}, writes = this.settingsWrites.get(id) ?? new Set<object>();
-    writes.add(activity); this.settingsWrites.set(id, writes);
-    try { return await write(); }
-    finally { writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); }
+  private settingsWritesBusy(): boolean { return this.activities.busy(['settingsWrites']) || this.settingsWrites.size > 0; }
+  private withSettingsWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
+    return runSettingsWrite(this.activities, () => {
+      const activity = {}, writes = this.settingsWrites.get(id) ?? new Set<object>();
+      writes.add(activity); this.settingsWrites.set(id, writes);
+      return () => { writes.delete(activity); if (!writes.size) this.settingsWrites.delete(id); };
+    }, write);
   }
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
@@ -711,7 +726,7 @@ export class Panel {
       },
       acquire: () => {
         this.refuseCaptureConflict();
-        if (this.savingHands || this.preparingNativeRun || this.preparingPreview || this.changingPlugins || this.maintainingCache || this.restartPending || this.pluginConsumers || this.settingsWrites.size || this.jobs.active().length)
+        if (this.savingHands || this.preparingNativeRun || this.preparingPreview || this.changingPlugins || this.maintainingCache || this.restartPending || this.pluginConsumers || this.settingsWritesBusy() || this.jobs.active().length)
           throw new HttpError(409, 'Wait for app, settings or provider preparation before Hands Start');
         return () => {};
       } });
@@ -734,6 +749,7 @@ export class Panel {
       this.scheduleBackgroundCheck();
     });
     this.packages = new PackageList(path.join(workspace, 'builds'));
+    void this.restoreHeadsetProximityAtStart().catch(() => {});
     this.jobs.on('change', (j: Job) => {
       if (j.state === 'running') this.clearHeadsetWarm();
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
@@ -1047,7 +1063,7 @@ export class Panel {
     if (request.action === 'rebuild') for (const line of preparations.skipped(pending, only)) ctx.line(line);
     if (!pending.length) return false;
     const exclusive = pending.some(item => item.entry.exclusive);
-    if (exclusive && (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1))
+    if (exclusive && (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWritesBusy() || this.jobs.active().length > 1))
       throw new Error('Stop apps and other jobs, then retry Rebuild.');
     if (exclusive) {
       this.refuseRestartFileWrite();
@@ -1068,8 +1084,8 @@ export class Panel {
     await this.synchronizePluginServices(true);
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before using plugin services');
     if (this.savingHands || this.restartPending || this.changingPlugins || this.preparingRebuild || this.maintainingCache || this.servicesPending) throw this.servicesRefusal('Plugin services are changing; retry after the update');
-    const activity = {}; this.pluginConsumerIds.add(activity); this.pluginConsumers++;
-    try { return await work(); } finally { this.pluginConsumerIds.delete(activity); this.pluginConsumers--; }
+    const activity = {}, release = this.activities.hold('pluginConsumers'); this.pluginConsumerIds.add(activity);
+    try { return await work(); } finally { this.pluginConsumerIds.delete(activity); release(); }
   }
 
   /** A plugin-services refusal; when only a restart helps it carries the same reason the UI turns into a Restart action. */
@@ -1085,7 +1101,7 @@ export class Panel {
     return [this.runner.busy ? `${this.runner.projectId} is running` : '',
       ...this.jobs.active().map(j => `${j.title} is ${j.state}`),
       this.extensions.busy ? 'Panel extension work is running' : '',
-      this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWrites.size || this.changingPlugins || this.maintainingCache || this.workspaceInstalls.size || this.restartFileWrites.size || this.restartActivities().length || this.captureOwner ? 'Panel work is preparing or changing' : '',
+      this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.settingsWritesBusy() || this.changingPlugins || this.maintainingCache || this.workspaceInstalls.size || this.restartFileWrites.size || this.restartActivities().length || this.captureOwner ? 'Panel work is preparing or changing' : '',
     ].filter(Boolean);
   }
 
@@ -1099,11 +1115,21 @@ export class Panel {
     return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin, loaded: await this.rememberUpdateStartup() } : undefined;
   }
 
+  finishingUpdatePlugins = false;
+
   async resumeActivatedWorkspace(): Promise<void> {
     const replacement = await this.updateActivationOrigin();
     if (!replacement) return;
     const work = await pendingUpdateWorkspace(this.repo, this.workspace, replacement, this.updateDeps);
-    if (work) this.startJob('update', null, 'Finish workspace plugins after Update', work);
+    if (!work) return;
+    const job = this.startJob('update', null, 'Finish workspace plugins after Update', work);
+    this.finishingUpdatePlugins = true;
+    void this.jobs.wait(job).then(async result => {
+      if (result.state !== 'done' || this.disposing) return;
+      // A scan started during the job can only report the loaded generation. Check again after the outputs are committed.
+      await this.servicesSync?.work;
+      await this.checkPluginServices(true)?.work;
+    }).finally(() => { this.finishingUpdatePlugins = false; });
   }
 
   /** Only this panel instance can activate its completed Update; a page is just an observer. */
@@ -1221,7 +1247,7 @@ export class Panel {
     this.refuseRestartFileWrite();
     this.refuseCaptureConflict();
     if (this.extensions.busy) throw new HttpError(409, 'Finish the active panel extension operation before changing plugins');
-    if (this.handSessions.busy || this.savingHands || this.restartPending || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
+    if (this.handSessions.busy || this.savingHands || this.restartPending || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWritesBusy())
       throw new HttpError(409, 'Stop running apps and jobs and wait for launch/settings preparation before changing plugins');
     this.markWarmActivity('plugin-change'); this.changingPlugins = true;
     try { return await this.withRestartFileWrite(work); } finally { this.changingPlugins = false; }
@@ -1402,7 +1428,7 @@ export class Panel {
           this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
           this.publicationStatuses.clear(); clearProviderCache(); return;
         }
-        if (this.restartPreparing || this.restartPending || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size) return;
+        if (this.restartPreparing || this.restartPending || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWritesBusy()) return;
         markStage('service refresh');
         await changeServices(() => this.withPluginMutation(() => this.loadPluginServices()));
         if (this.disposing) return;
@@ -1529,12 +1555,7 @@ export class Panel {
    */
   private async cancellableLaunch<T>(ctx: JobContext, launch: () => Promise<T>): Promise<T> {
     const stop = () => { this.endRun(); void this.runner.stop().catch(() => {}); };
-    ctx.signal?.addEventListener('abort', stop, { once: true });
-    try {
-      const result = await launch();
-      throwIfJobCancelled(ctx);
-      return result;
-    } finally { ctx.signal?.removeEventListener('abort', stop); }
+    return runCancellableLaunch(ctx, launch, stop);
   }
 
   /** An Update pressed while an app ran: accepted, fetched at once, and started by itself when the app stops. */
@@ -1609,73 +1630,46 @@ export class Panel {
     return this.admitJob(preparation, undefined, ...args);
   }
 
-  /** `only` limits the preparation to those list entries (a background job prepares one piece, not everything stale). */
+  /**
+   * `only` limits the preparation to those list entries (a background job prepares one piece, not everything stale).
+   * Last synchronous admission point: JobRunner.start reserves the job before any status/Git await.
+   */
   private admitJob(preparation: PanelPreparationRequest | null, only: readonly string[] | undefined, ...args: Parameters<JobRunner['start']>): Job {
-    this.refuseCaptureConflict();
-    if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
-    const [kind, projectId] = args;
-    if (RUNTIME_FILE_JOBS.has(kind)) this.refuseRestartFileWrite();
-    if (kind === 'publication' && this.quitPending) throw new HttpError(409, 'The panel is quitting');
-    if (kind === 'source-export' && (this.runner.busy || this.preparingNativeRun || this.preparingPreview)) throw new HttpError(409, 'Stop the running or starting app before exporting source');
-    if (this.handSessions.busy && ['host-rebuild', 'update', 'cache-cleanup', 'desktop-setup'].includes(kind)) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
-    const originalWork = args[3];
-    const work: typeof originalWork = async ctx => {
-      // A Rebuild collects its step durations and ends with one summary line, also when it fails or is cancelled.
-      const steps: StepDuration[] | undefined = kind === 'host-rebuild' ? [] : undefined, start = performance.now();
-      try {
-        const restartRequired = !!preparation && await this.prepareFor(ctx, preparation, only, steps);
-        throwIfJobCancelled(ctx);
-        const result = await originalWork(ctx);
-        // Plugin services this job's preparation swapped in place: the dialog says so instead of restarting.
-        const reloaded = this.lastPluginReload?.ctx === ctx ? this.lastPluginReload.names : null;
-        if (reloaded) this.lastPluginReload = null;
-        const marked = reloaded && !restartRequired && result && typeof result === 'object' ? { ...result, pluginsReloaded: reloaded } : result;
-        return restartRequired && marked && typeof marked === 'object' ? { ...marked, restartRequired: true } : marked;
-      } catch (error) {
-        if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
-          throw new JobFailure(error.message, error.details, error.message);
-        throw error;
-      } finally { if (steps) ctx.line(rebuildSummaryLine(performance.now() - start, steps)); }
-    };
-    args[3] = work;
-    // These jobs own explicit preparation; ordinary input staleness must not veto their logs.
-    // desktop-setup installs what Rebuild needs first, so a plugin-services problem must not lock it out.
-    const prepares = ['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind);
-    if (this.servicesPending && kind !== 'update' && kind !== 'project-refresh' && kind !== 'desktop-setup' && !prepares) throw this.servicesRefusal('Plugin discovery is awaiting refresh');
-    // A Build pressed during a host Rebuild waits behind it (it reads the host when it starts); other jobs are refused.
-    if (this.preparingRebuild && !(kind === 'package' && this.jobs.running().some(job => job.kind === 'host-rebuild'))) throw new HttpError(409, 'Rebuild is preparing application components; wait for it to finish.');
-    if (this.changingPlugins) throw new HttpError(409, 'Plugin services are changing; retry after the update');
-    if (kind === 'update') {
-      // Last synchronous admission point: JobRunner.start reserves the job before any status/Git await.
-      if (this.preparingNativeRun || this.runner.busy) throw new HttpError(409, 'stop the running or starting host first: its exe must not overlap an update');
-      if (this.preparingPreview) throw new HttpError(409, 'stop the starting browser preview before updating');
-      if (this.maintainingCache || this.pluginConsumers || this.savingHands || this.settingsWrites.size)
-        throw new HttpError(409, 'Wait for cache, plugin or settings work to finish before updating');
-    }
-    try {
-      if (projectId?.startsWith('bundled:') && !['cache-cleanup', 'run', 'preview-run'].includes(kind)) {
-        args[3] = async ctx => {
+    return runAdmitJob({
+      activities: this.activities,
+      jobs: this.jobs,
+      state: {
+        refuseCaptureConflict: () => this.refuseCaptureConflict(),
+        refuseRestartFileWrite: () => this.refuseRestartFileWrite(),
+        quitPending: () => this.quitPending,
+        runnerBusy: () => this.runner.busy,
+        handsBusy: () => this.handSessions.busy,
+        servicesPending: () => this.servicesPending,
+        servicesRefusal: message => this.servicesRefusal(message),
+        preparingRebuild: () => this.preparingRebuild,
+        settingsWritesBusy: () => this.settingsWritesBusy(),
+      },
+      preparation: {
+        prepareFor: (ctx, request, entries, steps) => this.prepareFor(ctx, request, entries, steps),
+        takePluginReload: ctx => {
+          const reloaded = this.lastPluginReload?.ctx === ctx ? this.lastPluginReload.names : null;
+          if (reloaded) this.lastPluginReload = null;
+          return reloaded;
+        },
+        withBundledProject: async (projectId, kind, work) => {
           const p = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.find(record => record.project.id === projectId)?.project;
           if (!p) throw new HttpError(409, 'Project organization changed before the job started');
           return withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
-            // Web/icon jobs resolve their effective project inside the callback. Other
-            // jobs already captured validated settings: refuse if that snapshot moved.
+            // Web and icon jobs resolve their effective project inside the callback; other jobs must keep their validated snapshot.
             if (!['web-build', 'icon-render'].includes(kind)) {
               const effective = await this.prepareProject(p);
               if (effective.workingRoot !== p.workingRoot) throw new HttpError(409, 'Project code updated before the job started; try the action again');
             }
-            return work(ctx);
+            return work();
           });
-        };
-      }
-      const job = this.jobs.start(...args);
-      log(`[job ${job.id}] ${job.title}`);
-      void this.jobs.wait(job).then((j) => log(`[job ${j.id}] ${j.state}${j.error ? `: ${j.error}` : ''}`));
-      return job;
-    } catch (e) {
-      if (e instanceof JobRefused) throw new HttpError(409, e.message);
-      throw e;
-    }
+        },
+      },
+    }, preparation, only, args);
   }
 
   /** A WebXR app's resolved controller mapping (bundled apps: with their personal choice); null for host apps. */
@@ -2409,7 +2403,7 @@ export class Panel {
     if (this.disposing || this.quitPending || this.restartPending || this.restartPreparing || this.pendingUpdateActivation) return true;
     if (this.appHoldsHost() || this.handSessions.busy || this.handSessions.preparing || this.captureOwner || this.savingHands) return true;
     if (this.jobs.active().some(job => !job.background) || this.updateQueued) return true;
-    return !!(this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.settingsWrites.size || this.extensions.busy
+    return !!(this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.settingsWritesBusy() || this.extensions.busy
       || this.restartActivities().length || this.restartFileWrites.size || this.workspaceInstalls.size || this.pluginDiscoveryRunning());
   }
 
@@ -2676,7 +2670,7 @@ export class Panel {
       || body.confirm !== true || typeof body.action !== 'string' || !['toolchain', 'native-deps'].includes(body.action)) throw new HttpError(400, 'Confirm a supported desktop setup action before installing');
     const requireIdle = () => {
       this.refuseCaptureConflict();
-      if (this.handSessions.busy || this.restartPending || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
+      if (this.handSessions.busy || this.restartPending || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWritesBusy())
         throw new HttpError(409, 'Stop apps/jobs and wait for preparation before desktop setup');
     };
     requireIdle();
@@ -2692,7 +2686,7 @@ export class Panel {
 
   cleanupWorkingCache(project: Project | undefined, body: Parameters<typeof cleanWorkingCache>[1]): Job {
     this.refuseCaptureConflict();
-    if (this.handSessions.busy || this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
+    if (this.handSessions.busy || this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWritesBusy())
       throw new HttpError(409, 'Stop apps/jobs and wait for preparation before cache maintenance');
     return this.startJob('cache-cleanup', project?.id ?? null, 'Remove reviewed working cache', async ctx => {
       this.markWarmActivity('cache'); this.maintainingCache = true;
@@ -2703,7 +2697,7 @@ export class Panel {
 
   setupBundledServices(): Job {
     this.refuseCaptureConflict();
-    if (this.handSessions.busy || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWrites.size)
+    if (this.handSessions.busy || this.changingPlugins || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWritesBusy())
       throw new HttpError(409, 'Stop apps/jobs and wait for preparation before setting up bundled services');
     // Setup is the explicit recovery path for a failed/stale installed service snapshot.
     this.refuseRestartFileWrite();
@@ -3685,17 +3679,16 @@ ${target.identity.slug}`;
     finally { if (warm && !options.warmed) this.retireHeadsetWarm(warm); this.preparingPreview = false; this.startQueuedUpdate(); }
   }
   /** The settings a launch uses, taken once. While plugins are exchanged nothing can be judged, so that is waited for or refused first. */
-  private async admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
-    if (settings) return settings;
-    this.refuseDuringUpdate();
-    this.refuseCaptureConflict();
-    await this.waitForPluginChange(undefined, () => this.changingPlugins);
-    this.refuseIfLaunchBlocked(p, { restartPending: this.restartPending, changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache });
-    return this.runSettings.capture(p, operation, receipt);
+  private admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
+    return runAdmitLaunch(settings, {
+      refuseDuringUpdate: () => this.refuseDuringUpdate(),
+      refuseCaptureConflict: () => this.refuseCaptureConflict(),
+      waitForPluginChange: () => this.waitForPluginChange(undefined, () => this.changingPlugins),
+      refuseIfLaunchBlocked: () => this.refuseIfLaunchBlocked(p, { restartPending: this.restartPending, changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache }),
+      captureRunSettings: () => this.runSettings.capture(p, operation, receipt),
+    });
   }
-  private refuseDuringUpdate(): void {
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before running');
-  }
+  private refuseDuringUpdate(): void { updateAdmissionRefusal(this.jobs); }
   /** The app as a launch uses it: its own settings, a bundled app's personal ones, and over them the admitted Run choices. */
   private async launchManifest(p: Project, settings: AdmittedRunSettings): Promise<Manifest> {
     const manifest = projectRunOperation(this.manifestOf(p), settings);
@@ -3908,6 +3901,86 @@ ${target.identity.slug}`;
     const exe = await pinnedAdb(this.workspace);
     return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });
   };
+  /**
+   * One record per verified Quest, named by a private fingerprint (never a serial or address) and written and removed only
+   * while holding that Quest's cross-process lock, so one owner exists per Quest and another Quest's record is never touched.
+   */
+  headsetWakeFile = (device: string) => path.join(dataDir(), `headset-wake-${device}.json`);
+  private headsetWakeHeld = false;
+  private headsetWakeDevice: string | null = null;
+  private headsetWakeUnlock: (() => Promise<void>) | null = null;
+  /** Taking, handing back and recovering run one at a time in this panel. */
+  private headsetWakeQueue: Promise<unknown> = Promise.resolve();
+  private underWakeLock<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.headsetWakeQueue.then(work, work);
+    this.headsetWakeQueue = next.catch(() => {});
+    return next;
+  }
+  /** How often a sleeping headset is read while Play waits; tests shorten it. */
+  headsetWakePollMs: number | undefined;
+  /** How long after a launch is accepted without a loaded page the sensor is handed back. */
+  headsetNoPageHandBackMs = 60_000;
+  private headsetWakeLockFile(device: string) { return path.join(dataDir(), `headset-wake-${device}.lock`); }
+  /** Owner-proven, cross-process lock of one verified Quest's sensor; throws while another live panel holds it. */
+  private async lockHeadsetWake(device: string): Promise<() => Promise<void>> {
+    // No wait: a live owner means another panel holds this Quest's sensor, and Play must not send anything. An abandoned lock is taken over by exactly one panel.
+    const lock = await takeExclusiveLock(this.headsetWakeLockFile(device), { waitMs: 0, describe: 'Headset wake' });
+    return () => lock.release();
+  }
+  private async headsetWakeRecords(): Promise<string[]> {
+    return (await fs.readdir(dataDir()).catch(() => [] as string[])).filter(name => /^headset-wake-[0-9a-f]{24}\.json$/.test(name));
+  }
+  /** Throws when the Quest cannot be verified, another panel owns it or the record cannot be saved: nothing is then broadcast. */
+  private headsetWakeTaken(link: HeadsetLink, serial: string): Promise<void> {
+    return this.underWakeLock(async () => {
+      const device = await link.identity(serial).catch(() => null);
+      if (!device) throw new Error('The Quest could not be verified');
+      await fs.mkdir(dataDir(), { recursive: true });
+      const unlock = await this.lockHeadsetWake(device);
+      try {
+        // Published whole before any put-on, so a crash never leaves a truncated record.
+        const file = this.headsetWakeFile(device), temporary = `${file}.${process.pid}.tmp`;
+        await fs.writeFile(temporary, JSON.stringify({ device, owner: process.pid }) + '\n');
+        await fs.rename(temporary, file);
+      } catch (error) { await unlock().catch(() => {}); throw error; }
+      this.headsetWakeUnlock = unlock;
+      this.headsetWakeDevice = device;
+      this.headsetWakeHeld = true;
+    });
+  }
+  private headsetWakeReleased(handedBack: boolean): Promise<void> {
+    return this.underWakeLock(async () => {
+      this.headsetWakeHeld = false;
+      const device = this.headsetWakeDevice; this.headsetWakeDevice = null;
+      if (handedBack && device) await fs.rm(this.headsetWakeFile(device), { force: true }).catch(() => {});
+      const unlock = this.headsetWakeUnlock; this.headsetWakeUnlock = null;
+      await unlock?.().catch(() => {});
+    });
+  }
+  /** A run that ended without handing the sensor back leaves the record: hand it back to that same verified Quest at the next connect or panel start. */
+  private restoreHeadsetProximity(link: HeadsetLink, serial: string): Promise<void> {
+    return this.underWakeLock(async () => {
+      if (this.headsetWakeHeld || !(await this.headsetWakeRecords()).length) return;
+      const device = await link.identity(serial).catch(() => null);
+      if (!device || !await fs.stat(this.headsetWakeFile(device)).then(() => true, () => false)) return;
+      // A live panel that owns this Quest's lock keeps its hold; a dead owner's lock is recovered by the lock itself.
+      const unlock = await this.lockHeadsetWake(device).catch(() => null);
+      if (!unlock) return;
+      try {
+        // Another panel may have handed back and removed the record between the first look and the lock.
+        if (!await fs.stat(this.headsetWakeFile(device)).then(() => true, () => false)) return;
+        if (await link.handBackProximity(serial)) await fs.rm(this.headsetWakeFile(device), { force: true }).catch(() => {});
+      } finally { await unlock().catch(() => {}); }
+    });
+  }
+  private async restoreHeadsetProximityAtStart(): Promise<void> {
+    if (!(await this.headsetWakeRecords()).length) return;
+    const link = await this.headsetAdb();
+    for (const connection of ['cable'] as const) {
+      const found = await link.existingTransport(connection).catch(() => null);
+      if (found) await this.restoreHeadsetProximity(link, found.serial).catch(() => {});
+    }
+  }
   private headsetShot: { link: HeadsetLink; serial: string } | null = null;
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
@@ -4207,19 +4280,25 @@ ${target.identity.slug}`;
       if (matches && !listener.closed && warm?.transport === prepared) {
         if (connection === 'wifi') await link.rememberWifi(device.serial);
         check();
-        return { link, serial: device.serial, browser: prepared.browser, runtime, prepared };
+        const power = connection === 'cable' ? { reading: link.powerReading(device.serial), at: Date.now() } : undefined;
+        if (connection === 'cable') await this.restoreHeadsetProximity(link, device.serial).catch(() => {});
+        return { link, serial: device.serial, browser: prepared.browser, runtime, prepared, power };
       }
     }
     // Do not change Wi-Fi ADB mode until the normal Play path takes over.
     if (connection === 'wifi' && !allowConnect) return null;
     const serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing));
     check();
+    // Only the cable is gated on the headset being awake; Wi-Fi starts as before.
+    const power = connection === 'cable' ? { reading: link.powerReading(serial), at: Date.now() } : undefined;
+    if (connection === 'cable') await this.restoreHeadsetProximity(link, serial).catch(() => {});
+    check();
     const [browser, runtime] = await Promise.all([
       headsetStep(timing, 'fallback browser check', () => link.selectLaunch(serial)),
       capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, serial, capability, timing).catch(() => null)) : null,
     ]);
     check();
-    return { link, serial, browser, runtime, prepared: undefined };
+    return { link, serial, browser, runtime, prepared: undefined, power };
   }
 
   private async openOnHeadset(connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void, current: () => boolean, timing?: HeadsetRunTiming, checked?: ReturnType<Panel['checkHeadsetForRun']>, warm?: WarmHeadset): Promise<ChildProcess> {
@@ -4232,14 +4311,14 @@ ${target.identity.slug}`;
     const transport = checked ?? this.checkHeadsetForRun(connection, current, timing, warm);
     const cleanup = defer<void>();
     this.headsetCleanup = cleanup.promise;
-    let holder: ChildProcess | undefined;
+    let holder: ChildProcess | undefined, gate: HeadsetWake | undefined, noPage: NodeJS.Timeout | undefined;
     const mappings: ((deadline?: number) => Promise<void>)[] = [];
     const stopped = () => new HeadsetError('Headset Run stopped');
     const note = (text: string) => this.runner.note(text);
     try {
       const result = await transport;
       if (!current()) throw stopped();
-      const { link, serial, browser, runtime, prepared } = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
+      const { link, serial, browser, runtime, prepared, power } = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
       this.headsetShot = { link, serial };
       const reserved = prepared && warm?.transport === prepared && !prepared.listener.closed ? prepared : undefined;
       if (warm?.transport && !reserved) this.releaseWarmHeadsetTransport(warm);
@@ -4247,18 +4326,26 @@ ${target.identity.slug}`;
       if (this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HeadsetError('Wait for headset setup to finish before running');
       const dev = ports.length > 1, upstream = new URL(address);
       const panelPorts = ports.slice(0, 1);
+      let closed = false, retired = false;
+      const live = () => current() && !closed && !retired;
+      // The gate starts here, from the reading taken while the headset was found, so its answer is ready with the PC side:
+      // an awake or unreadable headset adds no wait. It never rejects.
+      const wake = gate = new HeadsetWake({ power: () => link.powerReading(serial), simulateWorn: () => link.simulateWorn(serial), handBack: () => link.handBackProximity(serial) },
+        { live, taken: () => this.headsetWakeTaken(link, serial), released: handedBack => this.headsetWakeReleased(handedBack), pollMs: this.headsetWakePollMs, event: name => timing?.mark(name) });
+      const gated = connection === 'cable';
+      let firstAwake: Promise<boolean> | undefined = gated ? wake.untilAwake(power) : undefined;
+      let opened = !gated;
       await headsetStep(timing, 'panel reverse mapping', () => link.reverse(serial, panelPorts));
       mappings.push(until => link.unreverse(serial, panelPorts, until));
       if (!current()) throw stopped();
       const child = holder = link.hold(serial);
       if (!child.pid) child.once('error', () => {});
-      let closed = false, retired = false, devMapped = false, switching = false;
+      let devMapped = false, switching = false;
       let gateway: Awaited<ReturnType<typeof openHeadsetRuntimeGateway>> | undefined;
       let releaseGateway: ((deadline?: number) => Promise<void>) | undefined;
       let operation: Promise<void> | undefined;
       let preparingAt = 0;
       let preparation = 'opening the loopback gateway';
-      const live = () => current() && !closed && !retired;
       class RuntimeLaunchCrash extends HeadsetError {
         constructor() { super('Meta Browser crashed before loading XR Build Dev'); }
       }
@@ -4303,6 +4390,18 @@ ${target.identity.slug}`;
           mappings.push(until => link.unreverse(serial, devPorts, until));
           devMapped = true;
         }
+        // Opening on a sleeping headset was observed to crash Meta's browser. The no-answer timeouts below start only after it opened.
+        // Only before the app has opened: a reload or a fallback after it needs no new wake, and the sensor is already back.
+        if (!opened) {
+          const first = firstAwake; firstAwake = undefined;
+          if (!await (first ?? wake.untilAwake()) || !live()) throw stopped();
+          if (Date.now() - wake.confirmedAt > 2_000 && !await wake.untilAwake() ) throw stopped();
+          // Meta Browser can accept a launch and never reach the page: whatever hold this start took is handed back after a
+          // deadline and no later retry or fallback takes another, rather than holding the sensor until Stop.
+          clearTimeout(noPage);
+          noPage = setTimeout(() => { if (!opened) void wake.expire(); }, this.headsetNoPageHandBackMs);
+          noPage.unref();
+        }
         const launchAddress = automatic ? new URL(upstream.pathname + upstream.search, HEADSET_RUNTIME_ORIGIN) : new URL(upstream);
         launchAddress.searchParams.set('app-headset-entry', lane.entry);
         if (automatic) launchAddress.searchParams.set('app-xr', 'enter');
@@ -4311,6 +4410,8 @@ ${target.identity.slug}`;
         let item: Attempt | undefined, sessionLogged = false;
         const startup = new ManualHeadsetStartup(launchAddress.href, readiness => {
           if (!item || active !== item || !live()) return;
+          // The app opened once its page is admitted, not when Android acknowledges the launch.
+          if (readiness.pageLoaded && !opened) { opened = true; clearTimeout(noPage); void wake.release(); }
           this.runner.headsetReadiness(child, automatic ? { ...readiness, automatic: true } : readiness);
           if (!automatic && readiness.pageLoaded && !item.tidying) {
             timing?.mark('manual page ready');
@@ -4410,7 +4511,7 @@ ${target.identity.slug}`;
         void (async () => {
           const item = active; active = undefined;
           const deadline = Date.now() + 3_000;
-          await Promise.allSettled([item && finish(item, deadline - 300), operation && within(operation, 800, 'Headset launch cleanup')]);
+          await Promise.allSettled([item && finish(item, deadline - 300), operation && within(operation, 800, 'Headset launch cleanup'), wake.close()]);
           await releaseRuntime(deadline);
           await Promise.allSettled(mappings.map(release => release(deadline)));
         })().finally(() => {
@@ -4481,6 +4582,9 @@ ${target.identity.slug}`;
       if (!live()) throw stopped();
       return child;
     } catch (error) {
+      // A hold taken before reverse mapping or the holder started is handed back on every exit, awaited.
+      await gate?.close();
+      clearTimeout(noPage);
       if (holder) holder.kill();
       else { await Promise.allSettled(mappings.map(release => release())); cleanup.resolve(); }
       throw error;
@@ -4779,10 +4883,10 @@ ${target.identity.slug}`;
   }
 
   private refuseIfBusy(id: string): void {
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-    if (this.runner.projectId === id) throw new HttpError(409, `${id} is running: stop it first`);
-    const busy = this.jobs.active().find((j) => j.projectId === id);
-    if (busy) throw new HttpError(409, `${busy.title} is ${busy.state} for this project`);
+    projectAdmissionRefusal(id, {
+      active: () => this.jobs.active(),
+      runnerProjectId: () => this.runner.projectId,
+    });
   }
 
   /** Archive (projects/<section>/x -> projects/archive/x) or unarchive (back to its section). */
@@ -5065,19 +5169,6 @@ ${target.identity.slug}`;
   /** Other /api routes; true when handled. */
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
-    if (method === 'POST' && api.length === 3 && api[0] === 'jobs' && api[2] === 'cancel' && /^[1-9]\d*$/.test(api[1]!)) {
-      try {
-        const job = this.jobs.cancel(Number(api[1]));
-        if (job.background) job.cancelledByPerson = true;
-        sendJson(res, 200, job);
-      } catch (error) { throw new HttpError(409, (error as Error).message); }
-      return true;
-    }
-    if (method === 'GET' && api.length === 2 && api[0] === 'jobs' && /^[1-9]\d*$/.test(api[1]!)) {
-      const job = this.jobs.get(Number(api[1]));
-      if (!job) throw new HttpError(404, 'Job is no longer available');
-      sendJson(res, 200, job); return true;
-    }
     if (api[0] === 'plugins' && api[1] === 'manage' && api.length >= 3) {
       const id = api[2];
       const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), plugin = pluginByReference(catalog, id);
@@ -5468,12 +5559,6 @@ ${target.identity.slug}`;
         } finally { this.savingHands = false; }
         return true;
       }
-      case 'GET jobs':
-        sendJson(res, 200, { jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance(), revision: this.jobsRevision });
-        return true;
-      case 'POST jobs/clear':
-        sendJson(res, 200, { removed: this.jobs.clearFinished(), jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance() });
-        return true;
       case 'GET packages':
         sendJson(res, 200, { packages: await this.packages.list() });
         return true;
@@ -5880,12 +5965,13 @@ ${target.identity.slug}`;
     this.setLiveHands(null);
     this.stopPackageWatch();
     const previewModels = this.previewModels; this.previewModels = null;
-    await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {});
     const retryTab = this.runner.busy ? null : this.retryHeadsetTab;
     this.retryHeadsetTab = null;
     if (this.runner.busy) await this.runner.stop();
     else await retryTab?.();
     await within(Promise.all([this.headsetCleanup, this.headsetWarmDrain]), 3_200, 'Headset cleanup').catch(() => {});
+    // After the runner stop, so a preview folder that cannot be removed never skips the headset's sensor hand-back.
+    await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {}).catch(error => log(`[panel] Shutdown: preview cleanup failed: ${(error as Error).message}`));
     this.retryHeadsetTab = null;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();

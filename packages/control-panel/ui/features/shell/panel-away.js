@@ -6,6 +6,13 @@ export const RESTARTING_LABEL = 'Restarting';
 export const RELOADING_LABEL = 'Reloading';
 export const panelAwayLabel = doc => (doc.xrbPanelAwayKind ?? doc.documentElement?.dataset.restartHandoff) === 'reload' ? RELOADING_LABEL : RESTARTING_LABEL;
 export const AWAY_TOOLTIP = 'Waiting for the panel to reload';
+
+// Update still needs its status during warm preparation and hydration, when the panel can serve requests.
+export function showUpdateRestart(doc, active) {
+  if (!!doc.xrbUpdateRestarting === active) return;
+  doc.xrbUpdateRestarting = active;
+  doc.xrbStatusBar?.syncBlocked();
+}
 /** Controls whose press sends to the panel. A page may mark its own with `data-sends-to-panel`. */
 export const SENDING_CONTROLS = [
   '.action-button', '.ds-run-button', 'button[type="submit"]', 'input[type="submit"]', '[data-sends-to-panel]', '#hands-start-stop', '#cal-start', '#cal-save',

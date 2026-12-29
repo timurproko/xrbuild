@@ -44,6 +44,16 @@ export class StandInAdb {
       'java.lang.RuntimeException: Unable to destroy activity {com.oculus.browser/com.oculus.browser.WebXRCustomTabActivity}: fixture failure',
     ].map(line => `${epoch.toFixed(3)}  5252  5252 E AndroidRuntime: ${line}\r\n`).join('');
   }
+  /** What `dumpsys power` shows until the headset is told it is worn; `unreadable` makes the call fail. */
+  power: 'awake' | 'asleep' | 'standby' | 'unreadable' = 'awake';
+  /** Readings that follow `prox_close`, one per read; the last one stays. Empty: the headset wakes at once. */
+  wakeReadings: Array<'awake' | 'asleep' | 'standby' | 'unreadable'> = [];
+  refuseProximity = false;
+  /** What the Quest's own `ro.serialno` says, the same over cable and Wi-Fi. */
+  hardwareSerial = 'QUESTSERIAL0001';
+  /** Proximity broadcast actions, in the order the headset received them. */
+  readonly proximity: string[] = [];
+  private woken = false;
   launchGate?: Promise<void>;
   holder?: ChildProcess;
   readonly holdSerials: string[] = [];
@@ -138,6 +148,22 @@ export class StandInAdb {
       if (program === 'am' && flags[0] === 'force-stop' && flags[1] === HEADSET_RUNTIME_ID) {
         if (this.activity?.hostname === 'localhost') this.activity = null;
         return ok();
+      }
+      if (program === 'getprop' && flags[0] === 'ro.serialno') return ok(`${this.hardwareSerial}\r\n`);
+      if (program === 'dumpsys' && flags[0] === 'power') {
+        if (this.woken && this.wakeReadings.length) this.power = this.wakeReadings.length > 1 ? this.wakeReadings.shift()! : this.wakeReadings[0];
+        if (this.power === 'unreadable') return fail('Can\'t find service: power');
+        const words = { awake: 'mWakefulness=Awake\r\n', asleep: 'mWakefulness=Asleep\r\n', standby: 'mWakefulness=Awake\r\n  VrPowerState: STANDBY\r\n' };
+        return ok(`POWER MANAGER (dumpsys power)\r\n${words[this.power]}`);
+      }
+      if (program === 'am' && flags[0] === 'broadcast' && flags[1] === '-a') {
+        if (this.refuseProximity) return fail('Error: Broadcast not permitted');
+        this.proximity.push(flags[2]);
+        if (flags[2].endsWith('.prox_close')) {
+          this.woken = true;
+          if (!this.wakeReadings.length) this.power = 'awake';
+        } else this.woken = false;
+        return ok('Broadcasting: Intent { act=' + flags[2] + ' }\r\nBroadcast completed: result=0\r\n');
       }
       if (program === 'date' && flags[0] === '+%s.%N') return ok(`${(Date.now() / 1000).toFixed(3)}\r\n`);
       if (program === 'ip') {

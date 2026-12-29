@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { pluginApiPath } from './plugin-api-location.ts';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { exclusion, readDeliveryDeclaration, readDeliveryJson, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
+import { exclusion, readDeliveryPlan, readDeliveryJson, selectedDeliveryNodes, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
 import { dependencyMember, dependencyProjection, type PayloadDependency } from './dependency-payload.ts';
 import { digest, plainPath, RUNTIME_MANIFEST, type PluginPayloadContext } from './package-content.ts';
 import { meshUserRoot } from './hand-mesh-runtime.ts';
@@ -100,11 +100,11 @@ export async function checkPluginDependency(owner: PluginPayloadContext, id: str
  */
 async function usedPayloads(owner: DeliveryOwner, settings: Record<string, unknown>[], use: DeliveryUse, mesh: boolean, signal?: AbortSignal): Promise<unknown[]> {
   const unread = () => { signal?.throwIfAborted(); return null; };
-  const parsed = await readDeliveryDeclaration(owner).catch(() => { signal?.throwIfAborted(); return 'unread' as const; });
-  if (parsed === 'unread') return [];
-  if (parsed) {
+  const plan = await readDeliveryPlan(owner).catch(() => { signal?.throwIfAborted(); return null; });
+  if (!plan) return [];
+  if (plan.graph) {
     const payloads: unknown[] = [];
-    for (const node of parsed.declaration.nodes) {
+    for (const node of selectedDeliveryNodes(owner, plan, settings, use)) {
       if (node.kind === 'external' || !node.payload || exclusion(node, settings, use)) continue;
       const payload = await readDeliveryJson(path.join(owner.sourceRoot, node.payload)).then(read => read.value, unread);
       if (payload !== null) payloads.push(payload);

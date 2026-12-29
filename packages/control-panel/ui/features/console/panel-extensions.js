@@ -11,10 +11,10 @@ import { syncRunStatusTooltip } from '../shell/run-status.js';
 
 export function mountPanelExtensions(doc, drawer, origin) {
   // Design is a local-only preview: no live owner discovery, activation or requests.
-  if (/^\/(?:design|design-system)(?:\/|$)/.test(doc.defaultView?.location?.pathname ?? '')) return () => {};
+  if (/^\/(?:design|design-system)(?:\/|$)/.test(doc.defaultView?.location?.pathname ?? '')) return { ready: async () => {}, dispose() {} };
   const sheet = doc.createElement('link'); sheet.rel = 'stylesheet'; sheet.href = new URL('/features/console/panel-extensions.css', origin).href; doc.head.append(sheet);
   const win = doc.defaultView, owners = new Map();
-  let disposed = false, loading = false, unreachable = false;
+  let disposed = false, loading = null, unreachable = false;
   const sessionClosed = () => !!doc.xrbSessionClosed || !!doc.xrbPanelRestarting;
   const quietNotice = Object.freeze({ close() {} });
   const rootAbort = new AbortController();
@@ -165,9 +165,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
       if (disposed || abort.signal.aborted) retireScreenshots();
     } catch (error) { retireScreenshots(); console.warn('Screenshots unavailable', error); }
   }
-  async function refresh() {
-    if (disposed || loading || sessionClosed()) return;
-    loading = true;
+  async function readExtensions() {
     try {
       const response = await win.fetch(new URL('/api/panel-extensions', origin), { signal: rootAbort.signal, cache: 'no-store' });
       const value = await response.json().catch(error => { if (response.ok) throw error; return {}; });
@@ -175,14 +173,30 @@ export function mountPanelExtensions(doc, drawer, origin) {
       unreachable = false;
       if (value.version !== 1 || !Array.isArray(value.extensions) || value.extensions.length > 32) throw new Error('Unsupported extension host');
       for (const [key, owner] of owners) if (!value.extensions.some(item => item.key === key && JSON.stringify(item) === owner.identity)) { owner.retire(); owners.delete(key); }
-      for (const item of value.extensions) if (!owners.has(item.key)) await activate(item);
+      for (const item of value.extensions) if (!owners.has(item.key)) {
+        try { await activate(item); }
+        catch (error) { if (!disposed) console.warn('Panel extension unavailable', error); }
+      }
     } catch (error) { if (error?.name !== 'AbortError') unreachable = isPanelUnavailable(error); throw error; }
-    finally { loading = false; }
   }
-  const onPlugins = () => void refresh().catch(error => { if (!disposed && !isPanelUnavailable(error)) console.warn('Panel extensions unavailable', error); });
+  const refresh = () => {
+    if (disposed || sessionClosed()) return Promise.resolve();
+    return loading ??= readExtensions().finally(() => { loading = null; });
+  };
+  const report = error => { if (!disposed && !isPanelUnavailable(error)) console.warn('Panel extensions unavailable', error); };
+  const onPlugins = () => void refresh().catch(report);
   const stream = event => event.detail?.addEventListener?.('plugins-changed', onPlugins, { signal: rootAbort.signal });
   doc.addEventListener('ds-events', stream);
-  void mountScreenshots();
-  const stopRefresh = pollPanel(win, { read: refresh, signal: rootAbort.signal, isClosed: sessionClosed, interval: 3000, onError: error => console.warn('Panel extensions unavailable', error) });
-  return () => { disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); retireScreenshots(); doc.removeEventListener('ds-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); };
+  const screenshots = mountScreenshots(), first = refresh();
+  const stopRefresh = pollPanel(win, { read: refresh, signal: rootAbort.signal, isClosed: sessionClosed, interval: 3000, onError: report });
+  return {
+    async ready({ afterRestart = false } = {}) {
+      if (afterRestart) {
+        // A poll still in flight may have read the departing worker, so don't accept it as the refresh.
+        await loading?.catch(report);
+        await refresh();
+      } else await Promise.all([screenshots, first.catch(report)]);
+    },
+    dispose() { disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); retireScreenshots(); doc.removeEventListener('ds-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); },
+  };
 }

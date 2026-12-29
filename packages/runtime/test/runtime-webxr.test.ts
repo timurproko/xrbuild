@@ -17,11 +17,17 @@ const g = globalThis as Record<string, unknown>;
 g.innerWidth ??= 1280;
 g.innerHeight ??= 720;
 
+type FakeLayer = { fixedFoveation: number | null; textureWidth: number; textureHeight: number }
+  | { fixedFoveation?: number | null; framebufferWidth: number; framebufferHeight: number };
+
 class FakeSession extends EventTarget {
   inputSources: unknown[] = [];
   trackedSources: unknown[] = [];
-  /** the layer the browser made: three.js reads a projection layer's `fixedFoveation`, an old browser's base layer has none */
-  renderState: { layers?: object[]; baseLayer?: object } = { layers: [{ fixedFoveation: 1, textureWidth: 1680, textureHeight: 1760 }] };
+  renderState: { layers?: FakeLayer[]; baseLayer?: FakeLayer } = {};
+  constructor(readonly layer: FakeLayer = { fixedFoveation: 1, textureWidth: 3360, textureHeight: 1760 }) { super(); }
+  activateLayer() {
+    this.renderState = 'textureWidth' in this.layer ? { layers: [this.layer] } : { baseLayer: this.layer };
+  }
   async end() {
     this.dispatchEvent(new Event('end'));
   }
@@ -56,6 +62,7 @@ type FakePose = ReturnType<typeof pose>;
 /** Optional per-frame poses: by space (controllers' target ray and grip spaces) and by joint (hand joints). */
 function fakeRenderer(poses = new Map<unknown, FakePose>()) {
   let session: FakeSession | null = null;
+  let foveation = 1;
   const space = new EventTarget();
   const rendered: { camera: THREE.Camera; background: unknown; clearAlpha: number; clippingPlanes: THREE.Plane[] }[] = [];
   let clearAlpha = 1;
@@ -72,10 +79,13 @@ function fakeRenderer(poses = new Map<unknown, FakePose>()) {
       setReferenceSpaceType(t: string) { this.referenceSpaceType = t; },
       /** every call with whether a session was already bound: the scale only counts when it comes first */
       scaleCalls: [] as { value: number; afterSession: boolean }[],
-      foveationCalls: [] as number[],
       setFramebufferScaleFactor(value: number) { this.scaleCalls.push({ value, afterSession: !!session }); },
-      setFoveation(value: number) { this.foveationCalls.push(value); },
-      getFoveation: () => 1,
+      getBaseLayer: () => session?.layer ?? null,
+      setFoveation(value: number) {
+        foveation = value;
+        if (typeof session?.layer.fixedFoveation === 'number') session.layer.fixedFoveation = value;
+      },
+      getFoveation: () => foveation,
       async setSession(s: FakeSession) {
         session = s;
         s.addEventListener('end', () => (session = null));
@@ -1212,6 +1222,46 @@ test('realistic: the model shows at the grip in the controller pass, moves its t
   assert.equal((s.models!.children.at(-1) as THREE.Group).children.length, 0, 'the session end removes the models');
 });
 
+// Quest report: turning Controller models Off during a Controllers-only Run must leave a round hit dot.
+test('a live Controllers-only Run replaces the Realistic model and beam with a round hit dot', { timeout: 5000 }, async t => {
+  const inputs = { hands: false, controllers: true, live: true };
+  const s = await modelSession(t, 'realistic', inputs);
+  t.after(async () => { await s.runtime.exitXR(); s.runtime.dispose(); });
+  const button = s.place(new Button({ title: 'Apply', shape: 'pill', text: 'Apply' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const pointer = { ...DEFAULT_POINTER_LOOK, rayDot: false };
+  s.runtime.applyHeadsetPointer({ controllerModels: 'realistic', handRay: false, pointer });
+
+  const holder = s.models?.children.at(-1);
+  assert.ok(holder);
+  const loaded = new Promise<THREE.Object3D>(resolve => {
+    const added = ({ child }: { child: THREE.Object3D }) => { holder.removeEventListener('childadded', added); resolve(child); };
+    holder.addEventListener('childadded', added);
+  });
+  const controller = s.modelController();
+  controller.aim(0);
+  s.frame();
+  const model = await loaded;
+
+  const drawn = new Set<THREE.Object3D>();
+  s.renderer.render = scene => scene.traverseVisible(object => drawn.add(object));
+  s.frame();
+  const [beam, dot] = s.runtime.controllersObject.children;
+  assert.ok(drawn.has(model) && drawn.has(beam), 'Realistic submits the model and beam to the renderer');
+  assert.equal(drawn.has(dot), false, 'the beam has no dot with Ray Dot disabled');
+
+  drawn.clear();
+  s.runtime.applyHeadsetPointer({ controllerModels: 'off', handRay: false, pointer });
+  s.frame();
+  assert.ok(!drawn.has(model) && !drawn.has(beam), 'Off submits neither the model nor the beam');
+  assert.ok(dot instanceof THREE.Mesh && dot.geometry instanceof THREE.CircleGeometry && drawn.has(dot), 'Off still submits the round dot over the button');
+  controller.press(0, true); s.frame();
+  controller.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'Off changes appearance without disabling input');
+  assert.equal(s.renderer.xr.getSession(), s.session, 'the session did not restart');
+});
+
 test('a ray passes through another controller\'s model to its Button', async (t) => {
   const s = await modelSession(t, 'realistic');
   const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
@@ -1260,38 +1310,85 @@ test('off: no model and no beam, the hit cursor shows and the trigger still clic
   await simple.runtime.exitXR();
 });
 
-test('a headset session takes Render scale before it starts and Foveation after, and Foveation follows a live change', async () => {
+// XR2-929: report the active layer, not Three.js's cached request; XR2-773: set Render scale before layer creation.
+test('headset Foveation applies before activation and reports only drawn projection-layer values', async t => {
   setXr(['immersive-vr']);
+  const locationBefore = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://127.0.0.1:5182/?app-panel=http%3A%2F%2F127.0.0.1%3A5181&app-project=ui-kit&app-hand-profile-run=current') });
+  t.after(() => { if (locationBefore) Object.defineProperty(globalThis, 'location', locationBefore); else Reflect.deleteProperty(globalThis, 'location'); });
+  const reports: Array<{ readback: NonNullable<ReturnType<Runtime['xrReadback']>>; supported: boolean }> = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
+    if (new URL(url).pathname !== '/api/app-rendering') return new Response(null, { status: 404 });
+    if (init?.method !== 'POST') return Response.json({});
+    const { foveation } = JSON.parse(String(init.body));
+    if (foveation) reports.push(foveation);
+    return new Response(null, { status: 204 });
+  });
   const renderer = fakeRenderer();
-  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false }, rendering: { renderScale: 1.5, foveation: 0.3 } });
-  await tick();
-  try {
-    await runtime.enterXR();
-    assert.deepEqual(renderer.xr.scaleCalls, [{ value: 1.5, afterSession: false }]);
-    assert.deepEqual(renderer.xr.foveationCalls, [0.3]);
-    runtime.setRendering({ foveation: 0.8 });
-    assert.deepEqual(renderer.xr.foveationCalls, [0.3, 0.8]);
-    assert.equal(runtime.xrReadback()?.foveationSupported, true);
-    assert.deepEqual(runtime.xrReadback()?.chosen, { antialias: 'auto', renderScale: 1.5, foveation: 0.8 });
-    assert.equal(runtime.xrReadback()?.layer, 'projection');
-    assert.deepEqual([runtime.xrReadback()?.width, runtime.xrReadback()?.height], [1680, 1760]);
-  } finally { runtime.dispose(); }
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false }, rendering: { renderScale: 1.5, foveation: 0 } });
+  t.after(() => runtime.dispose());
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  const draw = () => runtime.render(scene, camera);
+  const settleReports = () => new Promise<void>(resolve => setImmediate(resolve));
+  await settleReports();
+  await runtime.enterXR();
+  const session = renderer.xr.getSession()!;
+  assert.deepEqual(renderer.xr.scaleCalls, [{ value: 1.5, afterSession: false }]);
+  assert.equal(session.layer.fixedFoveation, 0, 'startup applies before the layer appears in renderState');
+  draw(); await settleReports();
+  assert.deepEqual(reports, [], 'a pending layer is not reported as unsupported');
+  session.activateLayer();
+  assert.equal(runtime.xrReadback(), null, 'activation alone is not a draw');
+  draw(); await settleReports();
+  assert.deepEqual(reports.at(-1), { supported: true, readback: {
+    contextAntialias: false, layer: 'projection', width: 3360, height: 1760, foveation: 0, foveationSupported: true,
+    framebufferScale: 1.5, chosen: { antialias: 'auto', renderScale: 1.5, foveation: 0 },
+  } });
+
+  runtime.setRendering({ foveation: 1 }); await settleReports();
+  assert.equal(session.layer.fixedFoveation, 1);
+  assert.equal(reports.at(-1)?.readback.chosen.foveation, 0, 'a live choice is not reported before drawing');
+  session.layer.fixedFoveation = 0.75;
+  draw(); await settleReports();
+  assert.equal(reports.at(-1)?.readback.chosen.foveation, 1);
+  assert.equal(reports.at(-1)?.readback.foveation, 0.75, 'use the browser value even when it differs from the choice');
+  runtime.setRendering({ foveation: 0 });
+  draw(); await settleReports();
+  assert.equal(reports.at(-1)?.readback.foveation, 0);
+  await runtime.exitXR();
+  assert.equal(runtime.xrReadback(), null);
+
+  runtime.setRendering({ foveation: 1 });
+  await runtime.enterXR();
+  const fresh = renderer.xr.getSession()!;
+  assert.equal(runtime.xrReadback(), null, 'a fresh session does not reuse the previous frame');
+  fresh.activateLayer(); draw(); await settleReports();
+  assert.equal(reports.at(-1)?.readback.foveation, 1);
 });
 
-test('a browser whose session layer has no fixed foveation is left alone', async () => {
-  const requests = setXr(['immersive-vr']);
+// XR2-929: an active layer can have no fixed foveation, even if the API exposes a nullable property.
+test('base layers report their own foveation when supported and no value otherwise', async t => {
+  setXr(['immersive-vr']);
   const renderer = fakeRenderer();
-  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
-  await tick();
-  try {
-    const original = (globalThis.navigator.xr as unknown as FakeXr).requestSession.bind(globalThis.navigator.xr);
-    (globalThis.navigator.xr as unknown as FakeXr).requestSession = async (mode, init) => { const s = await original(mode, init); s.renderState = { baseLayer: {} }; return s; };
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false }, rendering: { foveation: 0 } });
+  t.after(() => runtime.dispose());
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  for (const [layer, expected] of [
+    [{ framebufferWidth: 3200, framebufferHeight: 1600, fixedFoveation: 1 }, 0],
+    [{ framebufferWidth: 3200, framebufferHeight: 1600, fixedFoveation: null }, null],
+    [{ framebufferWidth: 3200, framebufferHeight: 1600 }, null],
+  ] as const) {
+    const session = new FakeSession({ ...layer });
+    currentXr!.requestSession = async () => session;
     await runtime.enterXR();
-    assert.equal(requests.length, 1);
-    assert.deepEqual(renderer.xr.foveationCalls, [], 'nothing is set where the layer cannot take it');
-    assert.equal(runtime.xrReadback()?.foveationSupported, false);
-    assert.equal(runtime.xrReadback()?.layer, 'base');
-  } finally { runtime.dispose(); }
+    session.activateLayer();
+    runtime.render(scene, camera);
+    const r = runtime.xrReadback()!;
+    assert.deepEqual([r.layer, r.width, r.height, r.foveationSupported, r.foveation], ['base', 3200, 1600, expected !== null, expected]);
+    assert.equal(session.layer.fixedFoveation, expected ?? ('fixedFoveation' in layer ? null : undefined));
+    await runtime.exitXR();
+  }
 });
 
 // Headset Mode (VR or MR): the panel stamps `mode` into the page's declared inputs; a page without it keeps its own xr.mode.
