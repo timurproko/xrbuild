@@ -85,6 +85,7 @@ import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.t
 import type { ScreenshotRecord } from './screenshots.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
+import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
@@ -558,6 +559,23 @@ export class Panel {
   /** Test seams for Update (a stubbed Git runner or rebuild); production uses Git and rebuildHost. */
   updateDeps: Partial<UpdateDeps> = {};
   readonly remoteUpdates: RemoteUpdates;
+  readonly updateRoutePort: UpdateRoutePort = {
+    available: () => this.remoteUpdates.status,
+    status: async () => {
+      const updating = this.jobs.active().some(job => job.kind === 'update');
+      if (!updating) {
+        const scan = this.updateStatusRead ??= updateStatus(this.repo, this.workspace, this.updateDeps.git);
+        try { this.updateLast = await scan; }
+        finally { if (this.updateStatusRead === scan) this.updateStatusRead = null; }
+      }
+      return { ...this.updateLast, updating: this.jobs.active().some(job => job.kind === 'update'), queued: this.updateQueued };
+    },
+    start: async () => {
+      if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
+      if (this.appHoldsHost()) return { status: 202, body: this.queueUpdate() };
+      return { status: 202, body: jobSummary(this.startUpdateJob()) };
+    },
+  };
   private updateLast: UpdateStatus | null = null;
   /** A status read already in flight must drain before the reserved Update starts Git mutations. */
   private updateStatusRead: Promise<UpdateStatus> | null = null;
@@ -5551,20 +5569,6 @@ ${target.identity.slug}`;
           return { ...await resolvedHostFreshness(this.repo, this.workspace), apps };
         })));
         return true;
-      case 'GET update/available':
-        sendJson(res, 200, this.remoteUpdates.status); return true;
-      case 'GET update': {
-        // While an update job runs Git in the clones, answer from the last status instead of running Git beside it.
-        const updating = this.jobs.active().some(job => job.kind === 'update');
-        if (!updating) {
-          const scan = this.updateStatusRead ??= updateStatus(this.repo, this.workspace, this.updateDeps.git);
-          try { this.updateLast = await scan; }
-          finally { if (this.updateStatusRead === scan) this.updateStatusRead = null; }
-        }
-        // Before the first completed scan, only updating=true is available; never start another Git read beside it.
-        sendJson(res, 200, { ...this.updateLast, updating: this.jobs.active().some(job => job.kind === 'update'), queued: this.updateQueued });
-        return true;
-      }
       case 'GET update/conflict': {
         try {
           res.setHeader('cache-control', 'no-store');
@@ -5607,15 +5611,6 @@ ${target.identity.slug}`;
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
         if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate(token)); return true; }
         sendJson(res, 202, jobSummary(this.startUpdateJob(token)));
-        return true;
-      }
-      case 'POST update': {
-        if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
-        // A running or starting app loads files Update replaces, so Update waits for it to stop instead of being refused.
-        if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate()); return true; }
-        // startJob revalidates launch/mutation guards and reserves Update synchronously after this last await.
-        // Repository eligibility belongs inside the job, never in a global workspace or plugin-services preflight.
-        sendJson(res, 202, jobSummary(this.startUpdateJob()));
         return true;
       }
       case 'GET preview/hands': {
