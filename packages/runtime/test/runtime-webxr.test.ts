@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Runtime, type RuntimeView } from '../src/index.ts';
 import { wantsAutoEnter, XR_JOINTS, type XrMode } from '../src/webxr.ts';
 import { HAND_RAY } from '../src/xr-hand-rays.ts';
+import { DEFAULT_POINTER_LOOK } from '../src/pointer-look.ts';
 import { Button } from '../src/ui/button.ts';
 import { Slider } from '../src/ui/slider.ts';
 import { advanceFrame, installFrameClock } from './frame-clock.ts';
@@ -718,7 +719,7 @@ test('a headset page asks for hand tracking from its declared inputs, and leaves
     const requests = setXr(['immersive-ar']);
     const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
     await tick();
-    assert.deepEqual(runtime.xrInputs, inputs);
+    assert.deepEqual(runtime.xrInputs, { ...inputs, pointer: DEFAULT_POINTER_LOOK });
     await runtime.enterXR();
     assert.deepEqual(requests, [{ mode: 'immersive-ar', init: { optionalFeatures: features } }], `${policy} ${JSON.stringify(declared)}`);
     await runtime.exitXR();
@@ -1029,7 +1030,7 @@ test('a ray passes through another controller\'s model to its Button', async (t)
 
 test('off: no model and no beam, the hit cursor shows and the trigger still clicks; simple draws no model', async (t) => {
   const s = await modelSession(t, 'off');
-  assert.equal(s.models, null, 'no models group');
+  assert.equal(s.models?.showing ?? false, false, 'no model is drawn');
   const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
   let clicks = 0;
   button.on('click', () => clicks++);
@@ -1044,7 +1045,7 @@ test('off: no model and no beam, the hit cursor shows and the trigger still clic
   assert.equal(clicks, 1);
   await s.runtime.exitXR();
   const simple = await modelSession(t, 'simple');
-  assert.equal(simple.models, null);
+  assert.equal(simple.models?.showing ?? false, false, 'simple draws no model');
   const d = simple.controller(); d.aim(0.005); simple.frame();
   assert.ok(simple.runtime.controllersObject.children[0].visible, 'simple keeps the beam');
   await simple.runtime.exitXR();

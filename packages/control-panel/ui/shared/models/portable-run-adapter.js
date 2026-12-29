@@ -72,11 +72,12 @@ export const logicalDisplay = name => !name || name === 'desktop' ? 'desktop' : 
 export const displayNameOf = (choice, names = []) => choice === 'desktop' ? 'desktop' : names.find(name => logicalDisplay(name) === choice) ?? choice.slice('provider:'.length);
 
 /** Headset choices as they act: a hidden Hand ray or model choice stays saved but has no effect while its input is off. */
-export function headsetValues(manifest, general = {}) {
+export function headsetValues(manifest, general = {}, pointer) {
   const saved = { ...manifest?.headset };
   if (general.inputs) { saved.hands = general.inputs.includes('hand'); saved.controllers = general.inputs.includes('controller'); }
   if (general.handRay !== undefined) saved.handRay = general.handRay;
   if (general.controllerModels !== undefined) saved.controllerModels = general.controllerModels;
+  if (pointer) saved.pointer = { ...saved.pointer, ...pointer };
   if (general.mode !== undefined) saved.mode = general.mode;
   if (saved.hands === false) delete saved.handRay;
   if (saved.controllers === false) delete saved.controllerModels;
@@ -88,9 +89,9 @@ export function headsetValues(manifest, general = {}) {
  */
 export function projectPortableValues(platform, manifest, values = {}, { displayNames = [] } = {}) {
   let next = { ...manifest };
-  const { general = {}, mouse = {}, hands, render } = values;
+  const { general = {}, mouse = {}, hands, render, pointer } = values;
   if (platform === 'headset') {
-    const headset = headsetValues(next, general);
+    const headset = headsetValues(next, general, pointer);
     if (Object.keys(headset).length) next.headset = headset; else delete next.headset;
     // Render holds Anti-aliasing, Render scale and Foveation here; a headset has no Quality preset to replace them.
     if (render) next = withRenderIntent(next, { ...renderIntent(next), ...render });

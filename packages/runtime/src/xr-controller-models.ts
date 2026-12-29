@@ -165,6 +165,7 @@ export class ControllerModels extends THREE.Group {
   private manifest: Promise<ControllerModelsManifest | null> | null = null;
   private resolved: ControllerModelsManifest | null = null;
   private unavailable = false;
+  private enabled = true;
   private readonly cache = new Map<string, Promise<LoadedModel>>();
   private readonly slots = new Map<number, Slot>();
   private readonly warned = new Set<string>();
@@ -192,6 +193,12 @@ export class ControllerModels extends THREE.Group {
     this.add(this.holder);
   }
 
+  /**
+   * Whether the models are drawn: the manifest and the files are asked for on the first frame after this is turned on,
+   * and never while it stays off. Turned off, every shown model hides and the loaded ones stay for the next time.
+   */
+  setEnabled(on: boolean): void { this.enabled = on; }
+
   /** True while at least one model is shown. */
   get showing(): boolean {
     for (const s of this.slots.values()) if (s.shown?.root.visible) return true;
@@ -208,7 +215,7 @@ export class ControllerModels extends THREE.Group {
       present.add(c.id);
       let slot = this.slots.get(c.id);
       if (!slot) { slot = { failed: new Set(), loading: null, shown: null, none: false }; this.slots.set(c.id, slot); }
-      if (this.unavailable || slot.none || c.handedness === 'none') { if (slot.shown) slot.shown.root.visible = false; continue; }
+      if (!this.enabled || this.unavailable || slot.none || c.handedness === 'none') { if (slot.shown) slot.shown.root.visible = false; continue; }
       if (!slot.shown && !slot.loading) this.start(c, slot);
       const shown = slot.shown;
       if (!shown) continue;

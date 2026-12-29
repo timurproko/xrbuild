@@ -1,4 +1,4 @@
-import { isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
+import { applyRunOverride, isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
 import { api, report, shownSettings, busyFields, settingsWriter } from '../api.js';
 import { renderDetail } from '../workflow.js';
 import { platformChoiceOf } from '../../../shared/models/platform-choice.ts';
@@ -13,6 +13,7 @@ import { renderSettingsRollback } from './number-sliders.js';
 import { projectRunView, holdGovernorRequest, releaseGovernorRequest, holdRunValue } from './run-fields.js';
 import { devPreferenceKeys } from './preferences.js';
 import { sharedRun } from './presets.js';
+import { LIVE_RUN_PARAMS } from '../detail/run-overrides.js';
 
 /** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
 export function followRunningView(p, preference, input) {
@@ -105,7 +106,11 @@ export async function editRunParameter(project, input, { dialog = false, after =
     after();
     return;
   }
-  if (projectRunning(p)) return;
+  if (projectRunning(p)) {
+    // Controller models and Hand ray take effect in the running headset app and are not saved.
+    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id)) { await applyRunOverride(p, 'headset', { [edit.param.id]: edit.value }); after(); }
+    return;
+  }
   if (!sharedRun(p)) {
     // The platform's own declared field: a value of the app's manifest, shown at once and saved like its other settings.
     const saving = settingsWriter.enqueue(p.id, p.served?.manifest ?? p.manifest, savedManifest(p, edit.manifest), { rollbackOnError: true });

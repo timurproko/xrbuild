@@ -94,7 +94,10 @@ export async function sdkModuleSource(core: string, sdkModule: string): Promise<
   return stripTypeScriptTypes(source).replace(/((?:from\s*|import\(\s*)['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2');
 }
 /** Exact SDK closure for core viewers and the empty diagnostic renderer; the only external import is three. */
-const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'recorded-input.js', 'recorded-hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-correction-pose.js', 'hand-correction-kernel.js', 'hand-correction-settings.js', 'hand-correction-pose-settings.js', 'hand-constraints.js', 'hand-constraints-solver.js', 'hand-constraints-settings.js', 'hand-joint-gate.js', 'hand-bone-lengths.js', 'hand-bone-gating.js', 'hand-calibration.js', 'hand-refiner-math.js', 'hand-rigid-filter.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-skin.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'display-lead.js', 'hand-glide.js', 'hand-correction-estimator.js', 'hand-correction-readouts.js', 'hand-prediction-window.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'pointer-provenance.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js', 'controller-mapping.js', 'controller-schemas.js']);
+const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'recorded-input.js', 'recorded-hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-correction-pose.js', 'hand-correction-kernel.js', 'hand-correction-settings.js', 'hand-correction-pose-settings.js', 'hand-constraints.js', 'hand-constraints-solver.js', 'hand-constraints-settings.js', 'hand-joint-gate.js', 'hand-bone-lengths.js', 'hand-bone-gating.js', 'hand-calibration.js', 'hand-refiner-math.js', 'hand-rigid-filter.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-skin.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'display-lead.js', 'hand-glide.js', 'hand-correction-estimator.js', 'hand-correction-readouts.js', 'hand-prediction-window.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'pointer-provenance.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js', 'controller-mapping.js', 'controller-schemas.js', 'xr-controller-rays.js', 'xr-controller-models.js', 'pointer-look.js', 'cursor-style.js']);
+
+/** The three.js add-ons the Pointer preview loads; the loader's relative imports of its geometry and skeleton utilities stay under the same folder. */
+const THREE_ADDONS = ['loaders/GLTFLoader.js', 'utils/BufferGeometryUtils.js', 'utils/SkeletonUtils.js'];
 
 /** The browser files the panel serves from outside its ui folder, which an Update can change without touching ui/. */
 export function servedOutsideUi(core: string): string[] {
@@ -103,7 +106,7 @@ export function servedOutsideUi(core: string): string[] {
   try {
     const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
     const three = path.dirname(require.resolve('three'));
-    files.push(path.join(three, 'three.module.js'), path.join(three, 'three.core.js'), require.resolve('three/addons/controls/OrbitControls.js'));
+    files.push(path.join(three, 'three.module.js'), path.join(three, 'three.core.js'), require.resolve('three/addons/controls/OrbitControls.js'), ...THREE_ADDONS.map(file => require.resolve(`three/addons/${file}`)));
   } catch { /* the viewer dependencies are not installed */ }
   try {
     // /vendor/react*.js is bundled from these packages once per process, so their manifests name what the bundle holds.
@@ -823,6 +826,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         ? serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js', fileCache)
         : serveStatic(res, path.dirname(require.resolve('three')), path.posix.basename(url.pathname), fileCache);
     }
+    // The Pointer preview's controller model: the same loader and the same verified models a headset run serves.
+    if (method === 'GET' && parts[0] === 'vendor' && parts[1] === 'three-addons' && THREE_ADDONS.includes(parts.slice(2).join('/'))) {
+      const file = createRequire(path.join(core, 'packages', 'runtime', 'package.json')).resolve(`three/addons/${parts.slice(2).join('/')}`);
+      return serveStatic(res, path.dirname(file), path.basename(file), fileCache);
+    }
+    if (method === 'GET' && parts[0] === 'controller-preview' && parts[1] === 'xr-controllers' && parts.length > 2) return serveStatic(res, await panel.controllerPreviewFolder(), parts.slice(2).join('/'));
     if (method === 'GET' && parts[0] === 'vendor' && parts.length === 2 && await serveVendorModule(res, parts[1]!, fileCache)) return;
     const sdkModule = parts.slice(1).join('/');
     if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {
@@ -1012,6 +1021,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App cursor scope is not active');
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, cursor);
+    }
+    // The Controller models, Hand ray and pointer look a running headset page reads live, behind the same run scope.
+    if (is('GET', 'headset-pointer')) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
+      const choice = panel.headsetPointer(await findProject(url.searchParams.get('project')!));
+      if (!choice || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
+      res.setHeader('cache-control', 'no-store');
+      return sendJson(res, 200, choice);
     }
     if (aiCall) {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
@@ -1203,7 +1220,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (method === 'PUT') {
           // A temporary change for the run named by `run` (its start time). Never saved.
           const body = await readJson<Record<string, unknown>>(req);
-          if (Object.keys(body).some(kind => !['run', 'componentSettings', 'rendering', 'cursor', 'appSettings'].includes(kind))) throw new HttpError(400, 'Only App, library, Render and cursor settings change at runtime');
+          if (Object.keys(body).some(kind => !['run', 'componentSettings', 'rendering', 'cursor', 'appSettings', 'headset'].includes(kind))) throw new HttpError(400, 'Only App, library, Render, cursor and headset pointer settings change at runtime');
           if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
           const values = body.componentSettings;
           if (values !== undefined) {
@@ -1211,7 +1228,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
             const errors = await projectComponentErrors(core, workspace, projects, { ...p.manifest, componentSettings: values as Manifest['componentSettings'] }, p.manifest);
             if (errors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: errors });
           }
-          if (values === undefined && body.rendering === undefined && body.cursor === undefined && body.appSettings === undefined) throw new HttpError(400, 'No setting to change');
+          if (values === undefined && body.rendering === undefined && body.cursor === undefined && body.appSettings === undefined && body.headset === undefined) throw new HttpError(400, 'No setting to change');
           await panel.setRunSettings(p, body.run, body);
         }
         return sendJson(res, 200, panel.runtimeSettings(p.id) ?? {});
@@ -1324,7 +1341,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
     if (mutation) activeMutations.add(req);
-    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|app-rendering|app-settings)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
+    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|headset-pointer|app-rendering|app-settings)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
     let loopbackOrigin = '';

@@ -39,18 +39,15 @@ test('General keeps half columns and a following switches line; busy ends at wri
     await until(`!!document.querySelector('#component-settings [name="headsetInputs"]')&&window.__headsetViewRead`);
     assert.deepEqual(await structure(), { ...inert, display: false }, 'Headset: inert structure');
     const geometry = () => evaluate(`(()=>{const root=document.querySelector('#component-settings'),input=root.querySelector('[name="headsetInputs"]').closest('.dropdown').getBoundingClientRect(),model=root.querySelector('[name="headsetControllerModels"]')?.closest('.dropdown').getBoundingClientRect(),ray=root.querySelector('[data-headset-input="handRay"]')?.closest('.ds-field-label').getBoundingClientRect(),grid=root.querySelector('.runtime-settings').getBoundingClientRect();return {width:input.width,x:input.left-grid.left,model:!!model,modelWidth:model?.width,ray:!!ray,rayX:ray?ray.left-input.left:null,rayTop:ray?.top,inputBottom:input.bottom,rayWidth:ray?.width};})()`);
-    // Input and Mode fill the first dropdown row, so Controller models opens a second one and moves the switches line down once.
-    const rayTop: Record<string, number> = {};
     for (const values of [[], ['hand'], ['controller'], ['hand','controller']]) {
       await evaluate(`(()=>{const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value=${JSON.stringify(JSON.stringify(values))};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       // run-settings-shown also fires for per-platform previews, so the edit may still wait for the Headset platform save
       // before it shows: wait for the fields it governs to follow, then measure.
+      // Controller models and Hand ray follow Input but sit in the Pointer section, not in General's half-column grid.
       await until(`(()=>{const root=document.querySelector('#component-settings');return !!root.querySelector('[name="headsetControllerModels"]')===${values.includes('controller')}&&!!root.querySelector('[data-headset-input="handRay"]')===${values.includes('hand')};})()`);
-      const g = await geometry(); assert.ok(Math.abs(g.width-desktop)<=1); assert.equal(g.x,0); assert.equal(g.model,values.includes('controller')); assert.equal(g.ray,values.includes('hand'));
-      if (g.model) assert.ok(Math.abs(g.modelWidth-desktop)<=1);
-      // Asked for: switches share a settings column two or three to it, so a lone one keeps a column of its own, under Inputs.
-      if (g.ray) { assert.ok(g.rayTop>g.inputBottom); assert.equal(g.rayX,0); assert.ok(Math.abs(g.rayWidth-g.width)<=1, 'Hand ray keeps a column as wide as Inputs'); const rows=values.includes('controller')?'two':'one'; if(rayTop[rows]!==undefined)assert.equal(g.rayTop,rayTop[rows]); rayTop[rows]=g.rayTop; }
       await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(v=>JSON.stringify(v.values.general?.inputs)===${JSON.stringify(JSON.stringify(values))})`);
+      const g = await geometry(); assert.ok(Math.abs(g.width-desktop)<=1); assert.equal(g.x,0); assert.equal(g.model,values.includes('controller')); assert.equal(g.ray,values.includes('hand'));
+      if (g.ray || g.model) assert.equal(await evaluate(`[...document.querySelectorAll('#component-settings [name="headsetControllerModels"],#component-settings [data-headset-input="handRay"]')].every(e=>!!e.closest('.pointer-columns'))`), true, 'Pointer fields sit in the Pointer section');
     }
     // Publish and Build show the same structure: Run fields are never in their top rows.
     for (const surface of ['publish', 'build']) {
@@ -66,8 +63,8 @@ test('General keeps half columns and a following switches line; busy ends at wri
     }
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true'&&!!document.querySelector('#component-settings [name="headsetInputs"]')`);
-    const narrow = await evaluate(`(()=>{const grid=document.querySelector('.runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.querySelectorAll('.dropdown')].map(e=>e.getBoundingClientRect());const result={width:fields[0].width,wrap:fields[1].top>fields[0].top,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
-    assert.deepEqual(narrow,{width:320,wrap:true,inside:true});
+    const narrow = await evaluate(`(()=>{const grid=document.querySelector('.runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.querySelectorAll('.dropdown')].map(e=>e.getBoundingClientRect());const result={width:fields[0].width,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
+    assert.deepEqual(narrow,{width:320,inside:true});
     // Hold the acknowledgement and all catalog reads from the write on independently. A completed write must not spin for the
     // catalog. A platform save still settling (it reloads the catalog before an edit may start) is not held, or it never settles.
     await evaluate(`(()=>{const read=window.fetch;window.__holdCatalog=true;window.__catalog=[];window.fetch=async(...args)=>{const u=new URL(String(args[0]),location.href);if(args[1]?.method==='PUT'&&u.pathname.endsWith('/portable-run'))window.__writeStarted=true;if(u.pathname==='/api/projects'&&(!args[1]?.method||args[1].method==='GET')&&window.__holdCatalog&&window.__writeStarted)await new Promise(r=>window.__catalog.push(r));const response=await read(...args);if(args[1]?.method==='PUT'&&u.pathname.endsWith('/portable-run')){window.__writePersisted=true;await new Promise(r=>window.__releaseWrite=r);}return response;};const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value='[]';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);

@@ -18,12 +18,12 @@ test('Headset declares Input, Mode, Hand ray and Controller models (summary orde
  assert.equal(checked.ok,true,JSON.stringify(checked.problems));
  const d=checked.declaration;
  assert.deepEqual(d.parameters.map(p=>[p.id,p.label,p.control,p.default]),[['inputs','Input','multi-select',['hand','controller']],['mode','Mode','dropdown','mr'],['handRay','Hand ray','switch',false],['controllerModels','Controller models','dropdown','realistic'],['dev','Dev server','switch',false]]);
- assert.deepEqual(d.parameters[3].options.map(o=>o.value),['off','realistic','simple']);
+ assert.deepEqual(d.parameters[3].options.map(o=>o.value),['off','simple','realistic']);
  assert.deepEqual(d.parameters[3].visibleWhen,{includes:[{param:'inputs'},'controller']});
  assert.deepEqual(d.parameters[1].options.map(o=>o.value),['vr','mr']);
  assert.deepEqual(d.parameters[2].visibleWhen,{includes:[{param:'inputs'},'hand']});
- // The Hands tab holds the Hands preset's layers; the headset's own WebXR hands are the tracker.
- assert.deepEqual(d.tabs.map(t=>t.feature),['hands','controller-left','controller-right']);
+ // The Pointer tab holds the rays' look, shown when a hand or a controller points. The Hands tab holds the Hands preset's layers; the headset's own WebXR hands are the tracker.
+ assert.deepEqual(d.tabs.map(t=>t.feature),['pointer','hands','controller-left','controller-right']);
  assert.equal(api.validateRunDeclaration(RUN_DECLARATION).ok,false,'its compatibility bindings need core review');
  assert.ok(Object.isFrozen(RUN_DECLARATION));
 });

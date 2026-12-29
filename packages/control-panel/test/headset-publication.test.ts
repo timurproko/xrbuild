@@ -92,7 +92,7 @@ for (const versioned of [false, true]) test(`the ${versioned ? 'versioned' : 'le
   ]) {
     await f.client.choose('sample', values(expected));
     // A choice whose input is off has no effect, so it is not declared.
-    const declared = { ...expected, handRay: expected.hands && expected.handRay, controllerModels: expected.controllers ? expected.controllerModels : 'realistic', mode: expected.mode ?? 'mr' };
+    const declared = { ...expected, handRay: expected.hands && expected.handRay, controllerModels: expected.controllers ? expected.controllerModels : 'realistic', mode: expected.mode ?? 'mr', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } };
     const published = await f.publishPage();
     assert.equal(published.job.operation, versioned ? 'update' : 'publish');
     assert.deepEqual(published.identity, { id: '11111111-1111-4111-8111-111111111111', slug: 'sample' });
@@ -132,7 +132,7 @@ test('a preset and Custom values publish alike; old request fields, stale settin
   const before = await f.client.view('sample');
   await f.client.request('PUT', '/api/projects/sample/portable-run', { action: 'apply', platform: 'headset', revision: before.workingRevision, libraryRevision: before.libraryRevision, presetId: id });
   const named = await f.publishPage();
-  assert.deepEqual(named.page.__APP_XR_INPUTS__, { ...hands, mode: 'mr' }); assert.ok(named.job.lines.some((line: string) => line === 'Run settings: Headset, preset "Hands"'));
+  assert.deepEqual(named.page.__APP_XR_INPUTS__, { ...hands, mode: 'mr', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } }); assert.ok(named.job.lines.some((line: string) => line === 'Run settings: Headset, preset "Hands"'));
   await f.client.choose('sample', { general: { ...values(hands).general, handRay: false } });
   const custom = await f.publishPage();
   assert.equal(custom.page.__APP_XR_INPUTS__.handRay, false); assert.ok(custom.job.lines.some((line: string) => line === 'Run settings: Headset, Custom'));
@@ -241,4 +241,19 @@ test('a published page carries nothing of the screen chosen for Run, its picker 
       assert.equal(published.files.some(file => /portable-run|active-run-slot|run-local|presets\.json/.test(file)), false);
     }
   }
+});
+
+// Intent: the Pointer tab's saved look (ray colour, ray dot, dot style, scale, dot colour) reaches the published page and the Build.
+test('a saved Pointer look is stamped into the published page and the Build', async t => {
+  const f = await fixture(t, false), panel = f.server.panel as any;
+  const original = await fs.readFile(path.join(f.dir, 'app.json'), 'utf8');
+  await f.client.platform('sample', 'headset');
+  const pointer = { rayColor: '#ff8800', rayDot: false, dotStyle: 'ring-dot', dotScale: 2.7, dotColor: '#112233' };
+  await f.client.choose('sample', { ...values({ hands: true, controllers: true, handRay: false, controllerModels: 'simple' }), pointer });
+  const published = await f.publishPage();
+  assert.deepEqual(published.page.__APP_XR_INPUTS__.pointer, pointer);
+  await f.write(path.join(f.dir, 'app.json'), { ...JSON.parse(original), target: 'webxr', platform: 'headset' });
+  const own = await f.project(), build = await panel.deliveryInputs(own.manifest, await panel.admitDelivery(own, 'build', {}));
+  await f.write(path.join(f.dir, 'app.json'), original);
+  assert.deepEqual(build.selection.headsetInputs.pointer, pointer);
 });

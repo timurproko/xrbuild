@@ -736,7 +736,7 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.equal(opening.phase, 'starting');
   assert.deepEqual(opening.headset, { stage: 'opening', pageLoaded: false, frameReady: false });
   const html = await (await fetch(page)).text();
-  assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple","mode":"mr"\}/);
+  assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple","mode":"mr","pointer":\{"rayColor":"#ffffff","rayDot":true,"dotStyle":"dot","dotScale":1,"dotColor":"#7cc4ff"\}\}/);
   assert.match(html, /__APP_CONTROLLER_MAPPING__/);
   assert.equal((await fetch(new URL('/api/headset/frame', f.server.url), { method: 'POST', headers: { origin: 'http://127.0.0.1:65534' },
     body: JSON.stringify({ token: page.searchParams.get('app-immersive-run'), stage: 'loaded', document }) })).status, 404);
