@@ -518,3 +518,18 @@ test('a complete receipt whose output is damaged is preserved under a stale lock
   } finally { await server.close(); }
 });
 
+test('a warm replacement whose copy another producer already finished continues to the idle restart', { timeout: 60000 }, async t => {
+  const f = await fixture(t);
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  let restarts = 0;
+  server.panel.onRestart = () => { restarts++; };
+  try {
+    await server.panel.loadInitialServices();
+    server.panel.failWarmPreparation('The replacement panel could not prepare', 'rebuild-required');
+    for (let i = 0; i < 100 && !restarts; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(restarts, 1, 'the ready copy is handed over by one idle restart, with nothing rebuilt');
+    assert.equal(server.panel.jobs.list().some(job => job.kind === 'host-rebuild'), false);
+  } finally { await server.close(); }
+});
+

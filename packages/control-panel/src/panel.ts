@@ -1212,7 +1212,7 @@ export class Panel {
     this.warmRestartFailure = message;
     this.warmRestartFailureCode = code === 'rebuild-required' ? code : null;
     this.hub.send('update-activation', this.updateActivation());
-    if (code === 'rebuild-required') void this.recoveryEligible().then(answer => { if (answer !== 'no') { this.recoveryOwed = true; void this.rebuildThenRestart(); } });
+    if (code === 'rebuild-required') void this.recoveryEligible().then(answer => { if (answer !== 'no') { this.recoveryOwed = true; void this.rebuildThenRestart(); } else void this.resumeReadyHandoff(); });
   }
 
   /** A replacement panel found no usable component copy: the existing rebuild of the components runs here, then the restart is tried again. */
@@ -1224,14 +1224,19 @@ export class Panel {
     return state?.needsBuild && state.held ? 'wait' : state?.needsBuild && state.recoverable ? 'yes' : 'no';
   }
   private recovering = false;
+  /** A copy another producer finished before this replacement looked: the waiting handoff continues through the same idle admission. */
+  private async resumeReadyHandoff(): Promise<void> {
+    if (this.disposing || !await this.componentsReady()) return;
+    this.restartOwed = true; this.restartIgnoresActivation = true; this.restartNeedsReadyCopy = true;
+    await this.startOwedRestart();
+  }
   private async rebuildThenRestart(): Promise<void> {
     if (this.recovering) return;
     const answer = await this.recoveryEligible();
     if (answer === 'wait') { this.scheduleOwedRetry(); return; }
     if (answer === 'no') {
       this.recoveryOwed = false;
-      // Another producer finished the rebuild: the replacement that was waiting for it continues through the idle handoff.
-      if (await this.componentsReady()) { this.restartOwed = true; this.restartIgnoresActivation = true; await this.startOwedRestart(); }
+      await this.resumeReadyHandoff();
       return;
     }
     this.recovering = true;
@@ -1239,7 +1244,7 @@ export class Panel {
     // A refusal (real activity is running) keeps the recovery owed until the panel is idle; a waiting Update handoff does not count as activity here.
     if (outcome?.state === 'refused' || outcome === null) { this.scheduleOwedRetry(); return; }
     this.recoveryOwed = false;
-    if (outcome.state === 'done' && !this.disposing) { this.restartOwed = true; this.restartIgnoresActivation = true; await this.startOwedRestart(); }
+    if (outcome.state === 'done' && !this.disposing) { this.restartOwed = true; this.restartIgnoresActivation = true; this.restartNeedsReadyCopy = true; await this.startOwedRestart(); }
   }
 
   private async withPluginMutation<T>(work: (check: () => void) => Promise<T>): Promise<T> {
@@ -1331,13 +1336,15 @@ export class Panel {
       return prepared?.catalog;
     } catch (error) {
       // Keep the control panel available for explicit setup/recovery; never activate the previous source.
-      this.servicesPending = true; this.servicesProblem = (error as Error).message;
+      this.servicesPending = true; this.servicesProblem = (error as Error).message; this.startupFailed = true;
       this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
       // No usable copy and no keeper to notice it: the one rebuild that gives the panel its services starts by itself.
       const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
       if (state?.needsBuild && !state.usable && (state.recoverable || state.held)) { this.coldRecoveryOwed = true; this.scheduleOwedRetry(2_000); }
     }
   }
+  /** Set when startup found no services to load; kept until a verified copy is actually loaded, whatever the scans in between report. */
+  private startupFailed = false;
   private coldRecoveryOwed = false;
   private async recoverColdStart(): Promise<void> {
     if (!this.coldRecoveryOwed || this.recovering || this.recoveryOwed || this.disposing) return;
@@ -1432,7 +1439,7 @@ export class Panel {
         if (this.changingPlugins) return;
         this.servicesCheckedMs = Date.now();
         // A startup that failed (servicesProblem set) still has nothing loaded: a copy that appeared since is loaded below, never only recorded.
-        if (this.servicesRevision === null && !snapshot.problem && !this.servicesProblem) {
+        if (this.servicesRevision === null && !snapshot.problem && !this.startupFailed) {
           // Embedders/tests may have supplied service objects directly; establish their initial boundary.
           this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); this.noteOutdated(snapshot); return;
         }
@@ -1597,7 +1604,7 @@ export class Panel {
         throw this.swapFallback(`${[...new Set(lost.map(entry => `${entry.kind} ${entry.name}`))].sort().join(', ')} did not load from the new generation${problems.length ? `: ${problems.join('; ')}` : ''}`, true);
       }
     }
-    this.packagers = packagers; this.publishers = publishers;
+    this.packagers = packagers; this.publishers = publishers; this.startupFailed = false;
     this.servicesRevision = after.revision; this.servicesPending = !!after.outdated; this.servicesOutdated = after.outdated ? OUTDATED_COMPONENTS : null; this.servicesRuntime = after.runtime ?? null; this.servicesNeedRestart = false; this.servicesProblem = null;
     this.pluginsSwapped = retiring.length ? [...new Set(retiring.map(entry => entry.owner))].sort() : [];
     await this.extensions.refresh(prepared?.catalog);
@@ -2611,7 +2618,8 @@ export class Panel {
     await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).catch(() => {});
     // The last activity read comes after every await, desktop setup and readiness included, and right before the restart: a person who started something meanwhile keeps the restart owed.
     // The version that made the restart owed may have been overtaken by newer sources while the panel was busy. Readiness is read first: the shared desktop setup lock and the local activity are read after its I/O.
-    if (this.restartNeedsReadyCopy && !options.ignoreActivation && !(this.panelCodeOutdated() && await this.componentsReady())) { this.restartNeedsReadyCopy = false; return; }
+    // A pending Update is satisfied by recovery (ignoreActivation), but the copy must still be ready, and a panel-code restart also needs that code to still be newer.
+    if (this.restartNeedsReadyCopy && !((options.ignoreActivation || this.panelCodeOutdated()) && await this.componentsReady())) { this.restartNeedsReadyCopy = false; return; }
     const desktopBusy = await this.desktopSetup.isBusy();
     if (desktopBusy || this.backgroundBusy(options)) { this.restartOwed = true; this.scheduleOwedRetry(); return; }
     // The cooldown marks a restart that is really starting; a refused one must not hold back the rebuild it still needs.

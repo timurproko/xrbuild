@@ -108,14 +108,9 @@ export class ServiceRebuildRequired extends Error {
 const GENERATION_PATH = /^build\/embedded\/e-[a-f0-9]{20}\/w-[a-zA-Z0-9]{6}\/workspace$/;
 const OUTPUT_HASH = /^[a-f0-9]{64}$/;
 /** A receipt of this source and layout; anything else is another owner's or damaged state and is never followed. */
-/** A complete receipt whose output is missing is a stale record Rebuild replaces; output that exists but fails containment or the recorded fingerprint is damaged and kept for inspection. */
-async function outputIntact(saved: any, workspace: string, state: string): Promise<boolean> {
-  if (saved.status !== 'complete') return true;
-  try {
-    const runtime = await containedPath(canonicalFuturePath(workspace), saved.runtime).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-    if (!runtime) return true;
-    return withinRoot(canonicalFuturePath(path.join(workspace, 'build', 'embedded', path.basename(state))), runtime) && await installedFingerprint(runtime) === saved.output;
-  } catch { return false; }
+/** A complete receipt whose output is gone is a stale record Rebuild replaces; output that is there but did not verify is damaged and kept for inspection. */
+async function outputMissing(saved: any, workspace: string): Promise<boolean> {
+  return await containedPath(canonicalFuturePath(workspace), saved.runtime).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
 }
 /** A receipt that unlocked readiness would also accept: owned, a known status and, when complete, a well-formed pointer. */
 function recoverableReceipt(saved: any, core: string): boolean {
@@ -159,9 +154,13 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   if (!await fs.lstat(state).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) return { root: null, installed: false, needsBuild: false };
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
-  const outdated = async (saved: any, lock: 'none' | 'stale' | 'active' | 'unknown' = 'none'): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true,
-    ...(lock === 'active' ? { held: true as const } : lock !== 'unknown' && recoverableReceipt(saved, core) && await outputIntact(saved, workspace, state) ? { recoverable: true as const } : {}),
-    usable: await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.status === 'failed' || saved.status === 'building' ? saved.lastGood : null : null).catch(() => null) });
+  const outdated = async (saved: any, lock: 'none' | 'stale' | 'active' | 'unknown' = 'none'): Promise<ServiceReadiness> => {
+    // One inventory of the generation serves both the listing and the recovery decision.
+    const usable = await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.status === 'failed' || saved.status === 'building' ? saved.lastGood : null : null).catch(() => null);
+    const intact = saved?.status !== 'complete' || !!usable || await outputMissing(saved, workspace);
+    return { root: null, installed: true, needsBuild: true, usable,
+      ...(lock === 'active' ? { held: true as const } : lock !== 'unknown' && recoverableReceipt(saved, core) && intact ? { recoverable: true as const } : {}) };
+  };
   const lock = await readOwnedLock(path.join(state, SERVICE_LOCK));
   // A lock whose owner is gone is an interrupted rebuild: with a receipt of its own the product may rebuild it by itself.
   if (lock.kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK)))
