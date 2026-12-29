@@ -1,5 +1,5 @@
 [
-  { "file": "tools/pc-checks/headset-package-copy.test.mjs", "target": "../../embedded/projects/core/ui-kit/README.md", "kind": "url", "reason": "Read the UI Kit README as data to verify a disposable copy is changed without altering its source." },
+  { "file": "tools/pc-checks/headset-package-copy.test.mjs", "target": "../../embedded/projects/core/ui-kit/README.md", "kind": "url", "reason": "Read the UI Kit README as data to verify the headset check preserves it in the disposable copy." },
   { "file": "embedded/plugins/platform-headset/packager/test/embedded-package.test.mjs", "target": "../../../../projects/core/ui-kit/", "kind": "url", "reason": "Read the UI Kit app as data for embedded asset inventory and copy verification." },
   { "file": "embedded/plugins/platform-headset/packager/test/embedded-server.test.mjs", "target": "../../../../projects/core/ui-kit/index.html", "kind": "url", "reason": "Read the UI Kit page as data to verify embedded server responses and byte ranges." },
   { "file": "tools/pr-automation/ci-policy.test.mjs", "target": "../../embedded/plugins/debug/package.json", "kind": "url", "reason": "Read owner package metadata to assert moved suites stay in the explicit CI lane; no module loading." },
