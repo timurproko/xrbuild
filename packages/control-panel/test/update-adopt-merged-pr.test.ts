@@ -488,13 +488,17 @@ test('an independent core takes the default branch as a merge commit and merges 
       const result = await forward(f, 'full', f.runner, 'core');
       assert.equal(result.held, undefined);
       assert.equal(await read(f, source), 'A-unsaved\nb\nc\nd\nE-upstream\n');
-      assert.equal(git(dir, 'rev-list', '--parents', '-n1', 'HEAD').split(' ').length, 3, 'HEAD is a merge commit');
+      const [, first, second] = git(dir, 'rev-list', '--parents', '-n1', 'HEAD').split(' ');
+      assert.equal(first, own, 'the first parent is the old tip');
+      assert.ok(second, 'HEAD is a merge commit');
+      assert.equal(refs(f), '', 'a merge commit makes no backup');
     } else {
       await assert.rejects(forward(f, 'full', f.runner, 'core'), (error: Error & { blockingFiles?: string[] }) => {
         assert.deepEqual(error.blockingFiles, [source]); assert.match(error.message, /clashes with your unsaved edits in .*Save or undo that line/); return true;
       });
       assert.equal(f.workspace.head(), own, 'the branch did not move');
       assert.equal(await read(f, source), edit, 'the unsaved edit is untouched');
+      assert.equal(refs(f), '', 'a refusal makes no backup');
     }
   });
 });
@@ -634,7 +638,7 @@ test('a recovery that resumes after the branch moved skips an owed file under a 
     await fs.mkdir(path.join(f.workspace.publisher, folder), { recursive: true });
     await f.workspace.publish(inner, base);
     git(dir, 'pull', '-q', '--ff-only');
-    await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+    const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
     await squash(f, { later: true, lateFile: source });
     await f.workspace.publish(inner, base.replace('e\n', 'E-up\n'));
     const tip = git(f.workspace.publisher, 'rev-parse', 'HEAD');
@@ -660,6 +664,7 @@ test('a recovery that resumes after the branch moved skips an owed file under a 
     assert.equal(await read(f, source), 'A-unsaved\nb\nc\nd\nE-later\n', 'the owed file beside it still merged');
     assert.match(logs(f), new RegExp(`Left "${inner.replace(/[./]/g, '\\$&')}" as you have it`));
     assert.doesNotMatch(logs(f), /Kept local user data/);
+    assert.equal(refs(f), `${mine} commit\t${backupOf(mine)}`, 'exactly one backup, at the old tip');
   });
 });
 
