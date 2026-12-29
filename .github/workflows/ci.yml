@@ -3,7 +3,7 @@ name: CI
 # The shared MyWorkflows planner decides, from .delivery/ci.json, which jobs run and which control-panel test files each
 # group runs: a pull request runs what its change reaches (and the failed tests of its previous run); a push to main runs
 # what the merge reaches unless its merged pull request's green run tested the same tree; the nightly schedule and a
-# manual dispatch run every job and record footprints. "CI required" is the one check the main ruleset requires;
+# full manual dispatch run every job and record footprints. "CI required" is the main ruleset's CI check;
 # it passes only when every planned job succeeded. A draft runs the light jobs; a ready pull request that adds an
 # unarchived OpenSpec change is held until the delivery bot archives it, and CI required fails meanwhile. Body/title edits
 # and label changes do not restart CI. Delivery rules are not checked here: the shared Delivery workflow publishes its own
@@ -17,15 +17,19 @@ on:
   schedule:
     - cron: '17 1 * * *'
   workflow_dispatch:
+    inputs:
+      retry_run:
+        description: Failed PR run ID (leave empty for a full run)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
-# A new push to a branch cancels its older run, whether the run came from its pull request or from a dispatch on it, so
-# a stale run never keeps queuing Windows jobs. Runs on main (push, nightly, dispatch) each get their own group, so every
-# commit on main is checked to the end.
+# New PR heads cancel older runs of their branch. A retry (even a rejected dispatch off main) must not cancel normal CI.
+# Runs on main each get their own group so every main commit's normal CI completes independently.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-branch-{0}', github.head_ref) || (github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && format('ci-branch-{0}', github.ref_name)) || format('ci-run-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-branch-{0}', github.head_ref) || (github.event_name == 'workflow_dispatch' && !inputs.retry_run && github.ref_name != github.event.repository.default_branch && format('ci-branch-{0}', github.ref_name)) || format('ci-run-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
@@ -35,12 +39,15 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
       pull-requests: read
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       plan: ${{ steps.plan.outputs.plan }}
       jobs: ${{ steps.plan.outputs.jobs }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      checkout: ${{ steps.plan.outputs.checkout }}
+      retry: ${{ steps.plan.outputs.retry }}
     steps:
       # The planner reads the pushed range and the previous runs' artifacts, so it needs full history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,6 +58,7 @@ jobs:
         with:
           # Measured seconds per control-panel test file; the planner balances each group by it.
           durations: .delivery/control-panel-durations.json
+          retry-run: ${{ inputs.retry_run }}
 
   names:
     name: Name guard
@@ -61,6 +69,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ needs.plan.outputs.checkout || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -92,6 +102,9 @@ jobs:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.checkout || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -121,7 +134,7 @@ jobs:
           group: panel-bootstrap
           args: pnpm --filter @xr-build/panel-bootstrap test
           runner: node tools/pr-automation/footprint-command.mjs
-          footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          footprints: ${{ !inputs.retry_run && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       # --no-bail: every suite reports, not only the first that fails; this step also runs when panel-bootstrap failed.
       # control-panel runs in the matrix jobs below, and the embedded suite in Embedded public boundaries.
       - if: success() || steps.panel-bootstrap.outcome == 'failure'
@@ -133,7 +146,7 @@ jobs:
           group: packages
           args: pnpm -r --no-bail --if-present --filter !@xr-build/control-panel --filter !@xr-build/panel-bootstrap test
           runner: node tools/pr-automation/footprint-command.mjs
-          footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          footprints: ${{ !inputs.retry_run && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       - name: Write the job's failed tests
         if: failure()
         run: node tools/pr-automation/failing-tests.mjs --job "Node tests" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
@@ -169,17 +182,27 @@ jobs:
           }
       # Full history: Rebuild recognises an app's older core copy by this core's git history, and its tests use it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !needs.plan.outputs.retry || !fromJSON(needs.plan.outputs.retry).staleBase }}
         with:
           fetch-depth: 0
+          ref: ${{ needs.plan.outputs.checkout || github.sha }}
+          persist-credentials: false
+      - uses: timurproko/MyWorkflows/actions/ci-retry-checkout@main
+        if: ${{ needs.plan.outputs.retry && fromJSON(needs.plan.outputs.retry).staleBase }}
+        with:
+          retry: ${{ needs.plan.outputs.retry }}
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
+          # Retries run PR code under main's cache scope. Disable both explicit and packageManager-driven caching.
+          cache: ${{ !inputs.retry_run && 'pnpm' || '' }}
+          package-manager-cache: ${{ !inputs.retry_run }}
       - run: pnpm install --frozen-lockfile
       # The build depends only on the supervisor and the CMake modules it includes; its key says so, and a hit skips both
       # commands. The restored build keeps the same workspace path, so its CMake cache stays valid.
       - id: mesh-cache
+        if: ${{ !inputs.retry_run }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .artifacts/mesh-supervisor
@@ -210,9 +233,9 @@ jobs:
           job: control-panel
           group: ${{ matrix.group }}
           args: --test-concurrency=2 --test-reporter=./tools/pr-automation/file-durations-reporter.mjs --test-reporter-destination=.artifacts/file-durations.json ${{ join(matrix.files, ' ') }}
-          runner: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('node tools/pr-automation/served-modules.mjs {0}/served-modules.json -- node tools/test-runner/run.mjs --', runner.temp) || 'node tools/test-runner/run.mjs --' }}
-          footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
-          browser-modules: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/served-modules.json', runner.temp) || '' }}
+          runner: ${{ !inputs.retry_run && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('node tools/pr-automation/served-modules.mjs {0}/served-modules.json -- node tools/test-runner/run.mjs --', runner.temp) || 'node tools/test-runner/run.mjs --' }}
+          footprints: ${{ !inputs.retry_run && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          browser-modules: ${{ !inputs.retry_run && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/served-modules.json', runner.temp) || '' }}
       - name: Keep the group's file durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -251,11 +274,11 @@ jobs:
   footprints:
     name: Merge the full run's footprints
     needs: [plan, control-panel, node, embedded]
-    # A scheduled or dispatched run plans every job, and each control-panel, node and embedded group uploads its footprint
+    # A scheduled or full manual run plans every job, and each control-panel, node and embedded group uploads its footprint
     # part even when its tests fail, so the merge needs only a successful plan. A group that uploaded no part (it timed out
     # or failed before its tests) leaves its test files out of the map, and the planner runs every test file the map does
     # not name. The planner passes over a cancelled run's map, so a cancelled run merges none.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && !inputs.retry_run && needs.plan.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - uses: timurproko/MyWorkflows/actions/ci-footprints@main
@@ -269,6 +292,9 @@ jobs:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.checkout || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -293,7 +319,7 @@ jobs:
           job: embedded
           args: node tools/test-runner/run.mjs --exec -- pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
           runner: node tools/pr-automation/footprint-command.mjs
-          footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          footprints: ${{ !inputs.retry_run && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
       - run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts
         env:
@@ -333,6 +359,9 @@ jobs:
       XRB_TEST_BROWSER_FAILURE_DIR: ${{ github.workspace }}/.artifacts/public-build-reports/browser-failures
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.checkout || github.sha }}
+          persist-credentials: false
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -389,6 +418,9 @@ jobs:
       XRB_TEST_DESKTOP_RUNNER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.checkout || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -502,13 +534,20 @@ jobs:
           retention-days: 7
 
   required:
-    name: CI required
+    # The retry runs from main, but its own job must not supply main's required check.
+    name: ${{ inputs.retry_run && 'PR CI retry' || 'CI required' }}
     # Still collect failed needs, but never publish a failure for a cancelled/superseded run.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     needs: [plan, names, node, control-panel, embedded, public-build, native]
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
     steps:
       - uses: timurproko/MyWorkflows/actions/ci-required@main
         with:
           plan: ${{ needs.plan.outputs.plan }}
           needs: ${{ toJSON(needs) }}
+          retry: ${{ needs.plan.outputs.retry }}

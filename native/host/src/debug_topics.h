@@ -2,8 +2,8 @@
 // The host's own debug topics (the channel side is channel::DebugTopics in host_channel.h):
 //   core.session  kind record, published once a second while a client watches it, from the values of
 //                 the @status line (uptime, clients, hand state, tracking rate, hand count, eye size, latency), the
-//                 frame-rate governor (page rate limit and its last change) and what the inputs report they use
-//                 (InputInUse below)
+//                 launch version, the frame-rate governor (page rate limit and its last change) and what the inputs
+//                 report they use (InputInUse below)
 //   core.cameras  kind images, declared with --camera-view=on; no data messages: the images travel as
 //                 kDebugImage, and watching the topic switches the input provider's streams on
 #include <string>
@@ -29,8 +29,8 @@ inline bool cameraStreamWanted(bool cameraView, bool setCamerasWant, bool camera
 // core.session; each in-use label (InputInUse::labels()) adds a field inUse1, inUse2, ... after the fixed ones.
 std::string sessionDeclaration(const std::vector<std::string>& inUseLabels = {});
 std::string camerasDeclaration();  // core.cameras, no fields
-// core.session data from the values of the @status line, `tMs` on the host clock.
-std::string sessionData(const HostStatus& status, double tMs);
+// `appVersion` is the validated launch version, empty when unknown; `tMs` is on the host clock.
+std::string sessionData(const HostStatus& status, double tMs, const std::string& appVersion);
 
 // The most in-use values one run shows.
 constexpr size_t kInUseMax = 8;

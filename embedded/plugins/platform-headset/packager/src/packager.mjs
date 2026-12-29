@@ -14,6 +14,7 @@ import {ensureIdentity} from './identity-lifecycle.mjs';
 import {signingHelper} from './apk-signing.mjs';
 import {verifyApkAssets} from './apk-assets.mjs';
 import {developmentRuntime} from './dev-runtime.mjs';
+const helperSetupRequired="Meta's Android Browser Helper is missing or fails its pin; use Headset Setup to install or repair it";
 export function launcherRoute(value){
  if(typeof value!=='string'||!value)throw Error('Publish the WebXR app or select a publisher before building its headset package');
  if(/[%\\\s]/.test(value))throw Error('The WebXR launch URL must be a clean HTTPS route');
@@ -47,7 +48,7 @@ export async function createPackager(context,dependencies={}){
   async prepareBuild({identity,log,signal}){
    const errors=identityErrors(identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
    // Cache-only digest check shared with Setup, so a confirmed replacement refuses before the previous APK is removed.
-   if(!await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper}))throw Error("Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand");
+   if(!await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper}))throw Error(helperSetupRequired);
    const toolchain=await load(context);
    await (dependencies.ensureIdentity??ensureIdentity)(paths,identity.id,toolchain,{log,signal});
   },
@@ -60,7 +61,7 @@ export async function createPackager(context,dependencies={}){
    const toolchain=await load(context),version=identity.version??'0.1.0';
    const out=await writable(paths,o.out);
    for(const tree of[o.built,o.source])if(inside(tree.root,out)||inside(out,tree.root))throw Error('Headset output aliases a verified input');
-   const recordedHelper=await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper});if(!recordedHelper)throw Error("Meta's Android Browser Helper is missing or fails its pin; install it in Setup first, after removing any copy that fails its pin by hand");const helper=recordedHelper.helper;
+   const recordedHelper=await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper});if(!recordedHelper)throw Error(helperSetupRequired);const helper=recordedHelper.helper;
    const key=await signingKey(paths,id),keyBefore=await read(key.keystore,8*1024*1024),secretFile=path.join(signingDir(paths,id),'secret.json'),secretBefore=await read(secretFile);
    const lock=path.join(signingDir(paths,id),'operation.lock');
    // Only the reviewed native operation sees these resources. Build receives no key, password,

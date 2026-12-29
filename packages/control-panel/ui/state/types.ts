@@ -25,21 +25,29 @@ export interface MouseModel {
   dot: { on: boolean } | null;
 }
 
-/** The Pointer tab: rays and the dot where they meet a control; each group is null while nothing in it applies. */
+/** Pointer sources and their shared look in the Runtime card. */
 export interface PointerModel {
-  ray: {
-    models: (SelectModel & { label: string }) | null;
-    colour: { name: string; label: string; value: string } | null;
+  sources: {
+    controllerModels: (SelectModel & { label: string }) | null;
     handRay: RunSwitchModel | null;
-    dot: { name: string; on: boolean } | null;
   };
+  rayColour: { name: string; label: string; value: string; disabled: boolean };
   dot: {
-    style: SelectModel;
-    colour: { name: string; label: string; value: string };
-    scale: { name: string; value: number; min: number; max: number; step: number };
-  } | null;
-  /** What the preview draws; null while there is no ray and no dot to show. */
-  preview: { models: 'off' | 'simple' | 'realistic'; beam: boolean; look: { rayColor: string; rayDot: boolean; dotStyle: 'dot' | 'ring' | 'ring-dot'; dotScale: number; dotColor: string } } | null;
+    toggle: RunSwitchModel;
+    fields: {
+      style: SelectModel;
+      colour: { name: string; label: string; value: string; disabled: boolean };
+      scale: { name: string; value: number; min: number; max: number; step: number; disabled: boolean };
+    } | null;
+  };
+  preview: PointerPreviewState | null;
+}
+
+export interface PointerPreviewState {
+  models: 'off' | 'simple' | 'realistic' | null;
+  hands: boolean;
+  handRay: boolean;
+  look: { rayColor: string; rayDot: boolean; dotStyle: 'dot' | 'ring' | 'ring-dot'; dotScale: number; dotColor: string };
 }
 
 export interface HandsModel {

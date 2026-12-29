@@ -1,0 +1,54 @@
+import fs from 'node:fs/promises';
+import { HttpError } from '../../http.ts';
+import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
+import type { ScreenshotRoutePort } from './contracts.ts';
+
+export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
+export interface ScreenshotPorts {
+  workspace: string;
+  run(): ScreenshotRun;
+  capturePreviewPage(): Promise<Uint8Array>;
+  captureHostPage(target: string): Promise<{ stereo: boolean }>;
+  captureHeadset(target: string): Promise<void>;
+  openFolder(path: string, file?: string): Promise<void>;
+}
+
+export class ScreenshotService implements ScreenshotRoutePort {
+  readonly store: ScreenshotStore;
+  private busy = false;
+
+  private readonly ports: ScreenshotPorts;
+
+  constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace); }
+
+  async capture(): Promise<ScreenshotRecord> {
+    const run = this.ports.run();
+    if (run.phase !== 'running' || !run.projectId || !run.platform) throw new HttpError(409, 'Start an app first: there is nothing to capture');
+    if (this.busy) throw new HttpError(409, 'A screenshot is being taken');
+    this.busy = true;
+    const { platform } = run, app = run.projectId.replaceAll('/', '-');
+    let target = '';
+    try {
+      const { id, target: file } = await this.store.begin(app, platform, platform === 'headset' ? 'jpg' : 'png');
+      target = file;
+      let layout: ScreenshotLayout = 'single';
+      if (platform === 'browser') await fs.writeFile(file, await this.ports.capturePreviewPage());
+      else if (platform === 'headset') await this.ports.captureHeadset(file);
+      else {
+        const saved = await this.ports.captureHostPage(file);
+        if (platform === 'station' && saved.stereo) layout = 'sbs';
+      }
+      return await this.store.commit({ id, target: file, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now() });
+    } catch (error) {
+      if (target) await fs.rm(target, { force: true }).catch(() => {});
+      throw error instanceof HttpError ? error : new HttpError(500, (error as Error).message);
+    } finally { this.busy = false; }
+  }
+
+  async list(): Promise<{ screenshots: ScreenshotRecord[]; capture: { available: boolean; platform: ScreenshotPlatform | null; busy: boolean } }> {
+    const run = this.ports.run();
+    return { screenshots: await this.store.list(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.busy } };
+  }
+
+  openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.root, record ? this.store.imagePath(record) : undefined); }
+}

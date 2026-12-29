@@ -1,5 +1,5 @@
 import type { AgentsFieldDecl, AgentsState, AppAiStorage } from '../../../src/agents-contract.ts';
-import { hasPluginSettings, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
+import { hasPluginSettings, runtimeSettingShown, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import { readStored, writeStored } from '../../shared/storage.ts';
 
 // A read-only view, not a settings backup. Free text and dynamic choice values are private by default.
@@ -23,14 +23,16 @@ function safeValue(field: PluginSetting, value: unknown) {
   if (field.type === 'select' && typeof value === 'string' && field.options?.some((o: PluginSetting) => o.value === value)) return value;
   return undefined;
 }
-function fieldView(field: PluginSetting): PluginSetting {
+function fieldView(field: PluginSetting, values: Plugin['values']): PluginSetting {
   const { key, label, type, hint, min, max, step, hidden, section, shownWhen, advanced, dependsOn } = field;
-  const plain = { key, label, type, hint, min, max, step, hidden, section, shownWhen, advanced, dependsOn };
+  // Keep the last visibility in the read-only view, not a condition literal that may contain private text.
+  const visibility = shownWhen && typeof shownWhen === 'object' ? { hidden: !runtimeSettingShown(field, values) } : { hidden, shownWhen };
+  const plain = { key, label, type, hint, min, max, step, section, ...visibility, advanced, dependsOn };
   if (privateField.test(`${key} ${label}`)) return { ...plain, type: 'text', hint: undefined };
   return { ...plain, default: safeValue(field, field.default), options: type === 'select' ? field.options?.map(({ value, label }: PluginSetting) => ({ value, label })) : undefined };
 }
 function fieldsView(fields: PluginSetting[] | undefined, values: Plugin['values']) {
-  return { fields: fields?.map(fieldView), values: Object.fromEntries((fields ?? []).flatMap(field => {
+  return { fields: fields?.map(field => fieldView(field, values)), values: Object.fromEntries((fields ?? []).flatMap(field => {
     const value = safeValue(field, values?.[field.key]);
     return value === undefined ? [] : [[field.key, value]];
   })) };

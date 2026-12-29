@@ -1309,7 +1309,7 @@ int main() {
           }
           if (sessionDue) {
             nextSessionMs = nowMs + 1000;
-            chan.publishDebug(debugtopics::sessionData(st, channel::hostTimeMs()));
+            chan.publishDebug(debugtopics::sessionData(st, channel::hostTimeMs(), sel.appVersion));
           }
         }
         if (presenter.hasFrame() && !firstFrameLogged) {
