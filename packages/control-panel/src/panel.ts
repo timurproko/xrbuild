@@ -1454,7 +1454,9 @@ export class Panel {
           // Embedders/tests may have supplied service objects directly; establish their initial boundary.
           this.servicesRevision = snapshot.revision; this.rememberPluginCode(snapshot); this.noteOutdated(snapshot); return;
         }
-        if (snapshot.revision === this.servicesRevision && !snapshot.problem) {
+        // A failed scan emptied the lists without moving the revision, so the same revision after it must reload them, not only clear the problem.
+        const emptiedByFailure = Boolean(this.servicesProblem) && !this.servicesNeedRestart && this.servicesPending && !this.servicesOutdated;
+        if (snapshot.revision === this.servicesRevision && !snapshot.problem && !emptiedByFailure) {
           // Sources back to what the loaded copy was built from end the wait by themselves.
           if (this.servicesProblem && !this.servicesNeedRestart) this.servicesProblem = null;
           if (this.servicesOutdated && !snapshot.outdated) { this.servicesOutdated = null; this.servicesRuntime = snapshot.runtime ?? null; this.servicesPending = false; }

@@ -603,14 +603,20 @@ test('Build, Publish and Run asked for during a held Rebuild never reach the old
   calls().length = 0;
   const receipt = async (route: string, id = 'demo') => (await (await fetch(new URL(`/api/projects/${id}/${route}`, f!.server.url))).json() as any).receipt;
   const runReceipt = await receipt('portable-run'), buildReceipt = await receipt('portable-run/build'), plainReceipt = await receipt('portable-run', 'plain');
-  const real = f.server.panel.rebuildDeps.setupServices;
-  f.server.panel.rebuildDeps.setupServices = async (...args) => { entered(); await held; return real(...args); };
-  const rebuild = await f.request('/api/host/rebuild'); assert.equal(rebuild.status, 202);
-  await preparing;
   const post = async (route: string, body: object, id = 'demo') => {
     const response = await fetch(new URL(`/api/projects/${id}/${route}`, f!.server.url), { method: 'POST', headers: { origin: new URL(f!.server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { status: response.status, json: await response.json() as any };
   };
+  // Out of date with no rebuild running: Publish refuses on the real route and nothing of either copy runs.
+  // Build is not asked here, because it starts the rebuild this test needs to hold.
+  const refusedPublish = await post('publish', { receipt: runReceipt });
+  assert.equal(refusedPublish.status, 409);
+  assert.equal(refusedPublish.json.details?.needsRebuild, true);
+  assert.deepEqual(calls(), []);
+  const real = f.server.panel.rebuildDeps.setupServices;
+  f.server.panel.rebuildDeps.setupServices = async (...args) => { entered(); await held; return real(...args); };
+  const rebuild = await f.request('/api/host/rebuild'); assert.equal(rebuild.status, 202);
+  await preparing;
   const build = await post('package', { receipt: buildReceipt });
   const publish = await post('publish', { receipt: runReceipt });
   let runAnswered = false;

@@ -879,6 +879,27 @@ test('a Rebuild that leaves newer panel code, finished while a real job runs, ow
   } finally { await server.close(); }
 });
 
+test('a scan that failed and is followed by one of the same sources lists the plugins again', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await f.write('core/embedded/plugins/publisher/package.json', { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } });
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  try {
+    await panel.loadInitialServices();
+    panel.discoveryMaxAgeMs = 0;
+    const discover = panel.discoverPluginServices.bind(panel);
+    panel.discoverPluginServices = async () => { throw new Error('Temporary metadata read error'); };
+    await panel.synchronizePluginServices(true);
+    assert.equal(panel.publishers.found.length, 0, 'the failed scan empties the lists');
+    assert.match(panel.pluginServiceStatus().problem, /Temporary metadata read error/);
+    panel.discoverPluginServices = discover;
+    await panel.synchronizePluginServices(true);
+    assert.deepEqual(panel.publishers.found.map((item: any) => item.publisher.label), [GOOD], 'the next scan lists them again though the sources did not change');
+    assert.equal(panel.pluginServiceStatus().problem, null);
+    assert.equal(panel.pluginServicesAbsent(), false);
+  } finally { await server.close(); }
+});
+
 test('a panel that cold-starts with no usable copy rebuilds it by itself and then lists its plugins', { timeout: 180000 }, async t => {
   const f = await fixture(t);
   await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
