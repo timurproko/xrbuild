@@ -466,3 +466,19 @@ test('a cold start with a foreign receipt is never rebuilt by itself, and the Pl
   assert.ok(first.runtime);
 });
 
+test('a leftover rebuild lock lets the panel recover its own receipt by itself, and never a foreign one', { timeout: 120000 }, async t => {
+  for (const foreign of [false, true]) {
+    const f = await fixture(t);
+    await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
+    const state = serviceStateRoot(f.core, f.user), record = path.join(state, SERVICE_RECEIPT), saved = JSON.parse(await fs.readFile(record, 'utf8'));
+    if (foreign) await fs.writeFile(record, JSON.stringify({ ...saved, core: 'foreign' }));
+    await fs.writeFile(path.join(state, SERVICE_LOCK), JSON.stringify({ pid: 2147483646 }));
+    const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+    try {
+      await server.panel.loadInitialServices();
+      for (let i = 0; i < 100 && !server.panel.jobs.list().some(job => job.kind === 'host-rebuild'); i++) await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(server.panel.jobs.list().some(job => job.kind === 'host-rebuild'), !foreign, foreign ? 'a receipt that is not the product\'s own stays preserved under a stale lock' : 'an interrupted rebuild of its own receipt is recovered');
+    } finally { await server.close(); }
+  }
+});
+

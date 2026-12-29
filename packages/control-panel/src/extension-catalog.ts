@@ -35,6 +35,8 @@ export interface PluginCatalog {
   invalid?: string[];
   /** The same claims as `origin:id`, so a projection can replace one origin's without erasing another's. */
   invalidClaims?: string[];
+  /** Diagnostics from reading the sources, before any selection; selection diagnostics are recomputed from the inventory actually offered. */
+  sourceProblems?: string[];
 }
 export interface CatalogProject {
   key: string;
@@ -139,7 +141,8 @@ export async function resolvePluginCatalog(workspace: string, core?: string, inc
       }
     } catch (error) { problems.push(`${origin}: ${(error as Error).message}`); }
   }
-  return { plugins, selected: selectPlugins(plugins, invalid, prefs, includeDisabled, origins, problems), problems, prefs, invalid: [...invalid], invalidClaims: [...invalidClaims] };
+  const sourceProblems = [...problems];
+  return { plugins, selected: selectPlugins(plugins, invalid, prefs, includeDisabled, origins, problems), problems, prefs, invalid: [...invalid], invalidClaims: [...invalidClaims], sourceProblems };
 }
 
 /** Picks one origin per plugin id: the user's choice, else the only one; conflicts and invalid sources are problems, never guesses. */
@@ -204,7 +207,7 @@ export function pluginDeclarationDir(plugin: ResolvedPlugin, dir: string): strin
  * source identity and the user's preferences stay live, and plugins of the user's workspace are unchanged.
  */
 export async function catalogFromGeneration(catalog: PluginCatalog, runtimeRoot: string, core: string, workspace: string, includeDisabled = true): Promise<PluginCatalog> {
-  const problems = catalog.problems.filter(problem => !problem.startsWith('bundled:')), live = new Map(catalog.plugins.filter(plugin => plugin.origin === 'bundled').map(plugin => [plugin.id, plugin]));
+  const problems = (catalog.sourceProblems ?? catalog.problems).filter(problem => !problem.startsWith('bundled:')), copyInvalid = new Set<string>(), live = new Map(catalog.plugins.filter(plugin => plugin.origin === 'bundled').map(plugin => [plugin.id, plugin]));
   const bundledRoot = live.values().next().value?.workspaceRoot ?? path.join(core, 'embedded'), plugins: ResolvedPlugin[] = [];
   // Bundled entries are enumerated from the copy itself, so a plugin removed or renamed in the sources is still listed from it.
   for (const id of pluginFolders(runtimeRoot)) {
@@ -216,14 +219,14 @@ export async function catalogFromGeneration(catalog: PluginCatalog, runtimeRoot:
       const artifacts = await nativeArtifacts(core, workspace, sourceRoot, 'bundled', { handMesh: !!meta.handMesh });
       plugins.push({ ...artifacts, id, key: `bundled:${id}`, origin: 'bundled', workspaceRoot: bundledRoot, sourceRoot, installRoot: bundledRoot, dependencyRoot: coreNativeDepsDir(core),
         configDir: path.resolve(workspace, 'config', 'plugins', id), readOnly: true, legacyPreferences: false, meta, declarationRoot });
-    } catch (error) { problems.push(`bundled:${id}: ${(error as Error).message}`); }
+    } catch (error) { copyInvalid.add(id.toLowerCase()); problems.push(`bundled:${id}: ${(error as Error).message}`); }
   }
   const others = catalog.plugins.filter(plugin => plugin.origin !== 'bundled'), all = [...plugins, ...others];
   // The copy answers for the bundled origin: only claims of other origins stay invalid.
-  const invalid = new Set((catalog.invalidClaims ?? (catalog.invalid ?? []).map(id => `unknown:${id}`)).filter(claim => !claim.startsWith('bundled:')).map(claim => claim.slice(claim.indexOf(':') + 1)));
+  const invalid = new Set([...copyInvalid, ...(catalog.invalidClaims ?? (catalog.invalid ?? []).map(id => `unknown:${id}`)).filter(claim => !claim.startsWith('bundled:')).map(claim => claim.slice(claim.indexOf(':') + 1))]);
   const selected = selectPlugins(all, invalid, catalog.prefs, includeDisabled, undefined, problems);
   for (const plugin of all) plugin.legacyPreferences = all.filter(item => item.id.toLowerCase() === plugin.id.toLowerCase()).length === 1 && !invalid.has(plugin.id.toLowerCase());
-  return { ...catalog, plugins: all, selected, problems, invalid: [...invalid], invalidClaims: (catalog.invalidClaims ?? []).filter(claim => !claim.startsWith('bundled:')) };
+  return { ...catalog, plugins: all, selected, problems, invalid: [...invalid], invalidClaims: [...copyInvalid].map(id => `bundled:${id}`).concat((catalog.invalidClaims ?? []).filter(claim => !claim.startsWith('bundled:'))) };
 }
 
 /** A scoped lookup still reads every live/archived, accepted/rejected claim to this exact folder name. */

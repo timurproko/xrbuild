@@ -145,8 +145,10 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
   const outdated = async (saved: any, locked = false): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true, ...(!locked && ownedReceipt(saved, core) ? { recoverable: true as const } : {}),
     usable: await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.status === 'failed' || saved.status === 'building' ? saved.lastGood : null : null).catch(() => null) });
-  if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK)))
-    return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null), true);
+  const lock = await readOwnedLock(path.join(state, SERVICE_LOCK));
+  // A lock whose owner is gone is an interrupted rebuild: with a receipt of its own the product may rebuild it by itself.
+  if (lock.kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK)))
+    return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null), lock.kind !== 'stale');
   const receipt = await containedPath(state, SERVICE_RECEIPT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!receipt) return { root: null, installed: false, needsBuild: false };
   const saved = await buildJson(receipt);

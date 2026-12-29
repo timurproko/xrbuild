@@ -1212,14 +1212,20 @@ export class Panel {
     this.warmRestartFailure = message;
     this.warmRestartFailureCode = code === 'rebuild-required' ? code : null;
     this.hub.send('update-activation', this.updateActivation());
-    if (code === 'rebuild-required') { this.recoveryOwed = true; void this.rebuildThenRestart(); }
+    if (code === 'rebuild-required') void this.recoveryEligible().then(ok => { if (ok) { this.recoveryOwed = true; void this.rebuildThenRestart(); } });
   }
 
   /** A replacement panel found no usable component copy: the existing rebuild of the components runs here, then the restart is tried again. */
   private recoveryOwed = false;
+  /** One check for cold and warm recovery: only a receipt of the product's own, without a live lock, is rebuilt by itself. */
+  private async recoveryEligible(): Promise<boolean> {
+    const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
+    return !!state?.needsBuild && !!state.recoverable;
+  }
   private recovering = false;
   private async rebuildThenRestart(): Promise<void> {
     if (this.recovering) return;
+    if (!await this.recoveryEligible()) { this.recoveryOwed = false; return; }
     this.recovering = true;
     const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }, { ignoreActivation: true }).catch(() => null).finally(() => { this.recovering = false; });
     // A refusal (real activity is running) keeps the recovery owed until the panel is idle; a waiting Update handoff does not count as activity here.
@@ -1327,6 +1333,7 @@ export class Panel {
   private coldRecoveryOwed = false;
   private async recoverColdStart(): Promise<void> {
     if (!this.coldRecoveryOwed || this.recovering || this.recoveryOwed || this.disposing) return;
+    if (!await this.recoveryEligible()) { this.coldRecoveryOwed = false; return; }
     this.recovering = true;
     const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }).catch(() => null).finally(() => { this.recovering = false; });
     if (outcome?.state === 'refused' || outcome === null) { this.scheduleOwedRetry(); return; }
@@ -1560,10 +1567,14 @@ export class Panel {
     if (swap) {
       // Every service the previous generation offered must load again from the new one; otherwise only a restart
       // shows the person a clean state (and the same problem lines when the new code is broken).
-      const loaded = new Set([...packagers.found.map(f => `packager\0${f.packager.name}`), ...publishers.found.map(f => `publisher\0${f.publisher.name}`)]);
+      const loaded = new Set([...packagers.found.map(f => `packager\0${f.plugin?.key}\0${f.packager.name}`), ...publishers.found.map(f => `publisher\0${f.plugin?.key}\0${f.publisher.name}`)]);
+      const ownersLoaded = new Set([...packagers.found.map(f => `packager\0${f.plugin?.key}`), ...publishers.found.map(f => `publisher\0${f.plugin?.key}`)]);
+      const problemText = [...packagers.problems, ...publishers.problems];
       // A plugin the new generation no longer declares is an intended removal, not a failed load: only declared owners count.
       const declared = new Set(after.catalog?.selected.map(plugin => plugin.key) ?? []);
-      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.name}`) && (!entry.ownerKey || declared.has(entry.ownerKey)));
+      // A service of a declared owner that stays out is a failure when its load reported a problem, or when the owner offers none of that kind any more; a quietly dropped sibling is a removal.
+      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.ownerKey}\0${entry.name}`) && (!entry.ownerKey || declared.has(entry.ownerKey))
+        && (!entry.ownerKey || !ownersLoaded.has(`${entry.kind}\0${entry.ownerKey}`) || problemText.some(problem => problem.includes(entry.name))));
       if (lost.length) {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
@@ -2573,9 +2584,9 @@ export class Panel {
     this.restartOwed = false;
     await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).catch(() => {});
     // The last activity read comes after every await, desktop setup and readiness included, and right before the restart: a person who started something meanwhile keeps the restart owed.
+    // The version that made the restart owed may have been overtaken by newer sources while the panel was busy. Readiness is read first: the shared desktop setup lock and the local activity are read after its I/O.
+    if (this.restartNeedsReadyCopy && !options.ignoreActivation && !(this.panelCodeOutdated() && await this.componentsReady())) { this.restartNeedsReadyCopy = false; return; }
     const desktopBusy = await this.desktopSetup.isBusy();
-    // The version that made the restart owed may have been overtaken by newer sources while the panel was busy.
-    if (!desktopBusy && this.restartNeedsReadyCopy && !options.ignoreActivation && !(this.panelCodeOutdated() && await this.componentsReady())) { this.restartNeedsReadyCopy = false; return; }
     if (desktopBusy || this.backgroundBusy(options)) { this.restartOwed = true; this.scheduleOwedRetry(); return; }
     // The cooldown marks a restart that is really starting; a refused one must not hold back the rebuild it still needs.
     try { writeFileSync(this.backgroundMarkerFile(), String(Date.now())); } catch { /* the marker only damps repeats */ }
