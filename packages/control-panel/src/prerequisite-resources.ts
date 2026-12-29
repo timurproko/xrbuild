@@ -337,7 +337,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Run headers reserve the widest caption with even padding. Setup has no run header; markers unchanged.
   // The dialog close glyph uses equal corner insets for ordinary and progress headers. No marker changes.
   // Neighbouring chips share one spacing token across filters, tooltips and header rates. No marker changes.
-  'design-system.css': ['cff8525324cc98fed9363ba50a3ed50f50214467088522fb8d68c85cc4349422', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Update conflict dialog adds only ds-prefixed layout and scroll rules; setup draws none of them, and no marker is added.
+  'design-system.css': ['8bf94bb66540b955777c5c5bc46195800bdebe76098701cb7693f145b7cc1d60', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

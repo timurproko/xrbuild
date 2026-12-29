@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { applyHeldUpdate, heldReviewToken } from '../src/update-held.ts';
+import { fastForward, WORKSPACE_MARKER } from '../src/update.ts';
+import { fixture, git } from './helpers/update-fixture.ts';
+
+async function heldFixture(t: Parameters<typeof fixture>[0], committed = false) {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  git(dir, 'switch', '-qc', 'work');
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'Local shared work\n');
+  if (committed) { git(dir, 'add', 'shared.txt'); git(dir, 'commit', '-qm', 'Local shared work'); }
+  const before = f.workspace.head(), target = await f.workspace.publish('shared.txt', 'Remote shared work\n');
+  await fs.writeFile(path.join(dir, 'other.txt'), 'Unrelated local work\n');
+  const result = await fastForward(dir, f.ctx, { git: f.runner, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER });
+  assert.deepEqual(result.held, ['shared.txt']);
+  const marker = path.resolve(dir, git(dir, 'rev-parse', '--git-path', 'xrb-update-held'));
+  return { f, dir, before, target, marker, token: heldReviewToken(await fs.readFile(marker, 'utf8')) };
+}
+
+for (const committed of [false, true]) test(`the requested Update backs up and applies a ${committed ? 'committed branch' : 'working-copy'} conflict`, async t => {
+  const { f, dir, before, target, marker, token } = await heldFixture(t, committed);
+  const result = await applyHeldUpdate(dir, f.ctx, f.runner, token);
+  assert.equal(result.before, before);
+  assert.equal(f.workspace.head(), result.target);
+  assert.equal(git(dir, 'merge-base', '--is-ancestor', target, result.target), '');
+  assert.equal(git(dir, 'show', `${result.backup}:shared.txt`), 'Local shared work');
+  assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Remote shared work\n');
+  assert.equal(await fs.readFile(path.join(dir, 'other.txt'), 'utf8'), 'Unrelated local work\n');
+  assert.equal(await fs.stat(marker).then(() => true, () => false), false);
+  assert.ok(f.lines.some(line => line.includes(result.backup)));
+  git(dir, 'restore', `--source=${result.backup}`, '--worktree', '--', 'shared.txt');
+  assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Local shared work\n');
+});
+
+test('the requested Update refuses changed held files before backup or checkout', async t => {
+  const { f, dir, before, token } = await heldFixture(t);
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'New local work\n');
+  await assert.rejects(applyHeldUpdate(dir, f.ctx, f.runner, token), /Held files changed/);
+  assert.equal(f.workspace.head(), before);
+  assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'New local work\n');
+  assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
+});
+
+test('the requested Update refuses a newer remote before backup or checkout', async t => {
+  const { f, dir, before, token } = await heldFixture(t);
+  await f.workspace.publish('shared.txt', 'Newer remote work\n');
+  await assert.rejects(applyHeldUpdate(dir, f.ctx, f.runner, token), /Remote update changed/);
+  assert.equal(f.workspace.head(), before);
+  assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Local shared work\n');
+  assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
+});

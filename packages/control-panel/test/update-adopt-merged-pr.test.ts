@@ -110,13 +110,13 @@ test('an unsaved edit on a line the pull request changed later holds the branch,
   const outcome = result.repositories.find(repo => repo.role === 'workspace');
   assert.deepEqual(outcome?.held, [file]);
   assert.equal(outcome?.heldReason, 'unsaved');
-  assert.match(result.summary, /clashes with your unsaved edits in projects\/app\/edited\.txt; save or undo that line/);
+  assert.match(result.summary, /origin\/main conflicts with your copies in projects\/app\/edited\.txt; review the conflicting files in Update/);
   assert.doesNotMatch(result.summary, /merge it into the branch/);
   assert.equal((await workspaceUpdateStatus(f.workspace.checkout, f.runner)).heldReason, 'unsaved');
   assert.equal(f.workspace.head(), mine);
   assert.equal(await read(f, file), 'a\nLOCAL\nc\nd\nE-unsaved\n');
   assert.equal(git(dir, 'for-each-ref', 'refs/xrb-update'), '', 'no backup ref without a move');
-  assert.match(logs(f), /clashes with your unsaved edits in "projects\/app\/edited\.txt"\. Save or undo that line/);
+  assert.match(logs(f), /your unsaved edits clash with origin\/main in "projects\/app\/edited\.txt"\. Review the conflicting files in Update/);
   assert.doesNotMatch(logs(f), /Merge origin\/main into main yourself/);
 });
 
@@ -526,7 +526,7 @@ test('an adopted move holds a staged project edit that clashes and keeps a clean
   });
 });
 
-test('the activity entry and the details name the recorded hold reason and never tell an unsaved clash to merge', async t => {
+test('a held Update activity entry points to review while details retain the recorded reason', async t => {
   const f = await fixture(t);
   await seed(f);
   await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
@@ -535,12 +535,12 @@ test('the activity entry and the details name the recorded hold reason and never
   const result = await update(f);
   const repo = result.repositories.find(item => item.role === 'workspace')!;
   const entry = heldWorkspaceEntry({ kind: 'update', state: 'done', result: { repositories: [repo] } });
-  assert.match(entry!, /clashes with your unsaved edits in projects\/app\/edited\.txt\. Save or undo that line/);
+  assert.match(entry!, /Review the conflicting files in Update: projects\/app\/edited\.txt/);
   assert.doesNotMatch(entry!, /Merge it into the branch/);
   const details = updateDetails({ repositories: [{ ...repo, roles: ['workspace'] }] }).join('\n');
-  assert.match(details, /left as it was; moving it to origin\/main clashes with your unsaved edits/);
+  assert.match(details, /left as it was; origin\/main conflicts with your copies/);
   assert.doesNotMatch(details, /already up to date/);
-  assert.match(result.summary, /save or undo that line/);
+  assert.match(result.summary, /review the conflicting files in Update/);
 });
 
 test('a local commit whose change the fetched commit already holds is skipped, not counted as replayed', async t => {
@@ -684,16 +684,15 @@ test('an adopted move holds a project file whose staged entry is a symbolic link
   assert.equal(git(dir, 'ls-files', '--stage', '--', file).split(' ')[0], '120000', 'the staged link is untouched');
 });
 
-// Intent (review of this change): every view of a hold, including the command line and a refused core, names the recorded reason.
-test('the command line summary of a held workspace says to save or undo the line, and exits cleanly', async t => {
+test('the command line summary of a held workspace directs review in Update, and exits cleanly', async t => {
   const f = await fixture(t);
   await seed(f);
   await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
   await squash(f, { later: true });
   await write(f, file, 'a\nLOCAL\nc\nd\nE-unsaved\n');
   assert.equal(await runUpdateCommand(f.workspace.checkout, f.ctx, { core: f.core.checkout, git: f.runner, rebuild: async () => [] }), 0);
-  assert.match(logs(f), /Workspace: [^\n]*left as it is: your unsaved edits clash with the move to origin\/main in projects\/app\/edited\.txt; save or undo that line/);
-  assert.doesNotMatch(logs(f), /conflicts with it in projects\/app\/edited\.txt/);
+  assert.match(logs(f), /Workspace: [^\n]*left as it is: origin\/main conflicts with your copies in projects\/app\/edited\.txt; review the conflicting files in Update/);
+  assert.doesNotMatch(logs(f), /save or undo that line/);
 });
 
 test('a refused shared core keeps its save-or-undo reason in the details and the dialog message', async t => {
