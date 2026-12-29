@@ -469,6 +469,8 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   };
 
   let landing = target, plan: ProjectPlan | null = null, held: string[] | null = null, heldReason: HeldReason = 'merge', createdMerge = false, mergedInto: string | null = null;
+  let plannedLanding = target, plannedEdited: string[] | null = null;
+  const rememberEdited = (files: string[]) => { plannedEdited = files; };
   const taken: { adopted: Extract<Adoption, { kind: 'adopt' }> | null } = { adopted: null };
   const reach = options.reach ?? 'full';
   type Hold = { landing: string; plan: null; held: string[]; merge: false; reason: HeldReason };
@@ -508,7 +510,8 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
         commit = merged.commit;
       }
     } else ctx.line(`${prefix}${branch} has no commits of its own; moving it to origin/${defaultBranch}.`);
-    const projects = await planWorkingCopy(dir, git, before, commit, false, !!taken.adopted);
+    plannedLanding = commit;
+    const projects = await planWorkingCopy(dir, git, before, commit, false, !!taken.adopted, false, rememberEdited);
     if (projects.conflicts.length) return taken.adopted ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts);
     return { landing: commit, plan: projects, held: null, merge: commit !== target && !taken.adopted };
   };
@@ -611,7 +614,8 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   // An independent core keeps no workspace data, yet after an adopted move or a merge commit it plans unsaved source edits too.
   if (!plan && !held && ahead === 0 && behind > 0 && (keepsData || movedPast)) {
     // Unchanged tracked project files follow the incoming change and an edited one is merged; an adopted move or a merge commit plans source files too, as a live branch does, and a plain fast-forward keeps the checkout's own refusal for them.
-    const projects = await planWorkingCopy(dir, git, before, landing, !movedPast, movedPast, !keepsData).catch(mergeFailure);
+    plannedLanding = landing;
+    const projects = await planWorkingCopy(dir, git, before, landing, !movedPast, movedPast, !keepsData, rememberEdited).catch(mergeFailure);
     if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = movedPast ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
   }
 
@@ -653,6 +657,11 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const count = await checked(['rev-list', '--count', `${from}..${to}`]);
   if (!/^\d+$/.test(count)) throw fail('check', 'Cannot read the update range; inspect Git history before retrying Update.');
   const verifiedTip = { available: false, branch: defaultBranch, tip: target, checkedMs };
+  if (held) {
+    const comparison = await checked(['rev-list', '--left-right', '--count', `${before}...${plannedLanding}`], 'fetch');
+    const diagnosticBehind = comparison.trim().split(/\s+/)[1] ?? 'unknown';
+    ctx.line(`${prefix}held diagnostic: before=${before} landing=${plannedLanding} behind=${diagnosticBehind} edited=${JSON.stringify(plannedEdited)}`);
+  }
   const heldMarker = await markerPath(dir, readOnly(git), HELD_MARKER);
   if (heldMarker) {
     if (held) await fs.writeFile(heldMarker, `${JSON.stringify({ branch, target, files: held, reason: heldReason })}\n`);
