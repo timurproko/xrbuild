@@ -54,7 +54,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { appLogDir, dataDir, log } from './env.ts';
 import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
-import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
+import { HeadsetWake, ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { prepareHeadsetDev, type PreparedHeadsetDev } from './headset-dev-prewarm.ts';
@@ -63,6 +63,7 @@ import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
+import { takeExclusiveLock } from './private-storage.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
@@ -748,6 +749,7 @@ export class Panel {
       this.scheduleBackgroundCheck();
     });
     this.packages = new PackageList(path.join(workspace, 'builds'));
+    void this.restoreHeadsetProximityAtStart().catch(() => {});
     this.jobs.on('change', (j: Job) => {
       if (j.state === 'running') this.clearHeadsetWarm();
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
@@ -3899,6 +3901,86 @@ ${target.identity.slug}`;
     const exe = await pinnedAdb(this.workspace);
     return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });
   };
+  /**
+   * One record per verified Quest, named by a private fingerprint (never a serial or address) and written and removed only
+   * while holding that Quest's cross-process lock, so one owner exists per Quest and another Quest's record is never touched.
+   */
+  headsetWakeFile = (device: string) => path.join(dataDir(), `headset-wake-${device}.json`);
+  private headsetWakeHeld = false;
+  private headsetWakeDevice: string | null = null;
+  private headsetWakeUnlock: (() => Promise<void>) | null = null;
+  /** Taking, handing back and recovering run one at a time in this panel. */
+  private headsetWakeQueue: Promise<unknown> = Promise.resolve();
+  private underWakeLock<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.headsetWakeQueue.then(work, work);
+    this.headsetWakeQueue = next.catch(() => {});
+    return next;
+  }
+  /** How often a sleeping headset is read while Play waits; tests shorten it. */
+  headsetWakePollMs: number | undefined;
+  /** How long after a launch is accepted without a loaded page the sensor is handed back. */
+  headsetNoPageHandBackMs = 60_000;
+  private headsetWakeLockFile(device: string) { return path.join(dataDir(), `headset-wake-${device}.lock`); }
+  /** Owner-proven, cross-process lock of one verified Quest's sensor; throws while another live panel holds it. */
+  private async lockHeadsetWake(device: string): Promise<() => Promise<void>> {
+    // No wait: a live owner means another panel holds this Quest's sensor, and Play must not send anything. An abandoned lock is taken over by exactly one panel.
+    const lock = await takeExclusiveLock(this.headsetWakeLockFile(device), { waitMs: 0, describe: 'Headset wake' });
+    return () => lock.release();
+  }
+  private async headsetWakeRecords(): Promise<string[]> {
+    return (await fs.readdir(dataDir()).catch(() => [] as string[])).filter(name => /^headset-wake-[0-9a-f]{24}\.json$/.test(name));
+  }
+  /** Throws when the Quest cannot be verified, another panel owns it or the record cannot be saved: nothing is then broadcast. */
+  private headsetWakeTaken(link: HeadsetLink, serial: string): Promise<void> {
+    return this.underWakeLock(async () => {
+      const device = await link.identity(serial).catch(() => null);
+      if (!device) throw new Error('The Quest could not be verified');
+      await fs.mkdir(dataDir(), { recursive: true });
+      const unlock = await this.lockHeadsetWake(device);
+      try {
+        // Published whole before any put-on, so a crash never leaves a truncated record.
+        const file = this.headsetWakeFile(device), temporary = `${file}.${process.pid}.tmp`;
+        await fs.writeFile(temporary, JSON.stringify({ device, owner: process.pid }) + '\n');
+        await fs.rename(temporary, file);
+      } catch (error) { await unlock().catch(() => {}); throw error; }
+      this.headsetWakeUnlock = unlock;
+      this.headsetWakeDevice = device;
+      this.headsetWakeHeld = true;
+    });
+  }
+  private headsetWakeReleased(handedBack: boolean): Promise<void> {
+    return this.underWakeLock(async () => {
+      this.headsetWakeHeld = false;
+      const device = this.headsetWakeDevice; this.headsetWakeDevice = null;
+      if (handedBack && device) await fs.rm(this.headsetWakeFile(device), { force: true }).catch(() => {});
+      const unlock = this.headsetWakeUnlock; this.headsetWakeUnlock = null;
+      await unlock?.().catch(() => {});
+    });
+  }
+  /** A run that ended without handing the sensor back leaves the record: hand it back to that same verified Quest at the next connect or panel start. */
+  private restoreHeadsetProximity(link: HeadsetLink, serial: string): Promise<void> {
+    return this.underWakeLock(async () => {
+      if (this.headsetWakeHeld || !(await this.headsetWakeRecords()).length) return;
+      const device = await link.identity(serial).catch(() => null);
+      if (!device || !await fs.stat(this.headsetWakeFile(device)).then(() => true, () => false)) return;
+      // A live panel that owns this Quest's lock keeps its hold; a dead owner's lock is recovered by the lock itself.
+      const unlock = await this.lockHeadsetWake(device).catch(() => null);
+      if (!unlock) return;
+      try {
+        // Another panel may have handed back and removed the record between the first look and the lock.
+        if (!await fs.stat(this.headsetWakeFile(device)).then(() => true, () => false)) return;
+        if (await link.handBackProximity(serial)) await fs.rm(this.headsetWakeFile(device), { force: true }).catch(() => {});
+      } finally { await unlock().catch(() => {}); }
+    });
+  }
+  private async restoreHeadsetProximityAtStart(): Promise<void> {
+    if (!(await this.headsetWakeRecords()).length) return;
+    const link = await this.headsetAdb();
+    for (const connection of ['cable'] as const) {
+      const found = await link.existingTransport(connection).catch(() => null);
+      if (found) await this.restoreHeadsetProximity(link, found.serial).catch(() => {});
+    }
+  }
   private headsetShot: { link: HeadsetLink; serial: string } | null = null;
   private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
@@ -4198,19 +4280,25 @@ ${target.identity.slug}`;
       if (matches && !listener.closed && warm?.transport === prepared) {
         if (connection === 'wifi') await link.rememberWifi(device.serial);
         check();
-        return { link, serial: device.serial, browser: prepared.browser, runtime, prepared };
+        const power = connection === 'cable' ? { reading: link.powerReading(device.serial), at: Date.now() } : undefined;
+        if (connection === 'cable') await this.restoreHeadsetProximity(link, device.serial).catch(() => {});
+        return { link, serial: device.serial, browser: prepared.browser, runtime, prepared, power };
       }
     }
     // Do not change Wi-Fi ADB mode until the normal Play path takes over.
     if (connection === 'wifi' && !allowConnect) return null;
     const serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing));
     check();
+    // Only the cable is gated on the headset being awake; Wi-Fi starts as before.
+    const power = connection === 'cable' ? { reading: link.powerReading(serial), at: Date.now() } : undefined;
+    if (connection === 'cable') await this.restoreHeadsetProximity(link, serial).catch(() => {});
+    check();
     const [browser, runtime] = await Promise.all([
       headsetStep(timing, 'fallback browser check', () => link.selectLaunch(serial)),
       capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, serial, capability, timing).catch(() => null)) : null,
     ]);
     check();
-    return { link, serial, browser, runtime, prepared: undefined };
+    return { link, serial, browser, runtime, prepared: undefined, power };
   }
 
   private async openOnHeadset(connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void, current: () => boolean, timing?: HeadsetRunTiming, checked?: ReturnType<Panel['checkHeadsetForRun']>, warm?: WarmHeadset): Promise<ChildProcess> {
@@ -4223,14 +4311,14 @@ ${target.identity.slug}`;
     const transport = checked ?? this.checkHeadsetForRun(connection, current, timing, warm);
     const cleanup = defer<void>();
     this.headsetCleanup = cleanup.promise;
-    let holder: ChildProcess | undefined;
+    let holder: ChildProcess | undefined, gate: HeadsetWake | undefined, noPage: NodeJS.Timeout | undefined;
     const mappings: ((deadline?: number) => Promise<void>)[] = [];
     const stopped = () => new HeadsetError('Headset Run stopped');
     const note = (text: string) => this.runner.note(text);
     try {
       const result = await transport;
       if (!current()) throw stopped();
-      const { link, serial, browser, runtime, prepared } = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
+      const { link, serial, browser, runtime, prepared, power } = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
       this.headsetShot = { link, serial };
       const reserved = prepared && warm?.transport === prepared && !prepared.listener.closed ? prepared : undefined;
       if (warm?.transport && !reserved) this.releaseWarmHeadsetTransport(warm);
@@ -4238,18 +4326,26 @@ ${target.identity.slug}`;
       if (this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HeadsetError('Wait for headset setup to finish before running');
       const dev = ports.length > 1, upstream = new URL(address);
       const panelPorts = ports.slice(0, 1);
+      let closed = false, retired = false;
+      const live = () => current() && !closed && !retired;
+      // The gate starts here, from the reading taken while the headset was found, so its answer is ready with the PC side:
+      // an awake or unreadable headset adds no wait. It never rejects.
+      const wake = gate = new HeadsetWake({ power: () => link.powerReading(serial), simulateWorn: () => link.simulateWorn(serial), handBack: () => link.handBackProximity(serial) },
+        { live, taken: () => this.headsetWakeTaken(link, serial), released: handedBack => this.headsetWakeReleased(handedBack), pollMs: this.headsetWakePollMs, event: name => timing?.mark(name) });
+      const gated = connection === 'cable';
+      let firstAwake: Promise<boolean> | undefined = gated ? wake.untilAwake(power) : undefined;
+      let opened = !gated;
       await headsetStep(timing, 'panel reverse mapping', () => link.reverse(serial, panelPorts));
       mappings.push(until => link.unreverse(serial, panelPorts, until));
       if (!current()) throw stopped();
       const child = holder = link.hold(serial);
       if (!child.pid) child.once('error', () => {});
-      let closed = false, retired = false, devMapped = false, switching = false;
+      let devMapped = false, switching = false;
       let gateway: Awaited<ReturnType<typeof openHeadsetRuntimeGateway>> | undefined;
       let releaseGateway: ((deadline?: number) => Promise<void>) | undefined;
       let operation: Promise<void> | undefined;
       let preparingAt = 0;
       let preparation = 'opening the loopback gateway';
-      const live = () => current() && !closed && !retired;
       class RuntimeLaunchCrash extends HeadsetError {
         constructor() { super('Meta Browser crashed before loading XR Build Dev'); }
       }
@@ -4289,6 +4385,18 @@ ${target.identity.slug}`;
           mappings.push(until => link.unreverse(serial, devPorts, until));
           devMapped = true;
         }
+        // Opening on a sleeping headset was observed to crash Meta's browser. The no-answer timeouts below start only after it opened.
+        // Only before the app has opened: a reload or a fallback after it needs no new wake, and the sensor is already back.
+        if (!opened) {
+          const first = firstAwake; firstAwake = undefined;
+          if (!await (first ?? wake.untilAwake()) || !live()) throw stopped();
+          if (Date.now() - wake.confirmedAt > 2_000 && !await wake.untilAwake() ) throw stopped();
+          // Meta Browser can accept a launch and never reach the page: whatever hold this start took is handed back after a
+          // deadline and no later retry or fallback takes another, rather than holding the sensor until Stop.
+          clearTimeout(noPage);
+          noPage = setTimeout(() => { if (!opened) void wake.expire(); }, this.headsetNoPageHandBackMs);
+          noPage.unref();
+        }
         const launchAddress = automatic ? new URL(upstream.pathname + upstream.search, HEADSET_RUNTIME_ORIGIN) : new URL(upstream);
         launchAddress.searchParams.set('app-headset-entry', lane.entry);
         if (automatic) launchAddress.searchParams.set('app-xr', 'enter');
@@ -4297,6 +4405,8 @@ ${target.identity.slug}`;
         let item: Attempt | undefined;
         const startup = new ManualHeadsetStartup(launchAddress.href, readiness => {
           if (!item || active !== item || !live()) return;
+          // The app opened once its page is admitted, not when Android acknowledges the launch.
+          if (readiness.pageLoaded && !opened) { opened = true; clearTimeout(noPage); void wake.release(); }
           this.runner.headsetReadiness(child, automatic ? { ...readiness, automatic: true } : readiness);
           if (!automatic && readiness.pageLoaded && !item.tidying) {
             timing?.mark('manual page ready');
@@ -4384,7 +4494,7 @@ ${target.identity.slug}`;
         void (async () => {
           const item = active; active = undefined;
           const deadline = Date.now() + 3_000;
-          await Promise.allSettled([item && finish(item, deadline - 300), operation && within(operation, 800, 'Headset launch cleanup')]);
+          await Promise.allSettled([item && finish(item, deadline - 300), operation && within(operation, 800, 'Headset launch cleanup'), wake.close()]);
           await releaseRuntime(deadline);
           await Promise.allSettled(mappings.map(release => release(deadline)));
         })().finally(() => {
@@ -4447,6 +4557,9 @@ ${target.identity.slug}`;
       if (!live()) throw stopped();
       return child;
     } catch (error) {
+      // A hold taken before reverse mapping or the holder started is handed back on every exit, awaited.
+      await gate?.close();
+      clearTimeout(noPage);
       if (holder) holder.kill();
       else { await Promise.allSettled(mappings.map(release => release())); cleanup.resolve(); }
       throw error;
@@ -5827,12 +5940,13 @@ ${target.identity.slug}`;
     this.setLiveHands(null);
     this.stopPackageWatch();
     const previewModels = this.previewModels; this.previewModels = null;
-    await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {});
     const retryTab = this.runner.busy ? null : this.retryHeadsetTab;
     this.retryHeadsetTab = null;
     if (this.runner.busy) await this.runner.stop();
     else await retryTab?.();
     await within(Promise.all([this.headsetCleanup, this.headsetWarmDrain]), 3_200, 'Headset cleanup').catch(() => {});
+    // After the runner stop, so a preview folder that cannot be removed never skips the headset's sensor hand-back.
+    await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {}).catch(error => log(`[panel] Shutdown: preview cleanup failed: ${(error as Error).message}`));
     this.retryHeadsetTab = null;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
