@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { SecondaryTabs } from '../../../design-system/components/index.ts';
+import { Grid, SecondaryTabs, SelectField } from '../../../design-system/components/index.ts';
 import { useStoredValue } from '../../../shared/storage.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 
@@ -28,15 +28,18 @@ function Controllers({ model }: SectionProps) {
     queueMicrotask(() => { if (!cancelled) undo = mountControllers(host, hand) ?? undefined; });
     return () => { cancelled = true; if (undo) queueMicrotask(undo); };
   }, [mountControllers, hand]);
-  if (!tabbed) return <div ref={island} className="controller-settings" data-controller-group="" data-react-island=""></div>;
-  return (
-    <div className="ds-stack controller-settings-tabs">
-      <SecondaryTabs label="Controller" idPrefix="controller-hand-tab-" selected={hand!} onSelect={store}
-        tabs={hands.map(side => ({ key: side, label: HAND_LABELS[side], panelId: 'controller-hand-panel' }))} />
-      <div ref={island} id="controller-hand-panel" role="tabpanel" aria-labelledby={`controller-hand-tab-${hand}`}
-        className="controller-settings" data-controller-group="" data-react-island=""></div>
-    </div>
-  );
+  const modes = model.pointer?.controllerModels;
+  return (<>
+    {modes ? <Grid className="settings-grid"><SelectField {...modes} /></Grid> : null}
+    {!tabbed ? <div ref={island} className="controller-settings" data-controller-group="" data-react-island="" /> : (
+      <div className="ds-stack controller-settings-tabs">
+        <SecondaryTabs label="Controller" idPrefix="controller-hand-tab-" selected={hand!} onSelect={store}
+          tabs={hands.map(side => ({ key: side, label: HAND_LABELS[side], panelId: 'controller-hand-panel' }))} />
+        <div ref={island} id="controller-hand-panel" role="tabpanel" aria-labelledby={`controller-hand-tab-${hand}`}
+          className="controller-settings" data-controller-group="" data-react-island=""></div>
+      </div>
+    )}
+  </>);
 }
 
 registerSection({ key: 'controllers', title: 'Controllers', when: (_features, model) => !!model.app.controllers, Component: Controllers });

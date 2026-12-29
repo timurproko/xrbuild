@@ -15,6 +15,7 @@ import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, refreshWorkflow } from './card.js';
 import { rebasePublicationSettings } from './platform-package.js';
 import { POINTER_FIELDS, POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.ts';
+import { withPointerSave } from '../run-params/run-edit.js';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 
 const bundledDebugWrites = revisionedPatches({
@@ -94,8 +95,9 @@ export async function saveSettings(p, form, changedName, field = null) {
       value = Number((Math.round(bounded / POINTER_DOT_SCALE.step) * POINTER_DOT_SCALE.step).toFixed(1));
     } else value = get(changedName);
     const patch = { [key]: value };
-    if (projectRunning(p)) return applyRunOverride(p, 'headset', { pointer: patch });
-    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'pointer', patch)), { name: changedName }); return;
+    return withPointerSave(p.id, changedName, () => projectRunning(p)
+      ? applyRunOverride(p, 'headset', { pointer: patch })
+      : saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'pointer', patch)), { name: changedName, pointer: true }));
   }
   const tuning = GOVERNOR_TUNING.find(setting => setting.key === changedName);
   if (tuning) {

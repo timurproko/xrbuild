@@ -15,6 +15,7 @@ import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
 import { POINTER_DOT_SCALE, POINTER_DOT_STYLES, pointerLook } from '../../../shared/models/headset-pointer.ts';
+import { pointerFieldSaving } from './pointer-saves.js';
 import { sharedRun } from './presets.js';
 
 /**
@@ -57,8 +58,7 @@ export function mouseModel(p) {
 }
 
 /**
- * The Pointer tab: the rays (Controller models, Hand ray, ray colour and its Dot) and the dot where a pointer meets a control.
- * Controller models and Hand ray are the Run declaration's fields placed here; the look is `headset.pointer`. While the app runs,
+ * Controller models and Hand ray come from the Run declaration; the look is `headset.pointer`. While the app runs,
  * this run's temporary choices show over the saved ones. A group is null while nothing in it applies.
  */
 export function pointerModel(p, rp) {
@@ -71,21 +71,25 @@ export function pointerModel(p, rp) {
   const handRay = handRayField && live.handRay !== undefined ? { ...handRayField, value: live.handRay } : handRayField;
   const look = pointerLook(rp.manifest?.headset?.pointer, live.pointer);
   const mode = models?.value ?? 'off';
-  const beam = (!!models && mode !== 'off') || !!handRay?.value, dotShown = (!!models && mode === 'off') || (beam && look.rayDot);
-  const fixed = (name, label, value) => ({ name, label, value });
+  const beam = (!!models && mode !== 'off') || !!handRay?.value;
+  const saving = name => pointerFieldSaving(p.id, name);
+  const fixed = (name, label, value) => ({ name, label, value, disabled: saving(name) });
   return {
+    controllerModels: models ? runDropdownModel({ ...models, disabled: models.disabled || saving('controllerModels') }) : null,
     ray: {
-      models: models ? runDropdownModel(models) : null,
       colour: beam ? fixed('pointerRayColor', 'Colour', look.rayColor) : null,
-      handRay: handRay ? runSwitchModel(handRay, false) : null,
-      dot: beam ? { name: 'pointerRayDot', on: look.rayDot } : null,
+      handRay: handRay ? runSwitchModel({ ...handRay, disabled: handRay.disabled || saving('handRay') }, false) : null,
     },
-    dot: dotShown ? {
-      style: selectModel('pointerDotStyle', look.dotStyle, { options: POINTER_DOT_STYLES.map(style => style.value), optionLabels: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, style.label])), raw: true }),
-      colour: fixed('pointerDotColor', 'Colour', look.dotColor),
-      scale: { name: 'pointerDotScale', value: look.dotScale, min: POINTER_DOT_SCALE.min, max: POINTER_DOT_SCALE.max, step: POINTER_DOT_SCALE.step },
-    } : null,
-    preview: models || handRay ? { models: mode, beam, look } : null,
+    dot: {
+      toggle: { label: 'Dot', labelId: 'settings-pointer-dot-group-label', checked: look.rayDot, disabled: saving('pointerRayDot'), inverted: false,
+        attributes: { id: 'settings-pointer-ray-dot', name: 'pointerRayDot' } },
+      fields: look.rayDot ? {
+        style: selectModel('pointerDotStyle', look.dotStyle, { disabled: saving('pointerDotStyle'), options: POINTER_DOT_STYLES.map(style => style.value), optionLabels: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, style.label])), raw: true }),
+        colour: fixed('pointerDotColor', 'Colour', look.dotColor),
+        scale: { name: 'pointerDotScale', disabled: saving('pointerDotScale'), value: look.dotScale, min: POINTER_DOT_SCALE.min, max: POINTER_DOT_SCALE.max, step: POINTER_DOT_SCALE.step },
+      } : null,
+    },
+    preview: models || handRay ? { models: models ? mode : null, hands: !!handRay, handRay: !!handRay?.value, look } : null,
   };
 }
 

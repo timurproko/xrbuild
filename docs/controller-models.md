@@ -1,7 +1,7 @@
 # Controller models
 
 Headset apps can show realistic models of the controllers a person holds, with their buttons, trigger and thumbstick
-moving as they are pressed. The setting is per app: the **Pointer** tab's **Controller models** (app.json
+moving as they are pressed. The setting is per app: the **Controllers** tab's **Controller models** (app.json
 `headset.controllerModels`), shown for headset apps while **Controllers** is on, with Off, Simple ray and Realistic. It changes while a headset Run plays, for that run only. The selected Headset Run preset or Custom values reach the device through **Publish**, which stamps the published page and includes the required Realistic assets. Changing this setting requires re-publishing; rebuilding the launcher alone does not apply it. The installed launcher uses the new page on its next load without an APK rebuild solely for this setting.
 
 | Value | What a headset session draws | What the build carries |

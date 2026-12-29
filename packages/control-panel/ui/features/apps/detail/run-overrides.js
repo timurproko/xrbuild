@@ -3,7 +3,7 @@ import { LiveComponentEdits } from '../../../shared/models/live-component-edits.
 import { api, runSettings, withRunReceipt, shownSettings } from '../api.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail } from '../workflow.js';
-import { restoreNumberSlider, renderSettingsRollback, flatMode, devMode, startManagedRun, previewTokenKey, saveRunChoice } from '../run-params.js';
+import { restoreNumberSlider, renderSettingsRollback, flatMode, devMode, startManagedRun, previewTokenKey, saveRunChoice, redrawSettingsCard } from '../run-params.js';
 import { renderIntent, patchRenderIntent } from '../../../shared/models/render-settings.js';
 import { GOVERNOR_TUNING } from '../../../shared/models/frame-governor-tuning.ts';
 import { runGroupValues } from '../../../shared/models/run-settings-state.ts';
@@ -115,7 +115,8 @@ export async function applyRunOverride(p, kind, changed) {
   const base = previous ?? savedRunValues(p, kind);
   show(kind === 'rendering' ? patchRenderIntent(p.manifest, base, changed, runOverrides(p)?.renderingBaseline)
     : kind === 'headset' ? { ...base, ...changed, ...(changed.pointer ? { pointer: { ...base.pointer, ...changed.pointer } } : {}) } : { ...base, ...changed });
-  renderDetail(true);
+  if (kind === 'headset') redrawSettingsCard();
+  else renderDetail(true);
   try {
     const send = () => api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
     const writeKey = `${key}|${startedMs}`;
@@ -154,7 +155,7 @@ export async function hydrateRunOverrides() {
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
 export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$/;
 
-/** Declared Run fields on the Pointer tab: a running Headset app takes them live. */
+/** Pointer and Controllers can change these Run fields without stopping the Headset app. */
 export const LIVE_RUN_PARAMS = new Set(['controllerModels', 'handRay']);
 
 export const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|pointer(?:RayColor|RayDot|DotStyle|DotScale|DotColor)$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$)/;
