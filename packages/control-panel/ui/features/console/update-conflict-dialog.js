@@ -42,7 +42,7 @@ export async function openUpdateConflict(origin, { job = null, review: supplied 
         void updateInPlace(origin, { onJob, onComplete });
         return;
       }
-      review = next.review; model.revision = review.token; model.files = review.files; model.mode = 'held'; model.blocked = false;
+      started = false; review = next.review; model.revision = review.token; model.files = review.files; model.mode = 'held'; model.blocked = false;
       model.description = `The files or remote changed. Review the current conflicts with origin/${review.defaultBranch}.`;
       model.log = `${model.log}\n${next.lines.join('\n')}`; paint();
     } catch (error) {
