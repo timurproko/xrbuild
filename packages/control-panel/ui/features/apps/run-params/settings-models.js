@@ -15,7 +15,7 @@ import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
 import { POINTER_DOT_SCALE, POINTER_DOT_STYLES, pointerLook } from '../../../shared/models/headset-pointer.ts';
-import { pointerFieldSaving } from './pointer-saves.js';
+import { pointerFieldSaving } from './pointer-saves.ts';
 import { sharedRun } from './presets.js';
 
 /**

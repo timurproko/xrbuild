@@ -15,7 +15,7 @@ import { allProjects, loadProjects } from './loading.js';
 import { loadManagedPlugins } from '../plugins/plugin-manager.js';
 import { adoptServedProject, platformFlow, projectRunning, representProject, selected } from './detail.js';
 import { redrawSettingsCard, renderSettingsRollback, restoreAppSettingsFields } from './run-params.js';
-import { pointerSavePending } from './run-params/pointer-saves.js';
+import { pointerSavePending } from './run-params/pointer-saves.ts';
 import { renderDetail, showFieldErrors } from './workflow.js';
 import { renderRun } from './host-run.js';
 import { pressPauseDock, pressRunDock } from './run-dock.js';

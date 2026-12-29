@@ -8,7 +8,7 @@ import { pluginsView } from '../loading.js';
 import { buildSettingsModel, handsModel } from './settings-models.js';
 import { runPresetMenu } from './presets.js';
 import { projectRunView } from './run-fields.js';
-import { pointerSavePending } from './pointer-saves.js';
+import { pointerSavePending } from './pointer-saves.ts';
 import { settingsView } from '../run-params.js';
 
 /**

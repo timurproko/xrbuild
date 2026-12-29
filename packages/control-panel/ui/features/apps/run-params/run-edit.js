@@ -14,7 +14,7 @@ import { projectRunView, holdGovernorRequest, releaseGovernorRequest, holdRunVal
 import { devPreferenceKeys } from './preferences.js';
 import { sharedRun } from './presets.js';
 import { LIVE_RUN_PARAMS } from '../detail/run-overrides.js';
-import { beginPointerSave } from './pointer-saves.js';
+import { beginPointerSave } from './pointer-saves.ts';
 import { redrawSettingsCard } from './settings-card.js';
 import { refreshWorkflow, wireWorkflowDom } from '../workflow/card.js';
 
