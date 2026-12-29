@@ -560,7 +560,7 @@ export class Panel {
   /** Test seams for Update (a stubbed Git runner or rebuild); production uses Git and rebuildHost. */
   updateDeps: Partial<UpdateDeps> = {};
   readonly remoteUpdates: RemoteUpdates;
-  private updateFeature!: UpdateFeature;
+  readonly updateFeature: UpdateFeature;
   get updateRoutePort(): UpdateRoutePort { return this.updateFeature; }
   readonly packages: PackageList;
   readonly hub: EventHub;
