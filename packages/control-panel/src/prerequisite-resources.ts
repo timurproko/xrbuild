@@ -399,7 +399,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // App AI off reuses the existing empty state and no longer needs special card padding.
   // Hands and Debug use the shared dialog corner instead of a separate top margin. No marker changes.
   // Workflow, Hands and plugin groups use the chip gap; Run options wrap at the right edge. No marker changes.
-  'style.css': ['c31b1e90fd47282b611cc0ff97b629a6eea7816e764695e20ff060cc23dc37f2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Headset Render tab preview layout: five internal layout rules (.render-columns, .render-settings, .render-preview, canvas) and one container query. No marker or visible text changes.
+  'style.css': ['d4d153f212d7d6455c33e9ad597226342f471a8a26880d4bfb643ab736d23e18', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
