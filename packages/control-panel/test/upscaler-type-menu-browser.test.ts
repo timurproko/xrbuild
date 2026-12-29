@@ -47,12 +47,8 @@ test('the running Upscaler Type menu offers Linear and FSR1 for either selection
       const capture = async (name: string) => {
         if (!proof) return;
         await mkdir(proof, { recursive: true });
-        const clip = await evaluate(`(() => {
-          const box = document.querySelector('.upscaler-settings').getBoundingClientRect();
-          return { x: Math.floor(box.left + scrollX - 10), y: Math.floor(box.top + scrollY - 6),
-            width: Math.ceil(box.width + 20), height: Math.ceil(box.height + 146), scale: 1 };
-        })()`);
-        const picture = await send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true });
+        // A clipped DevTools capture can resize the viewport and dismiss the floating menu.
+        const picture = await send('Page.captureScreenshot', { format: 'png' });
         await writeFile(path.join(proof, `upscaler-type-menu-${name}.png`), Buffer.from(picture.data, 'base64'));
       };
       await navigate(server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
