@@ -48,6 +48,10 @@ A bare standalone host without a package or panel data override SHALL use LocalA
 
 Build and startup SHALL reject unsafe or invalid path segments. Startup SHALL refuse a foreign, inaccessible or unsafe destination instead of redirecting to a different root.
 
+#### Scenario: Unsupported package title or ID
+- **WHEN** a Desktop or station package title or ID contains a Cyrillic letter or exceeds 64 UTF-8 bytes
+- **THEN** Build refuses it with an error naming the package title
+
 #### Scenario: Invalid domain
 - **WHEN** a package declares a domain containing a path separator or a reserved Windows name
 - **THEN** the package is rejected without using a fallback directory

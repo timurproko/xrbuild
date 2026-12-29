@@ -3,6 +3,7 @@
 // plugins) without the panel. It finds CMake (on PATH, else the one bundled with any installed Visual Studio)
 // and the newest Visual Studio generator by itself. `pnpm host` (XRB_HOME, else ~/.xrbuild) or `pnpm host:repo`
 // (this checkout's .xrbuild). Host output is user-cached; --core-only skips plugins; --plugins-only skips the host;
+// --include-disabled includes disabled plugins; --tests runs host-tests and package-storage-tests.
 import path from 'node:path';
 import { REPO, WORKSPACE, workspaceFromArgs } from './env.ts';
 import { rebuildHost } from './host-build.ts';

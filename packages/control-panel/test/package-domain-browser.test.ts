@@ -3,14 +3,16 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { packager } from '../../desktop-package/src/packager.ts';
 
 test('approved app domain field persists on an app without declared settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const fixture = await componentSettingsFixture(t, { launcher: { name: 'Showroom', appSettings: [] } });
   fixture.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  fixture.server.panel.packagers = { found: [{ dir: fixture.core, packager }], problems: [] };
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await navigate(`${fixture.server.url}?project=launcher`, `!!document.querySelector('[name="domain"]') && document.body.dataset.panelLoaded !== undefined`);
     assert.equal(await evaluate(`document.querySelector('[name="domain"]').value`), '');
-    assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\Apps\\<package ID>/);
+    assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\Apps\\Showroom/);
     await evaluate(`document.querySelector('[name="domain"]').focus()`);
     await send('Input.insertText', { text: 'Example Company' });
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
@@ -22,6 +24,6 @@ test('approved app domain field persists on an app without declared settings', {
     })`);
     assert.equal((await fixture.get()).manifest.domain, 'Example Company');
     await navigate(`${fixture.server.url}?project=launcher`, `document.querySelector('[name="domain"]')?.value === 'Example Company'`);
-    assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\\.\.\\LocalLow\\Example Company\\<package ID>/);
+    assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\\.\.\\LocalLow\\Example Company\\Showroom/);
   });
 });

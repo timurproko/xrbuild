@@ -995,7 +995,8 @@ log is `logs\panel\control-panel.log` there. A new Windows package freezes the o
 package ID. An unassigned package uses `%LOCALAPPDATA%\Apps\<package ID>`; a package assigned a domain uses
 `%LOCALAPPDATA%\..\LocalLow\<domain>\<package ID>`. Windows resolves both known folders directly; the `..` notation is
 only a convenient way to show their relationship on a standard profile. A bare standalone host uses
-`%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior.
+`%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles
+and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build reports the title when it rejects one.
 
 New storage roots start clean: no other root is copied, moved, deleted or used as a fallback. The host writes an ownership
 marker only when it creates a destination and refuses an existing unmarked or mismatched destination rather than claiming

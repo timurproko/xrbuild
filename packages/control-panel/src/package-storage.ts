@@ -12,6 +12,13 @@ export function checkedDomain(value: unknown): string | null {
   return value === undefined || value === null || value === '' ? null : checkedSegment(value, 'Domain');
 }
 
+export function checkedWindowsPackageTitle(title: string, packageId: string): void {
+  const cyrillicLetter = (value: string) => [...value].some(char => /\p{Script=Cyrillic}/u.test(char) && /\p{Letter}/u.test(char));
+  if ([title, packageId].some(value => Buffer.byteLength(value, 'utf8') > 64 || cyrillicLetter(value))) {
+    throw new Error(`Package title ${JSON.stringify(title)} and package ID must not contain Cyrillic letters or exceed 64 UTF-8 bytes`);
+  }
+}
+
 export interface PackageStorage {
   version: 1;
   domain: string | null;

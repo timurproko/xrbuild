@@ -54,7 +54,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { appLogDir, dataDir, log } from './env.ts';
 import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
-import { checkedPackageStorage } from './package-storage.ts';
+import { checkedPackageStorage, checkedWindowsPackageTitle } from './package-storage.ts';
 import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
@@ -3350,6 +3350,10 @@ ${target.identity.slug}`;
     try { out = packageOutput(path.join(this.workspace, 'builds'), packaging.channel, version); }
     catch (error) { throw new HttpError(400, (error as Error).message); }
     const identity = { ...baseIdentity, version };
+    if (config && packager.identityFields.some(field => field.key === 'id') && typeof str('id') === 'string') {
+      try { checkedWindowsPackageTitle(str('title') ?? m.name, str('id')); }
+      catch (error) { throw new HttpError(400, (error as Error).message); }
+    }
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
     if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });

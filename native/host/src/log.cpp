@@ -204,8 +204,8 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
   HANDLE directory = openStorageChild(parent, id, &created);
   if (directory == INVALID_HANDLE_VALUE) return fail("storage destination is inaccessible or unsafe");
   locks.push_back(directory);
-  const std::wstring marker = leaf + L"\\.xrb-storage-owner";
-  const std::string expected = "xrb-storage-v1\n" + narrow(group) + "\n" + narrow(id) + "\n";
+  const std::wstring marker = leaf + L"\\.app-storage-owner";
+  const std::string expected = "app-storage-v1\n" + narrow(group) + "\n" + narrow(id) + "\n";
   HANDLE owner = CreateFileW(marker.c_str(), created ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ,
                              FILE_SHARE_READ, nullptr, created ? CREATE_NEW : OPEN_EXISTING,
                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -228,11 +228,12 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
       return fail("storage ownership marker is unsafe");
   }
   LARGE_INTEGER size{};
-  if (!GetFileSizeEx(owner, &size) || size.QuadPart != static_cast<LONGLONG>(expected.size()))
+  if (!GetFileSizeEx(owner, &size) || size.QuadPart < 1 || size.QuadPart > 512)
     return fail("storage destination belongs to another package");
-  std::string actual(expected.size(), '\0');
+  std::string actual(static_cast<size_t>(size.QuadPart), '\0');
   DWORD read = 0;
-  if (!ReadFile(owner, actual.data(), static_cast<DWORD>(actual.size()), &read, nullptr) || read != actual.size() || actual != expected)
+  if (!ReadFile(owner, actual.data(), static_cast<DWORD>(actual.size()), &read, nullptr) || read != actual.size() || actual.find('\0') != std::string::npos ||
+      CompareStringOrdinal(widen(actual).c_str(), -1, widen(expected).c_str(), -1, TRUE) != CSTR_EQUAL)
     return fail("storage destination belongs to another package");
   // Hold directory and marker handles without delete sharing so their checked identities cannot be swapped during the run.
   g_storageLocks.insert(g_storageLocks.end(), locks.begin(), locks.end());

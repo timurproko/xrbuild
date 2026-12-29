@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { checkedPackageStorage } from '../src/package-storage.ts';
+import { checkedPackageStorage, checkedWindowsPackageTitle } from '../src/package-storage.ts';
 import { portableHostConfig } from '../src/package-content.ts';
 import { saveManifest } from '../src/projects.ts';
 
@@ -38,6 +38,14 @@ test('approved domain layout survives portable host configuration and refuses mi
   assert.throws(() => build({ version: 1, domain: null, packageId: 'Showroom' }, 'Apps'));
   assert.throws(() => build({ version: 1, packageId: 'Showroom' }));
   assert.throws(() => build({ version: 2, domain: null, packageId: 'Showroom' }));
+});
+
+test('captain decision limits Windows package titles and identifiers', () => {
+  assert.doesNotThrow(() => checkedWindowsPackageTitle('A'.repeat(64), 'Showroom'));
+  assert.throws(() => checkedWindowsPackageTitle('A'.repeat(65), 'Showroom'), /Package title/);
+  assert.throws(() => checkedWindowsPackageTitle('Showroom', 'A'.repeat(65)), /Package title/);
+  assert.throws(() => checkedWindowsPackageTitle('Шоурум', 'Showroom'), /Package title/);
+  assert.throws(() => checkedWindowsPackageTitle('Showroom', 'Шоурум'), /Package title/);
 });
 
 test('approved domain layout rejects unsafe segments and reserves the unassigned host identity', () => {

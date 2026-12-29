@@ -115,11 +115,11 @@ export function appOwnSections(rp, project = rp) {
   };
   const sections = appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) }));
   if (rp.manifest?.kind === 'app') {
-    const packaging = project.packaging?.channel === 'desktop' || project.packaging?.channel === 'station' ? project.packaging : project.packagingChoices?.['host:'];
-    const id = packaging?.packageId ?? '<package ID>';
+    const packaging = rp.manifest.target !== 'webxr' && project.packaging?.packageId ? project.packaging : project.packagingChoices?.['host:'];
+    const id = packaging?.packageId;
     const domain = rp.manifest.domain ?? '';
-    const target = domain ? `%LOCALAPPDATA%\\..\\LocalLow\\${domain}\\${id}` : `%LOCALAPPDATA%\\Apps\\${id}`;
-    const domainControl = { kind: 'text', label: 'Domain', name: 'domain', value: domain, hint: `Windows package data: ${target}`, error: state.fieldErrors.domain ?? null, maxLength: 64, url: false };
+    const target = id && (domain ? `%LOCALAPPDATA%\\..\\LocalLow\\${domain}\\${id}` : `%LOCALAPPDATA%\\Apps\\${id}`);
+    const domainControl = { kind: 'text', label: 'Domain', name: 'domain', value: domain, hint: target ? `Windows package data: ${target}` : undefined, error: state.fieldErrors.domain ?? null, maxLength: 64, url: false };
     const general = sections.find(section => section.key === 'general');
     if (general) general.controls.unshift(domainControl);
     else sections.unshift({ key: 'general', title: 'General', controls: [domainControl] });
