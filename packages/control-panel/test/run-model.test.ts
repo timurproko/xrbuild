@@ -134,7 +134,7 @@ test('Headset fields: Input stays in Display, Controller models and Hand ray are
   assert.deepEqual(fields({ headset: { controllers: false, handRay: true } }), [['inputs', 'dropdowns', ['hand'], false, false], ['mode', 'dropdowns', 'mr', false, false], ['handRay', 'pointer', true, false, false]]);
   assert.deepEqual(fields({ headset: { hands: false, controllerModels: 'off' } }), [['inputs', 'dropdowns', ['controller'], false, false], ['mode', 'dropdowns', 'mr', false, false], ['controllerModels', 'pointer', 'off', false, false]]);
   assert.deepEqual(fields({ headset: { hands: false, controllers: false } }), [['inputs', 'dropdowns', [], false, false], ['mode', 'dropdowns', 'mr', false, false]]);
-  assert.deepEqual(fields({}, { running: true }).map(f => f[3]), [true, true, false, false], 'Input and Mode lock while the app runs; the Pointer fields change that run live');
+  assert.deepEqual(fields({}, { running: true }).map(f => f[3]), [false, true, false, false], 'Mode locks while the app runs; Input and the Pointer fields change that run live');
   const models = runFields(HEADSET_DECLARATION, { values: runSnapshot(HEADSET_DECLARATION, {}).values }).find(f => f.id === 'controllerModels')!;
   assert.deepEqual(models.options, [{ value: 'off', label: 'Off' }, { value: 'simple', label: 'Simple ray' }, { value: 'realistic', label: 'Realistic' }]);
   assert.equal(models.tooltip, 'How controllers look in the headset: no ray (only the dot where it points), a simple ray, or realistic models with their buttons moving.');

@@ -208,7 +208,6 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'simple', 'opening the reordered list does not change the stored value');
     const layout = await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]').closest('.dropdown'),model=document.querySelector('[name="headsetControllerModels"]').closest('.dropdown'),a=input.getBoundingClientRect(),b=model.getBoundingClientRect();return {width:Math.abs(a.width-b.width),height:Math.abs(a.height-b.height),row:Math.abs(a.top-b.top),label:model.closest('label').textContent.trim(),rayInToolbar:!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]'),details:!!input.dataset.details};})()`);
-    // Controller models sits in the Pointer section beside its Colour, so only the field height is shared with Input.
     assert.ok(layout.height < 1, 'Input and Controller models use the same standard dropdown height');
     assert.equal(await evaluate(`(()=>{const a=document.querySelector('[name="headsetInputs"]').closest('.dropdown').getBoundingClientRect(),m=document.querySelector('[name="headsetMode"]').closest('.dropdown').getBoundingClientRect();return Math.abs(a.width-m.width)<1&&Math.abs(a.height-m.height)<1&&Math.abs(a.top-m.top)<1;})()`), true, 'Input and Mode share a row as equal standard half-width fields');
     assert.match(layout.label, /^Controller models/); assert.equal(layout.rayInToolbar, false); assert.equal(layout.details, false);
@@ -218,10 +217,19 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     await assertMultiAnchored('#component-settings [name="headsetInputs"]');
+    const models = `document.querySelector('[name="headsetControllerModels"]')?.closest('.dropdown')`;
+    const modelsButton = `${models}?.querySelector('.dropdown-btn:enabled')`;
+    await evaluate(`document.querySelector('#settings-tab-pointer').click()`);
     for (const mode of ['off', 'simple']) {
-      await evaluate(`(()=>{const input=document.querySelector('[name="headsetControllerModels"]');input.value='${mode}';input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-      await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.controllerModels==='${mode}')`);
+      await until(`!!${modelsButton}`);
+      await evaluate(`(() => {
+        const owner = ${models}, index = owner.dataset.options.split('|').indexOf('${mode}');
+        owner.querySelector('.dropdown-btn:enabled').click();
+        document.querySelector('.dropdown-list [data-i="' + index + '"]').click();
+      })()`);
+      await until(`${modelsButton} && fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.controllerModels==='${mode}')`);
     }
+    await evaluate(`document.querySelector('#settings-tab-general').click()`);
     assert.equal(await evaluate(`document.querySelector('#run-dock button').disabled`), true);
     assert.match(await evaluate(`document.querySelector('#run-dock button').dataset.tooltip || document.querySelector('#run-dock button').title`), /platform-tools|Quest/);
     const beforeClick = await saved();
@@ -272,10 +280,14 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').getAttribute('role')`), 'switch');
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-debug-switch .ds-switch')`), true, 'the Debug Overlay switch component is reused');
     assert.equal(await evaluate(`!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]')`), false, 'Platform has no extra headset options');
+    const handRay = `document.querySelector('#component-settings [data-headset-input="handRay"]:enabled')`;
+    await evaluate(`document.querySelector('#settings-tab-pointer').click()`);
+    await until(`!!${handRay}`);
     for (const checked of [false, true]) {
-      await evaluate(`document.querySelector('#component-settings [data-headset-input="handRay"]').click()`);
-      await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>(p.values.general?.handRay===true)===${checked})`);
+      await evaluate(`${handRay}.click()`);
+      await until(`${handRay} && fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>(p.values.general?.handRay===true)===${checked})`);
     }
+    await evaluate(`document.querySelector('#settings-tab-general').click()`);
     const setInputs = async (inputs: string[]) => {
       await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]');input.value=${JSON.stringify(JSON.stringify(inputs))};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.inputs.join()==='${inputs.join()}')`);

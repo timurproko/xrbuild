@@ -21,7 +21,7 @@ never leave it.
   A shared core/workspace checkout is updated once. Rebuild stays build-only; Update never stashes or discards work.
   Setup and recovery details are below. Dirty state alone never blocks Update: current repositories succeed,
   non-overlapping source edits survive, and workspace user data stays local even when upstream changes it.
-  Genuine source collisions, detached HEAD and diverged branches still require attention. An ahead-only branch has
+  Genuine source collisions and detached HEAD still require attention; a diverged branch is adopted or merged as described under local commits that a pull request already merged, and refused only when that cannot be done safely. An ahead-only branch has
   nothing to pull and succeeds without pushing or modifying your local commits.
   A removed or non-default upstream is not migrated automatically: preserve local work and safely switch to the
   advertised default branch with matching origin tracking, then retry. Never discard work to satisfy Update.
@@ -97,16 +97,36 @@ selects the advertised default branch and sets up its matching origin tracking o
 has no uncommitted changes and both the current and local default histories are included in the freshly fetched default.
 It leaves the original branch in place. A workspace on another branch with uncommitted changes or commits missing from
 the fetched default takes the default into that branch instead of leaving it behind. A branch with no commits of its
-own fast-forwards itself, keeping its name and tracking. A branch with its own (checkpoint) commits gets a merge commit
+own fast-forwards itself, keeping its name and tracking. A branch with its own (checkpoint) commits that no merged pull request carries gets a merge commit
 (`Merge origin/<default> into <branch>`, parents HEAD and the fetched commit) built in the object database with
 `git merge-tree --write-tree`, then advances through the recoverable checkout, so uncommitted, staged and untracked
 work stays where it is. If that merge conflicts, nothing in the workspace is written, core still updates, and Logs and
-the Update item's tooltip name the files; merge `origin/<default>` into the branch yourself, then Update again. If
+the Update item's tooltip name the files; merge `origin/<default>` into the branch yourself, then Update again. The core is never held this way: a conflict there makes Update fail naming the files. If
 recovery would change protected data, overwrite an ignored file or disturb another Git operation, it refuses; the
 attention dialog explains what to resolve. The running core still requires a correctly tracked default branch. Update
-never stashes, resets, rebases, forces refs or reconciles a diverged default branch, and never moves a branch that has
+never stashes, resets, rebases or forces refs, and never moves a branch that has
 uncommitted work or its own commits to another branch (only a clean branch already inside the default returns to it).
 A workspace branch whose local default has unmerged commits still stays in place, with a quiet notice.
+
+### Local commits that a pull request already merged
+
+After you edit apps directly and a squash-merged pull request lands them, your branch and origin's default each hold
+commits the other lacks. Update proves the overlap with Git alone, no GitHub sign-in: it takes the pull request number
+from `(#N)` in an incoming squash subject, otherwise the newest 20 `refs/pull/*/head` refs of origin that have no
+`/merge` ref, and fetches them together. A pull request counts only when `git merge-tree --write-tree <squash>^1 <head>`
+equals the squash commit's tree. Your non-merge commits inside such a head are adopted: with no pull request found, they
+are adopted too when merging them into the fetched commit changes nothing. When all are adopted, the branch (the default
+branch or a live branch, in the core or the workspace) moves to the fetched commit through the journaled recoverable
+checkout, from the command line too, and an interrupted move resumes on the next Update. Unsaved files are planned as in
+a fast-forward: other lines merge, and a same-line clash holds the branch without writing anything, names the file and
+asks you to save or undo that line.
+
+The old branch tip stays at the hidden ref `refs/xrb-update/backup/<branch>-<first 12 characters of the old commit>`,
+written only when the move happens and never pruned. Logs name the pull request, that ref and the undo command
+(`git reset --keep <ref>`); nothing else appears. When a pull request is found, commits it does not carry are replayed on top of the fetched commit (holding the branch when
+one clashes). When none is found, the default branch takes a merge commit, as a live branch does, and keeps its history. A merge
+commit of your own that a found pull request does not carry is never replayed or dropped: Update stops and names it, since its
+resolution may exist nowhere else. When commits were replayed, Logs say how many were not in the pull request.
 
 This cleanliness check is only for branch recovery. On a correctly tracked default branch, non-overlapping tracked,
 staged, untracked and deleted source files survive a safe fast-forward; collisions name the first few paths. A matching
@@ -132,14 +152,25 @@ deliberate deletions are never replaced.
 On a workspace branch other than the default, edits outside protected user data get the same merge: a tracked file you edited that incoming also changed is merged into
 your working copy on different lines; an edit you staged is merged in the index too, so committing it keeps the incoming
 lines. A same-line clash (in the working copy or in the staged version), an untracked file at an incoming path or a file you deleted that
-incoming changes holds the branch quietly (nothing is written, core still updates, Logs and the tooltip name the files). On the default branch only `projects/` files are
-planned this way, and only when Update fast-forwards; other overlaps there are refused as before.
+incoming changes holds the workspace branch (its files remain unchanged, though core can still update). The panel offers a conflict dialog to review the files and the full log. **Cancel** leaves the workspace unchanged; **Update** saves the held copies before replacing them and continuing. On the default branch only `projects/` files are
+planned this way when Update fast-forwards, and other overlaps there are refused as before; after a move past commits a merged pull request carries, or a merge commit, source files are planned too. A separate core is planned the same way then, and a same-line clash there is a refusal naming the file that asks to save or undo the line.
+
+The backup is a hidden Git ref under `refs/xrb-update/backup/` in the workspace repository. It is not pushed or deleted automatically, and the panel has no backup-management screen. An agent can inspect and restore these backups from that workspace:
+
+```sh
+git for-each-ref --format='%(refname) %(contents:subject)' refs/xrb-update/backup/
+git show <backup-ref>:<path>
+git restore --source=<backup-ref> --worktree -- <path>
+git update-ref -d <backup-ref>
+```
+
+Inspect the backup and the current file before restoring or deleting anything. A restore replaces the selected working file; a deleted backup ref is no longer retained by Update. The backup commit message identifies the held paths. Other local changes and the real index remain intact when Update creates the backup.
 
 Current checkouts do not run a checkout procedure. CLI updates normally use plain `git merge --ff-only` with
 autostash disabled and untracked/ignored-file protection, including source already staged exactly as incoming.
 Panel updates use the recoverable index-aware checkout for every fast-forward so Cancel is safe during Pull;
 CLI updates also use it when incoming protected data differs locally. Protected working paths are excluded and
-the branch advances to the exact fetched commit, or to the merge commit built from it for a branch with its own commits.
+the branch advances to the exact fetched commit, to the merge commit built from it for a branch with its own commits, or, past commits a merged pull request already carries, to the fetched commit with the old tip kept at a backup ref.
 
 The recoverable checkout publishes one immutable prepared journal directory under Git metadata (`ds-update-checkout`),
 separately from build resume markers. It has no mutable checkout/ready phase or owner-token file writes. A complete
@@ -193,7 +224,7 @@ service discovery do not veto either repository's attempt. Active plugin mutatio
 cache maintenance, desktop setup, Hands capture, another job or panel shutdown still exclude Update.
 Pressing Update while an app runs or starts is not refused: the panel fetches origin at once, shows **Update waiting**
 in the status bar and moves nothing the app uses (no checkout, install or rebuild). When the app stops, the rest of
-Update runs by itself and the panel restarts as usual; the next Run uses the new core. No dialog or notice appears.
+Update runs by itself and the panel restarts as usual; the next Run uses the new core. Queueing it opens no dialog; a later held conflict offers Details for review.
 After the desktop-busy check, Update reserves its job synchronously before any status/Git await; native launches,
 browser previews and a second Update honor that reservation. An older status read drains first; later status
 requests reuse the cache while Update runs (before the first snapshot they return only the updating flag).

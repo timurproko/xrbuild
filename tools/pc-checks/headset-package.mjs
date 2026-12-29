@@ -1,0 +1,106 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {createHash} from 'node:crypto';
+import readline from 'node:readline/promises';
+
+const exec = promisify(execFile);
+const ID = 'dev.embeddedcheck.app';
+const port = 20000 + Number(BigInt('0x' + createHash('sha256').update(ID).digest('hex')) % 20000n);
+const within = (root, file) => { const rel = path.relative(root,file); return rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
+
+export async function headsetPackageCheck(run, step, api, sleep) {
+  const root = path.resolve(run.workspace), config = path.join(root,'config','plugins','platform-headset');
+  const record = JSON.parse(await fs.readFile(path.join(config,'installed.json'),'utf8'));
+  const tools = record.platformTools?.path ?? (record.androidSdk?.path && path.join(record.androidSdk.path,'platform-tools'));
+  if (!tools || !within(config,path.resolve(tools))) throw new Error('Headset Setup has no workspace-owned Android platform-tools.');
+  const adb = path.join(tools,process.platform === 'win32' ? 'adb.exe' : 'adb');
+  const status=await api(run.port,'GET','/api/headset/device?connection=cable');
+  if(!status.quest || status.quest.transport!=='usb' || status.problem)throw new Error(status.reason ?? 'Connect one Quest by USB and allow debugging.');
+  const listing=(await exec(adb,['devices','-l'],{timeout:10000,windowsHide:true})).stdout;
+  const usb=listing.split(/\r?\n/).map(line=>/^(\S+)\s+device\b/.exec(line.trim())).filter(match=>match && !match[1].includes(':'));
+  if(usb.length!==1)throw new Error('Connect exactly one USB device for the Quest package check.');
+  const serial=usb[0][1];
+  const command = async (...args) => {
+    try { return (await exec(adb,['-s',serial,...args],{timeout:60000,windowsHide:true,maxBuffer:2*1024*1024})).stdout.trim(); }
+    catch (error) { throw Object.assign(new Error(`Android command failed: ${args.slice(0,2).join(' ')}.`),{code:error.code}); }
+  };
+  let installed = false, installedPath = null, forwarded = false, wifiChanged = false, wifiWasOn = false;
+  const cleanup = async () => {
+    const failures = [];
+    if (wifiChanged) { try { await command('shell','svc','wifi',wifiWasOn?'enable':'disable'); wifiChanged=false; } catch { failures.push('restore Wi-Fi'); } }
+    if (forwarded) { try { const list=await command('forward','--list'); if(list.split(/\r?\n/).some(line=>line.trim().split(/\s+/).slice(-2).join(' ')===`tcp:${port} tcp:${port}`))await command('forward','--remove',`tcp:${port}`); forwarded=false; } catch { failures.push('remove the adb forward'); } }
+    if (installed) { try { const current=await command('shell','pm','path',ID); if(!installedPath || current!==installedPath)throw new Error('Package changed'); await command('uninstall',ID); installed=false; } catch { failures.push('remove the test app'); } }
+    if (failures.length) throw new Error(`Could not ${failures.join(', ')}.`);
+  };
+  run.cleanup = cleanup;
+  try {
+    step('preparing an embedded UI Kit copy for the Quest');
+    await command('get-state');
+    let present=false;
+    try { present=/^package:/m.test(await command('shell','pm','path',ID)); }
+    catch (error) { if(error.code!==1)throw error; }
+    if(present)throw new Error('The test package is already installed. Preserve it; this check does not replace existing apps.');
+    const check = await api(run.port,'GET',`/api/projects/${run.id}`);
+    const headset={...(check.manifest.plugins?.headset ?? {}),id:ID,title:'Embedded Check',version:'1.0.0'};
+    delete headset.embed;
+    const manifest={...check.manifest,target:'webxr',platform:'headset',plugins:{...check.manifest.plugins,headset}};
+    await api(run.port,'PUT',`/api/projects/${run.id}/manifest`,{manifest,mtimeMs:check.manifestMtimeMs});
+    let view=await api(run.port,'GET',`/api/projects/${run.id}/portable-run`);
+    if(view.platform!=='headset')view=await run.runOnDesktop(view,'headset');
+    const receipt=(await api(run.port,'GET',`/api/projects/${run.id}/portable-run/build`)).receipt;
+    const major=Math.floor(Date.now()/1000)%200000+1,version=`${major}.0.0`;
+    const started=await api(run.port,'POST',`/api/projects/${run.id}/package`,{receipt,version},600000);
+    let job;const until=Date.now()+1800000;
+    do { job=await api(run.port,'GET',`/api/jobs/${started.id}`); if(['done','failed','cancelled'].includes(job.state))break; await sleep(1000); } while(Date.now()<until);
+    if(job?.state!=='done'||!job.result?.zip)throw new Error(`Headset package did not finish: ${job?.error ?? job?.state ?? 'no job'}.`);
+    const apk=await fs.realpath(job.result.zip),builds=await fs.realpath(path.join(root,'builds'));
+    if(!within(builds,apk)||!apk.toLowerCase().endsWith('.apk'))throw new Error('The package result is outside the workspace builds folder.');
+    step('installing and opening the embedded app from the Quest launcher');
+    await command('install',apk);installed=true;
+    installedPath=await command('shell','pm','path',ID);
+    if(!/^package:\/[^\r\n]+$/.test(installedPath))throw new Error('Could not identify the installed test package.');
+    const activities=(dump,onlyResumed)=>{
+      const task=new RegExp(`Task\\{[^\\n]*#(\\d+)[^\\n]*\\bA=[^\\s]*:${ID.replaceAll('.', '\\.')}(?:\\s|\\})`);
+      const ids=new Set([...dump.matchAll(new RegExp(task.source,'g'))].map(match=>match[1]));
+      return dump.split(/\r?\n/).filter(line=>(!onlyResumed || /topResumedActivity|mResumedActivity/.test(line)) && /com\.oculus\.browser\/(?:com\.oculus\.browser)?\.WebXRCustomTabActivity\b/.test(line)).map(line=>{
+        const record=/ActivityRecord\{([^\s]+)/.exec(line)?.[1], taskId=/\bt(\d+)\b/.exec(line)?.[1];
+        return record && ids.has(taskId) ? record : null;
+      }).filter(Boolean);
+    };
+    const open=async()=>{
+      const before=new Set(activities(await command('shell','dumpsys','activity','activities'),false));
+      const output=await command('shell','monkey','-p',ID,'-c','android.intent.category.LAUNCHER','1');
+      if(!/Events injected:\s*1/.test(output))throw new Error('The Quest launcher did not open the test app.');
+      const deadline=Date.now()+30000;
+      do { if(activities(await command('shell','dumpsys','activity','activities'),true).some(record=>!before.has(record)))return;await sleep(1000); } while(Date.now()<deadline);
+      throw new Error('A new resumed WebXRCustomTabActivity was not found in the test app task.');
+    };
+    const observe=async label=>{
+      if(process.env.XRB_PC_CHECKS_UNATTENDED==='1' || !process.stdin.isTTY || !process.stdout.isTTY)throw new Error(`${label}: wearer observation is required.`);
+      const input=readline.createInterface({input:process.stdin,output:process.stdout});
+      try { const answer=(await input.question(`${label}: is the app immersive with hands? (yes/no)> `)).trim().toLowerCase(); if(answer!=='yes')throw new Error(`${label}: wearer did not confirm immersive with hands.`); return `${label}: wearer confirmed immersive with hands.`; }
+      finally { input.close(); }
+    };
+    await open();const first=await observe('First launch');run.note(first);
+    step('keeping the app open for ten minutes, then reading its page through adb');
+    await command('forward','--no-rebind',`tcp:${port}`,`tcp:${port}`);forwarded=true;
+    await sleep(600000);
+    const page=await fetch(`http://127.0.0.1:${port}/`,{headers:{host:`localhost:${port}`},signal:AbortSignal.timeout(10000)});
+    if(!page.ok || !(await page.text()).length)throw new Error(`The embedded page was unavailable after ten minutes (HTTP ${page.status}).`);
+    step('reopening the embedded app with Wi-Fi off');
+    const wifi=await command('shell','cmd','wifi','status');
+    if(/wi-?fi is enabled/i.test(wifi))wifiWasOn=true;
+    else if(!/wi-?fi is disabled/i.test(wifi))throw new Error('Could not determine the original Quest Wi-Fi state.');
+    if(wifiWasOn){
+      wifiChanged=true;await command('shell','svc','wifi','disable');
+      const deadline=Date.now()+15000;let current='';
+      do { current=await command('shell','cmd','wifi','status');if(/wi-?fi is disabled/i.test(current))break;await sleep(1000); } while(Date.now()<deadline);
+      if(!/wi-?fi is disabled/i.test(current))throw new Error('The Quest did not report Wi-Fi disabled.');
+    }
+    await command('shell','am','force-stop',ID);
+    await open();const second=await observe('Offline launch');run.note(second);
+    return {phases:[],results:['The embedded package opened in WebXRCustomTabActivity, served its page after ten minutes and reopened with Wi-Fi off.',first,second]};
+  } finally { await cleanup();run.cleanup=null; }
+}

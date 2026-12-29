@@ -8,7 +8,7 @@ import { PublisherAccess } from './publisher-access.tsx';
 import { usePluginAvailability } from './plugin-availability.ts';
 import { AgentsSection, type SettingsHeadingBusy } from './agents/agents-section.tsx';
 import { settingsSaving, SETTINGS_SAVING_DELAY_MS, usePluginUi } from './plugin-ui.ts';
-import { isAgentsPlugin, managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
+import { isAgentsPlugin, managerName, runtimeSettingShown, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import { choiceProperty, configControlView, configForms, configGroupView, configUnsaved, isDestination, pluginProperty, sectionRuns } from './plugin-config-view.tsx';
 import { publisherAccessExplains } from '../../shared/models/publisher-account.ts';
 import type { PluginContext } from '../../state/models/plugin-view-models.ts';
@@ -94,14 +94,17 @@ export function SettingsForm({ plugin, scope, fields, values, divided = false, c
     ? <DestinationRow plugin={plugin} setting={field} on={values[field.key] === true} divided={divider} ctx={ctx} />
     : <SettingControl setting={field} value={values[field.key]} disabled={!plugin.enabled} />;
   const controls: ReactNode[] = runs.map((run, index) => {
+    // Unlabelled fields inherit their section from the manifest, even when its first field is hidden.
+    const shown = scope === 'settings' ? run.fields.filter(field => runtimeSettingShown(field, values)) : run.fields;
+    if (!shown.length) return null;
     const heading = run.section ? <h2 className={`settings-section${hasContent ? ' ds-section-divider' : ''}`}>{run.section}</h2> : null;
-    const basic = run.fields.filter(field => !field.advanced).map(field => {
+    const basic = shown.filter(field => !field.advanced).map(field => {
       const drawn = control(field, hasContent);
       hasContent = true;
       return <Fragment key={field.key}>{drawn}</Fragment>;
     });
     // A run's folded fields stay inside this form, so the page's instant save still reads and saves them while closed.
-    const advanced = run.fields.filter(field => field.advanced);
+    const advanced = shown.filter(field => field.advanced);
     if (advanced.length) hasContent = true;
     const folded = advanced.length
       ? <Disclosure summary="Advanced" className="settings-advanced">

@@ -47,7 +47,7 @@ test('General keeps half columns and a following switches line; busy ends at wri
       await until(`(()=>{const root=document.querySelector('#component-settings');return !!root.querySelector('[name="headsetControllerModels"]')===${values.includes('controller')}&&!!root.querySelector('[data-headset-input="handRay"]')===${values.includes('hand')};})()`);
       await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(v=>JSON.stringify(v.values.general?.inputs)===${JSON.stringify(JSON.stringify(values))})`);
       const g = await geometry(); assert.ok(Math.abs(g.width-desktop)<=1); assert.equal(g.x,0); assert.equal(g.model,values.includes('controller')); assert.equal(g.ray,values.includes('hand'));
-      if (g.ray || g.model) assert.equal(await evaluate(`[...document.querySelectorAll('#component-settings [name="headsetControllerModels"],#component-settings [data-headset-input="handRay"]')].every(e=>!!e.closest('.pointer-columns'))`), true, 'Pointer fields sit in the Pointer section');
+      if (g.ray || g.model) assert.equal(await evaluate(`[...document.querySelectorAll('#component-settings [name="headsetControllerModels"],#component-settings [data-headset-input="handRay"]')].every(e=>!!e.closest('#settings-section-pointer'))`), true, 'Pointer fields sit in the Pointer section');
     }
     // Publish and Build show the same structure: Run fields are never in their top rows.
     for (const surface of ['publish', 'build']) {

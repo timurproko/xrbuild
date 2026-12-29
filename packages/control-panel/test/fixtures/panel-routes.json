@@ -1,0 +1,1712 @@
+[
+  {
+    "method": "DELETE",
+    "path": "browser/auto-fullscreen",
+    "feature": "browser-policy",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "calibration/example",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "hands/presets/default",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "packages/desktop/1.0.0/package.zip",
+    "feature": "packaging",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "packages/desktop/package.zip",
+    "feature": "packaging",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "packages/package.zip",
+    "feature": "packaging",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "panel-extensions/workspace:recorder/state",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "plugins/cache",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "projects/bundled:archive/example/cache",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "projects/bundled:example/cache",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "projects/example/icon",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "DELETE",
+    "path": "projects/example/run-settings",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "GET",
+    "path": "activity",
+    "feature": "run",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "app-cursor",
+    "feature": "settings",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "app-data-folder",
+    "feature": "settings",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "app-rendering",
+    "feature": "settings",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "app-settings",
+    "feature": "settings",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "background-rebuild",
+    "feature": "rebuild",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "browser/auto-fullscreen",
+    "feature": "browser-policy",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "calibration",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "calibration/preferences",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "calibration/tools/assets/tag36h11-0.svg",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "calibration/tools/calibration-browser.mjs",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "component-settings",
+    "feature": "settings",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "controllers/mappings",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "cursor-styles",
+    "feature": "run",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/presets",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/session/run",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/shortcut",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tools/board.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tools/cards.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tools/client.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tools/debug.css",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tools/dom-controls.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tools/presets.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tools/topic-sources.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/topics",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "events",
+    "feature": "run",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "hands",
+    "feature": "hands",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "hands/correction",
+    "feature": "hands",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "hands/correction/module/bundled/module",
+    "feature": "hands",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "hands/postprocessing",
+    "feature": "hands",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "hands/presets",
+    "feature": "hands",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "hands/runtime",
+    "feature": "hands",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "hands/session",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools/browser.mjs",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools/preferences",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools/recordings",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "hands/tools/recordings/hand-tracking-archive",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "headset-pointer",
+    "feature": "headset",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "headset/device",
+    "feature": "headset",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "host",
+    "feature": "rebuild",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "host/setup",
+    "feature": "rebuild",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "jobs",
+    "feature": "jobs",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "jobs/1",
+    "feature": "jobs",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "layout/platform-slots",
+    "feature": "workspace",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "monitors",
+    "feature": "workspace",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "navigation",
+    "feature": "navigation",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "packages",
+    "feature": "packaging",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "panel",
+    "feature": "platform",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "panel-extensions/icon",
+    "feature": "panel-extensions",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "panel-extensions/workspace:recorder/assets/icon.svg",
+    "feature": "panel-extensions",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "panel-extensions/workspace:recorder/state",
+    "feature": "panel-extensions",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "ping",
+    "feature": "platform",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "plugins",
+    "feature": "plugins",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/cache",
+    "feature": "plugins",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/discovery",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage",
+    "feature": "plugins",
+    "discovery": "wait-stale"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage/example-plugin/config",
+    "feature": "plugins",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage/example-plugin/icon",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage/example-plugin/settings",
+    "feature": "plugins",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/manage/example/icon",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "plugins/runtime",
+    "feature": "plugins",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "preparing",
+    "feature": "platform",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "preview/hands",
+    "feature": "run",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "preview/hold",
+    "feature": "run",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "preview/projection",
+    "feature": "run",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects",
+    "feature": "projects",
+    "discovery": "wait-stale"
+  },
+  {
+    "method": "GET",
+    "path": "projects/archive/example",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/archive/example/icon",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "projects/archive/example/package/setup-status",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/bundled:archive/example",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/bundled:archive/example/cache",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/bundled:archive/example/icon",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "projects/bundled:example/cache",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/hand-timeline/run",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/icon",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/package/setup-status",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/portable-run/platform/desktop",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/run-settings",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/example/runtime-settings",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "projects/workspace:archive/example",
+    "feature": "projects",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "run",
+    "feature": "run",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "run/state",
+    "feature": "run",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "screenshots/image",
+    "feature": "screenshots",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "screenshots/list",
+    "feature": "screenshots",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "tools/compiler/status",
+    "feature": "tools",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "update",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "update/available",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "workspace",
+    "feature": "workspace",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "calibration/example",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "calibration/tools/assets/tag36h11-0.svg",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/tools/cards.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "wait"
+  },
+  {
+    "method": "HEAD",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions",
+    "discovery": "wait"
+  },
+  {
+    "method": "HEAD",
+    "path": "panel-extensions/workspace:recorder/assets/icon.svg",
+    "feature": "panel-extensions",
+    "discovery": "wait"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "calibration/example",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "panel-extensions/workspace:recorder",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "panel-extensions/workspace:recorder/state/nested",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "calibration/example",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "hands/presets/default",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "layout/platform-slots",
+    "feature": "workspace",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "panel-extensions/workspace:recorder",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PATCH",
+    "path": "panel-extensions/workspace:recorder/state/nested",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "activity",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "activity/clear",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "app-ai",
+    "feature": "run",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "app-rendering",
+    "feature": "run",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "background-rebuild",
+    "feature": "rebuild",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "background-rebuild/retry",
+    "feature": "rebuild",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "browser/auto-fullscreen",
+    "feature": "browser-policy",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "browser/chrome-policy",
+    "feature": "browser-policy",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "calibration/capture",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "calibration/tools/calibration-browser.mjs",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/presets/create",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/presets/initialize",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/presets/reset",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/session/example",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "hands/apply",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/correction/retry",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/drawing",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/retry",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup-help",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup-input",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup-plan",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/postprocessing/setup/cancel",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/presets",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/presets/import",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "hands/session",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "hands/session/status",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "headset/frame",
+    "feature": "headset",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "headset/prepare",
+    "feature": "headset",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "headset/runtime",
+    "feature": "headset",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "headset/runtime/remove",
+    "feature": "headset",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "headset/tools",
+    "feature": "headset",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "host/rebuild",
+    "feature": "rebuild",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "host/setup",
+    "feature": "rebuild",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "jobs/1/cancel",
+    "feature": "jobs",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "jobs/clear",
+    "feature": "jobs",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "packages/open-folder",
+    "feature": "packaging",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "panel-extensions/workspace:recorder/state",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/config/choices",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/open-folder",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/publishers/sample-publisher/setup",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/publishers/sample-publisher/sign-in",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/publishers/sample-publisher/sign-out",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/manage/example-plugin/samples/sample/import",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "plugins/setup-bundled",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "preview/close",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "preview/projection",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/archive/example/headset-run",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/archive/example/unarchive",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/bundled:archive/example/headset-run",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/create",
+    "feature": "workspace",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/activate",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/archive",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/build-web",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/copy",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/delete",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/delete-release",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/duplicate",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/export-source",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/headset-run",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/keep-working-sources",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/migrate-runtime",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/open-folder",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/open-manifest",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/package",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/package-setup",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/preview",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/publication-refresh",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/publish",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/rebuild-app",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/render-icon",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/run",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/unpublish",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/new",
+    "feature": "workspace",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "quit",
+    "feature": "platform",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "restart",
+    "feature": "platform",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "run/cameras",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "run/clear-log",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "run/frame-governor",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "run/pause",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "run/stop",
+    "feature": "run",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "run/stop-foreign",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "run/view",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/capture",
+    "feature": "screenshots",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/delete",
+    "feature": "screenshots",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/open-folder",
+    "feature": "screenshots",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "tools/compiler/retry",
+    "feature": "tools",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "update",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "workspace/create",
+    "feature": "workspace",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "workspace/open-folder",
+    "feature": "workspace",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "app-data-folder",
+    "feature": "settings",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "calibration/example",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "calibration/example/nested",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "calibration/tools",
+    "feature": "calibration",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/overlay",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/presets",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/session",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/shortcut",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/tools/unmapped.mjs",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/unmapped/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "hands",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/correction",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/postprocessing",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/presets/default/values",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/presets/order",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/presets/selected",
+    "feature": "hands",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "hands/tools/preferences",
+    "feature": "hands",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "layout",
+    "feature": "workspace",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "panel-extensions",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "panel-extensions/routes",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "panel-extensions/workspace:recorder/state",
+    "feature": "panel-extensions",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "plugins/manage/example-plugin",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "plugins/manage/example-plugin/config",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "plugins/manage/example-plugin/origin",
+    "feature": "plugins",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "portable-presets",
+    "feature": "workspace",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/app-cursor",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/app-rendering",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/icon",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/manifest",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/run-settings",
+    "feature": "projects",
+    "discovery": "sync"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/runtime-settings",
+    "feature": "projects",
+    "discovery": "sync"
+  }
+]

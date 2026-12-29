@@ -39,10 +39,11 @@ function world(storage: Record<string, string> = {}, ids = ['a']) {
     fieldErrors: (fields: unknown) => trace.push(['field-errors', fields]),
     refreshPackageSetup: (id: string) => trace.push(['setup', id]),
     layout: () => layout, setLayout: (next: any) => { layout = next; },
-    syncOrder: () => trace.push(['sync-order', [...(layout.platformSlots ?? [])]]),
+    syncOrder: () => trace.push(['sync-order', layout.platformTabOrders]),
     organizationRevision: (revision: unknown) => trace.push(['revision', revision]),
     toast: (t: any) => trace.push(['toast', t.title]),
-    writeOrder: (w: any) => answer('write-order', { slots: [...w.slots], revision: w.revision }),
+    writeOrder: ({ surface, order, revision }: Parameters<Parameters<typeof createPlatformAdapters>[0]['writeOrder']>[0]) =>
+      answer('write-order', { surface, order, revision }),
     readOrder: () => answer('read-order', {}),
   };
   const platform = createPlatformAdapters(io);
@@ -168,23 +169,29 @@ test('a Run press from Build keeps the tab, waits for a platform save, saves non
   assert.equal(f.platform.pinned(), false, 'a refused start ends the pin');
 });
 
-test('slot order: a drop shows at once, a load begun before it keeps the dropped order, and a failed write recovers the saved order', async () => {
+// Platform targets spec: the page adapter sends the edit to its own surface and applies the saved snapshot.
+test('platform adapter sends the dropped surface and uses the recovery read after a refusal', async () => {
   const w = world();
+  const run = ['webxr:', 'host:', 'webxr:headset'];
+  const build = ['host:station', 'host:', 'webxr:headset'];
+  const platformSlots = ['desktop', 'alt', 'headset'];
   const epoch = w.platform.orderEpoch();
-  w.platform.reorder({ type: 'order-drop', slots: ['alt', 'desktop', 'headset'] });
-  assert.deepEqual(w.layout().platformSlots, ['alt', 'desktop', 'headset']);
-  assert.deepEqual(w.requests.map(r => [r.kind, r.slots, r.revision]), [['write-order', ['alt', 'desktop', 'headset'], 1]]);
-  w.platform.reorder({ type: 'projects-loaded', layout: { revision: 1, sections: [{ name: 'x', items: [] }] }, epoch });
-  assert.deepEqual(w.layout().platformSlots, ['alt', 'desktop', 'headset'], 'a reload read before the drop keeps it');
-  await w.settle('ok', { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] });
-  assert.equal(w.layout().revision, 2);
-  w.platform.reorder({ type: 'order-incoming', saved: { revision: 2, platformSlots: ['alt', 'desktop', 'headset'] } });
-  assert.deepEqual(w.trace.filter(t => (t as any)[0] === 'toast'), [], 'its own echo is a receipt, not a change');
+  w.platform.reorder({ type: 'order-drop', surface: 'run', order: run });
+  assert.deepEqual(w.layout().platformTabOrders, { run });
+  assert.deepEqual(w.requests.map(r => [r.kind, r.surface, r.order, r.revision]), [['write-order', 'run', run, 1]]);
+  w.platform.reorder({ type: 'projects-loaded', layout: { revision: 1, sections: [{ name: 'demos', items: ['launcher'] }] }, epoch });
+  assert.deepEqual(w.layout().platformTabOrders, { run });
+  const accepted = { revision: 2, platformSlots, platformTabOrders: { run } };
+  await w.settle('ok', accepted);
+  w.platform.reorder({ type: 'order-incoming', saved: accepted });
+  assert.deepEqual(w.trace.filter(t => (t as any)[0] === 'sync-order'), [['sync-order', { run }]]);
 
-  w.platform.reorder({ type: 'order-drop', slots: ['headset', 'alt', 'desktop'] });
+  w.platform.reorder({ type: 'order-drop', surface: 'build', order: build });
+  assert.deepEqual(w.requests.map(r => [r.kind, r.surface, r.order, r.revision]), [['write-order', 'build', build, 2]]);
   await w.settle(new Error('stale'));
   assert.deepEqual(w.requests.map(r => r.kind), ['read-order']);
-  await w.settle('ok', { revision: 3, platformSlots: ['desktop', 'alt', 'headset'] });
-  assert.deepEqual(w.layout().platformSlots, ['desktop', 'alt', 'headset']); assert.equal(w.layout().revision, 3);
+  await w.settle('ok', { ...accepted, revision: 3 });
+  assert.deepEqual(w.layout().platformTabOrders, { run });
+  assert.equal(w.layout().revision, 3);
   assert.deepEqual(w.trace.filter(t => (t as any)[0] === 'toast'), [['toast', 'Not saved']]);
 });

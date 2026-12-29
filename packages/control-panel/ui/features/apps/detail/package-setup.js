@@ -7,7 +7,7 @@ import { renderDetail } from '../workflow.js';
 import { servicesWait, quietJobs } from '../loading.js';
 import { preparationStepText } from '../../../shared/models/job-lines.ts';
 import { handBuildReason } from '../../../shared/models/hand-package-support.ts';
-import { packageEmbedded, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.js';
+import { packageNeedsPublication, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.js';
 import { publisherDisplayName, effectivePublicationStatus, activePublicationJob, releasesOf, effectiveReleases, ACTION_LABELS, releaseLabel, publicationKey } from './publication.js';
 import { dropdownModel, textModel } from './platform-slots.js';
 import { packageSetupSettledStatus, packageSetupSettled, platformFlow, actionPills, actionPillTimers, handPresetStatus } from '../detail.js';
@@ -226,9 +226,6 @@ export async function openWithStatus(button, request, { silent = false } = {}) {
   catch (error) { showActionStatus(button, 'Could not open', false, 2500); throw error; }
 }
 
-/** This app's package build is queued or running (Build stays disabled until it ends). */
-export const PUBLICATION_NEEDED = 'Publish the app first, or check Embedded to include it in the package.';
-
 /** The step a Build or Publish started over out-of-date components is on, for its control's spinner; null when it opened a dialog. */
 export function quietStep(projectId, kind) {
   const job = [...state.jobs.values()].find((j) => j.kind === kind && j.projectId === projectId && quietJobs.has(j.id) && (j.state === 'queued' || j.state === 'running'));
@@ -247,9 +244,10 @@ export function packageModel(p, lastPublicationText = null) {
   const wait = servicesWait(p);
   if (!pk?.available) return wait ? { ...none, action: waitingAction({ id: 'act-package', label: 'Build' }) } : none;
   const publicationState = packagePublicationStatus(p)?.state;
-  const publicationPending = pk.publishedOnly && (publicationState === 'checking' || publicationState === 'pending');
-  if (pk.publishedOnly && (publicationPending ? lastPublicationText : !packagePublicationReady(p))) {
-    const label = state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager;
+  const needsPublication = packageNeedsPublication(p);
+  const publicationPending = needsPublication && (publicationState === 'checking' || publicationState === 'pending');
+  if (needsPublication && (publicationPending ? lastPublicationText : !packagePublicationReady(p))) {
+    const label = pk.packager === 'desktop-package' ? 'Desktop' : state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager;
     return { ...none, publicationText: `Publish this app before building for ${label}.` };
   }
   const usesHands = appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest);
@@ -261,14 +259,6 @@ export function packageModel(p, lastPublicationText = null) {
     button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: `Build: ${handReason}` },
   } };
   if (wait || publicationPending) return { ...none, action: waitingAction({ id: 'act-package', label: 'Build' }) };
-  // Optional Embed: the fields remain usable because choosing Embedded can make Build available.
-  if (!pk.publishedOnly && !packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
-    ...none,
-    action: {
-      guard: { attribute: 'data-package-publication', tooltip: PUBLICATION_NEEDED, ariaLabel: `Build unavailable: ${PUBLICATION_NEEDED}` },
-      button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: `Build: ${PUBLICATION_NEEDED}` },
-    },
-  };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
   const busy = [...state.jobs.values()].some((j) => j.kind === 'packager-setup' && j.state === 'running');

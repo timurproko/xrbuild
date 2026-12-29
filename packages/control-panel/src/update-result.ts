@@ -20,6 +20,11 @@ export function unfinishedSteps(repositories: RepoOutcome[], steps: FollowupStep
   return steps.filter(step => step.state === 'failed' || step.state === 'deferred' && !(kept && step.id === 'workspace-build'));
 }
 
+const heldAdvice = (repo: RepoOutcome) => {
+  const files = oneLine(repo.held!.join(', '), 120), origin = `origin/${repo.defaultBranch ?? 'main'}`;
+  return `${origin} conflicts with your copies in ${files}; review the conflicting files in Update`;
+};
+
 export function compactUpdateResult(repositories: RepoOutcome[], steps: FollowupStep[], restartRequired: boolean) {
   const refused = repositories.filter(repo => repo.state === 'failed' && !keptOnBranch(repo));
   const pending = unfinishedSteps(repositories, steps);
@@ -30,10 +35,10 @@ export function compactUpdateResult(repositories: RepoOutcome[], steps: Followup
     title = successful && refused.length === 1
       ? `${updateRepoLabel(successful)} updated; ${updateRepoLabel(refused[0]!).toLowerCase()} needs attention` : 'Update needs attention';
   } else if (repositories.some(repo => repo.held?.length) && !pending.length) {
-    title = changed ? 'Updated; workspace branch needs a merge' : 'Workspace branch needs a merge';
+    title = changed ? 'Updated; workspace needs your choice' : 'Workspace update needs your choice';
   } else if (pending.length) title = changed ? 'Updated; preparation needs attention' : 'Update needs attention';
   const repositoryLines = repositories.map(repo => {
-    const revision = repo.held?.length ? `left as it is; origin/${repo.defaultBranch ?? 'main'} conflicts with it in ${oneLine(repo.held.join(', '), 120)}; merge it into the branch yourself`
+    const revision = repo.held?.length ? `left as it is; ${heldAdvice(repo)}`
       : repo.state === 'up-to-date' ? 'already up to date'
       : `${repo.merged ? `merged origin/${repo.defaultBranch ?? 'main'} into ${repo.merged.branch}, ` : ''}${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
     const failure = (repo.error ?? 'See View job for recovery details').replace(/^(?:Check|Fetch|LFS|Pull|Dependencies|Rebuild):\s*(?:Core|Workspace):\s*/i, '').replace(/\.$/, '');

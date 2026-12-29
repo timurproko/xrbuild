@@ -61,10 +61,12 @@ test('Build alone is disabled with the shared reason; the Ready pill stays uncha
       assert.equal((await request('/api/hands/postprocessing?presetId=' + id)).packageSupport.reason, null, 'correction does not disable Build');
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), false);
       await evaluate(`document.querySelector('#act-embed').click()`);
-      await until(`!!document.querySelector('[data-package-publication]') && !document.querySelector('[data-build-hand-guard]')`);
-      assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true, 'the ordinary publication precondition remains, not a mesh restriction');
+      await until(`!!document.querySelector('[data-package-publication-text]') && !document.querySelector('[data-build-hand-guard]')`);
+      assert.equal(await evaluate(`!!document.querySelector('#act-package')`), false, 'the publication notice replaces Build');
       assert.equal(await evaluate(`document.querySelector('[data-hands-preset-status]').textContent`), 'Ready');
       await setMode(id, 'accelerated');
+      await until(`!document.querySelector('#act-embed').closest('label').hasAttribute('aria-busy')`);
+      await evaluate(`document.querySelector('#act-embed').click()`);
       await until(`document.querySelector('[data-build-hand-guard]')?.dataset.tooltip===${JSON.stringify(CPU_PACKAGE_REASON)}`);
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true'`);

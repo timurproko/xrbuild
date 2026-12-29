@@ -453,13 +453,13 @@ for (const tab of [false, true]) test(`Update that holds a conflicting workspace
     await until(() => !!f.replacement()?.server.listening, 'replacement listening');
     await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar`), 'the reloaded page is up');
     await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
-    await until(() => evaluate(`document.querySelector('#activity-log').innerText.includes('conflicts with it in shared.txt')`), 'Logs names the held file after the restart');
+    await until(() => evaluate(`document.querySelector('#activity-log').innerText.includes('Workspace branch left as it was. Review the conflicting files in Update: shared.txt.')`), 'Logs names the held file after the restart');
     assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), false, 'no toast');
     assert.equal(await evaluate(`sessionStorage.getItem('test-error-dialog')`), null, 'no attention dialog opened');
     if (tab) assert.ok(await evaluate(`performance.getEntriesByType('navigation')[0].activationStart > 0`), 'the restarted page was loaded out of sight and shown');
     assert.equal(f.oldRestarts(), 1);
     assert.deepEqual(workspace(), before);
-    assert.equal(await evaluate(`document.querySelector('#activity-log').innerText.split('conflicts with it in shared.txt').length - 1`), 1, 'the held entry is in Logs once');
+    assert.equal(await evaluate(`document.querySelector('#activity-log').innerText.split('Workspace branch left as it was. Review the conflicting files in Update: shared.txt.').length - 1`), 1, 'the held entry is in Logs once');
     assert.equal(await evaluate(`sessionStorage.getItem('panel.updateHeld')`), null, 'the carried entry is spent');
   }, tab ? { tab: true } : {});
 });

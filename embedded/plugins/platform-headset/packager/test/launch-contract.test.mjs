@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { buildApk, twaManifestData, useMetaLauncher } from '../src/mobile-build.mjs';
+import { buildApk, embeddedPort, twaManifestData, useEmbeddedLauncher, useMetaLauncher } from '../src/mobile-build.mjs';
 import { launcherRoute } from '../src/packager.mjs';
 import { writeGeneratedProject, writeHelper } from './generated-project.mjs';
 import { versionCode } from '../src/identity.mjs';
@@ -105,6 +105,21 @@ test('the real generator\'s launcher is switched to Meta\'s helper, immersive mo
   // Byte pins of the patched launcher (line endings normalized): a library or template change shows up here.
   const sha = value => createHash('sha256').update(value).digest('hex');
   assert.deepEqual({ manifest: sha(manifest), launcher: sha(launcher) }, LAUNCHER_BASELINE);
+});
+
+test('embedded launcher declares its localhost origin and signing association', { skip }, async t => {
+  const result = await generate(t, '1.2.3');
+  const fingerprint = '42:'.repeat(31) + '42', port = embeddedPort('com.example.review');
+  {
+    await useEmbeddedLauncher(result.project, 'com.example.review', port, fingerprint);
+    const manifest = await result.text('app/src/main/AndroidManifest.xml');
+    assert.match(manifest, /android:name="\.EmbeddedLauncher"/);
+    assert.match(manifest, /android:foregroundServiceType="specialUse"/);
+    assert.match(manifest, /android:stopWithTask="true"/);
+    assert.match(manifest, new RegExp(`http://localhost:${port}/\\?app-xr=enter`));
+    assert.deepEqual(JSON.parse(await result.text('app/src/main/assets/assetlinks.json'))[0].target,
+      { namespace: 'android_app', package_name: 'com.example.review', sha256_cert_fingerprints: [fingerprint] });
+  }
 });
 
 // Installing the update over an earlier version is checked on a device after merge.

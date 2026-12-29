@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { parse } from 'yaml';
 import { refreshCoreCopies } from '../src/core-copies.ts';
-import { readProject } from '../src/projects.ts';
+import { readProject, UNSORTED } from '../src/projects.ts';
+import { copyBundledProject } from '../src/embedded-projects.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { REPO } from '../src/env.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
@@ -288,6 +289,31 @@ test('public template and embedded apps pass desktop and source targets', { time
       }
     }));
   }
+});
+
+test('a bundled UI Kit copy passes the shared source gate and keeps its README in the ZIP', { timeout: 180000 }, async t => {
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'k', env: { ...process.env, XRB_TEST_ROOT: scratch } }));
+  await report('ui-kit-copy-source', async log => {
+    const bundled = await readProject(path.join(REPO, 'embedded/projects/core/ui-kit'), 'bundled:ui-kit', 'core');
+    assert.ok(bundled?.manifest);
+    const workspace = path.join(root, 'w');
+    const folder = await copyBundledProject(REPO, workspace, { ...bundled, origin: 'bundled' }, 'kit-copy', 'UI Kit copy');
+    const sourceDir = path.join(workspace, 'projects', UNSORTED, folder);
+    for (const name of ['package.json', 'pnpm-workspace.yaml']) await fs.copyFile(path.join(REPO, 'templates/workspace', name), path.join(workspace, name));
+    pnpm(['install', '--lockfile-only', '--no-frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], workspace, log);
+    const options = { sourceDir, dependencyRoot: workspace, log };
+    const authorReadme = await fs.readFile(path.join(bundled.dir, 'README.md'), 'utf8');
+    const copyReadme = path.join(sourceDir, 'README.md');
+    const uneditedCopy = await fs.readFile(copyReadme, 'utf8');
+    // Reintroduce the old SDK reference in the disposable copy to demonstrate the refusal that blocked both targets.
+    await fs.appendFile(copyReadme, '\nAuthored spatial UI controls and icon, consuming the core SDK/UI kit directly through `XRB_CORE`.\n');
+    await assert.rejects(prepareSourceDelivery(options, path.join(root, 'rejected')), /README\.app\.md: build-tool marker/);
+    log('Refused the old SDK wording in README.app.md');
+    await fs.writeFile(copyReadme, uneditedCopy);
+    const zip = await exportSource(options, path.join(root, 'verified'), path.join(root, 'out'), path.join(root, 'work'));
+    assert.equal(await readZipEntry(zip.file, 'README.app.md'), authorReadme);
+    log('Exported the bundled README unchanged as README.app.md');
+  });
 });
 
 test('public gates reject private signing storage and standalone identity files without reading them', async t => {

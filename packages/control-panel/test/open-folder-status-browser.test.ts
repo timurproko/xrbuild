@@ -9,7 +9,7 @@ import { appSource } from './app-source.ts';
 
 const app = await appSource();
 test('silent folder opening propagates errors while the default plugin-folder feedback remains unchanged', async () => {
-  const source = app.slice(app.indexOf('async function openWithStatus('), app.indexOf('/** This app\'s package build is queued'));
+  const source = app.slice(app.indexOf('async function openWithStatus('), app.indexOf('function quietStep('));
   const calls: unknown[][] = [];
   const open = new Function('showActionStatus', 'performance', 'OPENING_HOLD_MS', `${source};return openWithStatus;`)((...args: unknown[]) => calls.push(args), { now: () => 1 }, 3000);
   await open({}, async () => {}, { silent: true }); assert.deepEqual(calls, []);

@@ -11,7 +11,7 @@ export const HEADSET_RUN = {
   presets: { kind: 'headset', legacy: { marker: 'headset', constants: { display: 'desktop', monitor: 0, fullscreen: false, flat: false } } },
   capabilities: {},
   parameters: [
-    { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'], disabledWhen: RUNNING,
+    { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'],
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
@@ -32,7 +32,7 @@ export const HEADSET_RUN = {
   ],
   tabs: [
     { feature: 'pointer', visibleWhen: { any: [HANDS, CONTROLLERS] } },
-    { feature: 'hands', visibleWhen: HANDS },
+    { feature: 'hands', visibleWhen: { any: [HANDS, { equals: [{ fact: 'handsPresetMissing' }, true] }] } },
     { feature: 'controller-left', visibleWhen: CONTROLLERS },
     { feature: 'controller-right', visibleWhen: CONTROLLERS },
   ],

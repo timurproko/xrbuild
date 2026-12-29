@@ -1,5 +1,5 @@
 import { projectRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected } from '../detail.js';
-import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, HEADSET_RENDER_DEFAULTS, headsetRender, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
+import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, headsetUnsavedRender, headsetRender, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
 import { shownSettings, api, settingsWriter, busyFields, renderSettingsStatus, ask, action } from '../api.js';
 import { patchSavedRender } from '../../../shared/models/render-settings.js';
 import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.ts';
@@ -15,6 +15,7 @@ import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, refreshWorkflow } from './card.js';
 import { rebasePublicationSettings } from './platform-package.js';
 import { POINTER_FIELDS, POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.ts';
+import { withPointerSave } from '../run-params/run-edit.js';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 
 const bundledDebugWrites = revisionedPatches({
@@ -94,8 +95,9 @@ export async function saveSettings(p, form, changedName, field = null) {
       value = Number((Math.round(bounded / POINTER_DOT_SCALE.step) * POINTER_DOT_SCALE.step).toFixed(1));
     } else value = get(changedName);
     const patch = { [key]: value };
-    if (projectRunning(p)) return applyRunOverride(p, 'headset', { pointer: patch });
-    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'pointer', patch)), { name: changedName }); return;
+    return withPointerSave(p.id, changedName, () => projectRunning(p)
+      ? applyRunOverride(p, 'headset', { pointer: patch })
+      : saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'pointer', patch)), { name: changedName, pointer: true }));
   }
   const tuning = GOVERNOR_TUNING.find(setting => setting.key === changedName);
   if (tuning) {
@@ -108,9 +110,10 @@ export async function saveSettings(p, form, changedName, field = null) {
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);
     if (!raw) return;
-    // A headset's Auto, 100% and default Foveation are what it runs with when nothing is saved, so choosing one clears the saved value.
+    // Choosing what a headset runs with when nothing is saved clears the saved value: the app's own choice as a headset applies
+    // it (MSAA 4x runs as Off), else Auto, 100% and the default Foveation. Any other pick is saved, so Auto over an app's MSAA 4x holds.
     const headset = headsetRender(p), number = key === 'renderScale' || key === 'foveation';
-    const value = raw === FOLLOW_RENDERING || headset && String(HEADSET_RENDER_DEFAULTS[key]) === raw ? null : number ? Number(raw) : raw;
+    const value = raw === FOLLOW_RENDERING || headset && String(headsetUnsavedRender(p)[key]) === raw ? null : number ? Number(raw) : raw;
     return saveRenderEdit(p, key === 'quality' ? { preset: raw } : { [key]: value });
   }
   if (changedName?.startsWith('appSettings.')) {

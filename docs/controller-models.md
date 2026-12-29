@@ -11,7 +11,7 @@ moving as they are pressed. The setting is per app: the **Pointer** tab's **Cont
 | `off` | only the cursor where a controller points; input still works | nothing extra |
 
 There is no switch inside the headset. Desktop and 3D-display apps never carry the models. A controller whose profile is
-not staged, a model that fails to load, or a page without staged models keeps the simple ray. Ordinary browser previews and rebuilds of an exported source tree draw the simple ray (they have no staged models). A controller-enabled Headset Run serves verified models in both dev and built modes, even when Simple ray or Off is selected; the runtime requests them only for Realistic.
+not staged, a model that fails to load, or a page without staged models keeps the simple ray. Ordinary browser previews and rebuilds of an exported source tree draw the simple ray (they have no staged models). Every Headset Run, whatever Input it started with, serves verified models in both dev and built modes, even when Simple ray or Off is selected; the runtime requests them only for Realistic.
 
 ## Where the files come from
 
@@ -34,12 +34,12 @@ app/xr-controllers/
   dist/profiles/<id>/...   profile.json, left.glb, right.glb, byte for byte
 ```
 
-The files join the built app, so the published headset site that every Headset package opens serves them from its own
-origin. An app that has its own `xr-controllers/` folder cannot be packaged with `realistic`.
+The files join the built app. An Embedded Headset package serves them from its localhost origin; a published package
+loads them from the published site's origin. An app that has its own `xr-controllers/` folder cannot be packaged with `realistic`.
 
 ## Headset Run
 
-With Controllers enabled, Headset Run stages the verified vendored files into run-owned temporary storage and serves them at the page's `xr-controllers/` base in both built and dev modes, including a prewarmed dev server. Stop or a failed start removes the staged files; the project is not changed. The hit dot faces each eye and draws above scene depth, keeping its existing 5 mm radius and colours.
+Every Headset Run stages the verified vendored files into run-owned temporary storage and serves them at the page's `xr-controllers/` base in both built and dev modes, including a prewarmed dev server. Stop or a failed start removes the staged files; the project is not changed. The hit dot faces each eye and draws above scene depth, keeping its existing 5 mm radius and colours.
 
 ## In the session
 

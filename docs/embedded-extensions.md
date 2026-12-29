@@ -103,7 +103,7 @@ project identity/title while updating fields and actions. Global Settings hides 
 only settings module, selecting Apps instead; All remains available when another settings-owning module exists.
 Project row provenance uses **embedded** without separate embedded-only section headings or a read-only detail screen.
 Installed source remains immutable; normal controls edit persistent user state. Sidebar focus outlines are inset and following section headings do not overlap preceding row borders.
-Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps). A Headset app's Runtime card shows a **Pointer** section (while Hands or Controllers is on): the rays, the hit dot and a live preview. Controller models, Hand ray and the pointer look change while the headset Run plays. Cursor is a per-app setting: the app's Runtime card shows a **Mouse** section (after Run) when Mouse is one of its Run inputs. Its **Cursor** dropdown lists one Ring entry with a **Dot** switch beside it; Ring with Dot is stored as `ring-dot`. The value is saved as `cursor` in the app's `app.json` (a run-settings override for read-only bundled apps), reaches Run and preview through the `app-cursor` launch parameter, and is written into the packaged host config for Build and Export. Unset values and unset SDK cursor options default to Auto (the scene Arrow in 3D on a display whose window spans the panel, System elsewhere).
+Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps). A Headset app's Runtime card shows a **Pointer** section (while Hands or Controllers is on): the rays, the hit dot and a live preview. Controller models and Hand ray choose the sources in **Pointer**. The ray colour and dot controls apply to both sources, and the preview shows their shared look. These settings change while the headset Run plays. Cursor is a per-app setting: the app's Runtime card shows a **Mouse** section (after Run) when Mouse is one of its Run inputs. Its **Cursor** dropdown lists one Ring entry with a **Dot** switch beside it; Ring with Dot is stored as `ring-dot`. The value is saved as `cursor` in the app's `app.json` (a run-settings override for read-only bundled apps), reaches Run and preview through the `app-cursor` launch parameter, and is written into the packaged host config for Build and Export. Unset values and unset SDK cursor options default to Auto (the scene Arrow in 3D on a display whose window spans the panel, System elsewhere).
 Rendering is per app. **Settings → Render** shows actual configured Ambient Occlusion, Anti-aliasing, Render scale and Eye width, then an **Upscaler** section with Resolution and Type, for non-Headset apps. When a value is unknown, the panel selects Off for Ambient Occlusion or Anti-aliasing and 100% for Render scale without saving an override. **Anti-aliasing** lists Off first, then Auto, then the named modes. **Quality** shows Low (Off, Auto, 75%), Medium (Half, MSAA 2x, 100%), or High (Full, MSAA 4x, 125%) when all three match and there is no conflicting active profile; otherwise it shows Custom. Selecting a named preset applies its profile as well as the three values, even if those values already match. Use **Default** in a field to follow the app or preset again without changing the others, including during a run. Picking the value a field's preset or app gives does the same, saving no choice for it; Eye width lists no Default for that reason. While no app runs, a field the app gives no value for yet, such as Anti-aliasing without `renderingDefaults`, saves the value picked.
 
 To return all rendering fields to the app's values, stop the app and choose **Run presets → Reset to defaults** in the Runtime header. This clears the Quality preset and rendering overrides **along with the other portable Run choices for this app and platform**. It does not change saved presets. Clearing the last Desktop Debug layout also turns off the app's Debug Overlay; selecting a layout again leaves Overlay off until you turn it on.
@@ -161,6 +161,30 @@ choice default must be valid text (normally empty).
 Plugins must not put credentials, certificates, signing identities or live deployment destinations in defaults.
 Discovery does not generate keys or authorize publication. Production adapters must stay unavailable until explicitly
 configured and authorized. Configuration is separate from existing runtime/panel preferences in `xrb-plugins.json`.
+
+## Conditional runtime settings
+
+A field in `settings` can declare `shownWhen` to appear only for a particular value of another runtime setting in
+that same manifest. For example, a tracker's fallback switch can apply only to its accelerated engine:
+
+```json
+{
+  "settings": [
+    { "key": "engine", "label": "Model engine", "type": "select", "default": "standard", "options": [
+      { "value": "standard", "label": "Standard" },
+      { "value": "accelerated", "label": "Accelerated" }
+    ] },
+    { "key": "fallback", "label": "Use standard fallback", "type": "boolean", "default": false,
+      "shownWhen": { "key": "engine", "equals": "accelerated" } }
+  ]
+}
+```
+
+`key` names a different runtime field; `equals` must be a value valid for that field. For a select, use the
+option's `value`, not its label. The Plugins and Settings pages compare against the effective value (saved value or
+manifest default) without coercion. After a successful save, the dependent field appears or disappears in its own
+section. Hiding a field does not reset its preference or change what runs and builds receive. The plugin decides
+when to apply that preference. The config field's string form remains separate; `panel.settings` fields do not take a condition.
 
 ## Target-machine runtime settings
 
@@ -917,8 +941,8 @@ its direct compatibility API also enters the pipeline, never using compiled-in d
 The fixed archive capability accepts checked paths, not commands. Optional trusted `prepare` hooks can bind reviewed,
 zero-argument external-tool operations with explicit read resources and exact lock-file grants. Only those operations
 may start native tools; they do not grant ordinary build code subprocess or machine-file access. The bundled headset
-operation embeds only the shared staged source into generated assets before signing (never built-app files: the package
-opens the published page), without reading plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
+operation embeds the shared staged source into generated assets before signing and, for Embedded, also includes the
+verified built app; published packages open the published page instead. It does not read plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
 Preparation/tool libraries/native processes are trusted installed code, not a hostile-code or OS filesystem sandbox;
 reviewed operations must bind commands, output paths and credentials, preserve user state and never activate devices
 implicitly.

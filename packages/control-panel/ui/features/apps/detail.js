@@ -14,7 +14,6 @@ import { handPresetReadiness, handPresetBadge } from '../../shared/models/hand-p
 import { PLATFORM_SLOT_MAPPING } from '../../shared/models/platform-declarations.ts';
 import { platformChoiceOf, platformChoices } from '../../shared/models/platform-choice.ts';
 import { sizePairedPlatformSlots } from './platform-slot-width.ts';
-import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from '../../shared/models/platform-order.ts';
 import { horizontalDropSlot, unchangedHorizontalDrop } from '../../design-system/enhancers/horizontal-drop.js';
 import { bumpPackageVersion, nextPublicationVersion, versionFieldProblem } from '../../shared/models/package-version.ts';
 import { failureSummary } from '../../shared/models/job-lines.ts';
@@ -241,13 +240,13 @@ platformFlow = createPlatformAdapters({
   syncOrder: () => syncPlatformOrder(),
   organizationRevision: (revision) => { for (const p of allProjects()) if (p.organizationRevision) p.organizationRevision = revision; },
   toast: (t) => toast(t),
-  writeOrder: ({ slots, revision }) => api('PATCH', '/api/layout/platform-slots', { revision, platformSlots: slots }),
+  writeOrder: (edit) => api('PATCH', '/api/layout/platform-slots', edit),
   readOrder: () => api('GET', '/api/layout/platform-slots'),
 });
 }
 
 export { syncPackageId, selected, field } from './detail/project-basics.js';
-export { projectRunning, runOverrides, applyRuntimeSettings, applyAppRunSetting, applyRunOverride, hydrateRunOverrides, RENDER_FIELD, lockSavedSettingsWhileRunning, startProjectRun, isHeadset, isPackagedHeadset, headsetChoice, watchStatusFields, saveAppHandPreset } from './detail/run-overrides.js';
+export { projectRunning, headsetRunning, runOverrides, applyRuntimeSettings, applyAppRunSetting, applyRunOverride, hydrateRunOverrides, RENDER_FIELD, lockSavedSettingsWhileRunning, startProjectRun, isHeadset, isPackagedHeadset, headsetChoice, watchStatusFields, saveAppHandPreset } from './detail/run-overrides.js';
 export { currentHandPresetBadge, syncHandPresetBadges, refreshHandPresetStatus, handsRunOnPlatform, handsOffered } from './detail/hand-adjust.js';
 export { syncPlatformSlotWidths, wirePlatformDrag, platformModel, identityModels } from './detail/platform-slots.js';
 export { publicationKey, activePublicationJob, effectivePublicationStatus, freshProject, publishFromPage, releaseLabel, releasesOf, effectiveReleases, setPublicationJobView, publicationJobTarget, reportPublicationFailure, startPublicationJob, finishPublicationJob, liveRows, openReleaseMenu } from './detail/publication.js';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { horizontalDropSlot, unchangedHorizontalDrop } from '../ui/design-system/enhancers/horizontal-drop.js';
-import { platformOrderFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from '../ui/shared/models/platform-order.ts';
+import { platformOrderFor, platformOrderAfterDrop, orderedPlatformChoices } from '../ui/shared/models/platform-order.ts';
 import { PLATFORM_SLOT_MAPPING } from '../ui/shared/models/platform-declarations.ts';
 
 test('shared drop geometry accepts gaps, vertical-independent positions and both ends, with no-op neighbours', () => {
@@ -14,33 +14,23 @@ test('shared drop geometry accepts gaps, vertical-independent positions and both
   assert.equal(unchangedHorizontalDrop(items, items[0], horizontalDropSlot(items, 1000)), false);
 });
 
-test('paired slots migrate from Run, map across surfaces, and leave unmapped platforms in declaration order', () => {
+// Platform targets spec: compatibility orders are projections; only an explicit order on that surface overrides them.
+test('each surface inherits the current shared positions until that surface has been reordered', () => {
   const old = { platformOrder: ['host:station', 'host:', 'webxr:'], platformOrders: { run: ['host:', 'webxr:headset', 'webxr:'], build: ['host:station', 'host:'] } };
-  assert.deepEqual(platformSlotsFor(old), ['desktop', 'headset', 'alt'], 'Run wins over disagreeing Build and legacy arrays');
-  const first = { platformSlots: platformSlotsAfterDrop(old, ['webxr:headset', 'host:', 'webxr:'], 'run') };
-  assert.deepEqual(platformOrderFor(first, 'run'), ['webxr:headset', 'host:', 'webxr:']);
-  assert.deepEqual(platformOrderFor(first, 'build'), ['webxr:headset', 'host:', 'host:station']);
-  const next = { platformSlots: platformSlotsAfterDrop(first, ['host:station', 'webxr:headset', 'host:'], 'build') };
-  assert.deepEqual(platformOrderFor(next, 'run'), ['webxr:', 'webxr:headset', 'host:']);
-  assert.deepEqual(platformOrderFor(next, 'build'), ['host:station', 'webxr:headset', 'host:']);
-  assert.deepEqual(orderedPlatformChoices(['webxr:unknown-a', 'host:', 'webxr:', 'webxr:unknown-b', 'webxr:headset'], first, 'run'),
-    ['webxr:headset', 'host:', 'webxr:', 'webxr:unknown-a', 'webxr:unknown-b']);
+  assert.deepEqual(platformOrderFor(old, 'run'), ['host:', 'webxr:headset', 'webxr:']);
+  assert.deepEqual(platformOrderFor(old, 'build'), ['host:', 'webxr:headset', 'host:station']);
+  const layout = { ...old, platformSlots: ['headset', 'desktop', 'alt'], platformTabOrders: { build: ['host:station', 'webxr:headset', 'host:'] } };
+  assert.deepEqual(platformOrderFor(layout, 'display'), ['webxr:headset', 'host:', 'webxr:']);
+  assert.deepEqual(platformOrderFor(layout, 'build'), ['host:station', 'webxr:headset', 'host:']);
   const mapping = { ...PLATFORM_SLOT_MAPPING, custom: { run: 'webxr:extra', build: 'host:extra' } };
-  assert.deepEqual(platformOrderFor({ platformSlots: ['custom', 'desktop', 'alt', 'headset'] }, 'build', mapping), ['host:extra', 'host:', 'host:station', 'webxr:headset'], 'pairing is data-driven, not a platform-name branch');
+  assert.deepEqual(platformOrderFor({ platformSlots: ['custom', 'desktop', 'alt', 'headset'] }, 'build', mapping),
+    ['host:extra', 'host:', 'host:station', 'webxr:headset']);
 });
 
-test('drops on either surface keep slots of platforms absent there, and dropping the shown order changes nothing', () => {
-  const layout = { platformSlots: ['headset', 'desktop', 'alt'] };
-  // Run shows no Headset: reordering Desktop and Browser leaves Headset's slot where it was.
-  assert.deepEqual(platformSlotsAfterDrop(layout, ['webxr:', 'host:'], 'run'), ['headset', 'alt', 'desktop']);
-  assert.deepEqual(platformSlotsAfterDrop(layout, ['host:station', 'webxr:headset'], 'build'), ['alt', 'desktop', 'headset']);
-  assert.deepEqual(platformSlotsAfterDrop(layout, ['host:', 'webxr:'], 'run'), ['headset', 'desktop', 'alt'], 'the shown order is the stored order');
-  assert.deepEqual(platformSlotsAfterDrop(layout, ['webxr:unknown', 'host:', 'webxr:'], 'run'), ['headset', 'desktop', 'alt'], 'unmapped platforms carry no slot');
-  // Two quick drags on different surfaces: the second starts from the first's unconfirmed slots.
-  const first = { platformSlots: platformSlotsAfterDrop(layout, ['webxr:', 'webxr:headset', 'host:'], 'run') };
-  assert.deepEqual(first.platformSlots, ['alt', 'headset', 'desktop']);
-  const second = { platformSlots: platformSlotsAfterDrop(first, ['host:', 'host:station', 'webxr:headset'], 'build') };
-  assert.deepEqual([platformOrderFor(second, 'run'), platformOrderFor(second, 'build')],
-    [['host:', 'webxr:', 'webxr:headset'], ['host:', 'host:station', 'webxr:headset']]);
+test('a drop saves visible choices in order without losing the position of a hidden choice', () => {
+  const layout = { platformTabOrders: { build: ['host:', 'webxr:headset', 'host:station'] } };
+  const order = platformOrderAfterDrop(layout, ['host:station', 'host:openxr', 'host:'], 'build');
+  assert.deepEqual(order, ['host:station', 'webxr:headset', 'host:openxr', 'host:']);
+  assert.deepEqual(orderedPlatformChoices(['host:', 'host:station', 'host:openxr', 'webxr:headset', 'host:steamvr'],
+    { platformTabOrders: { build: order } }, 'build'), ['host:station', 'webxr:headset', 'host:openxr', 'host:', 'host:steamvr']);
 });
-

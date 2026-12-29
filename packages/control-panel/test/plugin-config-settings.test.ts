@@ -78,7 +78,25 @@ test('config fields may be shown only while one of the plugin\'s boolean setting
   await assert.rejects(metaWith(t, [{ key: 'origin', label: 'Origin', type: 'text', shownWhen: 'missing' }]), /shownWhen must name a boolean runtime setting/);
   await assert.rejects(metaWith(t, [{ key: 'origin', label: 'Origin', type: 'text', shownWhen: 'mode' }]), /shownWhen must name a boolean runtime setting/);
   await assert.rejects(metaWith(t, [{ key: 'origin', label: 'Origin', type: 'text', shownWhen: 'bad key' }]), /invalid shownWhen/);
-  await assert.rejects(metaWith(t, [], [{ key: 'production', label: 'Production', type: 'boolean', shownWhen: 'production' }]), /invalid shownWhen/, 'only configuration fields are scoped');
+  await assert.rejects(metaWith(t, [], [{ key: 'production', label: 'Production', type: 'boolean', shownWhen: 'production' }]), /invalid shownWhen/, 'the destination shorthand is config only');
+});
+
+test('a runtime visibility condition requires another runtime setting and one of its valid values', async t => {
+  // Conditional plugin runtime settings: a tracker declares a fallback for one of its engine modes.
+  const engine = { key: 'engine', label: 'Model engine', type: 'select', default: 'standard', options: [
+    { value: 'standard', label: 'Standard' }, { value: 'accelerated', label: 'Accelerated' },
+  ] };
+  const fallback = { key: 'fallback', label: 'Use standard fallback', type: 'boolean', default: false };
+  const shownWhen = { key: 'engine', equals: 'accelerated' };
+  const meta = await metaWith(t, [], [engine, { ...fallback, shownWhen }]);
+  assert.deepEqual(meta.settings?.find(field => field.key === 'fallback')?.shownWhen, shownWhen);
+  await assert.rejects(metaWith(t, [], [{ ...fallback, shownWhen }], { panel: { settings: [engine] } }), /settings\.fallback shownWhen must name another runtime setting/);
+  await assert.rejects(metaWith(t, [], [engine, { ...fallback, shownWhen: { key: 'fallback', equals: true } }]), /settings\.fallback shownWhen must name another runtime setting/);
+  await assert.rejects(metaWith(t, [], [engine, { ...fallback, shownWhen: { key: 'engine', equals: 'Accelerated' } }]), /settings\.fallback shownWhen equals is not valid for engine/);
+  await assert.rejects(metaWith(t, [], [engine, { ...fallback, shownWhen: { key: 'engine', equals: true } }]), /settings\.fallback shownWhen equals is not valid for engine/);
+  await assert.rejects(metaWith(t, [], [engine, { ...fallback, shownWhen: { key: 'engine' } }]), /settings\.fallback has an invalid shownWhen/);
+  await assert.rejects(metaWith(t, [{ ...fallback, shownWhen }], [engine]), /config\.fallback has an invalid shownWhen/);
+  await assert.rejects(metaWith(t, [], [engine], { panel: { settings: [{ ...fallback, shownWhen }] } }), /panel\.settings\.fallback has an invalid shownWhen/);
 });
 
 // Runtime settings fold too: asked for so a tracker's calibration path and interaction area sit in a last, collapsed Advanced.

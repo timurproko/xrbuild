@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { DEFAULT_POINTER_LOOK } from '@app/runtime';
 
-// Intent: Controller models, Hand ray and the pointer look change while a Headset Run plays: the panel keeps them for that run
+// Intent: Input (Hands, Controllers), Controller models, Hand ray and the pointer look change while a Headset Run plays: the panel keeps them for that run
 // only (never saved) and the page reads them from GET /api/headset-pointer, in the same run scope as its cursor.
 test('the live headset pointer route: run-scoped, a change during the run reaches the page, nothing is saved, Stop discards it', async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
@@ -15,13 +15,15 @@ test('the live headset pointer route: run-scoped, a change during the run reache
   const put = (body: object) => f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, ...body });
   try {
     assert.equal((await f.request('GET', '/api/headset-pointer?project=launcher')).status, 404, 'a bare project id gets nothing');
-    assert.deepEqual((await f.request('GET', scope)).json, { controllerModels: 'realistic', handRay: false, pointer: DEFAULT_POINTER_LOOK }, 'unset: what the run was admitted with');
+    assert.deepEqual((await f.request('GET', scope)).json, { hands: true, controllers: true, controllerModels: 'realistic', handRay: false, pointer: DEFAULT_POINTER_LOOK }, 'unset: what the run was admitted with');
     assert.equal((await put({ headset: { controllerModels: 'off', pointer: { dotStyle: 'ring', dotScale: 2.5 } } })).status, 200);
     assert.equal((await put({ headset: { handRay: true, pointer: { rayColor: '#ff8800' } } })).status, 200, 'a later change keeps the earlier ones');
+    assert.equal((await put({ headset: { hands: false } })).status, 200, 'Input is one of the live values');
+    assert.equal((await put({ headset: { controllers: false } })).status, 200);
     assert.deepEqual((await f.request('GET', scope)).json, {
-      controllerModels: 'off', handRay: true, pointer: { ...DEFAULT_POINTER_LOOK, dotStyle: 'ring', dotScale: 2.5, rayColor: '#ff8800' },
+      hands: false, controllers: false, controllerModels: 'off', handRay: true, pointer: { ...DEFAULT_POINTER_LOOK, dotStyle: 'ring', dotScale: 2.5, rayColor: '#ff8800' },
     });
-    for (const headset of [{ controllerModels: 'cdn' }, { handRay: 'yes' }, { pointer: { dotScale: 9 } }, { pointer: { rayColor: 'red' } }, { pointer: { dotStyle: 'star' } }, { bogus: 1 }])
+    for (const headset of [{ controllerModels: 'cdn' }, { hands: 'yes' }, { controllers: 1 }, { handRay: 'yes' }, { pointer: { dotScale: 9 } }, { pointer: { rayColor: 'red' } }, { pointer: { dotStyle: 'star' } }, { bogus: 1 }])
       assert.equal((await put({ headset })).status, 400, JSON.stringify(headset));
     assert.equal((await f.get('launcher')).manifest.headset, undefined, 'and nothing is saved');
     panel.runtime = null;

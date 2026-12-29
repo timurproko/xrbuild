@@ -7,7 +7,7 @@ import { COMPONENT_RECIPE, COMPONENT_RECIPE_FILES } from '../src/embedded-inputs
 import { REPO } from '../src/env.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-// Intent: the approved shared-model plan moves the shortcut rule without changing the built output.
+// Intent: docs/development.md requires a recipe decision when an audited build source changes.
 
 /**
  * Per-package fingerprints carry COMPONENT_RECIPE instead of the panel's own build source files. When one of those
@@ -60,7 +60,8 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // plugin-manager.ts (agents plugin) reads an optional glyphDetail flag from a plugin manifest for the plugin icon's tint. It only adds a manifest field a plugin may set; no component build reads it, so built output cannot differ and the recipe stays 1.
 // Bounded reads preserve source and installed receipt bytes; check-only HTML finalization emits nothing.
 // embedded-inputs.ts (screenshots) skips a workspace `screenshots` folder when hashing inputs, as it does `recordings`, so captures never change a fingerprint. No component keeps sources there, so built output cannot differ and the recipe stays 1.
-const RECORDED = { recipe: 1, files: 'd93ac28dc5cb1d833f7fd04e0b31f345b0eaef131878adb0047289edf51fd570' };
+// plugin-manager.ts (conditional runtime settings) checks a visibility rule; effective build settings are unchanged.
+const RECORDED = { recipe: 1, files: 'e7e378944a4e0c0749047c99687147d9da50a35f59b2d6c38a4afc3ce5bf32c4' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

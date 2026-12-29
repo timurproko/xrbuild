@@ -174,17 +174,20 @@ for (const replaced of [false, true]) test(replaced
   assert.equal(resumed, replaced ? 1 : 0);
 });
 
-test('Update tooltip is quiet about ahead-only history and actionable for divergence', () => {
+test('Update tooltip is quiet about ahead-only history and explains how divergence is handled', () => {
   const workspace = { available: true, ahead: 7, behind: 0, upstream: 'origin/main' };
   assert.match(updateTooltip({ workspace }), /no missing commits/);
   assert.doesNotMatch(updateTooltip({ workspace }), /ahead|7 commits|reconcile|attention/);
-  assert.match(updateTooltip({ workspace: { ...workspace, behind: 1 } }), /diverged; reconcile them manually/);
+  assert.match(updateTooltip({ workspace: { ...workspace, behind: 1 } }), /histories differ.*merged pull request already carries.*names the ones it cannot place/);
 });
 
 // XR2-445: a held workspace names its conflicting files in the Update item's tooltip, even without an upstream.
 test('Update tooltip names the files a conflicting merge held', () => {
   const workspace = { available: false, reason: 'The branch live has no upstream to update from.', held: ['projects/app/a.txt', 'shared.txt'] };
-  assert.match(updateTooltip({ workspace }), /conflicts with it in projects\/app\/a\.txt, shared\.txt\. Merge it into the branch yourself/);
+  for (const heldReason of ['merge', 'unsaved', 'commit']) {
+    const text = updateTooltip({ workspace: { ...workspace, heldReason } });
+    assert.match(text, /conflicting files unchanged: projects\/app\/a\.txt, shared\.txt\. Open Update to review them/);
+  }
 });
 
 test('closing a finished Rebuild that needs a restart restarts the panel; other outcomes just close', async () => {

@@ -60,7 +60,7 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   panel.nativeProviders = async () => list;
   onTeardown(t, () => panel.dispose());
   panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' },
-    packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
+    packager: { name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
   // What Publish stages for the app, from its admitted Run settings.
   const select = async (m: Manifest) => {
     const dir = path.join(workspace, 'projects/unsorted/fresh'), deliver = panel as any; await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(m));
@@ -107,6 +107,9 @@ test('headset pages stamp their declared inputs next to the hand policy; other p
   assert.ok(stamped.indexOf('__APP_XR_INPUTS__') < stamped.indexOf('type="module"'), 'declared before the app module runs');
   assert.equal(handPolicyDocument(stamped, 'webxr', undefined, true, true, { hands: true, controllers: false, handRay: false, controllerModels: 'off', mode: 'mr' }), stamped, 'restaging is idempotent');
   assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic', mode: 'mr' }).includes(`__APP_XR_INPUTS__={"hands":true,"controllers":true,"handRay":true,"controllerModels":"realistic","mode":"mr",${look}};`));
+  // Intent: a Run's page marks itself live so its session asks for hand tracking whatever Input it started with; a Build's page does not.
+  assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: false, controllers: false, handRay: false, controllerModels: 'simple', mode: 'mr', live: true }).includes(`"mode":"mr",${look},"live":true};`));
+  assert.equal(stamped.includes('"live"'), false, 'a page that is not a Run carries no marker');
   assert.equal(handPolicyDocument(stamped, 'webxr').includes('__APP_XR_INPUTS__'), false, 'restaging without it removes the declaration');
   assert.throws(() => handPolicyDocument(html, 'off', undefined, true, true, { hands: 'no' } as never), /Invalid headset inputs/);
   assert.throws(() => handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true } as never), /Invalid headset inputs/, 'the hand ray must be declared');

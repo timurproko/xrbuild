@@ -1,4 +1,4 @@
-import { applyRunOverride, isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
+import { applyRunOverride, headsetRunning, isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
 import { api, report, shownSettings, busyFields, settingsWriter } from '../api.js';
 import { renderDetail } from '../workflow.js';
 import { platformChoiceOf } from '../../../shared/models/platform-choice.ts';
@@ -14,6 +14,9 @@ import { projectRunView, holdGovernorRequest, releaseGovernorRequest, holdRunVal
 import { devPreferenceKeys } from './preferences.js';
 import { sharedRun } from './presets.js';
 import { LIVE_RUN_PARAMS } from '../detail/run-overrides.js';
+import { beginPointerSave } from './pointer-saves.ts';
+import { redrawSettingsCard } from './settings-card.js';
+import { refreshWorkflow, wireWorkflowDom } from '../workflow/card.js';
 
 /** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
 export function followRunningView(p, preference, input) {
@@ -32,7 +35,7 @@ export function followRunningView(p, preference, input) {
  * One change of an app's saved Run settings: shown at once, saved in order with the ones before it. A refused one goes back to
  * what is saved, with the reason. `name` is the field whose dropdown shows the save. Resolves to whether it was saved.
  */
-export async function saveRunChoice(id, write, { name = '', after = () => {} } = {}) {
+export async function saveRunChoice(id, write, { name = '', after = () => {}, pointer = false } = {}) {
   const p = projectById(id);
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
@@ -47,10 +50,11 @@ export async function saveRunChoice(id, write, { name = '', after = () => {} } =
   }
   if (!shownRun()?.runShown) throw new Error('These settings belong to another platform than the app runs on. Choose the platform on Run first.');
   const saving = write();
-  renderDetail(true); after();
+  if (!pointer) renderDetail(true);
+  after();
   const owner = () => name ? document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(name)}"])`) : null;
-  const busy = name ? setTimeout(() => { busyFields.add(name); owner()?.setAttribute('aria-busy', 'true'); }, 150) : null;
-  const ended = () => { clearTimeout(busy); busyFields.delete(name); owner()?.removeAttribute('aria-busy'); };
+  const busy = name && !pointer ? setTimeout(() => { busyFields.add(name); owner()?.setAttribute('aria-busy', 'true'); }, 150) : null;
+  const ended = () => { if (busy === null) return; clearTimeout(busy); busyFields.delete(name); owner()?.removeAttribute('aria-busy'); };
   try { await saving; ended(); }
   catch (error) {
     ended();
@@ -62,6 +66,16 @@ export async function saveRunChoice(id, write, { name = '', after = () => {} } =
   }
   after();
   return true;
+}
+
+export async function withPointerSave(id, field, write) {
+  const release = beginPointerSave(id, field);
+  if (!release) return;
+  try { return await write(); }
+  finally {
+    release();
+    if (selected()?.id === id) { redrawSettingsCard(); refreshWorkflow(); wireWorkflowDom(); }
+  }
 }
 
 /**
@@ -106,9 +120,15 @@ export async function editRunParameter(project, input, { dialog = false, after =
     after();
     return;
   }
+  const pointer = !dialog && (edit.param.id === 'controllerModels' || edit.param.id === 'handRay');
   if (projectRunning(p)) {
-    // Controller models and Hand ray take effect in the running headset app and are not saved.
-    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id)) { await applyRunOverride(p, 'headset', { [edit.param.id]: edit.value }); after(); }
+    // Input, Controller models and Hand ray take effect in the running headset app and are not saved.
+    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id) && (edit.param.id !== 'inputs' || headsetRunning(p))) {
+      const change = edit.param.id === 'inputs' ? { hands: edit.value.includes('hand'), controllers: edit.value.includes('controller') } : { [edit.param.id]: edit.value };
+      const apply = () => applyRunOverride(p, 'headset', change);
+      await (pointer ? withPointerSave(p.id, edit.param.id, apply) : apply());
+      after();
+    }
     return;
   }
   if (!sharedRun(p)) {
@@ -121,6 +141,7 @@ export async function editRunParameter(project, input, { dialog = false, after =
     return;
   }
   const { id, optionSource } = edit.param, screen = optionSource && input.value.startsWith('desktop:') ? input.value.slice('desktop:'.length) : null;
-  await saveRunChoice(p.id, () => screen ? shownSettings(p.id).monitor(p.id, screen) : shownSettings(p.id).edit(p.id, (saved) => runFieldValues(saved, id, edit.value)),
-    { name: input.type === 'checkbox' ? '' : input.name, after });
+  const save = () => saveRunChoice(p.id, () => screen ? shownSettings(p.id).monitor(p.id, screen) : shownSettings(p.id).edit(p.id, (saved) => runFieldValues(saved, id, edit.value)),
+    { name: input.type === 'checkbox' ? '' : input.name, after, pointer });
+  await (pointer ? withPointerSave(p.id, id, save) : save());
 }

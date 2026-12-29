@@ -1,7 +1,7 @@
 import { state, $ } from '../core.js';
 import { componentsPending } from '../loading.js';
 import { action, busyFields, activity, report, ensureRunSettings, renderSettingsStatus } from '../api.js';
-import { runPin, packageModel, publicationModel, choicesForSurface, publishTabShown, platformModel, isPackagedHeadset, identityModels, liveRows, runProject, projectSurface, selected, lockSavedSettingsWhileRunning, openReleaseMenu, surfaceKey, reanchorProjectTools, syncPlatformSlotWidths, syncPackageId } from '../detail.js';
+import { runPin, packageModel, publicationModel, choicesForSurface, publishTabShown, platformModel, identityModels, liveRows, runProject, projectSurface, selected, lockSavedSettingsWhileRunning, openReleaseMenu, surfaceKey, reanchorProjectTools, syncPlatformSlotWidths, syncPackageId } from '../detail.js';
 import { settingsManifestFor, runRowToggles, wireNumberSlider, appSettingRun, clearAppSettingError, editRunParameter, currentNumberValue, discardNumberEdit, syncNumberSlider, settingsHost, dropSettings, settingsFocus, showSettings } from '../run-params.js';
 import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.ts';
 import { showWorkflowCard, workflowStore, hideWorkflowCard } from '../workflow-card.tsx';
@@ -83,17 +83,11 @@ export function buildWorkflowModel(p, rp, surface) {
   if (packageFields && !model.buildPublicationText) {
     const saved = m.plugins?.[bp.packaging.platform] ?? {};
     const versionName = `plugins.${bp.packaging.platform}.version`;
-    const appPublicationHint = !!bp.manifest?.appSettings?.length;
-    const headsetPublicationHint = bp.packaging.publishedOnly && isPackagedHeadset(bp.manifest);
-    const opensPublishedPage = bp.packaging.publishedOnly || (bp.packaging.available && !shownPackageEmbed(bp, bp.manifest));
     packageForm = {
       title: identityModels(bp, true),
       version: { name: versionName, value: saved.version ?? '0.1.0', busy: busyFields.has(versionName), error: state.fieldErrors[versionName] ?? null },
       extra: identityModels(bp),
       details: packageControl.details,
-      hint: headsetPublicationHint
-        ? { text: `${appPublicationHint ? 'Input settings, controller mappings and App settings' : 'Input settings and controller mappings'} take effect after re-publishing; rebuilding the launcher alone does not apply them.`, headset: true, appSettings: appPublicationHint }
-        : appPublicationHint && opensPublishedPage ? { text: 'App settings take effect after re-publishing; rebuilding this package alone does not apply them.', headset: false, appSettings: true } : null,
     };
   }
   if (!displaySurface && (packageForm || publicationControl?.publication)) model.build = { package: packageForm, publication: publicationControl?.publication ?? null };
@@ -159,7 +153,7 @@ export function wireWorkflowDom() {
       placeMenu($('#display-menu'), e.clientX, e.clientY);
     });
   }
-  document.querySelectorAll('#detail [data-cursor-scale-range], #detail [data-app-setting-range]').forEach(wireNumberSlider);
+  document.querySelectorAll('#detail :is([data-cursor-scale-range], [data-pointer-dot-scale-preview], [data-app-setting-range])').forEach(wireNumberSlider);
   wireComponentSettings($('#component-settings'));
 }
 
@@ -176,7 +170,7 @@ export function wireComponentSettings(form) {
     return current?.id === workflowCtx.rp.id && current.manifest ? current : null;
   };
   const beginRange = event => {
-    if (event.target.matches('[data-app-setting-range]') && !event.target.disabled) rangeRun.set(event.target, appSettingRun(workflowCtx.rp));
+    if (event.target.matches('[data-app-setting-range], [data-pointer-dot-scale-preview]') && !event.target.disabled) rangeRun.set(event.target, appSettingRun(workflowCtx.rp));
   };
   form.addEventListener('pointerdown', beginRange);
   form.addEventListener('input', action(async ({ target: input }) => {
@@ -216,7 +210,7 @@ export function wireComponentSettings(form) {
       rangeRun.delete(slider);
       if (!project) return;
       if (run !== undefined && run !== appSettingRun(project)) { renderDetail(true); return; }
-      if (run != null) return; // Live input already applied.
+      if (run != null && slider.matches('[data-app-setting-range]')) return; // This range saves on input while running.
       // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
       const scale = input.name === 'cursorScale' || input.name === 'pointerDotScale';
       const scaleBase = cursorScaleDraftBase.get(input) ?? Number(input.defaultValue);
@@ -298,8 +292,6 @@ export function renderDetail(force = false, { animate = false } = {}) {
   if (!m) return;
   syncPlatformSlotWidths();
   lockSavedSettingsWhileRunning(p);
-  // Swatch colours come from data, not inline markup styles.
-  for (const swatch of document.querySelectorAll('[data-component-color][data-color-value]')) swatch.style.backgroundColor = swatch.dataset.colorValue;
   renderSettingsStatus();
 }
 

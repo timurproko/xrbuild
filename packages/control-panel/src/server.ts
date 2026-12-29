@@ -65,6 +65,9 @@ import { listProviders } from './host-build.ts';
 import type { ProviderSettingsOptions } from './project-provider-settings.ts';
 import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
+import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
+import { createDispatcher, isPassiveRequest, type RouteContext } from './platform/routes.ts';
+import { EventBus } from './platform/events.ts';
 import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
 import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
@@ -82,8 +85,6 @@ import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, Pr
 
 export const APP_NAME = 'ds-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
-/** Writes that are page or app reports, not a person's action: they do not stop background rebuilds. */
-const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame', '/api/headset/prepare']);
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
  * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
@@ -253,7 +254,7 @@ async function resolveProject(core: string, workspace: string, projects: string,
 }
 
 /** Gives Launcher and UI Kit the identity their site already serves them under, once, in this workspace. */
-export async function adoptCoreIdentities(panel: Panel, hub: EventHub): Promise<string[]> {
+export async function adoptCoreIdentities(panel: Panel): Promise<string[]> {
   const { repo, workspace, projects } = panel;
   const changed = await adoptCorePublications({
     workspace,
@@ -275,7 +276,7 @@ export async function adoptCoreIdentities(panel: Panel, hub: EventHub): Promise<
     },
     log,
   });
-  if (changed.length) { log(`[publication] adopted site identities for ${changed.join(', ')}`); hub.send('projects-changed', {}); }
+  if (changed.length) { log(`[publication] adopted site identities for ${changed.join(', ')}`); panel.events.emit('projects-changed', {}); }
   return changed;
 }
 
@@ -402,7 +403,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const url = `http://127.0.0.1:${port}/`;
   const workspaceKind = opts.workspaceKind ?? 'explicit';
   const hub = new EventHub();
-  const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository');
+  const events = opts.panel?.events ?? new EventBus();
+  const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository', events);
+  if (opts.panel) hub.forward(events);
   panel.panelUrl = url;
   panel.designSetupHelp = opts.developerMode === true ? async () => {
     const { prerequisiteSetupFixture } = await import('../ui/gallery/fixtures/prerequisite-setup-fixture.js');
@@ -422,7 +425,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (revision === shownRevision) return;
         shownRevision = revision;
         log(`[panel] development reload: ${paths.join(', ')}`);
-        hub.send('assets-changed', { paths });
+        events.emit('assets-changed', { paths });
       }, { log });
     } catch (e) {
       log(`[panel] development reload unavailable: ${(e as Error).message}`);
@@ -498,7 +501,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   // One follow-up at a time, so each compares with what the one before it gave the run, also when saves overlap.
   let followingSaves = Promise.resolve();
   const debugSession = new DebugSession(core, workspace, url, { runner: panel.runner, jobs: panel.jobs,
-    acquire: () => panel.acquireCapture('Debug background preparation'), publish: status => hub.send('debug-session', status) });
+    acquire: () => panel.acquireCapture('Debug background preparation'), publish: status => events.emit('debug-session', status) });
   const autoRoute = opts.autoRoute;
   let autoRouteWork: Promise<string | null> | null = null;
 
@@ -542,6 +545,186 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     sendUiDocument(res, await fs.readFile(resolveServedFile(uiDir, urlPath).file, 'utf8'));
   }
 
+  const workspaceRoutePort: PanelFeaturePorts['workspace'] = {
+    info: async () => ({ path: projects, integrationPath: workspace, exists: await isWorkspace(projects), kind: workspaceKind, autoRoute: !!autoRoute }),
+    monitors: async () => ({ monitors: await panel.runSettings.monitors() }),
+    openFolder: async () => {
+      assertWritablePath(core, projects);
+      await fs.mkdir(projects, { recursive: true });
+      panel.openInShell(projects);
+      return { opened: projects };
+    },
+    create: async () => {
+      const added = canonicalPath(projects) === canonicalPath(workspace) ? await createWorkspace(core, projects) : await createProjectWorkspace(core, projects);
+      await writeEditorConfig(core, projects);
+      log(`[projects] ${projects}: added ${added.length} files`);
+      await Promise.all([panel.loadPackagers(), panel.loadPublishers()]);
+      events.emit('projects-changed', {});
+      return { path: projects, added };
+    },
+    createProject: async ({ req }) => {
+      const { folder, name } = await readJson<{ folder?: string; name?: string }>(req);
+      if (!folder) throw new HttpError(400, 'folder missing');
+      try {
+        await createProject(core, projects, folder, name?.trim() || folder, canonicalPath(projects) === canonicalPath(workspace) ? 'combined' : 'projects');
+        await writeEditorConfig(core, projects);
+      } catch (error) {
+        if (error instanceof ProjectRefused) throw new HttpError(409, error.message);
+        throw error;
+      }
+      log(`[projects] created ${folder} from the template (projects/${UNSORTED}/${folder})`);
+      events.emit('projects-changed', {});
+      return describeProject(projects, await findProject(folder), panel);
+    },
+    createManifest: async ({ req }) => {
+      const { id } = await readJson<{ id?: string }>(req);
+      if (!id || !(await unregisteredApps(projects)).includes(id)) throw new HttpError(400, `${id} is not an app folder without a manifest`);
+      const dir = path.join(projects, PROJECTS, id);
+      assertWritablePath(core, projects, path.join(dir, MANIFEST));
+      // The new app runs like the workspace's first app (same providers and platform).
+      const like = (await discoverProjects(projects)).find(project => project.manifest?.kind === 'app')?.manifest ?? null;
+      const saved = await saveManifest(dir, await defaultManifest(dir, like));
+      if (saved.errors.length) throw new HttpError(400, 'default manifest is invalid', saved.errors);
+      log(`[projects] created ${id}/${MANIFEST}`);
+      return describeProject(projects, await findProject(path.basename(dir)), panel);
+    },
+    platformSlots: () => readPlatformSlots(projects),
+    updatePlatformSlots: async ({ req }) => {
+      const body = await readJson<{ revision?: unknown; surface?: unknown; order?: unknown }>(req);
+      assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
+      const saved = await savePlatformSlots(projects, body.revision, body.surface, body.order);
+      // Presentation-only changes do not trigger project rediscovery/detail replacement in connected panels.
+      events.emit('platform-slots-changed', saved);
+      return saved;
+    },
+    updateLayout: async ({ req }) => {
+      const layout = await readJson<Layout>(req);
+      const problem = validateLayout(layout);
+      if (problem) throw new HttpError(400, problem);
+      assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
+      assertWritablePath(core, projects, path.join(projects, PROJECTS, UNSORTED));
+      if (typeof layout.revision !== 'string' || !/^[a-f0-9]{64}$/.test(layout.revision)) throw new HttpError(400, 'The current project layout revision is required');
+      for (const section of layout.sections) {
+        assertWritablePath(core, projects, path.join(projects, PROJECTS, section.name.trim().toLowerCase()));
+        if (section.from) assertWritablePath(core, projects, path.join(projects, PROJECTS, section.from));
+      }
+      const editable = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project).filter(project => !isArchivedId(project.id));
+      const known = new Set(editable.map(project => project.id));
+      if (layout.sections.some(section => section.items.some(id => !known.has(id)))) throw new HttpError(409, 'Unknown or archived project in layout');
+      for (const project of editable) if (project.origin !== 'bundled') assertEditableProject(core, projects, project);
+      if (panel.runner.busy || panel.jobs.active().length) throw new HttpError(409, 'Stop active runs and jobs before rearranging projects');
+      try {
+        const bundled = editable.filter(project => project.origin === 'bundled').sort((a, b) => a.id.localeCompare(b.id));
+        const apply = (index: number): Promise<void> => index === bundled.length ? applyLayout(projects, layout, editable)
+          : withEmbeddedProjectLock(core, projects, bundled[index], () => apply(index + 1));
+        await apply(0);
+      } catch (error) {
+        if (error instanceof MoveRefused) throw new HttpError(409, error.message);
+        throw error;
+      }
+      events.emit('projects-changed', {});
+      return { saved: true };
+    },
+    portablePresets: async ({ req }) => panel.runSettings.editLibrary(await readJson(req)),
+  };
+  const calibrationRoutePort: PanelFeaturePorts['calibration'] = {
+    status: () => calibrationTools.status(),
+    handle: ({ req, res }) => calibrationTools.handle(req, res),
+  };
+  const extensionRoutePort: PanelFeaturePorts['panelExtensions'] = {
+    handle: ({ method, req, res }) => {
+      const read = method === 'GET' || method === 'HEAD';
+      // A read during a job skips re-reading extension declarations: that catalog work can wait on a slow disk too.
+      return panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() });
+    },
+  };
+  const browserPolicyRoutePort: PanelFeaturePorts['browserPolicy'] = {
+    openPolicy: () => openChromePolicyPage(),
+    status: () => autoFullscreenStatus(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
+    allow: () => allowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
+    disallow: () => disallowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
+  };
+  const debugRoutePort: PanelFeaturePorts['debug'] = {
+    status: () => debugTools.status(),
+    topics: async () => {
+      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      const { pluginDebugLibrary } = await import('./debug-topic-contract.ts');
+      return { plugins: pluginDebugLibrary(await resolvePluginCatalog(workspace, core, true)) };
+    },
+    session: async ({ req, res }) => {
+      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      await debugSession.handle(req, res);
+      return true;
+    },
+    overlay: async ({ method, url, req, res }) => {
+      if (!(await debugTools.available())) throw new HttpError(404, 'Debug is unavailable');
+      const current = () => panel.runner.state();
+      if (method === 'POST') {
+        const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; layoutIds: string[] }>(req);
+        if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'layoutIds'].includes(key))
+          || !Array.isArray(body.layoutIds) || body.layoutIds.length > 64 || body.layoutIds.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) || new Set(body.layoutIds).size !== body.layoutIds.length) throw new HttpError(400, 'Invalid live Debug choice');
+        if (!runStillMatches(body)) throw new HttpError(409, 'The selected app run has changed');
+        const binding = { ...body, pid: current().pid };
+        // The layouts of this run only, from one read; none (or only deleted ones) is Off. Too many cards refuse and change nothing.
+        const config = body.layoutIds.length ? await debugTools.composed(body.layoutIds, url.origin) : null;
+        if (!runStillMatches(binding)) throw new HttpError(409, 'The selected app run has changed');
+        liveDebugOverlay = { ...binding, revision: ++overlayRevision, config: config ? structuredClone(config) : null };
+        sendJson(res, 200, { revision: liveDebugOverlay.revision });
+        return true;
+      }
+      if (method === 'GET') {
+        if (!panel.componentSettingsScope(url.searchParams) || current().channelUrl !== url.searchParams.get('channel')) throw new HttpError(404, 'App run scope is inactive');
+        res.setHeader('cache-control', 'no-store');
+        // Read-only choices for the authenticated app: selecting in its toolbar never rewrites shared state. It offers only the
+        // presets this run shows: the panel's live choice for the run, else the ones it started with, never the whole library.
+        if (url.searchParams.has('presets') || url.searchParams.has('preset')) {
+          const binding = { projectId: current().projectId!, channelUrl: current().channelUrl!, startedMs: current().startedMs, pid: current().pid };
+          const chosen = liveDebugOverlay && runStillMatches(liveDebugOverlay) ? liveDebugOverlay.layoutIds : current().debugLayoutIds ?? [];
+          const presets = (await debugTools.listPresets()).filter(preset => chosen.includes(preset.id));
+          const id = url.searchParams.get('preset');
+          if (id !== null && !presets.some(p => p.id === id)) throw new HttpError(404, 'Debug preset is missing');
+          const config = id !== null ? await debugTools.resolve(id, url.origin) : undefined;
+          if (!runStillMatches(binding) || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App run scope is inactive');
+          sendJson(res, 200, id !== null ? { config } : { presets });
+          return true;
+        }
+        // The shared options reach every run, also one showing the presets it started with; a library that cannot be read
+        // leaves them out, and the app keeps the options it shows.
+        const options = await debugTools.sharedOptions().catch(() => null);
+        sendJson(res, 200, { ...(liveDebugOverlay && runStillMatches(liveDebugOverlay) ? { revision: liveDebugOverlay.revision, config: liveDebugOverlay.config } : { revision: 0 }), ...(options ? { options } : {}) });
+        return true;
+      }
+      throw new HttpError(405, 'method not allowed');
+    },
+    tools: async ({ method, url, req, res }) => {
+      if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
+      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      const libraryWrite = method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets');
+      const shownBefore = libraryWrite ? await runOverlayFromLibrary(url.origin) : null;
+      if (!await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) return false;
+      const wrote = method !== 'GET' && method !== 'HEAD' && res.statusCode >= 200 && res.statusCode < 300;
+      if (wrote && url.pathname.startsWith('/api/debug/presets')) {
+        // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
+        panel.runSettings.debugLibraryChanged();
+        debugTools.sharedOptionsChanged();
+      }
+      if (wrote && url.pathname === '/api/debug/shortcut') panel.debugShortcutChanged();
+      if (wrote && libraryWrite) await (followingSaves = followingSaves.then(() => followSavedPresets(shownBefore, url.origin)));
+      return true;
+    },
+  };
+  const featurePorts: PanelFeaturePorts = {
+    debug: debugRoutePort,
+    calibration: calibrationRoutePort,
+    panelExtensions: extensionRoutePort,
+    browserPolicy: browserPolicyRoutePort,
+    navigation: { managedTools, debugTools, developerMode: opts.developerMode === true },
+    tools: managedTools,
+    workspace: workspaceRoutePort,
+    screenshots: panel.screenshotService,
+  };
+  const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const received = performance.now(), receivedWall = Date.now();
     const method = req.method ?? 'GET';
@@ -554,6 +737,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (method !== 'GET' || revised.revision !== revisionForAssets()) throw new HttpError(404, 'This page was loaded from files that have changed; reload it');
       url.pathname = revised.path;
     }
+    const routeSegments = url.pathname.split('/').filter(Boolean);
+    const routePath = routeSegments[0] === 'api' ? routeSegments.slice(1).join('/') : routeSegments.join('/');
+    const calibrationToolPath = url.pathname.startsWith('/calibration/tools/');
+    const isFeatureRoute = routeSegments[0] === 'api' || url.pathname.startsWith('/panel-extensions/') || url.pathname.startsWith('/debug/tools/') || calibrationToolPath;
+    const routeMatch = isFeatureRoute ? panelRouteDispatcher.match(method, routePath) : undefined;
+    const routeContext: Omit<RouteContext, 'method' | 'path' | 'params'> = { url, req, res };
+    let discoveryPending = false;
     const fileCache = revised ? IMMUTABLE_CACHE : 'no-store';
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
     // Like the rendering report, a run's AI call is a scoped POST from a managed app page, not a panel write.
@@ -575,7 +765,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // A person's action is never refused or delayed by background rebuilds: they stop first, and the request counts as
     // not idle until it is answered. Pressing Cancel on a background job in Jobs is that action itself, so it skips the
     // stop (the route would find the job already gone). Reports from pages and running apps are no action.
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && url.pathname.startsWith('/api/') && !PASSIVE_REQUESTS.has(url.pathname)) {
+    const passiveRequest = isPassiveRequest(url.pathname, routeMatch?.route);
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && url.pathname.startsWith('/api/') && !passiveRequest) {
       const done = panel.personRequestStarted();
       res.once('close', done);
       if (!/^\/api\/jobs\/[1-9]\d*\/cancel$/.test(url.pathname)) await panel.yieldBackground();
@@ -592,85 +783,20 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       return;
     }
 
-    if (url.pathname === '/api/panel-extensions' || url.pathname.startsWith('/api/panel-extensions/') || url.pathname.startsWith('/panel-extensions/')) {
-      const read = method === 'GET' || method === 'HEAD';
-      if (read) {
-        if (await waitForPluginRead(res) === null) return;
-      } else await panel.synchronizePluginServices(true);
-      // A read during a job also skips re-reading the extension declarations: that is the disk work of discovery's catalog
-      // stage, and it waits on a slow disk just as long.
-      if (await panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() })) return;
-      throw new HttpError(404, 'Extension route not found');
+    if (routeMatch) {
+      const pending = await panelRouteDispatcher.prepare(routeMatch.route, method, {
+        wait: allowStale => waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') }),
+        synchronize: () => panel.synchronizePluginServices(true),
+      });
+      if (pending === null) return;
+      discoveryPending = pending;
+      if (pending && routeMatch.route.discoveryHeader !== false) res.setHeader('x-ds-plugin-discovery', 'checking');
+      const result = await panelRouteDispatcher.dispatch(method, routePath, routeContext);
+      if (result && 'handled' in result) return;
+      if (result) { sendJson(res, result.status, result.body); return; }
     }
+
     if (isRetiredHandsPath(url.pathname) || /^\/__(?:handtracking|xrbuild)(?:\/|$)/.test(url.pathname)) throw new HttpError(404, 'not found');
-    if (url.pathname === '/api/calibration' && method === 'GET') return sendJson(res, 200, await calibrationTools.status());
-    if (url.pathname.startsWith('/calibration/tools/') || url.pathname.startsWith('/api/calibration/')) {
-      if (await calibrationTools.handle(req, res)) return;
-      throw new HttpError(404, 'not found');
-    }
-    if (url.pathname === '/api/debug/session' || url.pathname.startsWith('/api/debug/session/')) {
-      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
-      await debugSession.handle(req, res); return;
-    }
-    if (url.pathname === '/api/debug/overlay') {
-      if (!(await debugTools.available())) throw new HttpError(404, 'Debug is unavailable');
-      const current = () => panel.runner.state();
-      if (method === 'POST') {
-        const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; layoutIds: string[] }>(req);
-        if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'layoutIds'].includes(key))
-          || !Array.isArray(body.layoutIds) || body.layoutIds.length > 64 || body.layoutIds.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) || new Set(body.layoutIds).size !== body.layoutIds.length) throw new HttpError(400, 'Invalid live Debug choice');
-        if (!runStillMatches(body)) throw new HttpError(409, 'The selected app run has changed');
-        const binding = { ...body, pid: current().pid };
-        // The layouts of this run only, from one read; none (or only deleted ones) is Off. Too many cards refuse and change nothing.
-        const config = body.layoutIds.length ? await debugTools.composed(body.layoutIds, url.origin) : null;
-        if (!runStillMatches(binding)) throw new HttpError(409, 'The selected app run has changed');
-        liveDebugOverlay = { ...binding, revision: ++overlayRevision, config: config ? structuredClone(config) : null };
-        return sendJson(res, 200, { revision: liveDebugOverlay.revision });
-      }
-      if (method === 'GET') {
-        if (!panel.componentSettingsScope(url.searchParams) || current().channelUrl !== url.searchParams.get('channel')) throw new HttpError(404, 'App run scope is inactive');
-        res.setHeader('cache-control', 'no-store');
-        // Read-only choices for the authenticated app: selecting in its toolbar never rewrites shared state. It offers only the
-        // presets this run shows: the panel's live choice for the run, else the ones it started with, never the whole library.
-        if (url.searchParams.has('presets') || url.searchParams.has('preset')) {
-          const binding = { projectId: current().projectId!, channelUrl: current().channelUrl!, startedMs: current().startedMs, pid: current().pid };
-          const chosen = liveDebugOverlay && runStillMatches(liveDebugOverlay) ? liveDebugOverlay.layoutIds : current().debugLayoutIds ?? [];
-          const presets = (await debugTools.listPresets()).filter(preset => chosen.includes(preset.id));
-          const id = url.searchParams.get('preset');
-          if (id !== null && !presets.some(p => p.id === id)) throw new HttpError(404, 'Debug preset is missing');
-          const config = id !== null ? await debugTools.resolve(id, url.origin) : undefined;
-          if (!runStillMatches(binding) || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App run scope is inactive');
-          return sendJson(res, 200, id !== null ? { config } : { presets });
-        }
-        // The shared options reach every run, also one showing the presets it started with; a library that cannot be read
-        // leaves them out, and the app keeps the options it shows.
-        const options = await debugTools.sharedOptions().catch(() => null);
-        return sendJson(res, 200, { ...(liveDebugOverlay && runStillMatches(liveDebugOverlay) ? { revision: liveDebugOverlay.revision, config: liveDebugOverlay.config } : { revision: 0 }), ...(options ? { options } : {}) });
-      }
-      throw new HttpError(405, 'method not allowed');
-    }
-    if (url.pathname === '/api/debug' && method === 'GET') return sendJson(res, 200, await debugTools.status());
-    if (url.pathname === '/api/debug/topics' && method === 'GET') {
-      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
-      const { pluginDebugLibrary } = await import('./debug-topic-contract.ts');
-      return sendJson(res, 200, { plugins: pluginDebugLibrary(await resolvePluginCatalog(workspace, core, true)) });
-    }
-    if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
-      if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
-      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
-      const libraryWrite = method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets');
-      const shownBefore = libraryWrite ? await runOverlayFromLibrary(url.origin) : null;
-      if (await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) {
-        const wrote = method !== 'GET' && method !== 'HEAD' && res.statusCode >= 200 && res.statusCode < 300;
-        // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
-        if (wrote && url.pathname.startsWith('/api/debug/presets')) panel.runSettings.debugLibraryChanged();
-        if (wrote && url.pathname.startsWith('/api/debug/presets')) debugTools.sharedOptionsChanged();
-        if (wrote && libraryWrite) await (followingSaves = followingSaves.then(() => followSavedPresets(shownBefore, url.origin)));
-        if (wrote && url.pathname === '/api/debug/shortcut') panel.debugShortcutChanged();
-        return;
-      }
-      throw new HttpError(404, 'not found');
-    }
     if (method === 'GET' && url.pathname === '/charts/index.js') {
       // The shared chart library: dependency-free browser modules, served as they are.
       const source = await fs.readFile(path.join(core, 'packages', 'charts', 'src', 'index.js'));
@@ -711,15 +837,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const body = await readJson<{ acceptTerms?: unknown }>(req);
       return sendJson(res, 202, await panel.headsetToolsSetup(body?.acceptTerms === true));
     }
-    // Chrome policy that lets this panel's view windows open fullscreen without a click (Windows, user's own policy).
-    if (url.pathname === '/api/browser/chrome-policy' && method === 'POST') { await openChromePolicyPage(); return sendJson(res, 200, { opened: true }); }
-    if (url.pathname === '/api/browser/auto-fullscreen') {
-      const origin = new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin;
-      if (method === 'GET') return sendJson(res, 200, await autoFullscreenStatus(origin));
-      if (method === 'POST') { const result = await allowAutoFullscreen(origin); return sendJson(res, 200, { ...result, ...await autoFullscreenStatus(origin) }); }
-      if (method === 'DELETE') { const result = await disallowAutoFullscreen(origin); return sendJson(res, 200, { ...result, ...await autoFullscreenStatus(origin) }); }
-      throw new HttpError(405, 'method not allowed');
-    }
+    if (url.pathname === '/api/browser/auto-fullscreen') throw new HttpError(405, 'method not allowed');
     if (url.pathname.startsWith('/hands/tools/') || url.pathname.startsWith('/api/hands/tools/')) {
       if (await handsTools.handle(req, res)) return;
       throw new HttpError(404, 'not found');
@@ -911,7 +1029,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (is('GET', 'plugins', 'discovery')) return sendJson(res, 200, { checking: panel.pluginDiscoveryRunning() });
     // These reads do not invoke plugin services. The stream and build list must stay available throughout a scan.
     const independentRead = method === 'GET' && (
-      api.length === 1 && ['workspace', 'packages', 'panel', 'events', 'run', 'monitors', 'host', 'activity', 'cursor-styles'].includes(api[0]!)
+      api.length === 1 && ['packages', 'panel', 'events', 'run', 'host', 'activity', 'cursor-styles'].includes(api[0]!)
       || is('GET', 'controllers', 'mappings') || is('GET', 'projects', '*', 'icon')
       || api[1] !== undefined && /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) && is('GET', 'projects', '*', '*', 'icon')
       || is('GET', 'plugins', 'manage', '*', 'icon')
@@ -923,8 +1041,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
     const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
       (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
-    let discoveryPending = false;
-    if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun && !headsetPlay) {
+    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun && !headsetPlay) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
@@ -936,57 +1053,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (pending) res.setHeader('x-ds-plugin-discovery', 'checking');
       } else await panel.synchronizePluginServices(true);
     }
-    if (is('GET', 'navigation')) {
-      const navigation = await managedTools.navigation();
-      return sendJson(res, 200, { ...navigation, tools: [...navigation.tools,
-        ...(await debugTools.available() ? [{ id: 'debug', label: 'Debug', url: new URL('/debug/', url).href }] : []),
-        ...(opts.developerMode === true ? [{ id: 'design-system', label: 'Design', url: new URL('/design', url).href }] : []),
-      ] });
-    }
-    if (api[0] === 'tools' && api.length === 3) {
-      const id = api[1], action = api[2];
-      if (method === 'GET' && action === 'status') {
-        const status = await managedTools.status(id);
-        if (!status) throw new HttpError(404, `no managed tool ${id}`);
-        return sendJson(res, 200, status);
-      }
-      if (method === 'POST' && action === 'retry') {
-        const status = await managedTools.retry(id);
-        if (!status) throw new HttpError(404, `no managed tool ${id}`);
-        return sendJson(res, 202, status);
-      }
-    }
-    if (is('GET', 'workspace')) return sendJson(res, 200, { path: projects, integrationPath: workspace, exists: await isWorkspace(projects), kind: workspaceKind, autoRoute: !!autoRoute });
-    if (is('GET', 'monitors')) return sendJson(res, 200, { monitors: await panel.runSettings.monitors() });
-    if (is('PUT', 'portable-presets')) return sendJson(res, 200, await panel.runSettings.editLibrary(await readJson(req)));
-    if (is('POST', 'workspace', 'open-folder')) {
-      assertWritablePath(core, projects);
-      await fs.mkdir(projects, { recursive: true });
-      panel.openInShell(projects);
-      return sendJson(res, 200, { opened: projects });
-    }
-    if (is('POST', 'workspace', 'create')) {
-      const added = canonicalPath(projects) === canonicalPath(workspace) ? await createWorkspace(core, projects) : await createProjectWorkspace(core, projects);
-      await writeEditorConfig(core, projects);
-      log(`[projects] ${projects}: added ${added.length} files`);
-      await Promise.all([panel.loadPackagers(), panel.loadPublishers()]);
-      hub.send('projects-changed', {});
-      return sendJson(res, 200, { path: projects, added });
-    }
-    if (is('POST', 'projects', 'new')) {
-      const { folder, name } = await readJson<{ folder?: string; name?: string }>(req);
-      if (!folder) throw new HttpError(400, 'folder missing');
-      try {
-        await createProject(core, projects, folder, name?.trim() || folder, canonicalPath(projects) === canonicalPath(workspace) ? 'combined' : 'projects');
-        await writeEditorConfig(core, projects);
-      } catch (e) {
-        if (e instanceof ProjectRefused) throw new HttpError(409, e.message);
-        throw e;
-      }
-      log(`[projects] created ${folder} from the template (projects/${UNSORTED}/${folder})`);
-      hub.send('projects-changed', {});
-      return sendJson(res, 200, await describeProject(projects, await findProject(folder), panel));
-    }
     if (is('GET', 'events')) {
       if (closing || panel.restartPending) { res.setHeader('connection', 'close'); return sendJson(res, 503, { error: 'The panel is restarting' }); }
       // The page names the publication status revision its project list was read at (Panel.publicationStatusRevision),
@@ -997,10 +1063,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         // A missed job comes with its lines, which take the place of the ones the page holds.
         ...seenJobs !== null ? panel.missedJobs(seenJobs).map(job => ({ type: 'job', data: job })) : [],
       ]);
-      hub.send('run', panel.runner.state());
+      events.emit('run', panel.runner.state());
       // A reloaded or reconnected page can observe an Update already waiting for idle without another request.
       const activation = panel.updateActivation();
-      if (activation) hub.send('update-activation', activation);
+      if (activation) events.emit('update-activation', activation);
       return;
     }
     if (is('GET', 'component-settings')) {
@@ -1077,55 +1143,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         publicationStatusRevision,
       });
     }
-    if (is('GET', 'layout', 'platform-slots')) return sendJson(res, 200, await readPlatformSlots(projects));
-    if (is('PATCH', 'layout', 'platform-slots')) {
-      const body = await readJson<{ revision?: unknown; platformSlots?: unknown }>(req);
-      assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
-      const saved = await savePlatformSlots(projects, body.revision, body.platformSlots);
-      // Presentation-only changes do not trigger project rediscovery/detail replacement in connected panels.
-      hub.send('platform-slots-changed', saved);
-      return sendJson(res, 200, saved);
-    }
-    if (is('PUT', 'layout')) {
-      const l = await readJson<Layout>(req);
-      const problem = validateLayout(l);
-      if (problem) throw new HttpError(400, problem);
-      assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
-      assertWritablePath(core, projects, path.join(projects, PROJECTS, UNSORTED));
-      if (typeof l.revision !== 'string' || !/^[a-f0-9]{64}$/.test(l.revision)) throw new HttpError(400, 'The current project layout revision is required');
-      for (const section of l.sections) {
-        assertWritablePath(core, projects, path.join(projects, PROJECTS, section.name.trim().toLowerCase()));
-        if (section.from) assertWritablePath(core, projects, path.join(projects, PROJECTS, section.from));
-      }
-      const editable = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project).filter(p => !isArchivedId(p.id));
-      const known = new Set(editable.map(p => p.id));
-      if (l.sections.some(section => section.items.some(id => !known.has(id)))) throw new HttpError(409, 'Unknown or archived project in layout');
-      for (const project of editable) if (project.origin !== 'bundled') assertEditableProject(core, projects, project);
-      if (panel.runner.busy || panel.jobs.active().length) throw new HttpError(409, 'Stop active runs and jobs before rearranging projects');
-      try {
-        const bundled = editable.filter(p => p.origin === 'bundled').sort((a, b) => a.id.localeCompare(b.id));
-        const apply = (index: number): Promise<void> => index === bundled.length ? applyLayout(projects, l, editable)
-          : withEmbeddedProjectLock(core, projects, bundled[index], () => apply(index + 1));
-        await apply(0);
-      } catch (e) {
-        if (e instanceof MoveRefused) throw new HttpError(409, e.message);
-        throw e;
-      }
-      hub.send('projects-changed', {});
-      return sendJson(res, 200, { saved: true });
-    }
-    if (is('POST', 'projects', 'create')) {
-      const { id } = await readJson<{ id?: string }>(req);
-      if (!id || !(await unregisteredApps(projects)).includes(id)) throw new HttpError(400, `${id} is not an app folder without a manifest`);
-      const dir = path.join(projects, PROJECTS, id);
-      assertWritablePath(core, projects, path.join(dir, MANIFEST));
-      // The new app runs like the workspace's first app (same providers and platform).
-      const like = (await discoverProjects(projects)).find((x) => x.manifest?.kind === 'app')?.manifest ?? null;
-      const r = await saveManifest(dir, await defaultManifest(dir, like));
-      if (r.errors.length) throw new HttpError(400, 'default manifest is invalid', r.errors);
-      log(`[projects] created ${id}/${MANIFEST}`);
-      return sendJson(res, 200, await describeProject(projects, await findProject(path.basename(dir)), panel));
-    }
     // /api/projects/[archive/]<project>/...
     if (api[0] === 'projects' && api.length >= 2) {
       const n = /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) ? 2 : 1;
@@ -1156,7 +1173,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           if (p.workingRoot) p = await panel.prepareProject(p);
           return copyBundledProject(core, projects, p, body.folder, body.name);
         });
-        hub.send('projects-changed', {});
+        events.emit('projects-changed', {});
         return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
       }
       if (method === 'POST' && rest.length === 1 && rest[0] === 'duplicate') {
@@ -1184,7 +1201,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           return duplicateProject(core, projects, p, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);
         });
         log(`[projects] duplicated ${id} as ${copied}`);
-        hub.send('projects-changed', {});
+        events.emit('projects-changed', {});
         return sendJson(res, 201, await describeProject(projects, await findProject(copied), panel));
       }
       if (p.origin === 'bundled' && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
@@ -1308,7 +1325,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           });
           log(`[projects] icon of ${id} written (${png.length} bytes)`);
           const d = await describeProject(projects, await findProject(id), panel);
-          hub.send('project', d);
+          events.emit('project', d);
           return sendJson(res, 200, d);
         }
         if (method === 'DELETE') {
@@ -1327,7 +1344,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
             log(`[projects] custom icon of ${id} removed`);
           }
           const d = await describeProject(projects, await findProject(id), panel);
-          hub.send('project', d);
+          events.emit('project', d);
           return sendJson(res, 200, d);
         }
       }
@@ -1571,7 +1588,7 @@ export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; 
   log(`[panel] listening on ${url} (core ${s.panel.repo}, workspace ${s.panel.workspace}, projects ${s.panel.projects})`);
   // Existing embedded working copies follow installed source changes (git pull, Update) without waiting for a Run.
   void s.panel.refreshEmbeddedWorkingCopies('after start');
-  void adoptCoreIdentities(s.panel, s.hub).catch(error => log(`[publication] core app identities not adopted: ${(error as Error).message}`));
+  void adoptCoreIdentities(s.panel).catch(error => log(`[publication] core app identities not adopted: ${(error as Error).message}`));
   if (opts.open) browser(url);
   return { result: 'started', server: s };
 }
