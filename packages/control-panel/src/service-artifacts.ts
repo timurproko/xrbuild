@@ -99,7 +99,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
  * generation the panel may list and load from while components are out of date, being rebuilt or failed to rebuild: that
  * one, else the last complete one still on disk. Build, Publish and Run read `needsBuild`, never `usable`.
  */
-export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean; usable?: string | null; /** an owned receipt with no lock: the one state automatic recovery may rebuild without replacing anything it does not own */ recoverable?: true }
+export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean; usable?: string | null; /** an owned receipt with no lock: the one state automatic recovery may rebuild without replacing anything it does not own */ recoverable?: true; /** another producer holds the rebuild lock: recovery waits for it and looks again */ held?: true }
 export class ServiceRebuildRequired extends Error {
   readonly code = 'rebuild-required';
 }
@@ -108,6 +108,13 @@ export class ServiceRebuildRequired extends Error {
 const GENERATION_PATH = /^build\/embedded\/e-[a-f0-9]{20}\/w-[a-zA-Z0-9]{6}\/workspace$/;
 const OUTPUT_HASH = /^[a-f0-9]{64}$/;
 /** A receipt of this source and layout; anything else is another owner's or damaged state and is never followed. */
+/** A receipt that unlocked readiness would also accept: owned, a known status and, when complete, a well-formed pointer. */
+function recoverableReceipt(saved: any, core: string): boolean {
+  if (!ownedReceipt(saved, core)) return false;
+  if (saved.status === 'failed' || saved.status === 'building') return true;
+  return saved.status === 'complete' && typeof saved.runtime === 'string' && /^build\/embedded\/e-[a-f0-9]{20}\/w-[a-zA-Z0-9]{6}\/workspace$/.test(saved.runtime)
+    && typeof saved.output === 'string' && /^[a-f0-9]{64}$/.test(saved.output);
+}
 function ownedReceipt(saved: any, core: string): any {
   return saved?.version === 1 && saved.core === canonicalFuturePath(core) && saved.source === canonicalFuturePath(path.join(core, 'embedded'))
     && typeof saved.inputs === 'string' && /^[a-f0-9]{64}$/.test(saved.inputs) ? saved : null;
@@ -143,12 +150,13 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   if (!await fs.lstat(state).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) return { root: null, installed: false, needsBuild: false };
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
-  const outdated = async (saved: any, locked = false): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true, ...(!locked && ownedReceipt(saved, core) ? { recoverable: true as const } : {}),
+  const outdated = async (saved: any, lock: 'none' | 'stale' | 'active' | 'unknown' = 'none'): Promise<ServiceReadiness> => ({ root: null, installed: true, needsBuild: true,
+    ...(lock === 'active' ? { held: true as const } : lock !== 'unknown' && recoverableReceipt(saved, core) ? { recoverable: true as const } : {}),
     usable: await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.status === 'failed' || saved.status === 'building' ? saved.lastGood : null : null).catch(() => null) });
   const lock = await readOwnedLock(path.join(state, SERVICE_LOCK));
   // A lock whose owner is gone is an interrupted rebuild: with a receipt of its own the product may rebuild it by itself.
   if (lock.kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK)))
-    return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null), lock.kind !== 'stale');
+    return outdated(await containedPath(state, SERVICE_RECEIPT).then(buildJson).catch(() => null), lock.kind);
   const receipt = await containedPath(state, SERVICE_RECEIPT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!receipt) return { root: null, installed: false, needsBuild: false };
   const saved = await buildJson(receipt);

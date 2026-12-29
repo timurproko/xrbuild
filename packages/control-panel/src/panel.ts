@@ -1212,20 +1212,23 @@ export class Panel {
     this.warmRestartFailure = message;
     this.warmRestartFailureCode = code === 'rebuild-required' ? code : null;
     this.hub.send('update-activation', this.updateActivation());
-    if (code === 'rebuild-required') void this.recoveryEligible().then(ok => { if (ok) { this.recoveryOwed = true; void this.rebuildThenRestart(); } });
+    if (code === 'rebuild-required') void this.recoveryEligible().then(answer => { if (answer !== 'no') { this.recoveryOwed = true; void this.rebuildThenRestart(); } });
   }
 
   /** A replacement panel found no usable component copy: the existing rebuild of the components runs here, then the restart is tried again. */
   private recoveryOwed = false;
   /** One check for cold and warm recovery: only a receipt of the product's own, without a live lock, is rebuilt by itself. */
-  private async recoveryEligible(): Promise<boolean> {
+  private async recoveryEligible(): Promise<'yes' | 'no' | 'wait'> {
     const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
-    return !!state?.needsBuild && !!state.recoverable;
+    // Another producer's live lock only postpones the answer: when it ends, the copy and receipt are read again.
+    return state?.needsBuild && state.held ? 'wait' : state?.needsBuild && state.recoverable ? 'yes' : 'no';
   }
   private recovering = false;
   private async rebuildThenRestart(): Promise<void> {
     if (this.recovering) return;
-    if (!await this.recoveryEligible()) { this.recoveryOwed = false; return; }
+    const answer = await this.recoveryEligible();
+    if (answer === 'wait') { this.scheduleOwedRetry(); return; }
+    if (answer === 'no') { this.recoveryOwed = false; return; }
     this.recovering = true;
     const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }, { ignoreActivation: true }).catch(() => null).finally(() => { this.recovering = false; });
     // A refusal (real activity is running) keeps the recovery owed until the panel is idle; a waiting Update handoff does not count as activity here.
@@ -1327,13 +1330,15 @@ export class Panel {
       this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
       // No usable copy and no keeper to notice it: the one rebuild that gives the panel its services starts by itself.
       const state = await embeddedServiceReadiness(this.repo, this.workspace).catch(() => null);
-      if (state?.needsBuild && !state.usable && state.recoverable) { this.coldRecoveryOwed = true; this.scheduleOwedRetry(2_000); }
+      if (state?.needsBuild && !state.usable && (state.recoverable || state.held)) { this.coldRecoveryOwed = true; this.scheduleOwedRetry(2_000); }
     }
   }
   private coldRecoveryOwed = false;
   private async recoverColdStart(): Promise<void> {
     if (!this.coldRecoveryOwed || this.recovering || this.recoveryOwed || this.disposing) return;
-    if (!await this.recoveryEligible()) { this.coldRecoveryOwed = false; return; }
+    const answer = await this.recoveryEligible();
+    if (answer === 'wait') { this.scheduleOwedRetry(); return; }
+    if (answer === 'no') { this.coldRecoveryOwed = false; return; }
     this.recovering = true;
     const outcome = await this.rebuildInBackground({ label: 'application components', key: 'services', areas: ['core', 'workspace'] }).catch(() => null).finally(() => { this.recovering = false; });
     if (outcome?.state === 'refused' || outcome === null) { this.scheduleOwedRetry(); return; }
@@ -1568,13 +1573,13 @@ export class Panel {
       // Every service the previous generation offered must load again from the new one; otherwise only a restart
       // shows the person a clean state (and the same problem lines when the new code is broken).
       const loaded = new Set([...packagers.found.map(f => `packager\0${f.plugin?.key}\0${f.packager.name}`), ...publishers.found.map(f => `publisher\0${f.plugin?.key}\0${f.publisher.name}`)]);
-      const ownersLoaded = new Set([...packagers.found.map(f => `packager\0${f.plugin?.key}`), ...publishers.found.map(f => `publisher\0${f.plugin?.key}`)]);
-      const problemText = [...packagers.problems, ...publishers.problems];
-      // A plugin the new generation no longer declares is an intended removal, not a failed load: only declared owners count.
-      const declared = new Set(after.catalog?.selected.map(plugin => plugin.key) ?? []);
-      // A service of a declared owner that stays out is a failure when its load reported a problem, or when the owner offers none of that kind any more; a quietly dropped sibling is a removal.
-      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.ownerKey}\0${entry.name}`) && (!entry.ownerKey || declared.has(entry.ownerKey))
-        && (!entry.ownerKey || !ownersLoaded.has(`${entry.kind}\0${entry.ownerKey}`) || problemText.some(problem => problem.includes(entry.name))));
+      // What each owner's new declarations promise, against what loaded: a shortfall is a failed load, an owner that declares fewer or none is an intended removal.
+      const promised = await this.declaredServiceCounts(after.catalog);
+      const delivered = new Map<string, number>();
+      for (const [kind, found] of [['packager', packagers.found], ['publisher', publishers.found]] as const)
+        for (const item of found) { const key = `${kind}\0${item.plugin?.key}`; delivered.set(key, (delivered.get(key) ?? 0) + 1); }
+      const lost = retiring.filter(entry => !loaded.has(`${entry.kind}\0${entry.ownerKey}\0${entry.name}`)
+        && (!entry.ownerKey || (promised.get(`${entry.kind}\0${entry.ownerKey}`) ?? 0) > (delivered.get(`${entry.kind}\0${entry.ownerKey}`) ?? 0)));
       if (lost.length) {
         const owners = new Set(lost.map(entry => entry.owner)), problems = [...packagers.problems, ...publishers.problems].filter(problem => [...owners].some(owner => problem.includes(owner)) || lost.some(entry => problem.includes(entry.name)));
         this.packagers = packagers; this.publishers = publishers;
@@ -1593,6 +1598,21 @@ export class Panel {
     // Statuses read through the previous generation are dropped only now, at the same boundary as the list.
     this.publicationStatuses.clear(); this.headsetStatusRead = null; this.headsetStatusByConnection.clear();
     this.servicesCheckedMs = Date.now();
+  }
+  /** How many packagers and publishers each selected plugin's own declarations offer, read from the generation it is listed from. */
+  private async declaredServiceCounts(catalog: PluginCatalog | undefined): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    for (const plugin of catalog?.selected ?? []) {
+      for (const dir of await pluginPackageDirs(plugin)) {
+        let xr: { packager?: unknown; publisher?: unknown; publishers?: unknown } | undefined;
+        try { xr = JSON.parse(await fs.readFile(path.join(pluginDeclarationDir(plugin, dir), 'package.json'), 'utf8')).xrBuild; } catch { continue; }
+        const add = (kind: string, n: number) => counts.set(`${kind}\0${plugin.key}`, (counts.get(`${kind}\0${plugin.key}`) ?? 0) + n);
+        if (xr?.packager !== undefined) add('packager', 1);
+        if (xr?.publisher !== undefined) add('publisher', 1);
+        if (Array.isArray(xr?.publishers)) add('publisher', xr.publishers.length);
+      }
+    }
+    return counts;
   }
   /** Owners of the services the last refresh replaced with a new generation's; empty when it replaced none. */
   private pluginsSwapped: string[] = [];
