@@ -3,7 +3,6 @@ import { ARCHIVE, isArchivedId, liveId, projectManifest } from '../../projects.t
 import { readJson, sendJson, HttpError } from '../../http.ts';
 import type { Job } from '../../jobs.ts';
 import { defineFeature } from '../../platform/routes.ts';
-import { openInShell } from './service.ts';
 import type { ProjectRoutePort } from './contracts.ts';
 
 const jobSummary = (job: Job) => ({ ...job, lines: undefined });
@@ -13,9 +12,13 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
     let id = params.project ?? '';
     const rest = params.rest ? params.rest.split('/') : [];
     const routeSegments = requestPath.split('/');
-    if (/^(?:bundled:|workspace:)?archive$/.test(routeSegments[1] ?? '') && params.project !== routeSegments[1]) id = `${routeSegments[1]}/${id}`;
+    const archivePrefix = decodeURIComponent(routeSegments[1] ?? '');
+    if (/^(?:bundled:|workspace:)?archive$/.test(archivePrefix)) {
+      if (params.project === archivePrefix) id = `${archivePrefix}/${rest.shift() ?? ''}`;
+      else id = `${archivePrefix}/${id}`;
+    }
     const scoped = method === 'POST' && rest[0] === 'headset-run';
-    const project = await service.resolve(id, scoped);
+    let project = await service.resolve(id, scoped);
     if ((method === 'GET' || method === 'HEAD') && rest.length === 0) {
       sendJson(res, 200, await service.detail(project));
       return { handled: true as const };
@@ -59,12 +62,22 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
           await service.moveProject(project, false);
           sendJson(res, 200, { unarchived: project.id, id: liveId(project.id) });
           return { handled: true as const };
-        case 'open-folder':
-          openInShell(project.dir);
-          sendJson(res, 200, { opened: project.dir });
+        case 'open-folder': {
+          if (project.origin === 'bundled') {
+            service.assertProjectIdle(project);
+            project = await service.prepareProject(project);
+          }
+          const folder = project.workingRoot ?? project.dir;
+          service.openInShell(folder);
+          sendJson(res, 200, { opened: folder });
           return { handled: true as const };
+        }
         case 'open-manifest':
-          openInShell(path.join(project.dir, projectManifest(project)));
+          if (project.origin === 'bundled') {
+            service.assertProjectIdle(project);
+            project = await service.prepareProject(project);
+          }
+          service.openInShell(path.join(project.workingRoot ?? project.dir, projectManifest(project)));
           sendJson(res, 200, { opened: true });
           return { handled: true as const };
       }
@@ -83,11 +96,12 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
       return routePaths.map(routePath => route(method, routePath, discovery, false, handle));
     }),
   ];
+  for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project', 'projects/workspace:archive/:project'])
+    routes.push(route('GET', `${prefix}/icon`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: 'icon' } })));
   for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project'])
-    routes.push(route('GET', `${prefix}/icon`, 'independent', false, handle));
-  for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project'])
-    routes.push(route('POST', `${prefix}/headset-run`, 'independent', false, handle));
-  for (const action of ['open-folder', 'open-manifest']) routes.push(route('POST', `projects/:project/${action}`, 'independent', false, handle));
+    routes.push(route('POST', `${prefix}/headset-run`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: 'headset-run' } })));
+  for (const action of ['open-folder', 'open-manifest'])
+    routes.push(route('POST', `projects/:project/${action}`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: action } })));
   routes.push(route('GET', 'projects', 'wait-stale', false, async ({ res }) => {
     sendJson(res, 200, await service.list(res.getHeader('x-ds-plugin-discovery') === 'checking'));
     return { handled: true as const };

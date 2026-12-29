@@ -7,6 +7,9 @@ export interface ProjectRoutePort {
   detail(project: Project): Promise<unknown>;
   resolve(id: string, scoped?: boolean): Promise<Project>;
   refuseIfBusy(projectId: string): void;
+  assertProjectIdle(project: Project): void;
+  prepareProject(project: Project): Promise<Project>;
+  openInShell(target: string): void;
   deleteProject(project: Project): Promise<void>;
   moveProject(project: Project, toArchive: boolean): Promise<void>;
   migrateRuntime(project: Project): Job;
