@@ -166,12 +166,22 @@ int main() {
   HANDLE handsLeaseCapability = CreateEventW(nullptr, TRUE, TRUE, L"Local\\XRHostRuntimeHandsLeaseV1");
   (void)handsLeaseCapability;  // Intentionally held until host process exit, like the full-host singleton.
   acquisition::Lease handAcquisition;
-  const std::wstring dataDir = logx::dataDir();
-  logx::open(dataDir + L"\\logs");
+  // The data folder is chosen before the log opens, so before app.json is read in full: only its `dataFolder` is read here.
+  bool dataFolderRejected = false;
+  const std::wstring packageFolder = widen(hostcfg::earlyDataFolder(exeDir() + L"\\app.json", &dataFolderRejected));
+  logx::DataMove dataMove = logx::DataMove::None;
+  const std::wstring dataDir = logx::dataDir(packageFolder, &dataMove);
+  const std::wstring logDir = logx::logDir(dataDir);
+  logx::open(logDir);
   SetUnhandledExceptionFilter(logCrash);
   const HostArgs args = parseArgs(argc, argv);
   const std::wstring dir = exeDir();
   LOGI("[host] app-host start, exe dir %s", narrow(dir).c_str());
+  LOGI("[host] data %s, logs %s", narrow(dataDir).c_str(), narrow(logDir).c_str());
+  if (dataFolderRejected) LOGI("[host] app.json dataFolder is not a plain folder name; using the app's own folder");
+  if (dataMove == logx::DataMove::Moved) LOGI("[host] moved the app's earlier data folder into the shared data folder");
+  else if (dataMove == logx::DataMove::Conflict) LOGI("[host] the shared data folder already has this app; the earlier folder was left as it is");
+  else if (dataMove == logx::DataMove::Failed) LOGI("[host] could not move the app's earlier data folder; still using it");
   plugins::Catalog catalog;
   catalog.scan(pluginRoots(dir, args));
 
@@ -499,7 +509,7 @@ int main() {
     cs.background_color = background;
     CefString(&cs.root_cache_path) = dataDir + L"\\cef_cache";
     CefString(&cs.cache_path) = dataDir + L"\\cef_cache";
-    CefString(&cs.log_file) = dataDir + L"\\logs\\cef.log";
+    CefString(&cs.log_file) = logDir + L"\\cef.log";
     CefString(&cs.locale) = "en-US";
     cs.log_severity = LOGSEVERITY_WARNING;  // Chromium's own reasons end up in logs\cef.log
     cefApp->publishedContent = fileCfg.contains("handMeshAdmission") && bool(meshpage::Policy::read(fileCfg["handMeshAdmission"], url));

@@ -36,7 +36,7 @@ test('approved warm handoff keeps the snapshot launcher process and public port 
   const after = await waitForPing(before.instanceId);
   assert.notEqual(after.instanceId, before.instanceId);
   assert.equal(after.pid, child.pid);
-  const log = await fs.readFile(path.join(root, 'XRBuild', 'logs', 'control-panel.log'), 'utf8');
+  const log = await fs.readFile(path.join(workspace, 'logs', 'panel', 'control-panel.log'), 'utf8');
   assert.match(log, /\[panel\] restart requested/);
   const quit = await fetch(`${origin}/api/quit`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' });
   assert.equal(quit.status, 200);
