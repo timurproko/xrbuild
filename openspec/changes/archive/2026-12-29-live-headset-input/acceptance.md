@@ -26,8 +26,8 @@ The maintainer integration decision accepts these scenarios:
     "A headset Run admits the saved Hands preset and stages controller models whatever Input it started with.",
     "Build and Publish still request only what the saved Input asks, and another run of the app keeps Input locked."
   ],
-  "archiveDigest": "fdc71c2b7582fb1448a107315b26f380667c4db2609333f32b40966f53313eb5",
-  "specDigest": "36206697eb8cc1a007b6bc290306e03d5552f2022d11341e047b649799ef7a24",
+  "archiveDigest": "bd0b1a1a82fb13184eadb5db127ad90211a653911308d6075d9b81dc14b7b891",
+  "specDigest": "cb3a3d8e841bf949b3f11b03d8796b394d1bc7ed9c0ec2b6126fd9f04b75364a",
   "tasksDigest": "846fa8acf57f6824d606dab3db018dc272027e4fd9a0bbc13e89304009ba8d54",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
