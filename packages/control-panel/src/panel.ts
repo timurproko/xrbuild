@@ -87,7 +87,8 @@ import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
-import { ActivityRegistry, admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, handleJobsCollectionRoute, handleJobsItemRoute, launchAdmissionBlocker, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite, type ActivityKind } from './platform/jobs/admission.ts';
+import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
+import { admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite } from './features/jobs/service.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
@@ -407,7 +408,6 @@ export class Panel {
   private handRuntimeStates = new Map<string, string>();
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
-  /** Per project: the Build platform (`target:platform`) whose package version a run from Build shows. */
   readonly activities = new ActivityRegistry();
   private readonly legacyActivityHolds = new Map<ActivityKind, () => void>();
   private readonly legacyConsumerHolds: Array<() => void> = [];
@@ -430,9 +430,9 @@ export class Panel {
   private set changingPlugins(value: boolean) { this.setLegacyActivity('changingPlugins', value); }
   private get maintainingCache(): boolean { return this.activities.busy(['maintainingCache']); }
   private set maintainingCache(value: boolean) { this.setLegacyActivity('maintainingCache', value); }
-  private get restartPending(): boolean { return this.activities.busy(['restartPending']); }
+  get restartPending(): boolean { return this.activities.busy(['restartPending']); }
   set restartPending(value: boolean) { this.setLegacyActivity('restartPending', value); }
-  private get pluginConsumers(): number { return this.activities.count('pluginConsumers'); }
+  get pluginConsumers(): number { return this.activities.count('pluginConsumers'); }
   private set pluginConsumers(value: number) { this.setLegacyConsumerCount(value); }
 
   private activeHandPresetId = 'default';
@@ -528,18 +528,11 @@ export class Panel {
   private get captureOwner(): { label: string } | null { return this.captureRegistry.owner; }
   /** Shared exclusion for explicit acquisition tools and app launch preparation. */
   acquireCapture(label: string): () => void {
-    return this.captureRegistry.acquire(label, () => this.handSessions.busy, () =>
-      this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.restartPending || this.changingPlugins || this.maintainingCache || this.pluginConsumers || this.settingsWritesBusy() || this.jobs.active().length > 0);
+    return this.captureRegistry.acquire(label, () => this.handSessions.busy || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.restartPending || this.changingPlugins || this.maintainingCache || this.pluginConsumers > 0 || this.settingsWritesBusy() || this.jobs.active().length > 0);
   }
-  private refuseCaptureConflict(): void {
-    const refusal = captureConflictRefusal(this.captureOwner);
-    if (refusal) throw new HttpError(409, refusal);
-  }
+  private refuseCaptureConflict(): void { captureConflictRefusal(this.captureOwner); }
   private readonly restartFileWrites = new Map<AbortController, Promise<void>>();
-  private refuseRestartFileWrite(): void {
-    const refusal = restartFileWriteRefusal(this.restartPending, this.restartPreparing);
-    if (refusal) throw new HttpError(409, refusal);
-  }
+  private refuseRestartFileWrite(): void { restartFileWriteRefusal(this.restartPending, this.restartPreparing); }
   async withRestartFileWrite<T>(work: (check: () => void) => Promise<T>): Promise<T> {
     this.refuseRestartFileWrite();
     return runRestartFileWrite(work, (controller, done) => {
@@ -1089,8 +1082,8 @@ export class Panel {
     await this.synchronizePluginServices(true);
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before using plugin services');
     if (this.savingHands || this.restartPending || this.changingPlugins || this.preparingRebuild || this.maintainingCache || this.servicesPending) throw this.servicesRefusal('Plugin services are changing; retry after the update');
-    const activity = {}; this.pluginConsumerIds.add(activity); this.pluginConsumers++;
-    try { return await work(); } finally { this.pluginConsumerIds.delete(activity); this.pluginConsumers--; }
+    const activity = {}, release = this.activities.hold('pluginConsumers'); this.pluginConsumerIds.add(activity);
+    try { return await work(); } finally { this.pluginConsumerIds.delete(activity); release(); }
   }
 
   /** A plugin-services refusal; when only a restart helps it carries the same reason the UI turns into a Restart action. */
@@ -1625,44 +1618,44 @@ export class Panel {
     return this.admitJob(preparation, undefined, ...args);
   }
 
-  /** `only` limits the preparation to those list entries (a background job prepares one piece, not everything stale). */
+  /**
+   * `only` limits the preparation to those list entries (a background job prepares one piece, not everything stale).
+   * Last synchronous admission point: JobRunner.start reserves the job before any status/Git await.
+   */
   private admitJob(preparation: PanelPreparationRequest | null, only: readonly string[] | undefined, ...args: Parameters<JobRunner['start']>): Job {
     return runAdmitJob({
-      refuseCaptureConflict: () => this.refuseCaptureConflict(),
-      restartPending: () => this.restartPending,
-      refuseRestartFileWrite: () => this.refuseRestartFileWrite(),
-      isRuntimeFileJob: kind => RUNTIME_FILE_JOBS.has(kind),
-      quitPending: () => this.quitPending,
-      runnerBusy: () => this.runner.busy,
-      preparingNativeRun: () => this.preparingNativeRun,
-      preparingPreview: () => this.preparingPreview,
-      handsBusy: () => this.handSessions.busy,
-      prepareFor: (ctx, request, entries, steps) => this.prepareFor(ctx, request, entries, steps),
-      takePluginReload: ctx => {
-        const reloaded = this.lastPluginReload?.ctx === ctx ? this.lastPluginReload.names : null;
-        if (reloaded) this.lastPluginReload = null;
-        return reloaded;
-      },
-      servicesPending: () => this.servicesPending,
-      servicesRefusal: message => this.servicesRefusal(message),
-      preparingRebuild: () => this.preparingRebuild,
-      changingPlugins: () => this.changingPlugins,
-      maintainingCache: () => this.maintainingCache,
-      pluginConsumers: () => this.pluginConsumers,
-      savingHands: () => this.savingHands,
-      settingsWritesBusy: () => this.settingsWritesBusy(),
+      activities: this.activities,
       jobs: this.jobs,
-      log,
-      withBundledProject: async (projectId, kind, work) => {
-        const p = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.find(record => record.project.id === projectId)?.project;
-        if (!p) throw new HttpError(409, 'Project organization changed before the job started');
-        return withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
-          if (!['web-build', 'icon-render'].includes(kind)) {
-            const effective = await this.prepareProject(p);
-            if (effective.workingRoot !== p.workingRoot) throw new HttpError(409, 'Project code updated before the job started; try the action again');
-          }
-          return work();
-        });
+      state: {
+        refuseCaptureConflict: () => this.refuseCaptureConflict(),
+        refuseRestartFileWrite: () => this.refuseRestartFileWrite(),
+        quitPending: () => this.quitPending,
+        runnerBusy: () => this.runner.busy,
+        handsBusy: () => this.handSessions.busy,
+        servicesPending: () => this.servicesPending,
+        servicesRefusal: message => this.servicesRefusal(message),
+        preparingRebuild: () => this.preparingRebuild,
+        settingsWritesBusy: () => this.settingsWritesBusy(),
+      },
+      preparation: {
+        prepareFor: (ctx, request, entries, steps) => this.prepareFor(ctx, request, entries, steps),
+        takePluginReload: ctx => {
+          const reloaded = this.lastPluginReload?.ctx === ctx ? this.lastPluginReload.names : null;
+          if (reloaded) this.lastPluginReload = null;
+          return reloaded;
+        },
+        withBundledProject: async (projectId, kind, work) => {
+          const p = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.find(record => record.project.id === projectId)?.project;
+          if (!p) throw new HttpError(409, 'Project organization changed before the job started');
+          return withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
+            // Web and icon jobs resolve their effective project inside the callback; other jobs must keep their validated snapshot.
+            if (!['web-build', 'icon-render'].includes(kind)) {
+              const effective = await this.prepareProject(p);
+              if (effective.workingRoot !== p.workingRoot) throw new HttpError(409, 'Project code updated before the job started; try the action again');
+            }
+            return work();
+          });
+        },
       },
     }, preparation, only, args);
   }
@@ -3683,10 +3676,7 @@ ${target.identity.slug}`;
       captureRunSettings: () => this.runSettings.capture(p, operation, receipt),
     });
   }
-  private refuseDuringUpdate(): void {
-    const refusal = updateAdmissionRefusal(this.jobs);
-    if (refusal) throw new HttpError(409, refusal);
-  }
+  private refuseDuringUpdate(): void { updateAdmissionRefusal(this.jobs); }
   /** The app as a launch uses it: its own settings, a bundled app's personal ones, and over them the admitted Run choices. */
   private async launchManifest(p: Project, settings: AdmittedRunSettings): Promise<Manifest> {
     const manifest = projectRunOperation(this.manifestOf(p), settings);
@@ -4616,7 +4606,7 @@ ${target.identity.slug}`;
 
   /** Refuses with the first specific cause; `details.reason` lets the UI offer Restart when only a restart helps. */
   private refuseIfLaunchBlocked(p: Project, state: LaunchState): void {
-    const blocked = launchAdmissionBlocker(state, this.savingHands || this.settingsWrites.has(p.id));
+    const blocked = launchBlocker({ ...state, settingsSaving: this.savingHands || this.settingsWrites.has(p.id) });
     if (blocked) throw new HttpError(409, blocked.message, { reason: blocked.reason, restart: blocked.restart });
   }
 
@@ -4745,11 +4735,10 @@ ${target.identity.slug}`;
   }
 
   private refuseIfBusy(id: string): void {
-    const refusal = projectAdmissionRefusal(id, {
+    projectAdmissionRefusal(id, {
       active: () => this.jobs.active(),
       runnerProjectId: () => this.runner.projectId,
     });
-    if (refusal) throw new HttpError(409, refusal);
   }
 
   /** Archive (projects/<section>/x -> projects/archive/x) or unarchive (back to its section). */
@@ -5032,8 +5021,6 @@ ${target.identity.slug}`;
   /** Other /api routes; true when handled. */
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
-    if (handleJobsItemRoute(method, api, this.jobs, res)) return true;
-    if (handleJobsCollectionRoute(key, this.jobs, res, this.jobsRevision)) return true;
     if (api[0] === 'plugins' && api[1] === 'manage' && api.length >= 3) {
       const id = api[2];
       const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), plugin = pluginByReference(catalog, id);

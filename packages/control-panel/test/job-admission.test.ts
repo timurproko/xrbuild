@@ -1,17 +1,44 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ActivityRegistry, admitJob, admitLaunch, cancellableLaunch, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, withRestartFileWrite, withSettingsWrite, type ActivityKind, type JobAdmissionPort, type ProjectAdmissionJob } from '../src/platform/jobs/admission.ts';
+import { ActivityRegistry, type ActivityKind } from '../src/platform/jobs/activity.ts';
+import { admitJob, admitLaunch, cancellableLaunch, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, withRestartFileWrite, withSettingsWrite, type JobAdmissionPort, type ProjectAdmissionJob } from '../src/features/jobs/service.ts';
 import { HttpError } from '../src/http.ts';
 import { JobCancelled, JobRunner, type JobContext } from '../src/jobs.ts';
 
-test('XR2-832: capture admission retains its owner and checks Hands before other work', () => {
-  const capture = new CaptureRegistry(), calls: string[] = [];
-  const release = capture.acquire('Hand mesh', () => { calls.push('hands'); return false; }, () => { calls.push('other'); return false; });
-  assert.throws(() => capture.acquire('Camera', () => { calls.push('hands'); return false; }, () => { calls.push('other'); return false; }), error =>
+function admissionPort(activities = new ActivityRegistry()): JobAdmissionPort {
+  const jobs = new JobRunner();
+  return {
+    activities,
+    jobs,
+    state: {
+      refuseCaptureConflict: () => {},
+      refuseRestartFileWrite: () => {},
+      quitPending: () => false,
+      runnerBusy: () => false,
+      handsBusy: () => false,
+      servicesPending: () => false,
+      servicesRefusal: message => new HttpError(409, message),
+      preparingRebuild: () => false,
+      settingsWritesBusy: () => activities.busy(['settingsWrites']),
+    },
+    preparation: {
+      prepareFor: async () => false,
+      takePluginReload: () => null,
+      withBundledProject: async (_id, _kind, work) => work(),
+    },
+  };
+}
+
+test('XR2-832: capture admission retains its owner and refuses a second owner', () => {
+  const capture = new CaptureRegistry();
+  const release = capture.acquire('Hand mesh', () => false);
+  assert.throws(() => capture.acquire('Camera', () => false), error =>
     error instanceof HttpError && error.status === 409 && error.message === 'Hand mesh owns capture. Stop it first.');
-  assert.deepEqual(calls, ['hands', 'other', 'hands'], 'a current owner refuses before later conflict checks');
+  assert.equal(capture.owner?.label, 'Hand mesh');
   release(); release();
   assert.equal(capture.owner, null);
+  assert.throws(() => capture.acquire('Camera', () => true), error =>
+    error instanceof HttpError && error.status === 409 && error.message === 'Another app or panel operation owns acquisition. Stop it first.');
 });
 
 test('XR2-832: named activity holds remain busy until every release runs', () => {
@@ -35,9 +62,9 @@ test('XR2-832: cancellable launch stops the runner and rejects after cancellatio
 });
 
 test('XR2-832: restart file refusal prioritizes an active restart over preparation', () => {
-  assert.equal(restartFileWriteRefusal(true, true), 'The panel is restarting');
-  assert.equal(restartFileWriteRefusal(false, true), 'Wait for the panel restart before changing runtime files');
-  assert.equal(restartFileWriteRefusal(false, false), null);
+  assert.throws(() => restartFileWriteRefusal(true, true), error => error instanceof HttpError && error.status === 409 && error.message === 'The panel is restarting');
+  assert.throws(() => restartFileWriteRefusal(false, true), error => error instanceof HttpError && error.status === 409 && error.message === 'Wait for the panel restart before changing runtime files');
+  assert.doesNotThrow(() => restartFileWriteRefusal(false, false));
 });
 
 test('XR2-832: restart file writes are tracked until work settles and always released', async () => {
@@ -65,7 +92,7 @@ test('XR2-832: settings writes keep an activity hold through the awaited write',
   assert.equal(activities.busy(['settingsWrites']), false);
 });
 
-test('XR2-832: every busy kind refuses Update with its current ordered message', () => {
+test('XR2-832: every busy kind refuses Update with its current message and observable precedence', () => {
   const cases: Array<[ActivityKind, string]> = [
     ['restartPending', 'The panel is restarting'],
     ['changingPlugins', 'Plugin services are changing; retry after the update'],
@@ -78,36 +105,16 @@ test('XR2-832: every busy kind refuses Update with its current ordered message',
   ];
   for (const [kind, message] of cases) {
     const activities = new ActivityRegistry(), release = activities.hold(kind);
-    const jobs = new JobRunner();
-    const port: JobAdmissionPort = {
-      refuseCaptureConflict: () => {},
-      restartPending: () => activities.busy(['restartPending']),
-      refuseRestartFileWrite: () => {},
-      isRuntimeFileJob: requestKind => requestKind === 'update',
-      quitPending: () => false,
-      runnerBusy: () => false,
-      preparingNativeRun: () => activities.busy(['preparingNativeRun']),
-      preparingPreview: () => activities.busy(['preparingPreview']),
-      handsBusy: () => false,
-      prepareFor: async () => false,
-      takePluginReload: () => null,
-      servicesPending: () => false,
-      servicesRefusal: text => new HttpError(409, text),
-      preparingRebuild: () => false,
-      changingPlugins: () => activities.busy(['changingPlugins']),
-      maintainingCache: () => activities.busy(['maintainingCache']),
-      pluginConsumers: () => activities.count('pluginConsumers'),
-      savingHands: () => activities.busy(['savingHands']),
-      settingsWritesBusy: () => activities.busy(['settingsWrites']),
-      jobs,
-      log: () => {},
-      withBundledProject: async (_id, _requestKind, work) => work(),
-    };
     try {
-      assert.throws(() => admitJob(port, null, undefined, ['update', null, 'Update', async () => ({})]), error =>
+      assert.throws(() => admitJob(admissionPort(activities), null, undefined, ['update', null, 'Update', async () => ({})]), error =>
         error instanceof HttpError && error.status === 409 && error.message === message, `${kind} refusal`);
     } finally { release(); }
   }
+  const restart = new ActivityRegistry(), releaseRestart = restart.hold('restartPending'), releasePluginChange = restart.hold('changingPlugins');
+  try {
+    assert.throws(() => admitJob(admissionPort(restart), null, undefined, ['update', null, 'Update', async () => ({})]), error =>
+      error instanceof HttpError && error.message === 'The panel is restarting');
+  } finally { releaseRestart(); releasePluginChange(); }
 });
 
 test('XR2-832: launch admission preserves update, capture, plugin wait, blocker, and settings order', async () => {
@@ -123,28 +130,22 @@ test('XR2-832: launch admission preserves update, capture, plugin wait, blocker,
   assert.deepEqual(calls, ['update', 'capture', 'plugins', 'blocker', 'settings']);
 });
 
-test('XR2-832: project admission preserves update, runner, then project-job refusal order', () => {
+test('XR2-832: project admission preserves the first refusal message', () => {
   const activeJobs: ProjectAdmissionJob[] = [
     { kind: 'web-build', projectId: 'demo', title: 'Build demo', state: 'running' },
     { kind: 'update', projectId: null, title: 'Update', state: 'running' },
   ];
-  const calls: string[] = [];
   let runnerProjectId: string | null = 'demo';
-  const port = {
-    active: () => { calls.push('active'); return activeJobs; },
-    runnerProjectId: () => { calls.push('runner'); return runnerProjectId; },
-  };
-  assert.equal(projectAdmissionRefusal('demo', port), 'wait for the update to finish before changing projects');
-  assert.deepEqual(calls, ['active'], 'an update refusal short-circuits before runner or project-job checks');
+  const port = { active: () => activeJobs, runnerProjectId: () => runnerProjectId };
+  assert.throws(() => projectAdmissionRefusal('demo', port), error =>
+    error instanceof HttpError && error.status === 409 && error.message === 'wait for the update to finish before changing projects');
 
   activeJobs.splice(1);
-  calls.length = 0;
-  assert.equal(projectAdmissionRefusal('demo', port), 'demo is running: stop it first');
-  assert.deepEqual(calls, ['active', 'runner'], 'a runner refusal precedes the project-job lookup');
+  assert.throws(() => projectAdmissionRefusal('demo', port), error =>
+    error instanceof HttpError && error.status === 409 && error.message === 'demo is running: stop it first');
 
-  calls.length = 0;
   runnerProjectId = null;
-  assert.equal(projectAdmissionRefusal('demo', port), 'Build demo is running for this project');
-  assert.deepEqual(calls, ['active', 'runner', 'active'], 'project jobs are consulted last');
-  assert.equal(projectAdmissionRefusal('missing', port), null);
+  assert.throws(() => projectAdmissionRefusal('demo', port), error =>
+    error instanceof HttpError && error.status === 409 && error.message === 'Build demo is running for this project');
+  assert.doesNotThrow(() => projectAdmissionRefusal('missing', port));
 });
