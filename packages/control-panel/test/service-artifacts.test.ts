@@ -824,3 +824,120 @@ test('a ready restart deferred by activity is dropped when the sources change be
     assert.equal(panel.restartNeedsReadyCopy, false, 'the debt ends with a rebuild still to be done');
   } finally { await server.close(); }
 });
+
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+test('a ready restart held back by a real running job is checked again after the sources change and then not taken', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  const panel = server.panel as any;
+  let restarts = 0;
+  panel.beginRestart = () => { restarts++; };
+  let finish!: () => void;
+  const busy = panel.jobs.start('cache-cleanup', null, 'a person\'s running job', () => new Promise<void>(resolve => { finish = resolve; }));
+  try {
+    await panel.loadInitialServices();
+    await panel.resumeReadyHandoff();
+    assert.equal(restarts, 0, 'a running job holds the ready restart back');
+    assert.equal(panel.restartOwed, true, 'and it stays owed');
+    await changeSource(f, 9);
+    finish(); await panel.jobs.wait(busy);
+    await panel.startOwedRestart();
+    assert.equal(restarts, 0, 'the copy went out of date while the job ran, so the restart is not taken');
+    assert.equal(panel.restartNeedsReadyCopy, false);
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    await panel.resumeReadyHandoff();
+    assert.equal(restarts, 1, 'a ready copy and nothing running restart by themselves');
+  } finally { await server.close(); }
+});
+
+test('a panel that cold-starts with no usable copy rebuilds it by itself and then lists its plugins', { timeout: 180000 }, async t => {
+  const f = await fixture(t);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  const panel = server.panel as any;
+  try {
+    await assert.rejects(panel.prepareInitialServices(), /choose Rebuild/);
+    await panel.loadInitialServices();
+    const rebuildJob = () => panel.jobs.list().find((job: any) => job.kind === 'host-rebuild')?.state;
+    for (let i = 0; i < 1500 && (panel.publishers.found.length === 0 || rebuildJob() !== 'done'); i++) await sleep(100);
+    assert.deepEqual(panel.publishers.found.map((item: any) => item.publisher.label), [GOOD], 'the rebuilt copy is loaded without a restart or another Rebuild');
+    assert.equal(panel.jobs.list().find((job: any) => job.kind === 'host-rebuild')?.state, 'done');
+  } finally { await server.close(); }
+});
+
+test('a warm replacement with no usable copy rebuilds it and then hands over with a restart', { timeout: 180000 }, async t => {
+  const f = await fixture(t);
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  const panel = server.panel as any;
+  let restarts = 0;
+  panel.beginRestart = () => { restarts++; };
+  try {
+    panel.pendingUpdateActivation = { jobId: 1, message: 'Updated.', notBefore: 0 };
+    panel.failWarmPreparation('The replacement panel could not prepare', 'rebuild-required');
+    for (let i = 0; i < 1500 && !restarts; i++) await sleep(100);
+    assert.equal(restarts, 1, 'the copy was rebuilt and the pending Update handed over');
+    assert.equal(panel.jobs.list().find((job: any) => job.kind === 'host-rebuild')?.state, 'done');
+    assert.equal(panel.restartIgnoresActivation, false, 'the handoff ends with its restart');
+  } finally { await server.close(); }
+});
+
+test('the keeper forwards its recovery mode to the rebuild it starts', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  await changeSource(f, 3);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  const panel = server.panel as any, seen: unknown[] = [];
+  try {
+    await panel.loadInitialServices();
+    panel.rebuildDeps = { ...panel.rebuildDeps, setupServices: async (_repo: string, _workspace: string, _ctx: unknown, options: unknown) => { seen.push(options); return {}; } };
+    const piece = { label: 'application components', key: 'services', areas: ['core', 'workspace'] };
+    await panel.rebuildInBackground(piece, {});
+    await panel.rebuildInBackground(piece, { recovery: true });
+    assert.deepEqual(seen, [{ recovery: 'automatic' }, { recovery: 'missing-copy' }], 'a stale copy is rebuilt under the locked ownership check, a missing one under its own');
+  } finally { await server.close(); }
+});
+
+test('Plugins reads and saves keep the shown copy until its replacement commits, then follow it', { timeout: 180000 }, async t => {
+  const f = await fixture(t);
+  const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
+  const meta = (version: string, key: string) => ({ title: 'Publisher', type: 'publisher', version, settings: [{ key, label: key, type: 'boolean', default: true }] });
+  await f.write('core/embedded/plugins/publisher/package.json', manifest);
+  await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0', 'first'));
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  try {
+    await panel.loadInitialServices();
+    await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+    const headers = { origin: new URL(server.url).origin, 'content-type': 'application/json' }, url = `${server.url}api/plugins/manage/publisher`;
+    // HTTP reads wait for a discovery that is running, so the held swap is read in process and the routes after it commits.
+    const shown = async () => {
+      const row = (await panel.managedPlugins()).find((plugin: any) => plugin.key.endsWith(':publisher'));
+      return { version: row.version, fields: (row.settings ?? []).map((field: any) => field.key), revision: row.schemaRevision as string, problem: panel.pluginServiceStatus().problem };
+    };
+    const before = await shown();
+    assert.deepEqual([before.version, before.fields, before.problem], ['1.0.0', ['first'], null]);
+    await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('2.0.0', 'second'));
+    let release!: () => void, reached = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const extensions = panel.extensions, refresh = extensions.refresh.bind(extensions);
+    extensions.refresh = async (...args: unknown[]) => { reached = true; await gate; return refresh(...args); };
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    panel.discoveryMaxAgeMs = 3_600_000;
+    const scanning = panel.synchronizePluginServices(true).catch(() => {});
+    for (let i = 0; i < 200 && !reached; i++) await sleep(50);
+    assert.equal(reached, true, 'the swap is held at its last step');
+    assert.deepEqual(await shown(), before, 'every public value is still the previous copy\'s in the middle of the swap');
+    release(); await scanning;
+    panel.discoveryMaxAgeMs = 0;
+    const after = await shown();
+    assert.deepEqual([after.version, after.fields], ['2.0.0', ['second']], 'after the commit every public value is the new copy\'s');
+    assert.notEqual(after.revision, before.revision);
+    const fresh = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { second: false }, schema: after.revision }) });
+    assert.equal(fresh.status, 200, 'a save made from the fields now shown lands');
+    const late = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { first: true }, schema: before.revision }) });
+    assert.equal(late.status, 409, 'a save made from the fields the old copy showed is refused once the new copy shows others');
+  } finally { await server.close(); }
+});
