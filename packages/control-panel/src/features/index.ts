@@ -12,7 +12,7 @@ import { screenshotRoutes } from './screenshots/routes.ts';
 import type { ScreenshotRoutePort } from './screenshots/contracts.ts';
 import type { UpdateRoutePort } from './update/contracts.ts';
 import { update } from './update/routes.ts';
-import { packaging } from './packaging/index.ts';
+import { packaging } from './packaging/routes.ts';
 import type { PackagingRoutePort } from './packaging/contracts.ts';
 
 export interface PanelFeaturePorts {
