@@ -24,8 +24,8 @@ The maintainer integration decision accepts these scenarios:
     "A complete replacement takes over in one step and one broken plugin never removes the others.",
     "Build and Publish still refuse outdated code and wait for or start a rebuild."
   ],
-  "archiveDigest": "69a55a37844861e6790abbac9b88a3fff51d7557fa9453549f9dba6b714b77f8",
-  "specDigest": "286171dcd1cd2da7e630438bef5959883ae9296a1594a8d119125ea0947363bf",
+  "archiveDigest": "c6ca34b6bdaf8a5ac016b1f2bc49af0c12f5e85c397def2e25a1d1a96cde148d",
+  "specDigest": "39dbd5a3917070391ac471e5d3dd669d0a9b4773b4384e866f81f41a57bc43bc",
   "tasksDigest": "5112e094fd3ad08d7a6068741b77d67574e76aeecc4f075a4164e564a7179427",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
