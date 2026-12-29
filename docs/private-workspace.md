@@ -153,7 +153,7 @@ On a workspace branch other than the default, edits outside protected user data 
 your working copy on different lines; an edit you staged is merged in the index too, so committing it keeps the incoming
 lines. A same-line clash (in the working copy or in the staged version), an untracked file at an incoming path or a file you deleted that
 incoming changes holds the branch quietly (nothing is written, core still updates, Logs and the tooltip name the files). On the default branch only `projects/` files are
-planned this way, and only when Update fast-forwards; other overlaps there are refused as before.
+planned this way when Update fast-forwards, and other overlaps there are refused as before; after a move past commits a merged pull request carries, or a merge commit, source files are planned too. A separate core is planned the same way then, and a same-line clash there is a refusal naming the file that asks to save or undo the line.
 
 Current checkouts do not run a checkout procedure. CLI updates normally use plain `git merge --ff-only` with
 autostash disabled and untracked/ignored-file protection, including source already staged exactly as incoming.

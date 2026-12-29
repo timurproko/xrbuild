@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GitRunner } from './update.ts';
-import { commands, indexEntries, key, keptWorkspacePath, mergeIntoWorkingCopy, records, treeEntries, type Entry } from './update-checkout.ts';
+import { commands, indexEntries, key, keptWorkspacePath, mergeIntoWorkingCopy, records, regularModes, treeEntries, type Entry } from './update-checkout.ts';
 
 export type MergeOutcome = { conflicts: string[] } | { commit: string };
 
@@ -34,7 +34,6 @@ export interface ProjectPlan {
 }
 
 const isProject = (file: string) => key(file).startsWith('projects/');
-const regularModes = new Set(['100644', '100755']);
 
 /**
  * Decides, per file the update changes, how the incoming change reaches the working copy.
@@ -67,7 +66,7 @@ export async function planWorkingCopy(dir: string, git: GitRunner, before: strin
     const old = was.get(key(file)), next = will.get(key(file)), touched = staged.has(key(file)) || edited.has(key(file));
     const mergeable = !!old && !!next && old.mode === next.mode && regularModes.has(old.mode) && await plainFile(file);
     if (planned(file)) {
-      if (touched && mergeable && (!staged.has(key(file)) || stagedEntries.has(file))) {
+      if (touched && mergeable && (!staged.has(key(file)) || regularModes.has(stagedEntries.get(file)?.mode ?? ''))) {
         candidates.push(file);
         if (staged.has(key(file))) stagedMerges.set(file, stagedEntries.get(file)!);
       } else if (touched) plan.conflicts.push(file);

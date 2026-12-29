@@ -588,6 +588,50 @@ test('an unsaved symbolic link in place of a source file holds the move instead 
   assert.equal(await read(f, 'linked.txt'), base, 'nothing was written through the link');
 });
 
+// Intent (captain's choice to finish the link fix in recovery): a path that became a link after the branch moved is left as it is by the resumed merge too.
+test('a recovery that resumes after the branch moved leaves a source file that became a symbolic link as it is', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedSource(f);
+  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await commit(f, source, base.replace('b\n', 'B-first\n'), 'touch the source');
+  const target = await squash(f, { later: true, lateFile: source });
+  await write(f, source, 'A-unsaved\nB-first\nc\nd\ne\n');
+  let moved = false, dropped = false;
+  const flaky: GitRunner = async (args, cwd, opts) => {
+    if (moved && !dropped && args[0] === 'merge-file') { dropped = true; throw new Error('simulated crash'); }
+    const result = await f.runner(args, cwd, opts);
+    if (args[0] === 'update-ref' && args.includes('refs/heads/main')) moved = true;
+    return result;
+  };
+  await assert.rejects(forward(f, 'full', flaky, 'core'), /simulated crash|Update checkout/);
+  assert.ok(dropped, 'the crash came after the branch moved');
+  assert.equal(f.workspace.head(), target);
+  await fs.rm(path.join(dir, source));
+  await fs.writeFile(path.join(dir, 'linked.txt'), base);
+  try { await fs.symlink('linked.txt', path.join(dir, source)); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EPERM') return t.skip('symbolic links need a privilege on this computer'); throw error; }
+  await forward(f, 'full', f.runner, 'core');
+  assert.ok((await fs.lstat(path.join(dir, source))).isSymbolicLink(), 'the link is still a link');
+  assert.equal(await read(f, 'linked.txt'), base, 'nothing was written through the link');
+  assert.match(logs(f), /Left "shared\.txt" as you have it/);
+});
+
+// Intent (review of this change): a staged project entry that is not a regular file is never text-merged.
+test('an adopted move holds a project file whose staged entry is a symbolic link even when the working file is regular', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seed(f);
+  const mine = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+  await squash(f, { later: true });
+  await write(f, 'target.txt', 'a\nLOCAL\nc\nd\ne\n');
+  const oid = git(dir, 'hash-object', '-w', 'target.txt');
+  git(dir, 'update-index', '--add', '--cacheinfo', `120000,${oid},${file}`);
+  await write(f, file, 'A-edit\nLOCAL\nc\nd\ne\n');
+  const result = await forward(f, 'full');
+  assert.deepEqual(result.held, [file]);
+  assert.equal(f.workspace.head(), mine);
+  assert.equal(await read(f, file), 'A-edit\nLOCAL\nc\nd\ne\n');
+  assert.equal(git(dir, 'ls-files', '--stage', '--', file).split(' ')[0], '120000', 'the staged link is untouched');
+});
+
 // Intent (review of this change): every view of a hold, including the command line and a refused core, names the recorded reason.
 test('the command line summary of a held workspace says to save or undo the line, and exits cleanly', async t => {
   const f = await fixture(t);

@@ -58,6 +58,7 @@ export function commands(dir: string, git: GitRunner, index?: string) {
 }
 const exists = (file: string) => fs.lstat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
 
+export const regularModes = new Set(['100644', '100755']);
 export interface MergeResult { merged: string[]; clashed: string[]; staged: Entry[] }
 /**
  * Three-way merges `base`→`theirs` into each file's current working bytes with `git merge-file`; it exits 0 only when no
@@ -70,7 +71,12 @@ export interface MergeResult { merged: string[]; clashed: string[]; staged: Entr
 export async function mergeIntoWorkingCopy(dir: string, git: GitRunner, base: string, theirs: string, files: string[], write: boolean, staged = new Map<string, Entry>()): Promise<MergeResult> {
   const result: MergeResult = { merged: [], clashed: [], staged: [] };
   const present: string[] = [];
-  for (const file of files) if (await exists(path.join(dir, file))) present.push(file);
+  for (const file of files) {
+    const stat = await fs.lstat(path.join(dir, file)).catch(error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null; throw error; });
+    // A link or directory that took the file's place since planning is the person's own change of type: a text merge would follow or replace it.
+    if (stat && !stat.isFile()) result.clashed.push(file);
+    else if (stat) present.push(file);
+  }
   if (!present.length) return result;
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-update-merge-'));
   try {
@@ -91,6 +97,7 @@ export async function mergeIntoWorkingCopy(dir: string, git: GitRunner, base: st
       const merge = (mine: string) => commands(dir, git).run(['merge-file', mine, path.join(baseDir, file), path.join(theirsDir, file)]);
       if ((await merge(ours)).code !== 0) { result.clashed.push(file); continue; }
       const entry = staged.get(file);
+      if (entry && !regularModes.has(entry.mode)) { result.clashed.push(file); continue; }
       if (entry) {
         const mine = path.join(await extract(`staged-${count++}`, { entry }, [file]), file);
         if ((await merge(mine)).code !== 0) { result.clashed.push(file); continue; }

@@ -608,10 +608,9 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   // Planned once nothing local is ahead any more: a plain fast-forward, an adopted move or a merge commit. Commits of its own still refused are not planned, as planning would read them as incoming changes.
   const movedPast = !!taken.adopted || createdMerge;
   const keepsData = options.workspaceData ?? options.role === 'workspace';
-  // An independent core keeps no workspace data; after an adopted move or a merge commit it merges unsaved source edits too, and a plain fast-forward keeps the checkout's own refusal.
+  // An independent core keeps no workspace data, yet after an adopted move or a merge commit it plans unsaved source edits too.
   if (!plan && !held && ahead === 0 && behind > 0 && (keepsData || movedPast)) {
-    // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
-    // An adopted move or a merge commit plans source files too, as a live branch does; a plain fast-forward keeps the checkout's own refusal for them.
+    // Unchanged tracked project files follow the incoming change and an edited one is merged; an adopted move or a merge commit plans source files too, as a live branch does, and a plain fast-forward keeps the checkout's own refusal for them.
     const projects = await planWorkingCopy(dir, git, before, landing, !movedPast, movedPast, !keepsData).catch(mergeFailure);
     if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = movedPast ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
   }
