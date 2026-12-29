@@ -37,6 +37,22 @@ function starter(saved: string, options: any = {}) {
   return { requests, receipt, start: (project: object = {}) => start({ id: 'app-id', canDev: true, entryExists: true, manifest: {}, ...project }) };
 }
 
+/** Start's Headset Hands blocker over a served project whose Run and Build views disagree. */
+function blocker(views: { run?: any; build?: any }) {
+  const io = { handsProblem: (view: any) => view?.problems?.find((problem: any) => problem.field === 'hand')?.message ?? null,
+    presentProject: (p: any, surface: string) => { assert.equal(surface, 'display'); return p; } };
+  const fn = new Function('io', `const {${Object.keys(io)}}=io; ${between('const headsetRunBlocker =', '/**\n * Why Start cannot run')}
+    return headsetRunBlocker;`)(io);
+  return fn({ served: { runSettingsView: views.run, buildSettingsView: views.build } });
+}
+// Source: review of the Hands blocker: Start launches the Run view, so its message is the Run view's, whichever tab is shown.
+test('Start shows the Run view\'s own Hands problem, never the Build view\'s', () => {
+  const run = { problems: [{ field: 'hand', message: 'Hands preset store is invalid; review config/hands/presets.json' }] };
+  assert.equal(blocker({ run, build: { problems: [{ field: 'hand', message: 'Selected Hands preset (not available): it was deleted' }] } }), run.problems[0].message);
+  assert.equal(blocker({ run: { problems: [] }, build: { problems: [{ field: 'hand', message: 'Selected Hands preset (not available): it was deleted' }] } }), null);
+  assert.equal(blocker({ run: { problems: [{ field: 'platform', message: 'Headset is not available' }] } }), null, 'only a Hands problem blocks this way');
+});
+
 // XR2-211 removes diagnostic capture from ordinary Start; the explicit capture API has its own tests.
 test('a start sends the receipt and launch mode without settings values or diagnostic capture', async () => {
   const desktop = starter('desktop', { dev: true, flat: true });
@@ -79,7 +95,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
     appInputs: (m: any) => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]),
     handsOffered: () => options.hands !== false, handsRunOnPlatform: () => options.hands !== false,
     offeredInputs: (_: any, m: any) => io.appInputs(m).filter((v: string) => options.hands !== false || v !== 'hand'),
-    projectRunning: () => !!options.running, projectSurface: () => options.surface ?? 'display', buildsForHeadset: () => false,
+    projectRunning: () => !!options.running, headsetRunning: () => !!options.headsetRunning, projectSurface: () => options.surface ?? 'display', buildsForHeadset: () => false,
     state: { projects: [p], archived: [], plugins, monitors, pluginsLoaded: options.loaded !== false, monitorsLoaded: options.loaded !== false, run: { phase: 'idle' } }, activity: { debug: { available: false } }, pluginsView: () => plugins,
     shownSettings: () => ({ view: () => options.loadingSettings ? null : view, problem: () => null }),
     selected: () => null, esc: (s: any) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),

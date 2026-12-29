@@ -8,8 +8,9 @@ export const RUN_DECLARATION = Object.freeze({
   presets: { kind: 'headset', legacy: { marker: 'headset', constants: { display: 'desktop', monitor: 0, fullscreen: false, flat: false } } },
   capabilities: {},
   parameters: [
-    // Hands and Controllers both on by default (a headset uses both); each stored only when turned off.
-    { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'], disabledWhen: RUNNING,
+    // Hands and Controllers both on by default (a headset uses both); each stored only when turned off. They change while the
+    // app runs: a Run always asks for hand tracking and attaches controllers, and the page gates each from the live value.
+    { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'],
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
@@ -37,7 +38,7 @@ export const RUN_DECLARATION = Object.freeze({
     // A headset's hands come from WebXR, so the Hands tab holds the preset's appearance, drawing and correction, not a tracker.
     // Rays and the dot where a ray meets a control: shown whenever a hand or a controller points.
     { feature: 'pointer', visibleWhen: { any: [HANDS, CONTROLLERS] } },
-    { feature: 'hands', visibleWhen: HANDS },
+    { feature: 'hands', visibleWhen: { any: [HANDS, { equals: [{ fact: 'handsPresetMissing' }, true] }] } },
     { feature: 'controller-left', visibleWhen: CONTROLLERS },
     { feature: 'controller-right', visibleWhen: CONTROLLERS },
   ],

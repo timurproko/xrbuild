@@ -90,7 +90,7 @@ legacyPreviewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null 
 }
 
 export { devMode, flatMode } from './run-params/preferences.js';
-export { settleRunValues, runBlocker, runRowToggles } from './run-params/run-fields.js';
+export { settleRunValues, runBlocker, headsetRunBlocker, runRowToggles } from './run-params/run-fields.js';
 export { saveRunChoice, editRunParameter } from './run-params/run-edit.js';
 export { runPresetMenu, runPresetSlot, runPresetFor } from './run-params/presets.js';
 export { cursorScaleRange, rememberedCursorDot, rememberCursorDot } from './run-params/cursor.js';
