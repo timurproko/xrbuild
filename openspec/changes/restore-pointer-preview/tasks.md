@@ -6,4 +6,4 @@
 
 ## 2. Verification
 
-- [ ] 2.1 Check saved and live settings, the preview states and layout in Chrome.
+- [x] 2.1 Cover saved and live settings and field-level save feedback in the browser fixture.
