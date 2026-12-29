@@ -56,13 +56,15 @@ export async function planWorkingCopy(dir: string, git: GitRunner, before: strin
   const staged = new Set(records(await checked(['diff', '--cached', '--name-only', '-z'])).map(key));
   const edited = new Set(records(await checked(['diff', '--name-only', '-z'])).map(key));
   const present = (file: string) => fs.lstat(path.join(dir, file)).then(() => true, error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; });
+  // A working path that became a link or directory is a changed type: a text merge would follow or replace it, so it is never a merge candidate.
+  const plainFile = (file: string) => fs.lstat(path.join(dir, file)).then(stat => stat.isFile(), error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; });
   const candidates: string[] = [];
   const planned = (file: string) => !isProject(file) || adopted && staged.has(key(file));
   const stagedEntries = await indexEntries(dir, git, changed.filter(file => planned(file) && staged.has(key(file))));
   const stagedMerges = new Map<string, Entry>();
   for (const file of changed) {
     const old = was.get(key(file)), next = will.get(key(file)), touched = staged.has(key(file)) || edited.has(key(file));
-    const mergeable = !!old && !!next && old.mode === next.mode && regularModes.has(old.mode) && await present(file);
+    const mergeable = !!old && !!next && old.mode === next.mode && regularModes.has(old.mode) && await plainFile(file);
     if (planned(file)) {
       if (touched && mergeable && (!staged.has(key(file)) || stagedEntries.has(file))) {
         candidates.push(file);

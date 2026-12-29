@@ -610,7 +610,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   if (!plan && !held && ahead === 0 && behind > 0 && (options.workspaceData ?? options.role === 'workspace')) {
     // Tracked project files the person has not changed follow the incoming change on the default branch too, and an edited one is merged.
     // An adopted move or a merge commit plans source files too, as a live branch does; a plain fast-forward keeps the checkout's own refusal for them.
-    const projects = await planWorkingCopy(dir, git, before, landing, !movedPast, !!taken.adopted).catch(mergeFailure);
+    const projects = await planWorkingCopy(dir, git, before, landing, !movedPast, movedPast).catch(mergeFailure);
     if (projects.conflicts.length) { ({ landing, held, reason: heldReason } = movedPast ? holdUnsaved(projects.conflicts) : holdWorkspace(projects.conflicts, false)); behind = 0; } else plan = projects;
   }
 

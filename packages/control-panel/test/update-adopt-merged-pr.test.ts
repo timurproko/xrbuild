@@ -490,3 +490,32 @@ test('a plain fast-forward journal written with the legacy phase field still res
   assert.equal(f.workspace.head(), target);
   assert.equal(git(dir, 'status', '--porcelain'), '');
 });
+
+// Intent (review of this change): the default-branch merge with no pull request proven stops on a staged same-line clash and never replaces an unsaved link.
+test('a default-branch merge with no pull request proven holds a staged project edit that clashes on the same line', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seed(f);
+  const mine = await commit(f, 'mine.txt', 'local only\n', 'local work');
+  await f.workspace.publish(file, 'a\nb\nc\nd\nE-up\n');
+  await write(f, file, 'a\nb\nc\nd\nE-staged\n'); git(dir, 'add', file);
+  const result = await forward(f, 'full');
+  assert.deepEqual(result.held, [file]);
+  assert.equal(result.heldReason, 'unsaved');
+  assert.equal(f.workspace.head(), mine, 'no merge commit was kept');
+  assert.ok(git(dir, 'diff', '--cached', '--', file).includes('+E-staged'), 'the staged edit is untouched');
+});
+
+test('an unsaved symbolic link in place of a source file holds the move instead of being replaced', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedSource(f);
+  const mine = await commit(f, 'mine.txt', 'local only\n', 'local work');
+  await f.workspace.publish(source, base.replace('e\n', 'E-up\n'));
+  await fs.rm(path.join(dir, source));
+  await fs.writeFile(path.join(dir, 'linked.txt'), base);
+  try { await fs.symlink('linked.txt', path.join(dir, source)); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EPERM') return t.skip('symbolic links need a privilege on this computer'); throw error; }
+  const result = await forward(f, 'full');
+  assert.deepEqual(result.held, [source]);
+  assert.equal(f.workspace.head(), mine);
+  assert.ok((await fs.lstat(path.join(dir, source))).isSymbolicLink(), 'the link is still a link');
+  assert.equal(await read(f, 'linked.txt'), base, 'nothing was written through the link');
+});
