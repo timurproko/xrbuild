@@ -5,6 +5,7 @@ export const RESTART_HANDOFF_KEY = 'panel.restartHandoff';
 const RESTART_HANDOFF_KIND_KEY = 'panel.restartHandoffKind';
 /** The id of the hidden page a background swap is loading (background-swap.js); theme.js reads it in that page. */
 export const BACKGROUND_SWAP_KEY = 'panel.backgroundSwap';
+export const UPDATE_SWAP_PREFIX = 'update:';
 const RESTART_HANDOFF_MS = 120000;
 /**
  * Loads this address again in place of the page, keeping its view. By default the page shows Reloading and holds its last
@@ -35,7 +36,7 @@ function takeRestartHandoff(view) {
     const kind = view.sessionStorage.getItem(RESTART_HANDOFF_KIND_KEY);
     view.sessionStorage.removeItem(RESTART_HANDOFF_KEY);
     view.sessionStorage.removeItem(RESTART_HANDOFF_KIND_KEY);
-    if (at > 0 && Date.now() - at < RESTART_HANDOFF_MS) return kind === 'restart' ? 'restart' : 'reload';
+    if (at > 0 && Date.now() - at < RESTART_HANDOFF_MS) return ['update', 'restart'].includes(kind) ? kind : 'reload';
   } catch { /* No stored handoff. */ }
   return false;
 }
@@ -51,10 +52,12 @@ export function loadingCard(doc = document) {
 export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY_MS, sinceNavigation = true, indicator = null, resourcesReady = null, restartHandoff = null } = {}) {
   const view = doc.defaultView, targets = [...doc.querySelectorAll('[data-page-content]')];
   // The replacement keeps the reload label and restores the saved view before releasing the old frame.
-  const kind = restartHandoff ?? takeRestartHandoff(view);
+  const hiddenUpdate = doc.xrbBackgroundSwap?.startsWith(UPDATE_SWAP_PREFIX);
+  const kind = restartHandoff ?? (hiddenUpdate ? 'update' : takeRestartHandoff(view));
+  const updateRestart = kind === 'update';
   let handoff = !!kind;
-  if (handoff && doc.documentElement?.dataset) doc.documentElement.dataset.restartHandoff = kind === 'reload' ? 'reload' : 'restart';
-  let savedView = handoff ? takeView(doc) : null;
+  if (handoff && doc.documentElement?.dataset) doc.documentElement.dataset.restartHandoff = typeof kind === 'string' ? kind : 'restart';
+  let savedView = handoff && !hiddenUpdate ? takeView(doc) : null;
   // The status bar mounts after the page's own startup reads; until then a placeholder bar carries the same label, and the
   // real bar replaces it when it mounts (status-bar.js).
   if (handoff && doc.body && !doc.xrbStatusBar) {
@@ -113,6 +116,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   });
   const ready = async () => {
     await resources;
+    if (handoff && updateRestart) await doc.xrbStatusBar?.refreshExtensions();
     // Include replacement images rather than waiting forever for detached, cancelled requests.
     do { await Promise.all([...pendingImages().map(imageReady),Promise.resolve(doc.fonts?.ready).catch(()=>{})]); } while(!disposed&&pendingImages().length);
   };
@@ -125,6 +129,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   };
   start(sinceNavigation ? view.performance.now() : 0);
   return {
+    updateRestart,
     finish() { if (initialFinished) return Promise.resolve(); initialFinished = true; return release(); },
     async track(work) {
       if (disposed) return work();

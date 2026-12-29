@@ -1079,11 +1079,21 @@ export class Panel {
     return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin, loaded: await this.rememberUpdateStartup() } : undefined;
   }
 
+  finishingUpdatePlugins = false;
+
   async resumeActivatedWorkspace(): Promise<void> {
     const replacement = await this.updateActivationOrigin();
     if (!replacement) return;
     const work = await pendingUpdateWorkspace(this.repo, this.workspace, replacement, this.updateDeps);
-    if (work) this.startJob('update', null, 'Finish workspace plugins after Update', work);
+    if (!work) return;
+    const job = this.startJob('update', null, 'Finish workspace plugins after Update', work);
+    this.finishingUpdatePlugins = true;
+    void this.jobs.wait(job).then(async result => {
+      if (result.state !== 'done' || this.disposing) return;
+      // A scan started during the job can only report the loaded generation. Check again after the outputs are committed.
+      await this.servicesSync?.work;
+      await this.checkPluginServices(true)?.work;
+    }).finally(() => { this.finishingUpdatePlugins = false; });
   }
 
   /** Only this panel instance can activate its completed Update; a page is just an observer. */

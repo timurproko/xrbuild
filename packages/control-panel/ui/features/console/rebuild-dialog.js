@@ -516,6 +516,7 @@ async function followJobStatus(safe, started, options, progress) {
         announceUpdateNotice(job, { origin: safe });
         if (autoRestartsAfter(job)) {
           // The originating panel owns Update activation even if this page reloads or closes.
+          globalThis.document?.xrbStatusBar?.noteRestartingUpdate(job);
           progress.close({ restart: false });
         } else if (job.kind === 'host-rebuild' && rebuildRestartsAfter(job, { panelOutdated: restartsOnClose(job) || await panelOutdated(safe) })) {
           const wasOpen = progress.open;

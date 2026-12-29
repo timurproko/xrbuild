@@ -1,12 +1,13 @@
 // An Update restart belongs to its original server. Pages observe it and only POST on an explicit restart action.
 import { waitForRestart } from '../shell/restart-wait.js';
 import { toast } from '../../design-system/enhancers/toast.js';
-import { beginAway, endAway, watchRestart } from '../shell/panel-away.js';
+import { beginAway, endAway, showUpdateRestart, watchRestart } from '../shell/panel-away.js';
 
 export function observeUpdateActivation(doc, origin, reload) {
   const id = 'update-activation';
   const storageKey = 'panel.updateActivationLater';
-  let current = null, shown = '', notice, following = false, disposed = false, recovery = null;
+  let current = null, completed = null, instanceId = null, shown = '', notice, following = false, disposed = false, recovery = null;
+  const expected = () => current ?? completed;
   const closeNotice = () => { notice?.close(true); notice = undefined; };
   const remember = key => { try { doc.defaultView.sessionStorage.setItem(storageKey, key); } catch {} };
   const dismissed = key => { try { return doc.defaultView.sessionStorage.getItem(storageKey) === key; } catch { return false; } };
@@ -19,7 +20,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     if (!recovery || disposed) return;
     const { state, detail } = recovery;
     const instance = panelId(ping);
-    if (instance && instance !== state.instanceId) { recovery = null; reload(ping); return; }
+    if (instance && instance !== state.instanceId) { recovery = null; void follow(state, true); return; }
     const reachable = instance === state.instanceId;
     if (!repaint && recovery.reachable === reachable) return;
     recovery.reachable = reachable;
@@ -58,7 +59,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     recovery = null; void follow(state);
   };
 
-  const follow = async state => {
+  const follow = async (state, replaced = false) => {
     if (disposed || following || doc.xrbPanelRestarting) return;
     const release = watchRestart(doc);
     if (!release) return;
@@ -67,19 +68,26 @@ export function observeUpdateActivation(doc, origin, reload) {
       closeNotice();
       const away = () => { if (!disposed) beginAway(doc); };
       const transfer = event => { if (event.detail?.instanceId === state.instanceId) away(); };
-      if (state.restarting) away();
+      if (state.restartPreparing) showUpdateRestart(doc, true);
+      if (state.restarting || replaced) away();
       doc.addEventListener('ds-restart-transfer', transfer);
-      const result = await waitForRestart(origin, state, { onAway: away }).finally(() => doc.removeEventListener('ds-restart-transfer', transfer));
-      if (disposed) return;
-      if (result.state === 'ready') {
-        // Resuming in place ends the wait for this document too; a reload carries the label to the new page.
-        await reload(result.ping);
-        if (!doc.xrbPanelRestarting) { current = null; following = false; shown = ''; }
-        return;
-      }
-      current = null; following = false;
+      let result;
+      try {
+        result = await waitForRestart(origin, state, { onAway: away, onWarmPreparing: () => { if (!disposed) showUpdateRestart(doc, true); }, update: true });
+        if (disposed) return;
+        if (result.state === 'ready') {
+          instanceId = panelId(result.ping);
+          if (await reload(result.ping) === 'resumed') { current = completed = null; following = false; shown = ''; }
+          return;
+        }
+      } catch (error) {
+        result = { message: error instanceof Error ? error.message : String(error) };
+      } finally { doc.removeEventListener('ds-restart-transfer', transfer); }
+      current = completed = null; following = false;
+      showUpdateRestart(doc, false);
       endAway(doc);
       recovery = { state, code: result.code, detail: result.message.replace('Choose Restart to try again.', '').trim() };
+      release();
       await checkRecovery();
     } finally { release(); }
   };
@@ -100,7 +108,7 @@ export function observeUpdateActivation(doc, origin, reload) {
 
   const observe = state => {
     if (disposed || !state?.instanceId || following || recovery) return;
-    if (current && current.instanceId !== state.instanceId) { void follow(current); return; }
+    if (current && current.instanceId !== state.instanceId) { void follow(current, true); return; }
     if (current && current.jobId > state.jobId) return;
     current = state;
     if (state.restarting || state.restartPreparing || state.restartFailure) { void follow(state); return; }
@@ -115,14 +123,22 @@ export function observeUpdateActivation(doc, origin, reload) {
 
   return {
     observe,
+    completed(jobId) {
+      // A completed restart-requiring job is also evidence of activation if the update-activation event was lost.
+      if (instanceId && (!completed || completed.jobId < jobId) && !following && !recovery) completed = { instanceId, jobId };
+    },
     ping(ping) {
+      if (following) return;
+      const previous = expected(), instance = panelId(ping);
+      if (instance) instanceId = instance;
       if (recovery) renderRecovery(ping);
-      else if (current && panelId(ping) && ping.instanceId !== current.instanceId) void follow(current);
+      else if (previous && instance && instance !== previous.instanceId) void follow(previous, true);
       else observe(ping?.updateActivation);
     },
     lost() {
       if (recovery) { renderRecovery(null); return true; }
-      if (current) { void follow(current); return true; }
+      const previous = expected();
+      if (previous) { void follow(previous); return true; }
       return false;
     },
     dispose() { disposed = true; closeNotice(); },

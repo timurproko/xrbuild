@@ -11,6 +11,7 @@ import { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
+import { autoRestartsAfter } from './rebuild-dialog.js';
 import { showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { watchBackgroundFailures } from './background-failure.js';
@@ -149,7 +150,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.body.append(bar);
   doc.body.classList.add('ds-has-status-bar');
   // A new document can carry the restart handoff before the normal restarting flag is set.
-  const restarting = () => !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
+  const restarting = () => !!doc.xrbPanelRestarting || !!doc.xrbUpdateRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
   /** Inline actions follow maintenance priority. Restart also describes why it cannot run while it stays listed in More. */
   const paint = (entry) => {
     const { item, needed, reason } = entry;
@@ -218,7 +219,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   /** Re-reads the blockers from the console's jobs and run state (called as they change). */
   const syncBlocked = () => {
-    if (doc.xrbPanelRestarting) clearConnectionNotice();
+    if (restarting()) clearConnectionNotice();
     const shared = doc.xrbConsole;
     const kinds = activeJobKinds(shared?.jobs.values() ?? []);
     blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: restarting() });
@@ -339,23 +340,28 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     // A reply captured before a live availability event must not bring back its old offer.
     if (update && (update.devSnapshot || readingUpdate === updateRead)) showUpdate(update);
   };
-  let drawer = null, stopExtensions = null;
+  let drawer = null, extensions = null;
+  const noteRestartingUpdate = job => { if (autoRestartsAfter(job) && !job.cancelled) activation?.completed(job.id); };
+  const refreshExtensions = options => extensions?.ready(options);
   const configure = ({ actions: next = {}, origin: nextOrigin = null, console: options = {} } = {}) => {
     current = { ...current, ...next };
     // The console needs the panel: it mounts with the first known origin.
     if (nextOrigin && !drawer) {
       drawer = mountConsole(doc, { ...options, barView, origin: nextOrigin });
-      stopExtensions = mountPanelExtensions(doc, drawer, nextOrigin);
+      extensions = mountPanelExtensions(doc, drawer, nextOrigin);
       // A finished Update changes what is needed: read the status routes again at once.
       watchBackgroundFailures(doc, drawer);
       drawer.onJob((job, previous) => {
-        if (job.kind === 'update' && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh();
+        if (job.kind === 'update' && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) {
+          noteRestartingUpdate(job);
+          void refresh();
+        }
       });
     }
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);
       activation?.dispose(); activation = observeUpdateActivation(doc, source, async ping => {
-        const outcome = await swapPage(source, ping, doc);
+        const outcome = await swapPage(source, ping, doc, { update: true });
         // A reloaded page shows the Update's notice from its own first read below; a resumed one shows it here.
         if (outcome === 'resumed') showCarriedUpdateNotice(doc, source, { onLogged: entry => drawer?.addActivity(entry) });
         return outcome;
@@ -363,12 +369,16 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       timer = setInterval(() => { if (!doc.hidden) void refresh(); }, POLL_MS);
       // The first read waits for the page's own content (whenPageReady): it must never queue behind these routes.
       // The panel's uiRevision at load is what a later restart compares against to decide whether this page can stay.
-      void whenPageReady(doc).then(() => { showCarriedUpdateNotice(doc, source, { onLogged: entry => drawer?.addActivity(entry) }); void read('/api/ping').then(ping => rememberUiRevision(doc, ping)); return refresh(); });
+      void whenPageReady(doc).then(() => {
+        showCarriedUpdateNotice(doc, source, { onLogged: entry => drawer?.addActivity(entry) });
+        void read('/api/ping').then(ping => { rememberUiRevision(doc, ping); activation?.ping(ping); });
+        return refresh();
+      });
     }
   };
   let mounts = 0;
-  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
-  const api = { bar, set, refresh, configure, syncBlocked, closeSession, connectionLost,
+  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); extensions?.dispose(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
+  const api = { bar, set, refresh, configure, syncBlocked, closeSession, connectionLost, noteRestartingUpdate, refreshExtensions,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },
     /** The console mounted with this bar (null until the bar knows the panel's origin). */

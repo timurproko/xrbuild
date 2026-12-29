@@ -193,11 +193,13 @@ addEventListener('pageshow', event => { if(event.persisted)connect(); });
  * After a panel restart whose browser files are the ones this page already runs (panel-swap.js), the page is kept: it
  * opens its event stream again and reads what the new panel holds. Run, Hands and the other tool pages reload instead.
  */
-document.xrbPanelResume = async () => {
+document.xrbPanelResume = async ({ update = false } = {}) => {
   connect();
   await Promise.all([activity.refreshData(), statusBar.refresh(), loadWorkspace(), loadNavigation(), loadDebug().catch(() => {})]);
   await Promise.all([loadProjects(), loadRun()]);
-  await Promise.all([loadPackages(), loadHost({ quiet: true }), loadPanelFreshness(), loadPlugins({ quiet: true }), loadMonitors()]);
+  const monitors = loadMonitors();
+  if (update) void monitors.catch(report);
+  await Promise.all([loadPackages(), loadHost({ quiet: true, required: update }), loadPanelFreshness(), update ? null : monitors]);
   if (state.page === 'plugins' || state.page === 'settings') await loadManagedPlugins();
 };
 
@@ -225,7 +227,7 @@ identityReady = Promise.all([
 
 pageReady = showPage(initialPage).catch(report);
 
-void loadNavigation().catch(report);
+const navigationReady = loadNavigation().catch(report);
 
 debugDataReady = loadDebug().catch(() => {});
 
@@ -233,10 +235,10 @@ addEventListener('focus', () => { void loadDebug().catch(() => {}); });
 
 projectDataReady = identityReady.then(() => Promise.all([loadProjects(), loadRun()]));
 
-void projectDataReady.then(async () => {
-  // Keep the HTTP/1 connection pool available for interactions rather than launching
-  // every scan at once (the SSE stream also owns a connection).
-  await Promise.all([loadPackages(), loadHost(), loadPanelFreshness()]);
+// Keep the HTTP/1 connection pool available rather than starting every scan beside the initial project read.
+const projectToolsReady = projectDataReady.then(() => Promise.all([loadPackages(), loadHost()])).catch(report);
+const freshnessReady = projectDataReady.then(loadPanelFreshness).catch(report);
+void Promise.all([projectToolsReady, freshnessReady]).then(async () => {
   await loadMonitors();
   if (!document.activeElement || document.activeElement === document.body) renderDetail();
   // Marks the end of the startup reads: browser tests read it to act on the settled page, or to show they acted before it.
@@ -245,17 +247,19 @@ void projectDataReady.then(async () => {
 
 initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
 
-await Promise.race([initialContentReady, legacyDiscovery]);
-
+if (pageLoading.updateRestart) {
+  await Promise.all([initialContentReady, navigationReady, initialPage === 'projects' ? projectToolsReady : null]);
+} else {
+  await Promise.race([initialContentReady, legacyDiscovery]);
+  // A legacy discovery refusal must not hide an ordinary startup while its initial reads retry.
+  void legacyDiscovery.then(() => {
+    if (!document.body.hasAttribute('data-page-shell-pending')) return;
+    pageLoading.dispose();
+    document.body.classList.remove('workspace-pending');
+    $('#dashboard').removeAttribute('data-loading');
+  });
+}
 void pageLoading.finish().then(() => document.body.classList.remove('workspace-pending'));
-
-// A legacy discovery refusal must not keep even the shell and console hidden while the initial reads retry.
-void legacyDiscovery.then(() => {
-  if (!document.body.hasAttribute('data-page-shell-pending')) return;
-  pageLoading.dispose();
-  document.body.classList.remove('workspace-pending');
-  $('#dashboard').removeAttribute('data-loading');
-});
 
 document.body.removeAttribute('data-ds-scrollbar');
 

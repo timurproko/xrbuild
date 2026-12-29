@@ -19,7 +19,7 @@
   try {
     const at = Number(sessionStorage.getItem('panel.restartHandoff'));
     if (at > 0 && Date.now() - at < 120000) {
-      root.dataset.restartHandoff = '';
+      root.dataset.restartHandoff = sessionStorage.getItem('panel.restartHandoffKind') ?? '';
       const optOut = document.xrbEnableReloadTransition();
       let transition, released = false;
       const release = () => {
