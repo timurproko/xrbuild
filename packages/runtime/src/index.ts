@@ -362,7 +362,7 @@ export class Runtime {
   private xrControllerStates: XrControllerState[] = [];
   /** the input summary last sent to the panel's run report, so only a change is sent */
   private reportedInputs = '';
-  private readonly diagnosticInputs = typeof document !== 'undefined' && !!document.querySelector('meta[name=app-input-diagnostics]');
+  private readonly diagnosticInputs = typeof document !== 'undefined' && !!document.querySelector?.('meta[name=app-input-diagnostics]');
   private diagnosticAt = -Infinity;
   /** Tracked controllers' inputs -> actions through the controller mapping (headset sessions). */
   private readonly controllerActions: ControllerActions;

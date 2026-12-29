@@ -29,7 +29,9 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.equal(await evaluate(`${button('Open with Wi-Fi off')}.getAttribute('aria-pressed')`),'true');
     assert.equal(await evaluate(`${button('All steps')}.querySelector('small').textContent`),'3 parts');
     assert.equal(await evaluate(`${button('Still serving after 10 minutes')}.querySelector('small').textContent`),'600 s');
-    assert.equal(await evaluate(`${button('Play selection')}.title`),'Start Embedded Headset package: Open with Wi-Fi off');
+    const playPoint = await evaluate(`(()=>{const r=${button('Play selection')}.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...playPoint});
+    await wait(`document.querySelector('[role=tooltip]')?.textContent==='Start Embedded Headset package: Open with Wi-Fi off'`);
     await evaluate(`${button('Play selection')}.click()`);
     await wait(`!!document.querySelector('dialog[open]') && !!${button('Retry preparation')}`);
     assert.equal(await evaluate(`document.querySelector('dialog[open] strong.ds-dialog-title').textContent`),'Prepare test');

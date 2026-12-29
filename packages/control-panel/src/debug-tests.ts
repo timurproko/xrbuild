@@ -9,10 +9,10 @@ import { HttpError, readJson, sendJson } from './http.ts';
 import { shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
-import type { CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.ts';
+import type { CheckItem, CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.ts';
 
 const exec = promisify(execFile);
-const choices = catalog();
+const choices: CheckItem[] = catalog();
 const picker = `Add-Type -AssemblyName System.Windows.Forms
 $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowInTaskbar=$false; $owner.Opacity=0
 $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true

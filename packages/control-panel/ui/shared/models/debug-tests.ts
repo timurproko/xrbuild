@@ -1,5 +1,4 @@
-import type { CheckItem } from '@xr-build/pc-checks/engine';
-export type { CheckItem } from '@xr-build/pc-checks/engine';
+export interface CheckItem { id: string; title: string; number: number; parts: { id: string; name: string; seconds?: number }[]; platforms: string[] }
 export interface CheckSelection { check: string; part: string; app: string; platform: string }
 export interface RunFile { id: string; name: string; reference?: string }
 export interface CheckRun extends CheckSelection {

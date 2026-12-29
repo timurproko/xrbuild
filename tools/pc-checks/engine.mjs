@@ -2127,7 +2127,7 @@ const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
 export function executeCheck(options, interaction = {}) {
-  return execution.run({ ...interaction, check:options.check, jobs: new Map() }, () => captureCheck({ ...options }));
+  return execution.run({ ...interaction, check:options.check, jobs: new Map() }, () => captureCheck(options));
 }
 
 async function captureCheck(options) {
