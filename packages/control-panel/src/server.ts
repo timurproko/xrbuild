@@ -65,7 +65,7 @@ import type { ProviderSettingsOptions } from './project-provider-settings.ts';
 import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
-import { defaultSettingsPort } from './features/settings/routes.ts';
+import { defaultSettingsPort, projectSettingsRoute, runSettingsProjectRoute } from './features/settings/routes.ts';
 import { createDispatcher, isPassiveRequest, type RouteContext } from './platform/routes.ts';
 import { EventBus } from './platform/events.ts';
 import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
@@ -76,7 +76,7 @@ import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
-import { appSettingsDocument, renderingDocument } from '@app/runtime';
+import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
 import { renderForRuntime } from '../ui/shared/models/render-settings.js';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
@@ -730,7 +730,16 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       appRendering: project => panel.appRendering(project),
       reportRenderingBaseline: (query, body) => panel.reportRenderingBaseline(query, body),
       appAi: panel.appAi,
-    }, id => findProject(id)),
+    }, id => findProject(id), {
+      runSettingsRoute: (method, project, rest, read) => panel.runSettings.projectRoute(method, project, rest, read),
+      readProjectRunSettings: project => readProjectRunSettings(core, workspace, project),
+      saveRunSettings: (project, overrides, revision) => panel.saveRunSettings(project, overrides, revision),
+      saveAppCursor: (project, body) => panel.saveAppCursor(project, body),
+      saveAppRendering: (project, body) => panel.saveAppRendering(project, body),
+      setRunSettings: (project, run, body) => panel.setRunSettings(project, run, body as Parameters<Panel['setRunSettings']>[2]),
+      validateComponentSettings: (project, values) => projectComponentErrors(core, workspace, projects, { ...project.manifest!, componentSettings: values as Manifest['componentSettings'] }, project.manifest),
+      assertCursorWritable: project => assertWritablePath(core, projectWritableRoot(projects, project), path.join(project.dir, projectManifest(project))),
+    }),
   };
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
@@ -1113,16 +1122,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const trace = headsetPlay ? { received, wall: receivedWall, backgroundThrough, projectLookup, projectResolved: performance.now() } : undefined;
       let writeRevision = p.manifestMtimeMs;
       let writeManifestRevision = embeddedManifestRevision(p);
-      const runSettings = await panel.runSettings.projectRoute(method, p, rest, () => readJson(req));
-      if (runSettings !== undefined) return sendJson(res, 200, runSettings);
-      if (rest.length === 1 && rest[0] === 'run-settings') {
-        if (p.workingRoot) throw new HttpError(409, 'Personal choices were imported into normal project settings; use the normal controls or Open JSON…');
-        if (method === 'GET') return sendJson(res, 200, await readProjectRunSettings(core, workspace, p));
-        if (method === 'PUT' || method === 'DELETE') {
-          const body = await readJson<{ overrides?: unknown; revision?: unknown }>(req);
-          return sendJson(res, 200, await panel.saveRunSettings(p, method === 'DELETE' ? {} : body?.overrides, body?.revision));
-        }
-      }
+      if (await runSettingsProjectRoute(featurePorts.settings, method, p, rest, () => readJson(req), res)) return;
       if (method === 'POST' && rest.length === 1 && rest[0] === 'keep-working-sources') {
         throw new HttpError(410, 'Project sources now update automatically; reload the panel.');
       }
@@ -1173,17 +1173,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         writeManifestRevision = embeddedManifestRevision(p);
       }
       if (p.origin !== 'bundled' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) assertEditableProject(core, projects, p);
-      // The app's cursor style and scale: saved when idle; while the app runs, temporary for that run (read live).
-      if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-cursor') {
-        if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
-        const saved = await panel.saveAppCursor(p, await readJson<{ cursor?: unknown; cursorScale?: unknown }>(req));
-        return sendJson(res, 200, saved);
-      }
-      // A direct manifest edit; ordinary Render UI edits save in Run settings or change only the active run.
-      if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-rendering') {
-        const saved = await panel.saveAppRendering(p, await readJson<unknown>(req));
-        return sendJson(res, 200, saved);
-      }
+      if (await projectSettingsRoute(featurePorts.settings, method, p, rest, () => readJson(req), res)) return;
       let writable = projectWritableRoot(projects, p);
       const checkWriteRevision = async () => {
         if (p.origin === 'bundled') assertEditableProject(core, projects, p);
@@ -1192,24 +1182,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if ((await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs !== writeRevision) throw new ManifestConflictError('Project settings changed; reload before saving');
       };
       if (method === 'GET' && rest.length === 0) return sendJson(res, 200, await describeProject(projects, p, panel));
-      // While the app runs, live-capable settings change only that run (never saved); idle edits save through the manifest.
-      if (rest[0] === 'runtime-settings' && rest.length === 1 && (method === 'GET' || method === 'PUT')) {
-        if (method === 'PUT') {
-          // A temporary change for the run named by `run` (its start time). Never saved.
-          const body = await readJson<Record<string, unknown>>(req);
-          if (Object.keys(body).some(kind => !['run', 'componentSettings', 'rendering', 'cursor', 'appSettings', 'headset'].includes(kind))) throw new HttpError(400, 'Only App, library, Render, cursor and headset pointer settings change at runtime');
-          if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-          const values = body.componentSettings;
-          if (values !== undefined) {
-            if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'componentSettings must be an object');
-            const errors = await projectComponentErrors(core, workspace, projects, { ...p.manifest, componentSettings: values as Manifest['componentSettings'] }, p.manifest);
-            if (errors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: errors });
-          }
-          if (values === undefined && body.rendering === undefined && body.cursor === undefined && body.appSettings === undefined && body.headset === undefined) throw new HttpError(400, 'No setting to change');
-          await panel.setRunSettings(p, body.run, body);
-        }
-        return sendJson(res, 200, panel.runtimeSettings(p.id) ?? {});
-      }
       if (method === 'PUT' && rest[0] === 'manifest' && rest.length === 1) {
         const body = await readJson<{ manifest?: Manifest; mtimeMs?: number; revision?: string; confirm?: string[] }>(req);
         if (!body.manifest) throw new HttpError(400, 'manifest missing');
