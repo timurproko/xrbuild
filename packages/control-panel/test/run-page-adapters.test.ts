@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as pageModel from '../ui/shared/models/run-page-model.ts';
 import * as runModel from '../ui/shared/models/run-model.ts';
+import * as renderSettings from '../ui/shared/models/render-settings.js';
 import { validateRunDeclaration } from '../ui/shared/models/run-declaration.js';
 import { runPlatformOn } from '../ui/shared/models/portable-run-adapter.js';
 import { logicalInputNames } from '../ui/shared/models/provider-choice.ts';
@@ -20,7 +21,7 @@ const between = (start: string, end: string) => {
 const seams = between('/** Dev server is how this browser', '/** Launch backend: what the running app reports') +
   between('/**\n * Whether the fields Run shows', '// The runtime\'s cursor styles') +
   between('const autoCursorFor =', '/**\n * Whether the Build tab packages');
-const models = { ...pageModel, ...runModel, runPlatformOn };
+const models = { ...pageModel, ...runModel, ...renderSettings, runPlatformOn };
 
 /** The start seam over recorded requests: `saved` is what the app runs on, whatever tab the page shows. */
 function starter(saved: string, options: any = {}) {
