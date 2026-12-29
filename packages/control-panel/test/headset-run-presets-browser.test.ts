@@ -208,7 +208,8 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'simple', 'opening the reordered list does not change the stored value');
     const layout = await evaluate(`(()=>{const input=document.querySelector('[name="headsetInputs"]').closest('.dropdown'),model=document.querySelector('[name="headsetControllerModels"]').closest('.dropdown'),a=input.getBoundingClientRect(),b=model.getBoundingClientRect();return {width:Math.abs(a.width-b.width),height:Math.abs(a.height-b.height),row:Math.abs(a.top-b.top),label:model.closest('label').textContent.trim(),rayInToolbar:!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]'),details:!!input.dataset.details};})()`);
-    assert.ok(layout.width < 1 && layout.height < 1 && layout.row < 1, 'Input and appearance use equal standard half-width fields');
+    // Controller models sits in the Pointer section beside its Colour, so only the field height is shared with Input.
+    assert.ok(layout.height < 1, 'Input and Controller models use the same standard dropdown height');
     assert.match(layout.label, /^Controller models/); assert.equal(layout.rayInToolbar, false); assert.equal(layout.details, false);
     await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     const list = await evaluate(`(()=>{const list=document.querySelector('.dropdown-list'),owner=document.querySelector('[name="headsetInputs"]').closest('.dropdown');return {labels:[...list.querySelectorAll('[role="option"]')].map(e=>e.textContent.trim()),details:list.querySelectorAll('.ds-option-detail').length,width:Math.abs(list.getBoundingClientRect().width-owner.getBoundingClientRect().width)};})()`);
