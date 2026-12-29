@@ -121,7 +121,7 @@ function HeadsetSetupNotice({ message, installing, onInstall, tone = 'warn' }:
 
 function HeadsetLaunchNotice({ message, onRetry }: { message: string; onRetry(): void }) {
   const { model: dock } = useStore(panelStore.runDock);
-  return <Notice tone="err" role="alert" data-headset-launch-error="" message={<Text tone="error">{message}</Text>} value={
+  return <Notice tone="warn" role="alert" data-headset-launch-error="" message={<Text style={{ color: 'var(--ds-warning)' }}>{message}</Text>} value={
     <Button size="sm" disabled={!dock || dock.running || dock.disabled} onClick={onRetry}>Retry</Button>
   } />;
 }
