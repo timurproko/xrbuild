@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ActivityRegistry, admitJob, admitLaunch, cancellableLaunch, projectAdmissionRefusal, withRestartFileWrite, withSettingsWrite, type ActivityKind, type JobAdmissionPort, type ProjectAdmissionJob } from '../src/platform/jobs/admission.ts';
+import { ActivityRegistry, admitJob, admitLaunch, cancellableLaunch, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, withRestartFileWrite, withSettingsWrite, type ActivityKind, type JobAdmissionPort, type ProjectAdmissionJob } from '../src/platform/jobs/admission.ts';
 import { HttpError } from '../src/http.ts';
-import { JobRunner } from '../src/jobs.ts';
-import { JobCancelled, type JobContext } from '../src/jobs.ts';
+import { JobCancelled, JobRunner, type JobContext } from '../src/jobs.ts';
+
+test('XR2-832: capture admission retains its owner and checks Hands before other work', () => {
+  const capture = new CaptureRegistry(), calls: string[] = [];
+  const release = capture.acquire('Hand mesh', () => { calls.push('hands'); return false; }, () => { calls.push('other'); return false; });
+  assert.throws(() => capture.acquire('Camera', () => { calls.push('hands'); return false; }, () => { calls.push('other'); return false; }), error =>
+    error instanceof HttpError && error.status === 409 && error.message === 'Hand mesh owns capture. Stop it first.');
+  assert.deepEqual(calls, ['hands', 'other', 'hands'], 'a current owner refuses before later conflict checks');
+  release(); release();
+  assert.equal(capture.owner, null);
+});
 
 test('XR2-832: named activity holds remain busy until every release runs', () => {
   const activity = new ActivityRegistry();
@@ -23,6 +32,12 @@ test('XR2-832: cancellable launch stops the runner and rejects after cancellatio
   let stopped = 0;
   await assert.rejects(cancellableLaunch(context, async () => { abort.abort(); return { url: 'http://localhost' }; }, () => { stopped += 1; }), JobCancelled);
   assert.equal(stopped, 1, 'aborting the owning job triggers the run stop exactly once');
+});
+
+test('XR2-832: restart file refusal prioritizes an active restart over preparation', () => {
+  assert.equal(restartFileWriteRefusal(true, true), 'The panel is restarting');
+  assert.equal(restartFileWriteRefusal(false, true), 'Wait for the panel restart before changing runtime files');
+  assert.equal(restartFileWriteRefusal(false, false), null);
 });
 
 test('XR2-832: restart file writes are tracked until work settles and always released', async () => {

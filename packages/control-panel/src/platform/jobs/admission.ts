@@ -78,6 +78,12 @@ export async function withSettingsWrite<T>(
   finally { release(); untrack(); }
 }
 
+export function restartFileWriteRefusal(restartPending: boolean, restartPreparing: boolean): string | null {
+  if (restartPending) return 'The panel is restarting';
+  if (restartPreparing) return 'Wait for the panel restart before changing runtime files';
+  return null;
+}
+
 export async function withRestartFileWrite<T>(
   work: (check: () => void) => Promise<T>,
   track: (controller: AbortController, done: Promise<void>) => () => void,
