@@ -141,7 +141,7 @@ test('the admitted Headset settings are in the exported source, with simple rays
     const reply = await client.act('sample', 'export-source'); assert.equal(reply.status, 202, JSON.stringify(reply.json));
     const job: any = await f.server.panel.jobs.wait(f.server.panel.jobs.get(reply.json.id)!); assert.equal(job.state, 'done', job.error ?? '');
     const made = await unpacked(f.root, job.result.zip, String(++round));
-    assert.deepEqual(made.page.__APP_XR_INPUTS__, { hands: true, controllers: true, handRay: true, controllerModels: declared }, controllerModels);
+    assert.deepEqual(made.page.__APP_XR_INPUTS__, { hands: true, controllers: true, handRay: true, controllerModels: declared, mode: 'mr' }, controllerModels);
     assert.equal(made.page.__APP_HAND_POLICY__, 'webxr'); assert.ok(made.page.__APP_CONTROLLER_MAPPING__, 'the app\'s own mapping goes along');
     assert.deepEqual(made.files.filter(name => /native\/|config\.json$|\.glb$|app-debug|portable-run|active-run-slot|run-local|presets\.json|signing|keystore/.test(name)), []);
     assert.doesNotMatch(made.html, /receipt|presetId|slot:/); assert.equal(made.html.includes(f.workspace), false);

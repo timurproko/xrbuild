@@ -121,7 +121,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
       await pageCount(2);
       await until(`!document.querySelector('#job-progress-close').hidden`);
       const first = await sent(0);
-      assert.match(publishedPages.at(-1)!, /__APP_XR_INPUTS__=\{"hands":true,"controllers":false,"handRay":true,"controllerModels":"realistic"\}/, 'models for controllers that are off have no effect');
+      assert.match(publishedPages.at(-1)!, /__APP_XR_INPUTS__=\{"hands":true,"controllers":false,"handRay":true,"controllerModels":"realistic","mode":"mr"\}/, 'models for controllers that are off have no effect');
       await evaluate(`document.querySelector('#job-progress-close').click()`);
 
       // Select a saved preset through the real menu, then reload before publishing.
@@ -141,7 +141,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
       await pageCount(3);
       await until(`!document.querySelector('#job-progress-close').hidden`);
       const second = await sent(0); assert.notEqual(second, first);
-      assert.match(publishedPages.at(-1)!, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"off"\}/);
+      assert.match(publishedPages.at(-1)!, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"off","mode":"mr"\}/);
       await evaluate(`document.querySelector('#job-progress-close').click()`);
 
       // Retry captures the same Headset preset instead of the current Publish platform.

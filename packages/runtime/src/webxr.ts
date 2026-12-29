@@ -116,6 +116,18 @@ export async function detectXrMode(xr: XrSystemLike | null | undefined, preferre
   return null;
 }
 
+/**
+ * The session a managed headset page enters for its saved Mode. VR asks for `immersive-vr` alone. MR asks for
+ * `immersive-ar` and falls back to `immersive-vr` only when the browser says AR is unsupported, so the page then draws its
+ * own background; `fellBack` is true then. A refused or failed request is never retried, only an unsupported query moves on.
+ */
+export async function detectMode(xr: XrSystemLike | null | undefined, mode: 'vr' | 'mr'): Promise<{ mode: XrMode | null; fellBack: boolean }> {
+  if (mode === 'vr') return { mode: await detectXrMode(xr, 'immersive-vr'), fellBack: false };
+  const ar = await detectXrMode(xr, 'immersive-ar');
+  if (ar) return { mode: ar, fellBack: false };
+  return { mode: await detectXrMode(xr, 'immersive-vr'), fellBack: true };
+}
+
 /** Whether a page address asks to enter the headset session at once (`?app-xr=enter`). */
 export function wantsAutoEnter(search: string): boolean {
   return new URLSearchParams(search).get('app-xr') === 'enter';

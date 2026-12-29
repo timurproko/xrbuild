@@ -138,7 +138,7 @@ test('a Headset build packages no host configuration, and the discovered owner p
   await f.client.choose('sample', { general: { inputs: ['controller'], controllerModels: 'simple' } });
   const own = (await readProject(f.dir, 'sample', 'unsorted'))!, admission = await f.panel.admitDelivery(own, 'build', {}), made = await f.panel.deliveryInputs(own.manifest, admission);
   assert.equal(made.config, undefined); assert.deepEqual(made.plugins, []);
-  assert.deepEqual(made.selection.headsetInputs, { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }); assert.equal(made.selection.handPolicy, 'off');
+  assert.deepEqual(made.selection.headsetInputs, { hands: false, controllers: true, handRay: false, controllerModels: 'simple', mode: 'mr' }); assert.equal(made.selection.handPolicy, 'off');
 });
 
 test('a live FXAA override of a running app never reaches Build: it packages the saved MSAA of its accepted settings', async t => {

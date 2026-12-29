@@ -149,6 +149,8 @@ export interface WorkflowModel {
   /** The Run form's general error line. */
   generalError: string;
   headsetRuntimeMessage?: string;
+  /** a run whose saved Mode is MR but whose browser has no mixed reality: not an error */
+  headsetModeMessage?: string;
   /** Whether the Run form (platform, options) is drawn: not on Publish. */
   settingsForm: boolean;
   build: BuildFormModel | null;
