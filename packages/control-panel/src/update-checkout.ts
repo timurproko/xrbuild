@@ -290,9 +290,10 @@ export async function resumeProtectedCheckout(dir: string, git: GitRunner, line:
   line('Resuming protected-data fast-forward from its immutable checkout journal.');
   const merged = await finishTransaction(dir, git, index, root, journal, line);
   const changed = records(await commands(dir, git).checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', journal.before, journal.target]));
-  // A source file that stayed as it is was named by the reconciliation line; only workspace defaults count as retained.
+  // An owed file that stayed as it is was named by the reconciliation line; it is a workspace default only in a checkout that keeps workspace data, and only under a kept path.
   const owed = new Set((journal.merged ?? []).map(key));
-  return changed.filter(protectedBy(journal)).filter(file => !merged.includes(file) && !(owed.has(key(file)) && !keptWorkspacePath(file)));
+  const source = (file: string) => owed.has(key(file)) && (journal.workspaceData === false || !keptWorkspacePath(file));
+  return changed.filter(protectedBy(journal)).filter(file => !merged.includes(file) && !source(file));
 }
 
 // Source progress is derived from immutable old/new snapshots, not a mutable phase or a leftover Git lock file.

@@ -616,37 +616,42 @@ test('a recovery that resumes after the branch moved leaves a source file that b
 });
 
 // Intent (final review): a folder that became a link to somewhere else never receives the resumed merge, and the owed file beside it still merges.
+// Intent (final review): the skipped file under a linked folder is never reported as a retained workspace default, in or outside projects/.
 test('a recovery that resumes after the branch moved skips an owed file under a linked folder, leaves what the link points to and still merges the other', async t => {
-  const f = await fixture(t), dir = f.workspace.checkout, nested = 'nested/inner.txt';
-  await seedSource(f);
-  await fs.mkdir(path.join(f.workspace.publisher, 'nested'), { recursive: true });
-  await f.workspace.publish(nested, base);
-  git(dir, 'pull', '-q', '--ff-only');
-  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
-  await squash(f, { later: true, lateFile: source });
-  await f.workspace.publish(nested, base.replace('e\n', 'E-up\n'));
-  await write(f, source, 'A-unsaved\nb\nc\nd\ne\n');
-  await write(f, nested, 'A-unsaved\nb\nc\nd\ne\n');
-  let moved = false, dropped = false;
-  const flaky: GitRunner = async (args, cwd, opts) => {
-    if (moved && !dropped && args[0] === 'merge-file') { dropped = true; throw new Error('simulated crash'); }
-    const result = await f.runner(args, cwd, opts);
-    if (args[0] === 'update-ref' && args.includes('refs/heads/main')) moved = true;
-    return result;
-  };
-  await assert.rejects(forward(f, 'full', flaky, 'core'), /simulated crash|Update checkout/);
-  assert.ok(dropped, 'the crash came after the branch moved');
-  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-outside-'));
-  t.after(() => fs.rm(outside, { recursive: true, force: true }));
-  await fs.writeFile(path.join(outside, 'inner.txt'), 'A-unsaved\nb\nc\nd\ne\n');
-  await fs.rm(path.join(dir, 'nested'), { recursive: true });
-  await fs.symlink(outside, path.join(dir, 'nested'), 'junction');
-  await forward(f, 'full', f.runner, 'core');
-  assert.equal(await fs.readFile(path.join(outside, 'inner.txt'), 'utf8'), 'A-unsaved\nb\nc\nd\ne\n', 'nothing was written through the linked folder');
-  assert.equal(await read(f, source), 'A-unsaved\nb\nc\nd\nE-later\n', 'the owed file beside it still merged');
-  assert.equal(git(dir, 'cat-file', '-t', f.workspace.head()), 'commit');
-  assert.match(logs(f), /Left "nested\/inner\.txt" as you have it/);
-  assert.doesNotMatch(logs(f), /Kept local user data/, 'a skipped source file is not reported as a retained workspace default');
+  for (const folder of ['nested', 'projects/linked']) await t.test(folder, async t => {
+    const f = await fixture(t), dir = f.workspace.checkout, inner = `${folder}/inner.txt`;
+    await seedSource(f);
+    await fs.mkdir(path.join(f.workspace.publisher, folder), { recursive: true });
+    await f.workspace.publish(inner, base);
+    git(dir, 'pull', '-q', '--ff-only');
+    await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'tweak the app');
+    await squash(f, { later: true, lateFile: source });
+    await f.workspace.publish(inner, base.replace('e\n', 'E-up\n'));
+    const tip = git(f.workspace.publisher, 'rev-parse', 'HEAD');
+    await write(f, source, 'A-unsaved\nb\nc\nd\ne\n');
+    await write(f, inner, 'A-unsaved\nb\nc\nd\ne\n');
+    let moved = false, dropped = false;
+    const flaky: GitRunner = async (args, cwd, opts) => {
+      if (moved && !dropped && args[0] === 'merge-file') { dropped = true; throw new Error('simulated crash'); }
+      const result = await f.runner(args, cwd, opts);
+      if (args[0] === 'update-ref' && args.includes('refs/heads/main')) moved = true;
+      return result;
+    };
+    await assert.rejects(forward(f, 'full', flaky, 'core'), /simulated crash|Update checkout/);
+    assert.ok(dropped, 'the crash came after the branch moved');
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-outside-'));
+    t.after(() => fs.rm(outside, { recursive: true, force: true }));
+    await fs.writeFile(path.join(outside, 'inner.txt'), 'A-unsaved\nb\nc\nd\ne\n');
+    await fs.rm(path.join(dir, folder), { recursive: true });
+    await fs.symlink(outside, path.join(dir, folder), 'junction');
+    const result = await forward(f, 'full', f.runner, 'core');
+    assert.equal(f.workspace.head(), tip, 'recovery ended on the fetched commit');
+    assert.deepEqual(result.retained, [], 'a skipped file is not a retained workspace default');
+    assert.equal(await fs.readFile(path.join(outside, 'inner.txt'), 'utf8'), 'A-unsaved\nb\nc\nd\ne\n', 'nothing was written through the linked folder');
+    assert.equal(await read(f, source), 'A-unsaved\nb\nc\nd\nE-later\n', 'the owed file beside it still merged');
+    assert.match(logs(f), new RegExp(`Left "${inner.replace(/[./]/g, '\\$&')}" as you have it`));
+    assert.doesNotMatch(logs(f), /Kept local user data/);
+  });
 });
 
 test('an adopted move holds a project file whose staged entry is a symbolic link even when the working file is regular', async t => {
