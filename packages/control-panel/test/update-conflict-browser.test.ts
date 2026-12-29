@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { once } from 'node:events';
+import { on } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
+import type { UpdateResult } from '../src/update.ts';
+import type { Job } from '../src/jobs.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 
 // The approved Update choice must keep files untouched on Cancel and save them before applying Update.
-test('a held Update opens the review, cancels safely, and shows the saved copy after Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90_000 }, async t => {
+test('a held Update opens the review, cancels safely, and shows the saved copy after Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120_000 }, async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
   git(dir, 'switch', '-qc', 'work');
   const before = f.workspace.head();
@@ -31,14 +35,35 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
         ? Promise.resolve(Response.json({canBuild: true})) : request(url, init);
     }` });
     const button = `document.querySelector('[data-status-item="update"]')`, dialog = `document.querySelector('dialog[data-ds-update-conflict][open]')`;
-    const until = async (condition: string, label: string) => assert.equal(await evaluate(`new Promise(resolve => {
-      const end = performance.now() + 9000;
-      const check = () => { if (${condition}) resolve(true); else if (performance.now() >= end) resolve(false); else requestAnimationFrame(check); };
-      check();
-    })`), true, label);
-    await navigate(server.url, `${button}?.checkVisibility()`);
-    await evaluate(`${button}.click()`);
-    await until(`${dialog}?.textContent.includes('shared.txt')`, 'the progress becomes a conflict review');
+    const until = async (condition: string, label: string) => {
+      const deadline = performance.now() + 25_000;
+      do {
+        if (await evaluate(`Boolean(${condition})`)) return;
+        await delay(50, undefined, { signal: t.signal });
+      } while (performance.now() < deadline);
+      assert.fail(label);
+    };
+    const clickUpdate = async (click: string) => {
+      // Git fetch and planning can take longer than a browser turn. Start the UI wait after this Update's job ends.
+      const completions = on(server.panel.jobs, 'end', { signal: t.signal });
+      try {
+        await evaluate(click);
+        for await (const [job] of completions as AsyncIterable<[Job]>) {
+          if (job.kind !== 'update') continue;
+          assert.ok(job.result, job.error ?? 'Update should report the repository results');
+          const workspace = (job.result as UpdateResult).repositories.find(repo => repo.role === 'workspace');
+          assert.ok(workspace, 'Update should report the workspace result');
+          return { job, workspace };
+        }
+        assert.fail('Update job did not finish');
+      } finally { await completions.return?.(); }
+    };
+    const confirmUpdate = `[...${dialog}.querySelectorAll('.ds-dialog-actions button')].find(button => button.textContent === 'Update').click()`;
+    await navigate(server.url, `${button}?.checkVisibility() && !${button}.disabled`);
+    const held = await clickUpdate(`${button}.click()`);
+    assert.equal(held.job.state, 'done', held.job.error);
+    assert.deepEqual(held.workspace.held, ['shared.txt']);
+    await until(`${dialog}?.textContent.includes('shared.txt')`, 'the completed held job opens the conflict review');
     assert.match(await evaluate(`${dialog}.querySelector('.ds-dialog-description').textContent`), /^Core is up to date\./);
     assert.equal(f.workspace.head(), before);
     await evaluate(`${dialog}.querySelector('.item button').click()`);
@@ -50,26 +75,25 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
     assert.equal(f.workspace.head(), before);
     assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Local shared work\n');
     assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
+    await until(`${button}?.checkVisibility() && !${button}.disabled`, 'Update is available after Cancel');
     await evaluate(`${button}.click()`);
     await until(`${dialog}?.textContent.includes('shared.txt')`, 'Update reopens the held review');
     await evaluate(`${dialog}.querySelector('[role=tab][data-tab=log]').click()`);
     await until(`${dialog}.querySelector('[aria-label="Update log"]')?.textContent.includes('held diagnostic')`, 'the reopened review retains the full held log');
     await evaluate(`${dialog}.querySelector('[role=tab][data-tab=files]').click()`);
     await fs.writeFile(path.join(dir, 'shared.txt'), 'New local work\n');
-    await Promise.all([
-      once(server.panel.jobs, 'end', { signal: t.signal }),
-      evaluate(`[...${dialog}.querySelectorAll('.ds-dialog-actions button')].find(button => button.textContent === 'Update').click()`),
-    ]);
+    const stale = await clickUpdate(confirmUpdate);
+    assert.equal(stale.job.state, 'failed');
+    assert.match(stale.workspace.error ?? '', /Held files changed/);
     await until(`${dialog}?.textContent.includes('The files or remote changed')`, 'changed files are replanned before taking them');
     assert.equal(f.workspace.head(), before);
     assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'New local work\n');
     await evaluate(`${dialog}.querySelector('.item button').click()`);
     await until(`${dialog}.querySelector('.ds-diff-del')?.textContent === '-New local work'`, 'the revised choice shows the new local content');
     await evaluate(`${dialog}.querySelector('.ds-update-conflict-one button').click()`);
-    await Promise.all([
-      once(server.panel.jobs, 'end', { signal: t.signal }),
-      evaluate(`[...${dialog}.querySelectorAll('.ds-dialog-actions button')].find(button => button.textContent === 'Update').click()`),
-    ]);
+    const applied = await clickUpdate(confirmUpdate);
+    assert.equal(applied.job.state, 'done', applied.job.error);
+    assert.equal(applied.workspace.to, target);
     await until(`${dialog}?.textContent.includes('Updated from remote')`, 'the same window shows completion');
     assert.match(await evaluate(`${dialog}.querySelector('.ds-dialog-description').textContent`), /^The file now matches origin\/main\./);
     assert.equal(f.workspace.head(), target);

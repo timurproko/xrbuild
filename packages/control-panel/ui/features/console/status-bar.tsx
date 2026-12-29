@@ -34,21 +34,24 @@ export interface StatusBarHandlers {
   showTab(id: string, shown: boolean): void;
 }
 
-interface Stores { bar: ReturnType<typeof createStore<StatusBarModel>>; tabs: ReturnType<typeof createStore<ConsoleTabView[]>> }
+interface Stores {
+  bar: ReturnType<typeof createStore<StatusBarModel>>;
+  tabs: ReturnType<typeof createStore<ConsoleTabView[]>>;
+  order: ReturnType<typeof createStore<string[]>>;
+}
 
 const CONSOLE_ORDER = 'console';
-/** The tabs in the order the person dragged them into, which keeps a place for hidden tabs; unknown ones follow in their own order. */
-function inSavedOrder(tabs: ConsoleTabView[]) {
-  const order = sharedTabOrder(CONSOLE_ORDER) ?? [];
+/** Unknown tabs follow the saved tabs in their original order. */
+function inSavedOrder(tabs: ConsoleTabView[], order: string[]) {
   const rank = (tab: ConsoleTabView) => { const at = order.indexOf(tab.id); return at < 0 ? order.length + tabs.indexOf(tab) : at; };
   return [...tabs].sort((a, b) => rank(a) - rank(b));
 }
 
-function ConsoleTabs({ tabs, handlers }: { tabs: ConsoleTabView[]; handlers: StatusBarHandlers }) {
+function ConsoleTabs({ tabs, order, handlers }: { tabs: ConsoleTabView[]; order: string[]; handlers: StatusBarHandlers }) {
   const shown = tabs.filter(tab => tab.shown);
   if (!shown.length) return null;
   // The strip keeps one Tab stop: while the console's current tab is hidden, the first shown tab takes it.
-  const stop = shown.some(tab => tab.current) ? null : inSavedOrder(shown)[0].id;
+  const stop = shown.some(tab => tab.current) ? null : inSavedOrder(shown, order)[0].id;
   const models: TabModel[] = shown.map(tab => ({
     key: tab.id, label: tab.label, id: `activity-${tab.id}-tab`, panelId: `activity-${tab.id}`, className: 'ds-status-item ds-console-item',
     selected: tab.selected, current: tab.current || tab.id === stop, ariaLabel: tab.ariaLabel, tooltip: tab.tooltip,
@@ -65,11 +68,12 @@ function ConsoleTabs({ tabs, handlers }: { tabs: ConsoleTabView[]; handlers: Sta
 function Bar({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers }) {
   const { model } = useStore(stores.bar);
   const tabs = useStore(stores.tabs).model;
+  const order = useStore(stores.order).model;
   if (!model) return null;
   return <>
     <button type="button" className="ds-status-item ds-status-more" data-status-menu="more" aria-label="More actions" aria-haspopup="menu" aria-expanded={model.moreExpanded} data-tooltip="More actions"
       onClick={handlers.more} dangerouslySetInnerHTML={{ __html: iconSvg('more-vertical') }} />
-    {tabs ? <ConsoleTabs tabs={tabs} handlers={handlers} /> : null}
+    {tabs ? <ConsoleTabs tabs={tabs} order={order ?? []} handlers={handlers} /> : null}
     <span className="ds-status-spacer" aria-hidden="true"></span>
     {model.items.filter(item => !item.inMenu).map(item => (
       <button key={item.id} type="button" className="ds-status-item" data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
@@ -90,13 +94,14 @@ function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHan
   const panelsLabel = useId();
   const { model } = useStore(stores.bar);
   const tabs = useStore(stores.tabs).model;
+  const order = useStore(stores.order).model;
   if (!model) return null;
   const maintenance = model.items.filter(item => item.inMenu);
   return <>
     {tabs?.length ? <>
       <div role="group" aria-labelledby={panelsLabel}>
         <span className="label" id={panelsLabel}>Panels</span>
-        {inSavedOrder(tabs).map(tab => (
+        {inSavedOrder(tabs, order ?? []).map(tab => (
           <button key={tab.id} type="button" role="menuitemcheckbox" className="ds-status-show" aria-checked={tab.shown} data-status-show={tab.id}
             onClick={() => handlers.showTab(tab.id, !tab.shown)}>
             <span className="ds-status-show-box" aria-hidden="true"></span><span>{tab.label}</span>
@@ -126,8 +131,15 @@ export interface StatusBarView {
 
 /** Draws the bar into `bar` and the More menu's items into `menu`; both exist, with their classes, before this runs. */
 export function drawStatusBar(bar: HTMLElement, menu: HTMLElement, handlers: StatusBarHandlers): StatusBarView {
-  const stores: Stores = { bar: createStore<StatusBarModel>(), tabs: createStore<ConsoleTabView[]>() };
+  const stores: Stores = { bar: createStore<StatusBarModel>(), tabs: createStore<ConsoleTabView[]>(), order: createStore<string[]>() };
+  stores.order.publish(sharedTabOrder(CONSOLE_ORDER));
   const roots = [createRoot(bar), createRoot(menu)];
+  // The event's full order includes hidden tabs, which have checkboxes but no tab nodes to read.
+  const reordered = (event: Event) => {
+    const { savedOrder } = (event as CustomEvent<{ savedOrder: string[] }>).detail;
+    flushSync(() => stores.order.publish(savedOrder));
+  };
+  bar.addEventListener('ds-tabs-reordered', reordered);
   flushSync(() => {
     roots[0].render(<Bar stores={stores} handlers={handlers} />);
     roots[1].render(<MoreMenu stores={stores} handlers={handlers} />);
@@ -136,6 +148,9 @@ export function drawStatusBar(bar: HTMLElement, menu: HTMLElement, handlers: Sta
     publish: model => flushSync(() => stores.bar.publish(model)),
     publishTabs: tabs => flushSync(() => stores.tabs.publish(tabs)),
     setHandlers: next => { Object.assign(handlers, next); },
-    dispose() { for (const root of roots) root.unmount(); },
+    dispose() {
+      bar.removeEventListener('ds-tabs-reordered', reordered);
+      for (const root of roots) root.unmount();
+    },
   };
 }
