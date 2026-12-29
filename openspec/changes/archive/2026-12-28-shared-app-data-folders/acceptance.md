@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-28-shared-app-data-folders/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-28-shared-app-data-folders/acceptance.md",
   "finalizedDate": "2026-12-28",
-  "specBaseSha": "afce83d71cdbfbfd0f1dceeb3868c81cf958c59a",
+  "specBaseSha": "acdff83d429f72b8e4045d5c2d36f4fb50d34bd1",
   "acceptanceScenarios": [
     "Packaged apps keep their data in the shared folder, which is Apps when the setting is blank.",
     "A name that could leave the local app data folder is refused at Build and ignored by the host.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "A second app's host log never replaces the first app's host log."
   ],
   "archiveDigest": "23622c279b6fa2032a125f692692c9353f891d71458c64f74276dc96f431cc5c",
-  "specDigest": "11a686dda8e343b5f78097fa6d407cc8756c49e8c42bc7bafa051251c09b8273",
+  "specDigest": "b61073d91045a0d4affcd16afb309639583754191dcdf20295f6ae7f2e3609c8",
   "tasksDigest": "80d1f006f288a35e7dcf17e54540a8138b24cc72f2264a2d1085038b147f6c9f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
