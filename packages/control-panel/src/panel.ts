@@ -19,7 +19,7 @@ import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectFile, projectPath } from './embedded-projects.ts';
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
-import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
+import { refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
 import { metadataText, UPGRADE_NOTE } from './embedded-inputs.ts';
 import { DEBUG_EXPORT, DebugTools } from './debug-tools.ts';
@@ -134,6 +134,7 @@ import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
 import { parseRunReceipt, projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
+import { editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, openInShell as projectOpenInShell, prepareProject as projectPrepare, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { recordReleaseRetention } from './release-retention.ts';
@@ -146,7 +147,6 @@ const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'repl
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
 const APP_ICON = path.join('packages', 'app-icon', 'src', 'cli.ts');
-const OPEN_FOLDER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'open-folder.ps1');
 const RECYCLE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'recycle.ps1');
 
 /** How an action is admitted: with the receipt of the page it was started from, or already captured. Without either, as saved now. */
@@ -1683,15 +1683,10 @@ export class Panel {
     return resolved ? stampedControllerMapping(resolved) : null;
   }
 
-  private manifestOf(p: Project): Manifest {
-    if (!p.manifest) throw new HttpError(409, `${p.id}: the manifest has errors`, p.errors);
-    return p.manifest;
-  }
+  private manifestOf(p: Project): Manifest { return projectManifestOf(p); }
 
   async prepareProject(p: Project): Promise<Project> {
-    const prepared = await prepareEmbeddedProject(this.repo, this.workspace, this.projects, p);
-    if (p.origin === 'bundled') this.workingCopyRefresh.delete(p.key ?? p.id); // Run/Build performed the same refresh
-    return prepared;
+    return projectPrepare(this.repo, this.workspace, this.projects, p, project => this.workingCopyRefresh.delete(project.key ?? project.id));
   }
 
   /** The visible reason an embedded project's working copy did not follow its installed source, or null. */
@@ -1776,34 +1771,18 @@ export class Panel {
     return result;
   }
 
-  private async reloadPreparedProject(p: Project): Promise<Project> {
-    const current = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.find(record => record.project.id === p.id)?.project;
-    if (!current || current.key !== p.key) throw new HttpError(409, 'Project organization changed; try again');
-    return this.prepareProject(current);
+  private reloadPreparedProject(p: Project): Promise<Project> {
+    return projectReloadPrepared(this.repo, this.workspace, this.projects, p, project => this.prepareProject(project));
   }
 
-  private writableRoot(p: Project): string { return projectWritableRoot(this.projects, p); }
+  private writableRoot(p: Project): string { return projectWritableRootOf(this.projects, p); }
 
-  private editableManifest(p: Project): Manifest {
-    assertEditableProject(this.repo, this.projects, p);
-    const m = this.manifestOf(p);
-    for (const file of [MANIFEST, m.icon, m.entry ?? defaultEntry(m.kind)].filter((value): value is string => !!value))
-      assertWritablePath(this.repo, this.writableRoot(p), path.resolve(p.dir, file));
-    return m;
-  }
+  private editableManifest(p: Project): Manifest { return projectEditableManifest(this.repo, this.projects, p); }
 
-  private entryOf(p: Project, m: Manifest): string {
-    return path.resolve(p.dir, m.entry ?? defaultEntry(m.kind));
-  }
+  private entryOf(p: Project, m: Manifest): string { return projectEntryOf(p, m); }
 
-  /** Re-reads the project (its manifest may have changed during a job) and applies `change`. */
-  private async updateManifest(projectId: string, change: (m: Manifest) => Manifest): Promise<void> {
-    const p = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.find(({ project }) => project.id === projectId)?.project;
-    if (!p?.manifest) return;
-    const next = change(p.manifest);
-    if (validateManifest(next, p.dir).length) return;
-    this.editableManifest(p);
-    await saveManifest(p.dir, next, p.manifestMtimeMs);
+  private updateManifest(projectId: string, change: (m: Manifest) => Manifest): Promise<void> {
+    return projectUpdateManifest(this.repo, this.workspace, this.projects, projectId, change);
   }
 
   /** Every discovered display provider with the plugin that owns it; one that is disabled or cannot load is not available. */
@@ -4791,14 +4770,7 @@ ${target.identity.slug}`;
   }
 
   /** Opens a folder in Explorer or a file in its default app, in front of the browser (open-folder.ps1). */
-  openInShell(target: string): void {
-    log(`[panel] open ${target}`);
-    // explorer.exe started directly opens the window reliably (through PowerShell it often did
-    // not); the helper then only waits for that window and brings it to the front.
-    spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref();
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', OPEN_FOLDER, '-Path', target, '-FocusOnly'],
-      { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-  }
+  openInShell(target: string): void { projectOpenInShell(target); }
 
   /** Explicitly migrate an independent workspace app, retaining the diff in its job. */
   migrateRuntime(p: Project): Job {

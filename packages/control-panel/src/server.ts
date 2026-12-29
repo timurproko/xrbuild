@@ -724,6 +724,22 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     screenshots: panel.screenshotService,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
     projects: {
+      list: async discoveryPending => {
+        const publicationStatusRevision = panel.publicationStatusRevision;
+        const catalog = await discoverProjectCatalog(core, workspace, projects);
+        const liveProjects = catalog.projects.map(record => record.project).filter(project => !isArchivedId(project.id));
+        const archived = catalog.projects.map(record => record.project).filter(project => isArchivedId(project.id));
+        let providers: ReturnType<typeof listProviders> | undefined;
+        const options: ProviderSettingsOptions = { probe: () => providers ??= listProviders(core, workspace) };
+        return {
+          projects: await Promise.all(liveProjects.map(project => describeProject(projects, project, panel, discoveryPending, options))),
+          archived: await Promise.all(archived.map(project => describeProject(projects, project, panel, discoveryPending, options))),
+          layout: await readLayout(projects, liveProjects),
+          problems: catalog.problems,
+          unregistered: await unregisteredApps(projects),
+          publicationStatusRevision,
+        };
+      },
       resolve: (id, scoped) => findProject(id, scoped),
       route: (method, project, rest, req, res) => panel.projectRoute(method, project, rest, req, res),
     },
@@ -1130,23 +1146,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!panel.componentSettingsScope(url.searchParams) || !p.manifest?.appSettings?.length) throw new HttpError(404, 'App settings scope is not active');
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, resolveAppSettings(p.manifest.appSettings, panel.runtimeSettings(p.id)?.appSettings, p.manifest.appSettingValues));
-    }
-    if (is('GET', 'projects')) {
-      // Read before any status: an announcement made while the list is composed then reaches the page on connect.
-      const publicationStatusRevision = panel.publicationStatusRevision;
-      const catalog = await discoverProjectCatalog(core, workspace, projects);
-      const liveProjects = catalog.projects.map(record => record.project).filter(p => !isArchivedId(p.id));
-      const archived = catalog.projects.map(record => record.project).filter(p => isArchivedId(p.id));
-      let providers: ReturnType<typeof listProviders> | undefined;
-      const options: ProviderSettingsOptions = { probe: () => providers ??= listProviders(core, workspace) };
-      return sendJson(res, 200, {
-        projects: await Promise.all(liveProjects.map((p) => describeProject(projects, p, panel, discoveryPending, options))),
-        archived: await Promise.all(archived.map((p) => describeProject(projects, p, panel, discoveryPending, options))),
-        layout: await readLayout(projects, liveProjects),
-        problems: catalog.problems,
-        unregistered: await unregisteredApps(projects),
-        publicationStatusRevision,
-      });
     }
     // /api/projects/[archive/]<project>/...
     if (api[0] === 'projects' && api.length >= 2) {
