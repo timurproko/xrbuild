@@ -1,0 +1,46 @@
+import fs from 'node:fs/promises';
+import type { Route } from '../../platform/routes.ts';
+import { defineRoute } from '../../platform/routes.ts';
+import { HttpError, readJson, sendJson } from '../../http.ts';
+import type { ScreenshotService } from './service.ts';
+
+export function screenshotRoutes(service: ScreenshotService): Route[] {
+  const handle: Route['handle'] = async ({ method, path, req, res }) => {
+    const rest = path.split('/').slice(1);
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const named = async () => {
+      const id = method === 'GET' ? url.searchParams.get('id') : (await readJson<{ id?: unknown }>(req)).id;
+      const record = typeof id === 'string' ? await service.store.find(id) : null;
+      if (!record) throw new HttpError(404, 'That screenshot is no longer there');
+      return record;
+    };
+    const key = `${method} ${rest.join('/')}`;
+    if (key === 'GET list') { sendJson(res, 200, await service.list()); return { handled: true }; }
+    if (key === 'GET image') {
+      const record = await named(), bytes = await fs.readFile(service.store.imagePath(record));
+      res.writeHead(200, { 'content-type': record.file.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'content-length': bytes.length, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+      res.end(bytes);
+      return { handled: true };
+    }
+    if (key === 'POST capture') { sendJson(res, 200, await service.capture()); return { handled: true }; }
+    if (key === 'POST delete') {
+      const record = await named();
+      await service.store.remove(record.id);
+      sendJson(res, 200, { deleted: record.id });
+      return { handled: true };
+    }
+    if (key === 'POST open-folder') {
+      const body = await readJson<{ id?: unknown }>(req);
+      const record = typeof body.id === 'string' ? await service.store.find(body.id) : null;
+      await service.openFolder(record);
+      sendJson(res, 200, { opened: true });
+      return { handled: true };
+    }
+    throw new HttpError(404, 'not found');
+  };
+  return [defineRoute('GET', 'screenshots/list', 'screenshots', 'wait', false, handle),
+    defineRoute('GET', 'screenshots/image', 'screenshots', 'wait', false, handle),
+    defineRoute('POST', 'screenshots/capture', 'screenshots', 'sync', false, handle),
+    defineRoute('POST', 'screenshots/delete', 'screenshots', 'sync', false, handle),
+    defineRoute('POST', 'screenshots/open-folder', 'screenshots', 'independent', false, handle)];
+}

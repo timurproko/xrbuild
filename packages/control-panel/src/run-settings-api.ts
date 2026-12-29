@@ -4,7 +4,8 @@ import { copyControllerSchemasToRunPresets } from './controller-presets-copy.ts'
 import type { DebugOperationState } from './debug-layouts.ts';
 import { discoverProjectCatalog, scopedProjectFolder } from './extension-catalog.ts';
 import type { HandRegistry } from './hand-providers.ts';
-import { HttpError, type EventHub } from './http.ts';
+import { HttpError } from './http.ts';
+import type { EventBus } from './platform/events.ts';
 import type { Monitor } from './monitors.ts';
 import { buildChoice, manifestOn } from '../ui/shared/models/portable-run-adapter.js';
 import { isRunPlatform } from './portable-run-plugins.ts';
@@ -66,7 +67,7 @@ export class RunSettings {
   private readonly core: string;
   private readonly workspace: string;
   private readonly projects: string;
-  private readonly hub: Pick<EventHub, 'send'>;
+  private readonly hub: EventBus;
   private readonly machine: RunCapabilitySources;
   private readonly handles = new MonitorHandles();
   /** Whether this app runs now: its saved overlay switch then stays as it is. */
@@ -74,7 +75,7 @@ export class RunSettings {
   private readonly agents: () => AgentsServiceV1 | null;
   /** Whether the panel's plugin services are away (a reload, or a rebuild they wait for): the AI plugin then cannot be asked. */
   private readonly pluginServicesAvailability: () => PluginServicesAvailability;
-  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; agents: () => AgentsServiceV1 | null; pluginServicesAvailability: () => PluginServicesAvailability }) {
+  constructor(options: { core: string; workspace: string; projects: string; hub: EventBus; machine: RunCapabilitySources; running: (projectId: string) => boolean; agents: () => AgentsServiceV1 | null; pluginServicesAvailability: () => PluginServicesAvailability }) {
     ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, agents: this.agents, pluginServicesAvailability: this.pluginServicesAvailability } = options);
   }
   private async app(id: string, scoped = false) {
@@ -85,7 +86,7 @@ export class RunSettings {
   private sources(p: Project, scoped = false): RunOperationSources {
     return { core: this.core, workspace: this.workspace, app: () => this.app(p.key ?? p.id, scoped), ...this.machine };
   }
-  private changed(p: Project) { this.hub.send('run-settings-changed', { projectId: p.id }); }
+  private changed(p: Project) { this.hub.emit('run-settings-changed', { projectId: p.id }); }
 
   view(p: Project, surface: RunSurface = 'run'): Promise<RunSettingsView> { return readRunIntentView(this.sources(p), surface); }
   /** Paint a Run platform before it is selected. No preview authorizes an operation or changes the slot. */
@@ -226,17 +227,17 @@ export class RunSettings {
     return reset;
   }
   /** The Debug layout library changed: every Desktop receipt binds its revision, so every open page reads its Run settings again. */
-  debugLibraryChanged(): void { this.hub.send('run-settings-changed', {}); }
+  debugLibraryChanged(): void { this.hub.emit('run-settings-changed', {}); }
   /** Copies the workspace's controller schemas into its Headset Run presets once; open pages then read their Run settings again. */
   async copyControllerSchemas(): Promise<string[]> {
     const added = await copyControllerSchemasToRunPresets(this.core, this.workspace);
-    if (added.length) this.hub.send('run-settings-changed', {});
+    if (added.length) this.hub.emit('run-settings-changed', {});
     return added;
   }
   async editLibrary(body: unknown): Promise<PortableRunLibrary & { createdId?: string }> {
     const { platform, revision, edit } = fields(body, ['platform', 'revision', 'edit']);
     const saved = await mutatePortableRunLibrary(this.core, this.workspace, platformOf(platform), text(revision, 'Run preset library revision'), object(edit) as unknown as LibraryEdit);
-    this.hub.send('run-settings-changed', {});
+    this.hub.emit('run-settings-changed', {});
     return saved;
   }
   async monitors(): Promise<MonitorOption[]> {
