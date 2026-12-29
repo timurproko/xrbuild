@@ -1,6 +1,9 @@
 // Job output rules shared by the panel server and its pages: which lines a long job keeps, the pipeline stage it is in,
 // and the progress its own lines report. The server and the page apply the same rules to the same lines.
 
+import { sameJobInstance } from './job-instance.ts';
+export { sameJobInstance };
+
 export type PipelineStage = 'resolve' | 'stage' | 'verify' | 'target';
 export type JobProgress = { phase: PipelineStage; activity: string; at: number; total: number | null };
 type JobLike = { [key: string]: any };
@@ -8,14 +11,6 @@ type JobLike = { [key: string]: any };
 /** Only explicit maintenance attempts affect the status bar's recovery priority. */
 export const isMaintenanceAttempt = ({ kind, title }: JobLike) => kind === 'update' || kind === 'host-rebuild' || kind === 'web-build' && title?.startsWith('rebuild:');
 
-/** A numeric ID is a row number, not a job identity across panel restarts. */
-export function sameJobInstance(a: JobLike | null | undefined, b: JobLike | null | undefined): boolean {
-  if (!a || !b || a.id !== b.id) return false;
-  if (a.instance || b.instance) return !!a.instance && a.instance === b.instance;
-  // Older panels and fixtures may omit the stable identity. Still reject a known conflicting job.
-  const aTime = a.queuedMs ?? a.startedMs, bTime = b.queuedMs ?? b.startedMs;
-  return !(a.kind && b.kind && a.kind !== b.kind || a.title && b.title && a.title !== b.title || aTime && bTime && aTime !== bTime);
-}
 const jobRank = (state: string) => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
 /** Merge a summary with streamed state/output only when it is the very same job. */
 export function mergeJobSnapshot(snapshot: JobLike, live: JobLike): JobLike {

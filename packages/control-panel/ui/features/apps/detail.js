@@ -1,6 +1,6 @@
 // Apps page script: detail.
 import { enhanceHelpText, enhanceSelects, setTabDot, installDropdowns, openColorPopover, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips, mountPositionPicker, openFloating, renderField } from '../../design-system/design-system.js';
-import { mountShortcutRecorder } from '../../shared/models/shortcut.ts';
+import { mountShortcutRecorder } from '../../shared/shortcut-ui.ts';
 import { inReactRoot } from '../../shared/react-root.js';
 import { installLogFollowing } from '../../design-system/enhancers/job-log.js';
 import { LiveComponentEdits } from '../../shared/models/live-component-edits.ts';
