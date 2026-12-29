@@ -181,9 +181,10 @@ const SETTING_KEYS = new Set(['key', 'label', 'type', 'default', 'hint', 'sectio
 const settingText = (value: unknown, max: number): value is string => typeof value === 'string' && !!value.trim() && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
 const settingValueText = (value: unknown): value is string => typeof value === 'string' && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value);
 
-function settingFields(pluginId: string, source: string, value: unknown): PluginSetting[] {
+function settingFields(pluginId: string, source: 'settings' | 'conditionalSettings' | 'panel.settings' | 'config', value: unknown): PluginSetting[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 32) throw new Error(`${pluginId}: ${source} must be a list of at most 32 fields`);
+  const runtime = source === 'settings' || source === 'conditionalSettings';
   const fields = value.map((entry, index): PluginSetting => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`${pluginId}: ${source}[${index}] must be an object`);
     const raw = entry as Record<string, unknown>;
@@ -193,14 +194,14 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
     if (typeof raw.type !== 'string' || !SETTING_TYPES.includes(raw.type as PluginSetting['type'])) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid type`);
     if (raw.hint !== undefined && (typeof raw.hint !== 'string' || raw.hint.length > 240 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(raw.hint))) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid hint`);
     if (raw.section !== undefined && !settingText(raw.section, 80)) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid section`);
-    if (raw.targetMachinePath !== undefined && (source !== 'settings' || raw.type !== 'text' || typeof raw.targetMachinePath !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid targetMachinePath flag`);
-    if (raw.advanced !== undefined && ((source !== 'settings' && source !== 'config') || typeof raw.advanced !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid advanced flag`);
+    if (raw.targetMachinePath !== undefined && (!runtime || raw.type !== 'text' || typeof raw.targetMachinePath !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid targetMachinePath flag`);
+    if (raw.advanced !== undefined && ((!runtime && source !== 'config') || typeof raw.advanced !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid advanced flag`);
     if (raw.hidden !== undefined && (source !== 'config' || typeof raw.hidden !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid hidden flag`);
     let shownWhen: PluginSetting['shownWhen'];
     if (raw.shownWhen !== undefined) {
       const invalid = () => new Error(`${pluginId}: ${source}.${raw.key} has an invalid shownWhen`);
       if (source === 'config' && typeof raw.shownWhen === 'string' && KEY.test(raw.shownWhen)) shownWhen = raw.shownWhen;
-      else if (source === 'settings' && raw.shownWhen && typeof raw.shownWhen === 'object' && !Array.isArray(raw.shownWhen)) {
+      else if (runtime && raw.shownWhen && typeof raw.shownWhen === 'object' && !Array.isArray(raw.shownWhen)) {
         const { key, equals } = raw.shownWhen as Record<string, unknown>;
         if (Object.keys(raw.shownWhen).length !== 2 || typeof key !== 'string' || !KEY.test(key)
           || (typeof equals !== 'string' && typeof equals !== 'number' && typeof equals !== 'boolean')) throw invalid();
@@ -216,7 +217,7 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
       const inUse = raw.inUse as Record<string, unknown> | null;
       let compiles = false;
       try { compiles = typeof inUse?.pattern === 'string' && new RegExp(inUse.pattern).source.length > 0; } catch { compiles = false; }
-      if (source !== 'settings' || !inUse || typeof inUse !== 'object' || Array.isArray(inUse) || Object.keys(inUse).some(key => key !== 'pattern' && key !== 'text')
+      if (!runtime || !inUse || typeof inUse !== 'object' || Array.isArray(inUse) || Object.keys(inUse).some(key => key !== 'pattern' && key !== 'text')
         || !compiles || (inUse.pattern as string).length > 160 || !settingText(inUse.text, 80) || !(inUse.text as string).includes('{1}'))
         throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid inUse`);
     }
@@ -266,6 +267,37 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
   };
   for (const field of fields) visit(field.key);
   return fields;
+}
+
+function runtimeSettingFields(id: string, raw: PluginMeta & { conditionalSettings?: unknown }): PluginSetting[] {
+  const ordinary = settingFields(id, 'settings', raw.settings);
+  const conditional = settingFields(id, 'conditionalSettings', raw.conditionalSettings);
+  if (ordinary.length + conditional.length > 32) throw new Error(`${id}: settings and conditionalSettings must contain at most 32 runtime fields in total`);
+  const sections = new Map<string, string | undefined>();
+  let section: string | undefined;
+  for (const field of ordinary) {
+    section = field.section ?? section;
+    sections.set(field.key, section);
+    const condition = field.shownWhen;
+    if (!condition || typeof condition === 'string') continue;
+    const controller = ordinary.find(setting => setting.key === condition.key && setting !== field);
+    if (!controller) throw new Error(`${id}: settings.${field.key} shownWhen must name another runtime setting`);
+    if (!validSettingValue(controller, condition.equals)) throw new Error(`${id}: settings.${field.key} shownWhen equals is not valid for ${controller.key}`);
+  }
+  const inserts = new Map<string, PluginSetting[]>();
+  for (const field of conditional) {
+    const label = `${id}: conditionalSettings.${field.key}`, condition = field.shownWhen;
+    if (!condition || typeof condition === 'string') throw new Error(`${label} requires shownWhen`);
+    const controller = ordinary.find(setting => setting.key === condition.key);
+    if (!controller || field.key === condition.key) throw new Error(`${label} shownWhen must name another ordinary runtime setting`);
+    if (!validSettingValue(controller, condition.equals)) throw new Error(`${label} shownWhen equals is not valid for ${controller.key}`);
+    if (field.section !== undefined && field.section !== sections.get(controller.key)) throw new Error(`${label} section must match its controller's section`);
+    const siblings = inserts.get(controller.key) ?? [];
+    siblings.push(field);
+    inserts.set(controller.key, siblings);
+  }
+  // An appended field would land in the last section's run, not necessarily its controller's run.
+  return ordinary.flatMap(field => [field, ...(inserts.get(field.key) ?? [])]);
 }
 
 export async function pluginMeta(workspace: string, id: string): Promise<PluginMeta> {
@@ -338,14 +370,9 @@ export async function pluginMeta(workspace: string, id: string): Promise<PluginM
       }
     }
   }
-  const settings = settingFields(id, 'settings', raw.settings);
-  for (const field of settings) {
-    const condition = field.shownWhen;
-    if (!condition || typeof condition === 'string') continue;
-    const controller = settings.find(setting => setting.key === condition.key && setting !== field);
-    if (!controller) throw new Error(`${id}: settings.${field.key} shownWhen must name another runtime setting`);
-    if (!validSettingValue(controller, condition.equals)) throw new Error(`${id}: settings.${field.key} shownWhen equals is not valid for ${controller.key}`);
-  }
+  const settings = runtimeSettingFields(id, raw);
+  if (new Set(settings.map(field => field.key)).size !== settings.length)
+    throw new Error(`${id}: settings and conditionalSettings keys must be distinct`);
   if (new Set([...settings, ...panelSettings].map((field) => field.key)).size !== settings.length + panelSettings.length)
     throw new Error(`${id}: runtime and panel setting keys must be distinct`);
   // A top-level list folds runtime settings as their own `advanced: true` does. A core older than the per-setting flag
