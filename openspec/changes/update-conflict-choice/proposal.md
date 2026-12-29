@@ -8,6 +8,6 @@ An Update held by conflicting workspace files presents a success mark and a dead
 - Back up affected local copies in Git before the person chooses to update them.
 - Log the data needed to diagnose an unexpected held update.
 
-## Approval
+## Interaction
 
-The XR2-875 plan received Approve and build. The later instruction “Cancel Update Cancel secondary keeps files not updated Update backip files and do Update is primary” replaces the plan's Keep and Discard button labels and ordering.
+Cancel leaves local files unchanged without updating. Update saves copies before replacing conflicting files.
