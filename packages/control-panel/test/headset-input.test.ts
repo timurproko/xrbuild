@@ -107,6 +107,9 @@ test('headset pages stamp their declared inputs next to the hand policy; other p
   assert.ok(stamped.indexOf('__APP_XR_INPUTS__') < stamped.indexOf('type="module"'), 'declared before the app module runs');
   assert.equal(handPolicyDocument(stamped, 'webxr', undefined, true, true, { hands: true, controllers: false, handRay: false, controllerModels: 'off', mode: 'mr' }), stamped, 'restaging is idempotent');
   assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic', mode: 'mr' }).includes(`__APP_XR_INPUTS__={"hands":true,"controllers":true,"handRay":true,"controllerModels":"realistic","mode":"mr",${look}};`));
+  // Intent: a Run's page marks itself live so its session asks for hand tracking whatever Input it started with; a Build's page does not.
+  assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: false, controllers: false, handRay: false, controllerModels: 'simple', mode: 'mr', live: true }).includes(`"mode":"mr",${look},"live":true};`));
+  assert.equal(stamped.includes('"live"'), false, 'a page that is not a Run carries no marker');
   assert.equal(handPolicyDocument(stamped, 'webxr').includes('__APP_XR_INPUTS__'), false, 'restaging without it removes the declaration');
   assert.throws(() => handPolicyDocument(html, 'off', undefined, true, true, { hands: 'no' } as never), /Invalid headset inputs/);
   assert.throws(() => handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true } as never), /Invalid headset inputs/, 'the hand ray must be declared');

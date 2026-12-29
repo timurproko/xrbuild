@@ -6,7 +6,7 @@ export function installTooltips(root=document){
  const tooltip=document.createElement('div');
  tooltip.className='ds-tooltip';tooltip.role='tooltip';tooltip.id=`ds-tooltip-${++tooltipSequence}`;
  if(typeof tooltip.showPopover==='function')tooltip.setAttribute('popover','manual');
- let owner=null,timer=null;
+ let owner=null,timer=null,pointer=null;
  // Frame titles name embedded documents, not hover hints. Keep those accessibility semantics.
  const normalize=element=>{
   if(!(element instanceof Element)||!element.hasAttribute('title')||element.matches('iframe,frame')||inReactRoot(element))return;
@@ -67,13 +67,26 @@ export function installTooltips(root=document){
   }
   place();
  };
+ // A redraw can make the hovered control again under a resting pointer. The new control gets no pointer-over until the
+ // browser's next hover update and would then wait out the hover delay, so the tooltip would blink out. The control now
+ // under the last pointer position keeps the tooltip when the removed one held that position and both show the same
+ // hint. The pointer's target moves to it too: a second redraw can land before the browser's hover update does.
+ const handOver=()=>{
+  if(!pointer||!owner.contains(pointer.target))return false;
+  const hit=document.elementFromPoint(pointer.x,pointer.y),next=hit&&targetOf(hit);
+  if(!next||!root.contains(next)||messageOf(next)!==messageOf(owner))return false;
+  owner=next;pointer.target=hit;
+  if(tooltip.isConnected){describe(next);reveal();}
+  return true;
+ };
  const show=(element,delay=250)=>{
   if(owner===element)return;
   hide();if(!element)return;
   normalize(element);if(!messageOf(element).trim())return;
   owner=element;timer=setTimeout(reveal,delay);
  };
- const enter=event=>{if(event.pointerType==='touch')return;scan(event.target);const target=targetOf(event.target);if(target&&root.contains(target))show(target);};
+ const track=event=>{pointer=event.pointerType==='touch'?null:{x:event.clientX,y:event.clientY,target:event.target};};
+ const enter=event=>{track(event);if(event.pointerType==='touch')return;scan(event.target);const target=targetOf(event.target);if(target&&root.contains(target))show(target);};
  const leave=event=>{if(owner&&owner.contains(event.target)&&!owner.contains(event.relatedTarget))hide();};
  let keyboard=false;const keyed=event=>{if(event.key==='Tab'||event.key.startsWith('Arrow'))keyboard=true;},pointed=()=>{keyboard=false;};addEventListener('keydown',keyed,true);addEventListener('pointerdown',pointed,true);const focus=event=>{scan(event.target);const target=targetOf(event.target);if(target&&root.contains(target)&&keyboard&&target.matches(':focus-visible'))show(target,0);};
  const key=event=>{if(event.key==='Escape')hide();};
@@ -81,10 +94,10 @@ export function installTooltips(root=document){
  scan(root);
  const observer=new MutationObserver(records=>{
   for(const record of records){if(record.type==='attributes')normalize(record.target);else for(const node of record.addedNodes)scan(node);}
-  if(owner&&!owner.isConnected)hide();
+  if(owner&&!owner.isConnected){if(!handOver())hide();}
   else if(owner&&tooltip.isConnected)reveal();
  });
  observer.observe(root===document?document.documentElement:root,{childList:true,subtree:true,attributes:true,attributeFilter:['title','data-tooltip','data-ds-tooltip-title','aria-label','hidden']});
- root.addEventListener('pointerover',enter,true);root.addEventListener('pointerout',leave,true);root.addEventListener('focusin',focus);root.addEventListener('focusout',hide);root.addEventListener('pointerdown',press,true);root.addEventListener('keydown',key);root.addEventListener('close',hide,true);addEventListener('scroll',hide,true);addEventListener('resize',hide);
- return()=>{observer.disconnect();hide();root.removeEventListener('pointerover',enter,true);root.removeEventListener('pointerout',leave,true);root.removeEventListener('focusin',focus);removeEventListener('keydown',keyed,true);removeEventListener('pointerdown',pointed,true);root.removeEventListener('focusout',hide);root.removeEventListener('pointerdown',press,true);root.removeEventListener('keydown',key);root.removeEventListener('close',hide,true);removeEventListener('scroll',hide,true);removeEventListener('resize',hide);};
+ root.addEventListener('pointerover',enter,true);root.addEventListener('pointermove',track,true);root.addEventListener('pointerout',leave,true);root.addEventListener('focusin',focus);root.addEventListener('focusout',hide);root.addEventListener('pointerdown',press,true);root.addEventListener('keydown',key);root.addEventListener('close',hide,true);addEventListener('scroll',hide,true);addEventListener('resize',hide);
+ return()=>{observer.disconnect();hide();root.removeEventListener('pointerover',enter,true);root.removeEventListener('pointermove',track,true);root.removeEventListener('pointerout',leave,true);root.removeEventListener('focusin',focus);removeEventListener('keydown',keyed,true);removeEventListener('pointerdown',pointed,true);root.removeEventListener('focusout',hide);root.removeEventListener('pointerdown',press,true);root.removeEventListener('keydown',key);root.removeEventListener('close',hide,true);removeEventListener('scroll',hide,true);removeEventListener('resize',hide);};
 }

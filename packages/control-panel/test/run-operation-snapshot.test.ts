@@ -15,6 +15,7 @@ import { admitRunDeclaration, runRegistryOf } from '../src/run-declarations.ts';
 import { bindMonitor } from '../src/run-local-bindings.ts';
 import { readActiveRunSlot, readRunLocalSettings, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings } from '../src/run-local-settings.ts';
 import { captureRunOperation, parseRunReceipt, projectRunOperation, readRunIntentView, recheckRunCapabilities, type RunDisplay, type RunOperationSources } from '../src/run-operation-snapshot.ts';
+import { handsProblem } from '../ui/shared/models/headset-inputs.js';
 import { matchingPortablePreset, projectPortableValues } from '../ui/shared/models/portable-run-adapter.js';
 import { HEADSET_RUN } from './fixtures/headset-run-declaration.ts';
 
@@ -141,14 +142,43 @@ test('a Headset takes the chosen Hands preset\'s layers through WebXR, whatever 
   const fresh = (await f.view()).receipt;
   await assert.rejects(f.capture('headset-run', fresh), status(409, /Hands preset/));
 });
-test('a Headset with Hands off reads no Hands preset, and the Debug library never matters', async t => {
+// Source: part live-input: a Headset Run can turn Hands on while it plays, so only it admits the Hands preset whatever Input was saved.
+test('a Headset with Hands off reads no Hands preset for Build or Publish, a Headset Run does, and the Debug library never matters', async t => {
   const f = await fixture(t, { target: 'webxr', platform: 'headset', inputs: ['hand'], headset: { hands: false } }); await f.choose('headset');
   const { receipt } = await f.view(), built = (await f.view('build')).receipt;
   await f.hands(presets => { presets.push(f.preset('p-one', 'native-a')); }); f.world.debug!.libraryRevision = 'd2'; f.world.hands = [];
   const admitted = await f.capture('publish', receipt); assert.equal(admitted.hands, undefined); assert.deepEqual(admitted.references, {});
-  f.world.debug = null; await f.capture('build', built);
+  await assert.rejects(f.capture('headset-run', receipt), status(409, /changed/), 'a Run checks the preset it reads, which the shown receipt did not have');
+  assert.equal((await f.capture('headset-run', (await f.view()).receipt)).hands?.presetId, 'p-one');
+  f.world.debug = null; await f.capture('build', built); assert.deepEqual((await f.capture('build', built)).references, {});
   f.world.packagers = []; await assert.rejects(f.capture('build', built), status(409, /not available/));
   assert.equal((await f.view('build')).problems[0].field, 'platform');
+});
+test('with Hands off a Run needs the receipt\'s preset stamp, Publish survives a damaged Hands store, and the view tells damage from deletion', async t => {
+  const f = await fixture(t, { target: 'webxr', platform: 'headset', inputs: ['hand'], headset: { hands: false } }); await f.choose('headset');
+  await f.hands(presets => { presets.push(f.preset('p-one', 'native-a')); });
+  await f.write('headset', { hands: { presetId: 'p-one' } });
+  const { receipt } = await f.view(), { hands: stamp, ...bare } = receipt as any;
+  assert.ok(stamp, 'the Run view stamps the preset it read');
+  await f.capture('headset-run', receipt);
+  await assert.rejects(f.capture('headset-run', bare), status(409, /changed/), 'a receipt without the stamp is old');
+  // Every read of the app moves the Hands library on, so no two consecutive reads agree on the Run-only stamp.
+  let turn = 0;
+  const flapping = { ...f.sources, app: async () => { turn++; await f.hands(presets => { presets[0].profile.sizeFactor = 1 + turn / 100; }); return f.sources.app(); } };
+  const flappingView = await readRunIntentView(flapping, 'run');
+  assert.equal((await captureRunOperation(flapping, 'publish', flappingView.receipt)).hands, undefined, 'cold receipt acquisition and Publish succeed while the Hands library keeps changing');
+  await assert.rejects(captureRunOperation(flapping, 'headset-run', flappingView.receipt), status(409, /changed/), 'a Headset Run still needs a stable matching stamp');
+  await fs.writeFile(path.join(f.workspace, 'config', 'hands', 'presets.json'), '{ not json');
+  assert.equal((await f.capture('publish', receipt)).hands, undefined, 'Publish never reads the Hands store');
+  const cold = await f.view(), damaged = handsProblem(cold)!;
+  assert.equal((await f.capture('publish', cold.receipt)).hands, undefined, 'a receipt taken cold while the store is damaged still publishes');
+  await assert.rejects(f.capture('headset-run', cold.receipt), status(409, /invalid/), 'a Run on that receipt is refused with the store\'s own problem');
+  assert.match(damaged, /invalid/);
+  await fs.rm(path.join(f.workspace, 'config', 'hands', 'presets.json'));
+  await f.hands(presets => { presets.splice(0, presets.length); });
+  const deleted = handsProblem(await f.view())!;
+  assert.match(deleted, /deleted/); assert.notEqual(deleted, damaged);
+  assert.equal(handsProblem(await f.view('build')), null, 'what Start shows comes from the Run view; Build\'s own view says nothing about it');
 });
 // Asked for: "make hands hidden if they not avaliable on some platform ... so i will not have this modal eather". Run's Input
 // hides Hands while no tracker can be taken, so the run leaves it out and says why instead of refusing.
