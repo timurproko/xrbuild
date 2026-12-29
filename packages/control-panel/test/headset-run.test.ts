@@ -1195,6 +1195,27 @@ test('the Headset Run settings show a deleted Hands preset as a problem even wit
   assert.deepEqual(view.problems.map((problem: { field: string }) => problem.field), ['hand']);
   assert.match(view.problems[0].message, /Selected Hands preset.*deleted/);
 });
+// Source: part live-input: a Run started with Hands and Controllers off must already carry the correction and models they need once turned on.
+test('a Built Headset page started with Hands and Controllers off carries the Hands preset and serves the controller models', { timeout: 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb, client } = fixture;
+  const devtools = await standInDevTools(adb);
+  onTeardown(t, () => devtools.close());
+  await chooseBigPreset(fixture);
+  await client.choose('launcher', { general: { inputs: [], handRay: false, controllerModels: 'realistic' }, hands: { presetId: 'p-big' } });
+  assert.deepEqual(await device(fixture), readyQuest);
+  adb.reversed.add(49999);
+  const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened;
+  assert.equal((await request).status, 200);
+  const html = await (await fetch(page)).text(), doc = randomUUID();
+  assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":false,/);
+  assert.equal(pageProfile(html).sizeFactor, 1.25);
+  assert.equal((await fetch(new URL('xr-controllers/manifest.json', page))).status, 200);
+  assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
+  const stopping = stop(fixture);
+  await until(async () => (await frame(fixture, page, 'lease', doc)).status === 404, 'Stop retires the run');
+  await frame(fixture, page, 'left', doc);
+  assert.equal((await stopping).json.phase, 'idle');
+});
 test('a Dev Headset page head carries the chosen Hands preset\'s profile', { timeout: 30_000 }, async t => {
   const fixture = await headsetFixture(t), { adb, panel } = fixture;
   await withRuntime(fixture);
