@@ -533,3 +533,25 @@ test('a warm replacement whose copy another producer already finished continues 
   } finally { await server.close(); }
 });
 
+
+test('an owed handoff restart waits out a live producer lock and restarts by itself when its copy is ready', { timeout: 90000 }, async t => {
+  const f = await fixture(t);
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  let restarts = 0;
+  server.panel.onRestart = () => { restarts++; };
+  const lockFile = path.join(serviceStateRoot(f.core, f.user), SERVICE_LOCK);
+  try {
+    await server.panel.loadInitialServices();
+    await fs.writeFile(lockFile, JSON.stringify({ pid: process.pid }));
+    const owed = server.panel as any;
+    owed.restartOwed = true; owed.restartIgnoresActivation = true; owed.restartNeedsReadyCopy = true;
+    await owed.startOwedRestart();
+    assert.equal(restarts, 0, 'a producer holds the lock: the copy is not ready yet');
+    assert.equal(owed.restartOwed, true, 'the handoff stays owed while it waits');
+    await fs.unlink(lockFile);
+    for (let i = 0; i < 500 && !restarts; i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(restarts, 1, 'once the copy is ready the restart happens without a new request');
+    assert.equal(owed.restartIgnoresActivation, false, 'the activation override ends with its handoff');
+  } finally { await server.close(); }
+});

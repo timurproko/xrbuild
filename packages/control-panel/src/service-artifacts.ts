@@ -157,9 +157,11 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   const outdated = async (saved: any, lock: 'none' | 'stale' | 'active' | 'unknown' = 'none'): Promise<ServiceReadiness> => {
     // One inventory of the generation serves both the listing and the recovery decision.
     const usable = await lastGoodGeneration(core, workspace, state, ownedReceipt(saved, core) ? saved.status === 'complete' ? saved : saved.status === 'failed' || saved.status === 'building' ? saved.lastGood : null : null).catch(() => null);
-    const intact = saved?.status !== 'complete' || !!usable || await outputMissing(saved, workspace);
+    // Whether a complete receipt's missing output may be replaced is asked only where recovery could be authorized at all.
+    const eligible = lock !== 'active' && lock !== 'unknown' && recoverableReceipt(saved, core);
+    const intact = eligible && (saved.status !== 'complete' || !!usable || await outputMissing(saved, workspace));
     return { root: null, installed: true, needsBuild: true, usable,
-      ...(lock === 'active' ? { held: true as const } : lock !== 'unknown' && recoverableReceipt(saved, core) && intact ? { recoverable: true as const } : {}) };
+      ...(lock === 'active' ? { held: true as const } : intact ? { recoverable: true as const } : {}) };
   };
   const lock = await readOwnedLock(path.join(state, SERVICE_LOCK));
   // A lock whose owner is gone is an interrupted rebuild: with a receipt of its own the product may rebuild it by itself.
