@@ -10,7 +10,7 @@ import { HELD_MARKER, WORKSPACE_MARKER, type GitRunner } from './update.ts';
 export const heldReviewToken = (marker: string) => createHash('sha256').update(marker).digest('hex');
 
 /** Apply only the exact held choice reviewed by the person; every changing input is checked again before checkout. */
-export async function applyHeldUpdate(dir: string, ctx: JobContext, runner: GitRunner, token: string): Promise<{ backup: string; before: string; target: string }> {
+export async function applyHeldUpdate(dir: string, ctx: JobContext, runner: GitRunner, token: string): Promise<{ backup: string; before: string; target: string; files: string[] }> {
   const git: GitRunner = async (args, cwd, options) => {
     throwIfJobCancelled(ctx);
     const result = await runner(args, cwd, { ...options, signal: ctx.signal });
@@ -79,5 +79,5 @@ export async function applyHeldUpdate(dir: string, ctx: JobContext, runner: GitR
     followed: plan.followed.filter(file => !selected.has(key(file))), merged: plan.merges.filter(file => !selected.has(key(file))),
     heldBackup: { ref: backup.ref, commit: backup.commit, files, contents }, ensureUnchanged, line: ctx.line });
   await fs.rm(marker, { force: true });
-  return { backup: backup.ref, before, target: landing };
+  return { backup: backup.ref, before, target: landing, files };
 }

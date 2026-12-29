@@ -246,6 +246,7 @@ export interface RepoOutcome {
   retained?: string[];
   held?: string[];
   heldReason?: HeldReason;
+  heldBackup?: { ref: string; files: string[] };
   merged?: { branch: string; commit: string };
   blockingFiles?: string[];
   recoveryBlock?: RecoveryBlock;
@@ -286,6 +287,8 @@ export interface UpdateDeps {
   outputsReady?: (scope: BuildScope) => Promise<boolean>;
   /** Only a serving panel can hand unfinished workspace follow-up to a replacement instance. */
   activation?: { instanceId: string; endpoint: string; loaded?: LoadedUpdateRevisions };
+  /** The held snapshot the person explicitly chose to update. */
+  heldReviewToken?: string;
 }
 
 export interface LoadedUpdateRevisions { core: string | null; workspace: string | null }
@@ -841,11 +844,14 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       updateFrom: null, commits: 0, fetched: false, defaultBranch: null, error: null, step: null, pending: false, marker: null };
     repositories.push(outcome);
     try {
+      const accepted = deps.heldReviewToken && target.role === 'workspace'
+        ? await (await import('./update-held.ts')).applyHeldUpdate(target.dir, ctx, git, deps.heldReviewToken) : null;
       const moved = await fastForward(target.dir, ctx, { git, role: target.role, lfs: target.role === 'core' ? 'optional' : 'required',
         marker: target.role === 'core' ? CORE_MARKER : WORKSPACE_MARKER, workspaceData: target.roles.includes('workspace') });
-      Object.assign(outcome, { state: moved.commits || moved.pending ? 'updated' : 'up-to-date', from: moved.before, to: moved.to,
+      Object.assign(outcome, { state: moved.commits || moved.pending || accepted ? 'updated' : 'up-to-date', from: accepted?.before ?? moved.before, to: moved.to,
         updateFrom: moved.from, commits: moved.commits, fetched: true, defaultBranch: moved.defaultBranch, verifiedTip: moved.held ? undefined : moved.verifiedTip,
-        pending: moved.pending || moved.before !== moved.to, marker: moved.marker, retained: moved.retained, held: moved.held, heldReason: moved.heldReason, merged: moved.merged });
+        pending: moved.pending || moved.before !== moved.to || !!accepted, marker: moved.marker, retained: moved.retained, held: moved.held, heldReason: moved.heldReason, merged: moved.merged,
+        ...(accepted ? { heldBackup: { ref: accepted.backup, files: accepted.files } } : {}) });
     } catch (e) {
       throwIfJobCancelled(ctx);
       outcome.to = await checkoutHead(target.dir, git).catch(() => null);
