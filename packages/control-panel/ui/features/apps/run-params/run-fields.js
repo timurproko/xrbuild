@@ -1,7 +1,7 @@
 import { pluginsView } from '../loading.js';
 import { pageRunRegistry, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.ts';
 import { state } from '../core.js';
-import { projectRunning, runOverrides, isHeadset, handsOffered, handsRunOnPlatform, projectSurface, runProject } from '../detail.js';
+import { projectRunning, headsetRunning, runOverrides, handsOffered, handsRunOnPlatform, projectSurface, runProject } from '../detail.js';
 import { activity, busyFields } from '../api.js';
 import { runEntryFor } from '../../../shared/models/run-model.ts';
 import { renderDetail } from '../workflow.js';
@@ -54,7 +54,7 @@ export function pickedMonitor(p) {
 export function projectRunView(p, m = p?.manifest) {
   if (!p || !m) return null;
   // Input changes while a headset app runs: its field and the tabs it shows follow this run's choice over the saved one.
-  const live = isHeadset(m) && projectRunning(p) ? runOverrides(p)?.headset : undefined;
+  const live = headsetRunning(p) ? runOverrides(p)?.headset : undefined;
   if (live) for (const [key, on] of [['hands', live.hands], ['controllers', live.controllers]]) if (typeof on === 'boolean') m = withHeadsetInput(m, key, on);
   const registry = panelRunRegistry(), facts = runFacts(p, m);
   const entry = runEntryFor(registry, m);

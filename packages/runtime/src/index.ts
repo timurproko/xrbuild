@@ -772,6 +772,7 @@ export class Runtime {
     this.applyFoveation();
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
+    this.xrControllers.enabled = this.xrInputs.controllers;
     if (this.xrInputs.controllers || this.xrInputs.live) this.xrControllers.attach(session);
     // The headset moved its origin (the user recentred the headset): place the panel in front of them again.
     this.renderer.xr.getReferenceSpace()?.addEventListener('reset', () => this.recenter());
@@ -962,6 +963,9 @@ export class Runtime {
     if (this.disposed) return;
     const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
     const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;
+    // A deliberate switch off is not tracking loss: it releases touch holds and hand pointers now, not after the dropout grace.
+    if (this.xrInputs.hands && !hands) this.handIngress.reset();
+    this.xrControllers.enabled = controllers;
     this.xrInputs = { ...this.xrInputs, hands, controllers, controllerModels: choice.controllerModels, handRay: hands && choice.handRay, pointer: choice.pointer };
     this.controllersObject.setLook(choice.pointer);
     this.controllerModelsObject?.setEnabled(controllers && choice.controllerModels === 'realistic');

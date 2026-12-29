@@ -71,7 +71,8 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
   if (platform === 'headset') {
     // A headset's hands come from WebXR: the chosen preset still supplies its appearance, drawing and correction layers.
     const general = (values as PortableRunValuesByPlatform['headset']).general;
-    if (general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands) {
+    // A Run can turn Hands on while it plays, so its preset is admitted whatever Input was saved; Build and Publish admit it only for a saved Hands.
+    if (surface === 'run' || (general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands)) {
       hands = await resolveOperationHands(core, workspace, (values as PortableRunValuesByPlatform['headset']).hands?.presetId);
       references.hands = hands ? { libraryRevision: hands.libraryRevision, ...(hands.baseRevision ? { baseRevision: hands.baseRevision } : {}) } : { libraryRevision: 'missing-preset' };
     }
@@ -184,7 +185,7 @@ async function resolveOperation(sources: RunOperationSources, intent: RunIntent,
     selection.inputs = selection.inputs.filter(input => input !== 'hand');
     notices.push(managed ? `Hands: ${found.reason}; running without hand input.` : `Hand is off in the published page: ${found.reason}.`);
   });
-  if (platform === 'headset' && headsetInputsOf(manifest).hands) await check('hand', async () => {
+  if (platform === 'headset' && (operation === 'headset-run' || headsetInputsOf(manifest).hands)) await check('hand', async () => {
     const reference = intent.hands;
     if (!reference) throw unavailable('Selected Hands preset', 'it was deleted; choose another one in Runtime > Hands', 'hands');
     hands = { ...reference, ...handSource(webxrHandProvider()) };

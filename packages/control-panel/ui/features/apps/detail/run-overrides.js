@@ -18,6 +18,9 @@ import { headsetConnection } from '../headset-link.ts';
  */
 export const projectRunning = (p) => state.run?.projectId === p.id && state.run.phase !== 'idle';
 
+/** This project runs on a headset: Input then changes live. The same app run on Desktop or Browser keeps Input locked. */
+export const headsetRunning = (p) => projectRunning(p) && state.run?.platform === 'headset';
+
 /** Temporary settings of this project's current run (play-mode style), by kind, or null when it is not running. */
 export const runOverrides = (p) => {
   const held = state.runtime?.[p.id];
@@ -119,8 +122,10 @@ export async function applyRunOverride(p, kind, changed) {
   try {
     const send = () => api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
     const writeKey = `${key}|${startedMs}`;
-    const request = kind === 'rendering' ? (runRenderWrites.get(writeKey) ?? Promise.resolve()).catch(() => {}).then(send) : send();
-    if (kind === 'rendering') runRenderWrites.set(writeKey, request);
+    // Each write of these carries a whole value (a render intent, Input's membership), so they go one after another: the last choice wins.
+    const ordered = kind === 'rendering' || kind === 'headset';
+    const request = ordered ? (runRenderWrites.get(writeKey) ?? Promise.resolve()).catch(() => {}).then(send) : send();
+    if (ordered) runRenderWrites.set(writeKey, request);
     const result = await request.finally(() => { if (runRenderWrites.get(writeKey) === request) runRenderWrites.delete(writeKey); });
     if (runOverrideSeq.get(key) === seq && result?.[kind]) { show(result[kind]); if (kind === 'rendering') renderDetail(true); }
   } catch (error) {
@@ -180,7 +185,7 @@ export function lockSavedSettingsWhileRunning(p) {
     return;
   }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
-    if (LIVE_SETTINGS.test(input.name) || LIVE_RUN_PARAMS.has(input.dataset.runParam) || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
+    if (LIVE_SETTINGS.test(input.name) || (LIVE_RUN_PARAMS.has(input.dataset.runParam) && (input.dataset.runParam !== 'inputs' || headsetRunning(p))) || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
     const owner = input.closest('label, .field, .dropdown');
     lock(input, owner);
     const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');

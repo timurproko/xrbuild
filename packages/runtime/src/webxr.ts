@@ -408,11 +408,18 @@ export class XrControllers {
   private readonly records = new WeakMap<object, ControllerRecord>();
   private nextId = FIRST_CONTROLLER_ID;
   private session: XrSessionLike | null = null;
+  /** While false a press that starts is ignored when it happens, so nothing made while Controllers is off fires after it turns on. */
+  enabled = true;
   private readonly onEvent = (e: Event): void => {
     const source = (e as XrInputSourceEventLike).inputSource;
     if (!source || classifySource(source) !== 'controller') return;
     const r = this.recordOf(source);
     const button = e.type.startsWith('select') ? 'trigger' : 'squeeze';
+    if (!this.enabled) {
+      // A press that began while enabled still ends cleanly, without counting as a tap.
+      if (e.type.endsWith('end')) { r.eventDown[button] = false; r.started[button] = false; }
+      return;
+    }
     if (e.type.endsWith('start')) {
       if (r.endedHeld[button]) r.repressed[button] = true;
       r.eventDown[button] = true; r.started[button] = true;

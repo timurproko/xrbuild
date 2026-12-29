@@ -247,7 +247,7 @@ platformFlow = createPlatformAdapters({
 }
 
 export { syncPackageId, selected, field } from './detail/project-basics.js';
-export { projectRunning, runOverrides, applyRuntimeSettings, applyAppRunSetting, applyRunOverride, hydrateRunOverrides, RENDER_FIELD, lockSavedSettingsWhileRunning, startProjectRun, isHeadset, isPackagedHeadset, headsetChoice, watchStatusFields, saveAppHandPreset } from './detail/run-overrides.js';
+export { projectRunning, headsetRunning, runOverrides, applyRuntimeSettings, applyAppRunSetting, applyRunOverride, hydrateRunOverrides, RENDER_FIELD, lockSavedSettingsWhileRunning, startProjectRun, isHeadset, isPackagedHeadset, headsetChoice, watchStatusFields, saveAppHandPreset } from './detail/run-overrides.js';
 export { currentHandPresetBadge, syncHandPresetBadges, refreshHandPresetStatus, handsRunOnPlatform, handsOffered } from './detail/hand-adjust.js';
 export { syncPlatformSlotWidths, wirePlatformDrag, platformModel, identityModels } from './detail/platform-slots.js';
 export { publicationKey, activePublicationJob, effectivePublicationStatus, freshProject, publishFromPage, releaseLabel, releasesOf, effectiveReleases, setPublicationJobView, publicationJobTarget, reportPublicationFailure, startPublicationJob, finishPublicationJob, liveRows, openReleaseMenu } from './detail/publication.js';

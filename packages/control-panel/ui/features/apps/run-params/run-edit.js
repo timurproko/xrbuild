@@ -1,4 +1,4 @@
-import { applyRunOverride, isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
+import { applyRunOverride, headsetRunning, isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
 import { api, report, shownSettings, busyFields, settingsWriter } from '../api.js';
 import { renderDetail } from '../workflow.js';
 import { platformChoiceOf } from '../../../shared/models/platform-choice.ts';
@@ -108,7 +108,7 @@ export async function editRunParameter(project, input, { dialog = false, after =
   }
   if (projectRunning(p)) {
     // Input, Controller models and Hand ray take effect in the running headset app and are not saved.
-    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id)) {
+    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id) && (edit.param.id !== 'inputs' || headsetRunning(p))) {
       const change = edit.param.id === 'inputs' ? { hands: edit.value.includes('hand'), controllers: edit.value.includes('controller') } : { [edit.param.id]: edit.value };
       await applyRunOverride(p, 'headset', change); after();
     }

@@ -3809,7 +3809,8 @@ ${target.identity.slug}`;
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => this.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
           headsetDev: warm?.dev,
-          headsetAssetsPrepare: headset.inputs.controllers ? (current: () => boolean) => {
+          // A Run can turn Controllers on while it plays, so the model files are staged whatever Input it started with.
+          headsetAssetsPrepare: headset.inputs.controllers || headset.inputs.live ? (current: () => boolean) => {
             const pending = (async () => {
               const root = path.join(this.headsetRuntimeRoot(), 'controller-run'); await fs.mkdir(root, { recursive: true });
               const folder = await fs.mkdtemp(path.join(root, 'run-'));

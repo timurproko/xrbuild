@@ -51,7 +51,7 @@ test('Headset apps get a Pointer tab: Ray and Dot follow Controllers and Hands, 
       assert.deepEqual((await portable()).values.pointer, { dotStyle: 'ring-dot', dotColor: '#112233', rayColor: '#ff8800' }, 'only the edited choices are saved');
       // While a Headset Run plays, the same controls change that run only and are never saved.
       const panel = server.panel as any, idle = panel.runner.state();
-      panel.runner.s = { ...idle, projectId: 'headset-proof', phase: 'running', startedMs: Date.now() };
+      panel.runner.s = { ...idle, projectId: 'headset-proof', phase: 'running', platform: 'headset', startedMs: Date.now() };
       panel.previewProjection = { route: '/preview/headset-proof/', token: 'token', session: 'session', projectId: 'headset-proof',
         headset: { inputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } } } };
       const scope = '/api/headset-pointer?project=headset-proof&route=/preview/headset-proof/&token=token&session=session';

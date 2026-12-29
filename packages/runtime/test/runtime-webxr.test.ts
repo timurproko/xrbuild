@@ -764,6 +764,40 @@ test('a Run page asks for hand tracking even with Hands off, and Hands and Contr
   await s.runtime.exitXR();
 });
 
+// Source: part live-input review findings: a tap made while Controllers is off never fires, and Hands off releases a hold at once.
+test('a tap made while Controllers is off does not click after it turns on, and Hands off releases a held slider within a frame', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: true, controllers: true, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); s.frame(); s.frame();
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: true, controllers: false });
+  // A whole tap between two frames, wholly while Controllers is off, with the ray already over the button.
+  for (const type of ['selectstart', 'selectend']) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source }));
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: true, controllers: true });
+  s.frame(); s.frame();
+  assert.equal(clicks, 0, 'the tap made while off is gone');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'a press made while on still clicks');
+
+  const slider = s.place(new Slider({ title: 's', value: 0.5, length: 0.15 }), 0.2);
+  const h = s.hand(0.2, 0, 0.003);
+  h.set(true); s.frame(); s.frame();
+  const ends: string[] = [];
+  for (const part of ['pinch', 'touch'] as const) (slider as unknown as Record<string, { on(fn: (e: { type: string; reason?: string }) => void): void }>)[part].on((e) => { if (e.type === 'end') ends.push(e.reason!); });
+  assert.ok(s.runtime.currentHands.length === 1);
+  s.runtime.applyHeadsetPointer({ ...pointer, hands: false, controllers: true });
+  s.frame();
+  assert.equal(s.runtime.currentHands.length, 0, 'the hand is gone on the next frame, not after the dropout grace');
+  assert.ok(ends.length > 0 || (slider as unknown as { pinch: { state: { holder: number | null } } }).pinch.state.holder === null, 'what the hand held is released');
+  await s.runtime.exitXR();
+});
+
 test('a page that is not a Run ignores Input from the live channel and asks for nothing it was not built with', async (t) => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   g.__APP_HAND_POLICY__ = 'webxr';
