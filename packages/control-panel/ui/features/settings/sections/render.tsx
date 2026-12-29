@@ -1,8 +1,10 @@
+import { useEffect, useRef } from 'react';
 import { CompactFields, Field, Grid, NumberInput, SelectField, packFields, tip } from '../../../design-system/components/index.ts';
 import { PropertyField } from '../../../design-system/composites/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { GovernorStepperModel, RenderModel } from '../../../state/types.ts';
 import { RunSwitch } from './general.tsx';
+import { draw as drawRenderPreview } from '../../apps/render-preview.ts';
 
 /** A Sync render with tracking stepper: the number is the form field, with its unit in the label. */
 function GovernorStepper({ s }: { s: GovernorStepperModel }) {
@@ -42,21 +44,67 @@ function Upscaler({ selects }: { selects: NonNullable<RenderModel['upscaler']> }
   );
 }
 
+const PREVIEW_TIP = "One eye's view at this Foveation, with the frame Render scale draws outlined against it. Blocks are enlarged so they show at this size. Press to compare with Foveation 0.";
+const UNSUPPORTED_PREVIEW_TIP = "One eye's view, with the frame Render scale draws outlined against it. This headset browser cannot change foveation, so the edges are not drawn coarser.";
+
+/** One canvas survives the card's redraws, as the Pointer tab's preview does, so a saved choice never blanks it. */
+let keptCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * One eye's view with Foveation's coarser edges and the frame Render scale draws. It follows the fields before they are
+ * saved (the slider while it drags, typed values, the arrows, a Render scale pick); pressing it shows Foveation 0.
+ */
+function RenderPreview({ unsupported }: { unsupported: boolean }) {
+  const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = holder.current!, form = element.closest('form');
+    if (!keptCanvas) {
+      keptCanvas = document.createElement('canvas');
+      keptCanvas.className = 'render-preview-canvas'; keptCanvas.setAttribute('role', 'img'); keptCanvas.setAttribute('aria-label', 'Render preview');
+    }
+    const canvas = keptCanvas;
+    element.append(canvas);
+    let pressed = false;
+    const field = (name: string) => form?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+    const draw = () => {
+      const scale = Number(field('rendering.renderScale')?.value) || 1, value = Number(field('rendering.foveation')?.value) || 0;
+      const accent = getComputedStyle(element).getPropertyValue('--ds-interactive').trim() || undefined;
+      drawRenderPreview(canvas, { scale, foveation: pressed || unsupported ? 0 : value, accent });
+    };
+    const press = (event: PointerEvent) => { if (unsupported) return; canvas.setPointerCapture?.(event.pointerId); pressed = true; draw(); };
+    const release = () => { if (pressed) { pressed = false; draw(); } };
+    form?.addEventListener('input', draw); form?.addEventListener('change', draw);
+    canvas.addEventListener('pointerdown', press); canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+    const watch = new ResizeObserver(draw); watch.observe(canvas);
+    draw();
+    return () => {
+      form?.removeEventListener('input', draw); form?.removeEventListener('change', draw);
+      canvas.removeEventListener('pointerdown', press); canvas.removeEventListener('pointerup', release); canvas.removeEventListener('pointercancel', release);
+      watch.disconnect(); canvas.remove();
+    };
+  }, [unsupported]);
+  return <div ref={holder} className="render-preview" {...tip(unsupported ? UNSUPPORTED_PREVIEW_TIP : PREVIEW_TIP)} />;
+}
+
 /**
  * Saved Render choices, dropdowns a column each and switches two or three to a column, then the Upscaler and FPS
  * sections; while the app runs the same controls apply to that run only. Sync render with tracking is a Run switch.
  */
 function Render({ model }: SectionProps) {
   const { selects, foveation, upscaler = [], switches = [], syncRender } = model.render!;
+  const fields = packFields([
+    ...selects.map(select => ({ key: select.name, compact: false, node: <SelectField {...select} /> })),
+    ...(foveation ? [{ key: foveation.name, compact: false, node: <PropertyField property={foveation} /> }] : []),
+    ...switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })),
+  ]);
   return (
     <>
-      <Grid className="settings-grid">
-        {packFields([
-          ...selects.map(select => ({ key: select.name, compact: false, node: <SelectField {...select} /> })),
-          ...(foveation ? [{ key: foveation.name, compact: false, node: <PropertyField property={foveation} /> }] : []),
-          ...switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })),
-        ])}
-      </Grid>
+      {foveation ? (
+        <div className="render-columns">
+          <div className="render-settings">{fields}</div>
+          <RenderPreview unsupported={!!foveation.disabled} />
+        </div>
+      ) : <Grid className="settings-grid">{fields}</Grid>}
       {upscaler.length ? <Upscaler selects={upscaler} /> : null}
       {syncRender ? <AdaptiveFps {...syncRender} /> : null}
     </>
