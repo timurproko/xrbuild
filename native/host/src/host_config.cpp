@@ -35,7 +35,7 @@ std::string earlyDataFolder(const std::wstring& path, bool* rejected) {
   if (!loadFile(path, &file, &error)) return "";
   const std::string name = jsonOr(file, "dataFolder", "");
   if (name.empty()) return "";
-  if (!validDataFolder(name)) { if (rejected) *rejected = true; return ""; }
+  if (!logx::validDataFolder(name)) { if (rejected) *rejected = true; return ""; }
   return name;
 }
 
