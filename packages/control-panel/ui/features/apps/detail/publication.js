@@ -75,10 +75,14 @@ export async function confirmNewVersion(p, request) {
  * page showed before, so a list that changed meanwhile (another publish, an unpublish) is not refused as stale.
  */
 export async function freshProject(p) {
-  while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
+  await settingsSaved(p.id);
   await api('POST', `${projectUrl(p.id)}/publication-refresh`, {}).catch(() => {});
   await loadProjects();
   return allProjects().find((project) => project.id === p.id) ?? p;
+}
+
+async function settingsSaved(id) {
+  while (settingsWriter.entry(id)?.running) await settingsWriter.entry(id).running;
 }
 
 export async function publishFromPage(p, operation) {
@@ -193,8 +197,10 @@ export async function startPublicationJob(p, operation, body) {
   const route = operation === 'update' ? 'publish' : operation;
   try {
     if (operation === 'publish' || operation === 'update') {
+      // publishFromPage has just read the app afresh and the panel checks the Run settings receipt this request carries,
+      // so only saves begun since are waited for; another fresh read would wait for every reload started meanwhile.
       await platformFlow.settled(p.id);
-      p = await freshProject(p);
+      await settingsSaved(p.id);
       if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
     }
     const send = (extra = {}) => api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : { ...body, ...extra });

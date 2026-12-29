@@ -11,6 +11,7 @@ import { renderPanelFreshness, renderRun } from './host-run.js';
 import { hydrateRunOverrides, platformFlow, presentProject, publicationJobTarget, representProject, selected, setPublicationJobView } from './detail.js';
 import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
 import { servicesOf, withKnownServices } from '../../shared/models/known-services.ts';
+import { serialReads } from '../../shared/models/serial-reads.ts';
 import { redrawSettingsCard } from './run-params.js';
 
 
@@ -134,16 +135,13 @@ export async function newProject() {
 let projectsLoadSequence = 0;
 
 /**
- * Loads the projects; a load that a newer one overtakes waits for that newer one, so whoever awaits loadProjects() sees
- * what the server holds now, not the overtaken answer (Publish reads the release list right after refreshing it).
+ * Loads the projects. Whoever awaits loadProjects() sees a list read after it called, never an older answer (Publish
+ * reads the release list right after refreshing it); calls during a read share the next one (shared/models/serial-reads.ts).
  */
-let latestProjectsLoad = null;
+const readProjects = serialReads(loadProjectsOnce, (queued, added) => queued || added);
 
 export async function loadProjects(afterDiscovery = false) {
-  let load = loadProjectsOnce(afterDiscovery);
-  latestProjectsLoad = load;
-  await load;
-  while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
+  await readProjects(afterDiscovery);
 }
 
 /** How long the first load waits for a panel that is still starting or restarting before it shows the failure. */
