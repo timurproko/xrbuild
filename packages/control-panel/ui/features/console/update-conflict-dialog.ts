@@ -6,7 +6,7 @@ import { requireConsoleViews } from './console-views.js';
 import { heldJobForReview } from './update-notice.js';
 import { followStartedJobInPlace, updateInPlace } from './rebuild-dialog.js';
 
-type ConflictJob = RebuildJob & { queuedMs?: number; startedMs?: number; result?: (NonNullable<RebuildJob['result']> & { repositories?: Array<NonNullable<NonNullable<RebuildJob['result']>['repositories']>[number] & { heldBackup?: { ref: string } }> }) | null };
+type ConflictJob = RebuildJob & { queuedMs?: number; startedMs?: number };
 type ConflictDocument = Document & { xrbConsole?: { onJob(callback: (job: ConflictJob) => void): () => void } };
 type Controller = { focus(): void; element: HTMLDialogElement };
 const openDialogs = new WeakMap<Document, Controller>();
@@ -71,11 +71,11 @@ export async function openUpdateConflict(origin: string, { job = null, review: s
       setLogReader() {}, setRecovery() {}, addRecovery() {}, close() {},
       show(value) { this.render(value ?? null); },
       render(value, error = '') {
-        if (!value) return;
-        if (closed) return;
+        if (!value) return undefined;
+        if (closed) return undefined;
         if (error) { model.mode = 'held'; model.blocked = true; model.notice = error; }
         else if (finished(value)) {
-          const saved = (value as ConflictJob).result?.repositories?.find(repo => repo.heldBackup)?.heldBackup;
+          const saved = value.result?.repositories?.find(repo => repo.heldBackup)?.heldBackup;
           if (value.state === 'done' && saved && !value.result?.repositories?.some(repo => repo.held?.length)) {
             model.mode = 'done'; model.backup = saved.ref;
             const subject = model.files.length === 1 ? 'The file now matches' : model.files.length === 2 ? 'Both files now match' : `All ${model.files.length} files now match`;
@@ -91,6 +91,7 @@ export async function openUpdateConflict(origin: string, { job = null, review: s
           }
         } else model.step = value.step ? `Update: ${value.step}…` : 'Saving your copies in Git…';
         paint(); updateLog(value);
+        return undefined;
       },
     };
     await followStartedJobInPlace(origin, next, { progress, quiet: true, onJob, onComplete });
