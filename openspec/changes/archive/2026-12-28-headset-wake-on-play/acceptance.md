@@ -15,13 +15,13 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-28-headset-wake-on-play/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-28-headset-wake-on-play/acceptance.md",
   "finalizedDate": "2026-12-28",
-  "specBaseSha": "c88ffa0fdc0a18953cae6f75941aaa41780ef143",
+  "specBaseSha": "27bb610eec37c811ca45c2d38aaeef2177684536",
   "acceptanceScenarios": [
     "A cable Play on a sleeping Quest stays in its starting state, then opens the app exactly once after the headset reads awake.",
     "Stop while waiting opens nothing and hands the sensor back."
   ],
-  "archiveDigest": "cf1f34fa31c9ced01bbaafb1a7c59905b27eed408ddafab08dce5963e6cc90e1",
-  "specDigest": "e99a5446ee1496ff290f720d00b7a1668b862fb92325d7f5f8afb36a9eff7baa",
+  "archiveDigest": "cfefe4cc976b60ad7ad2c5c99231f703699518013381583c215c9a672ec24ba0",
+  "specDigest": "d74f0a04df09e9eec2723cfa6477511d994c6bd4786e01f515d06362c69c4d0c",
   "tasksDigest": "3ddd5c3c2382561dad048f921399dff3a23f16a891acbde82e91947e53a13bab",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

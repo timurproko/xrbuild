@@ -362,20 +362,6 @@ Every hand timeline summary SHALL give, above its wrist steps line, the root mea
 - **WHEN** the export comes from a host built before wrist records
 - **THEN** the line says the host records no wrist and to use Update, then Rebuild
 
-### Requirement: The wake check reports only what the run log shows
-
-Check 15, `wake`, SHALL let the headset sleep, press Play over the cable without touching the headset, and measure whether an app survives the headset sleeping again after the proximity sensor is handed back. Each result line SHALL be qualified by the run log: an asleep reading before Play, the put-on, an awake reading, the hand-back, and whether Enter had to be pressed by hand.
-
-#### Scenario: Headset read as awake before Play
-
-- **WHEN** the log shows no asleep reading before Play
-- **THEN** the result says waking was not exercised rather than that Play woke the headset
-
-#### Scenario: Cable run ends early
-
-- **WHEN** the cable run ends before the headset slept again
-- **THEN** the result says survival was not measured
-
 ### Requirement: The installed-package check captures the installed Windows host
 
 The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the script to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch.
@@ -397,3 +383,17 @@ The installed-package check SHALL launch the selected packaged executable direct
 
 - **WHEN** the selected executable writes its startup log but the tracker fails before reporting hand frames
 - **THEN** the report includes the tracker failure and the current host log, without claiming hand tracking ran
+
+### Requirement: The wake check reports only what the run log shows
+
+Check 15, `wake`, SHALL let the headset sleep, press Play over the cable without touching the headset, and measure whether an app survives the headset sleeping again after the proximity sensor is handed back. Each result line SHALL be qualified by the run log: an asleep reading before Play, the put-on, an awake reading, the hand-back, and whether Enter had to be pressed by hand.
+
+#### Scenario: Headset read as awake before Play
+
+- **WHEN** the log shows no asleep reading before Play
+- **THEN** the result says waking was not exercised rather than that Play woke the headset
+
+#### Scenario: Cable run ends early
+
+- **WHEN** the cable run ends before the headset slept again
+- **THEN** the result says survival was not measured
