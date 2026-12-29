@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+
+test('approved app domain field persists on an app without declared settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
+  const fixture = await componentSettingsFixture(t, { launcher: { name: 'Showroom', appSettings: [] } });
+  fixture.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await navigate(`${fixture.server.url}?project=launcher`, `!!document.querySelector('[name="domain"]')`);
+    assert.equal(await evaluate(`document.querySelector('[name="domain"]').value`), '');
+    assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\Apps\\<package ID>/);
+    await evaluate(`document.querySelector('[name="domain"]').focus()`);
+    await send('Input.insertText', { text: 'Example Company' });
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await evaluate(`new Promise((resolve, reject) => {
+      const finish = () => { if (!document.querySelector('[name="domain"]')?.closest('.ds-field-label')?.textContent.includes('LocalLow')) return; observer.disconnect(); clearTimeout(timer); resolve(true); };
+      const observer = new MutationObserver(finish); observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Domain save did not update the hint')); }, 10000); finish();
+    })`);
+    assert.equal((await fixture.get()).manifest.domain, 'Example Company');
+    await navigate(`${fixture.server.url}?project=launcher`, `document.querySelector('[name="domain"]')?.value === 'Example Company'`);
+    assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\\.\.\\LocalLow\\Example Company\\<package ID>/);
+  });
+});

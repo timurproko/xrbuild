@@ -47,6 +47,16 @@ int main() {
     check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Showroom", &chosen, &error), "marked storage reused");
     check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Existing", &chosen, &error), "unmarked existing storage refused");
     check(!std::filesystem::exists(local / L"Apps" / L"Existing" / L".xrb-storage-owner"), "foreign root not marked");
+    std::filesystem::create_directories(local / L"Apps" / L"Intruder");
+    std::ofstream(local / L"Apps" / L"Intruder" / L".xrb-storage-owner") << "foreign owner";
+    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Intruder", &chosen, &error), "mismatched owner refused");
+    std::ofstream(local / L"NotDirectory") << "file";
+    check(!logx::ownedStorageDir(local.wstring(), L"NotDirectory", L"Showroom", &chosen, &error), "non-directory group refused");
+    check(!logx::ownedStorageDir(local.wstring(), L"..", L"Showroom", &chosen, &error), "unsafe group refused");
+    const auto low = root / L"LocalLow";
+    std::filesystem::create_directories(low);
+    check(logx::ownedStorageDir(low.wstring(), L"Example Company", L"Showroom", &chosen, &error), "assigned storage created");
+    check(chosen == (low / L"Example Company" / L"Showroom").wstring(), "assigned path");
     std::ifstream foreign(local / L"Apps" / L"Existing" / L"foreign");
     std::string value;
     std::getline(foreign, value);

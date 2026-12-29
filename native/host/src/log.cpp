@@ -70,7 +70,7 @@ bool safeDirectory(HANDLE handle) {
 }
 
 HANDLE lockDirectory(const std::wstring& path) {
-  HANDLE handle = CreateFileW(path.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+  HANDLE handle = CreateFileW(path.c_str(), FILE_LIST_DIRECTORY | FILE_ADD_SUBDIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                               OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   if (handle != INVALID_HANDLE_VALUE && !safeDirectory(handle)) {
     CloseHandle(handle);
@@ -95,10 +95,11 @@ HANDLE openStorageChild(HANDLE parent, const std::wstring& name, bool* created) 
   attributes.Attributes = OBJ_CASE_INSENSITIVE;
   IO_STATUS_BLOCK status{};
   HANDLE handle = INVALID_HANDLE_VALUE;
+  constexpr ULONG openIf = 3, directoryFile = 0x00000001, synchronous = 0x00000020, openReparsePoint = 0x00200000;
   // FILE_OPEN_IF returns the newly created directory's locked handle in the same operation as creation.
-  const NTSTATUS result = create(&handle, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE, &attributes,
-      &status, nullptr, FILE_ATTRIBUTE_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, 3,
-      0x00000001 | 0x00000020 | 0x00200000, nullptr, 0);
+  const NTSTATUS result = create(&handle, FILE_LIST_DIRECTORY | FILE_ADD_SUBDIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE, &attributes,
+      &status, nullptr, FILE_ATTRIBUTE_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, openIf,
+      directoryFile | synchronous | openReparsePoint, nullptr, 0);
   if (result < 0) return INVALID_HANDLE_VALUE;
   if (!safeDirectory(handle)) { CloseHandle(handle); return INVALID_HANDLE_VALUE; }
   *created = status.Information == 2;
