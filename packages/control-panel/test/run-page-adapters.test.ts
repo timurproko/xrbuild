@@ -78,7 +78,7 @@ function fixture(manifest: any = { kind: 'app' }, options: any = {}) {
     appInputs: (m: any) => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]),
     handsOffered: () => options.hands !== false, handsRunOnPlatform: () => options.hands !== false,
     offeredInputs: (_: any, m: any) => io.appInputs(m).filter((v: string) => options.hands !== false || v !== 'hand'),
-    projectRunning: () => !!options.running, projectSurface: () => options.surface ?? 'display', buildsForHeadset: () => false,
+    projectRunning: () => !!options.running, headsetRunning: () => !!options.headsetRunning, projectSurface: () => options.surface ?? 'display', buildsForHeadset: () => false,
     state: { projects: [p], archived: [], plugins, monitors, pluginsLoaded: options.loaded !== false, monitorsLoaded: options.loaded !== false, run: { phase: 'idle' } }, activity: { debug: { available: false } }, pluginsView: () => plugins,
     shownSettings: () => ({ view: () => options.loadingSettings ? null : view, problem: () => null }),
     selected: () => null, esc: (s: any) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),

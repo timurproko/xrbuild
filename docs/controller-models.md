@@ -11,7 +11,7 @@ moving as they are pressed. The setting is per app: the **Pointer** tab's **Cont
 | `off` | only the cursor where a controller points; input still works | nothing extra |
 
 There is no switch inside the headset. Desktop and 3D-display apps never carry the models. A controller whose profile is
-not staged, a model that fails to load, or a page without staged models keeps the simple ray. Ordinary browser previews and rebuilds of an exported source tree draw the simple ray (they have no staged models). A controller-enabled Headset Run serves verified models in both dev and built modes, even when Simple ray or Off is selected; the runtime requests them only for Realistic.
+not staged, a model that fails to load, or a page without staged models keeps the simple ray. Ordinary browser previews and rebuilds of an exported source tree draw the simple ray (they have no staged models). Every Headset Run, whatever Input it started with, serves verified models in both dev and built modes, even when Simple ray or Off is selected; the runtime requests them only for Realistic.
 
 ## Where the files come from
 

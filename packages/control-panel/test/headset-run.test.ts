@@ -1187,6 +1187,14 @@ test('a Built Headset page carries the chosen Hands preset\'s profile', { timeou
   await frame(fixture, page, 'left', doc);
   assert.equal((await stopping).json.phase, 'idle');
 });
+// Source: part live-input review finding: a Headset Run admits the Hands preset even with Hands off, so its settings view says so before Run.
+test('the Headset Run settings show a deleted Hands preset as a problem even with Hands off', { timeout: 30_000 }, async t => {
+  const { client } = await headsetFixture(t);
+  await client.choose('launcher', { general: { inputs: ['controller'], handRay: false, controllerModels: 'simple' }, hands: { presetId: 'p-gone' } });
+  const view = await client.view('launcher');
+  assert.deepEqual(view.problems.map((problem: { field: string }) => problem.field), ['hand']);
+  assert.match(view.problems[0].message, /Selected Hands preset.*deleted/);
+});
 test('a Dev Headset page head carries the chosen Hands preset\'s profile', { timeout: 30_000 }, async t => {
   const fixture = await headsetFixture(t), { adb, panel } = fixture;
   await withRuntime(fixture);

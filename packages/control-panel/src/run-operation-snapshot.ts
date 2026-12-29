@@ -238,7 +238,7 @@ export interface RunSettingsView {
 export async function readRunIntentView(sources: RunOperationSources, surface: RunSurface = 'run', previewPlatform?: RunPlatform): Promise<RunSettingsView> {
   const intent = await readRunIntent(sources, surface, previewPlatform), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
   const host = values as PortableRunValuesByPlatform['desktop'], own = manifestOn(intent.manifest, runSettingsChoice(intent.manifest, platform)), selection = selectionOf(own);
-  await resolveOperation(sources, intent, surface === 'build' ? 'build' : platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : 'publish', async (field, work) => {
+  await resolveOperation(sources, intent, surface === 'build' ? 'build' : platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : surface === 'run' ? 'headset-run' : 'publish', async (field, work) => {
     try { return await work(); } catch (error) { if (!(error instanceof HttpError)) throw error; problems.push({ field, message: error.message }); return undefined; }
   });
   const slot = host.general?.monitor, layouts = host.debug?.layoutIds ?? [], { debug } = intent;

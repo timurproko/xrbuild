@@ -791,11 +791,63 @@ test('a tap made while Controllers is off does not click after it turns on, and 
   const ends: string[] = [];
   for (const part of ['pinch', 'touch'] as const) (slider as unknown as Record<string, { on(fn: (e: { type: string; reason?: string }) => void): void }>)[part].on((e) => { if (e.type === 'end') ends.push(e.reason!); });
   assert.ok(s.runtime.currentHands.length === 1);
+  const holders = () => ['pinch', 'touch'].map((part) => (slider as unknown as Record<string, HoldState>)[part]!.state.holder);
+  assert.ok(holders().some((h) => h !== null), 'the hand holds the slider before it is switched off');
   s.runtime.applyHeadsetPointer({ ...pointer, hands: false, controllers: true });
   s.frame();
   assert.equal(s.runtime.currentHands.length, 0, 'the hand is gone on the next frame, not after the dropout grace');
-  assert.ok(ends.length > 0 || (slider as unknown as { pinch: { state: { holder: number | null } } }).pinch.state.holder === null, 'what the hand held is released');
+  assert.deepEqual(holders(), [null, null], 'what the hand held is released on that frame');
+  assert.ok(ends.length > 0, 'the hold ended');
   await s.runtime.exitXR();
+});
+
+// Source: part live-input review findings: nothing queued or held before Controllers went off acts when it turns back on.
+test('a tap queued before Controllers goes off, or a button held across it, does not press after it turns back on', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: true, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession();
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  let clicks = 0;
+  button.on('click', () => clicks++);
+  const c = s.controller();
+  c.aim(0.005); s.frame(); s.frame();
+  // A whole tap made while on, before the frame that would read it, then Controllers goes off and back on.
+  for (const type of ['selectstart', 'selectend']) s.session.dispatchEvent(Object.assign(new Event(type), { inputSource: c.source }));
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: false });
+  s.frame();
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: true });
+  s.frame(); s.frame();
+  assert.equal(clicks, 0, 'the queued tap is gone');
+  // The trigger goes down while off and is still down when Controllers turns on: not a new press.
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: false });
+  c.press(0, true); s.frame();
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: true });
+  s.frame(); s.frame();
+  c.press(0, false); s.frame(); s.frame();
+  assert.equal(clicks, 0, 'a button already down at turn-on is not a press');
+  c.press(0, true); s.frame(); c.press(0, false); s.frame();
+  assert.equal(clicks, 1, 'a new press clicks');
+  await s.runtime.exitXR();
+});
+
+// Source: part live-input review finding: the page's poll reaches the Runtime, not only the setter.
+test('a Run page applies Input the panel serves, through its own poll, with no new session', async (t) => {
+  const savedFetch = g.fetch, savedLocation = g.location;
+  t.after(() => { g.fetch = savedFetch; g.location = savedLocation; delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: false, handRay: false, controllerModels: 'simple', live: true };
+  g.location = { href: 'https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5173&app-project=launcher&app-hand-profile-run=run-1' };
+  const body = JSON.stringify({ hands: true, controllers: true, controllerModels: 'simple', handRay: false, pointer: DEFAULT_POINTER_LOOK });
+  g.fetch = async () => new Response(body, { status: 200 });
+  const s = await controllerSession({ hands: { smoothing: false, prediction: false } });
+  for (let i = 0; i < 100 && !s.runtime.xrInputs.hands; i++) await wait(10);
+  assert.equal(s.runtime.xrInputs.hands, true);
+  assert.equal(s.runtime.xrInputs.controllers, true);
+  assert.equal(currentXr!.requests.length, 1, 'one session');
+  await s.runtime.exitXR();
+  s.runtime.dispose();
 });
 
 test('a page that is not a Run ignores Input from the live channel and asks for nothing it was not built with', async (t) => {

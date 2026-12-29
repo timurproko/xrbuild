@@ -388,6 +388,10 @@ interface ControllerRecord {
   endedHeld: { trigger: boolean; squeeze: boolean };
   /** a start event that followed such an end: a release edge plus a new press */
   repressed: { trigger: boolean; squeeze: boolean };
+  /** the `XrControllers` off-switch count this record has caught up with */
+  epoch: number;
+  /** gamepad buttons already down when Controllers turned back on: not a press until they are released */
+  carried: Partial<Record<number, boolean>>;
 }
 
 /** xr-standard gamepad buttons other than trigger and squeeze (which also come from session events). */
@@ -408,14 +412,22 @@ export class XrControllers {
   private readonly records = new WeakMap<object, ControllerRecord>();
   private nextId = FIRST_CONTROLLER_ID;
   private session: XrSessionLike | null = null;
-  /** While false a press that starts is ignored when it happens, so nothing made while Controllers is off fires after it turns on. */
-  enabled = true;
+  private on = true;
+  /** Counts the times this was switched off, so a record drops what it queued or saw before the last switch. */
+  private epoch = 0;
+  /** While false a press that starts is ignored when it happens, so nothing made or queued before it turns on fires after. */
+  get enabled(): boolean { return this.on; }
+  set enabled(value: boolean) {
+    if (this.on && !value) this.epoch++;
+    this.on = value;
+  }
   private readonly onEvent = (e: Event): void => {
     const source = (e as XrInputSourceEventLike).inputSource;
     if (!source || classifySource(source) !== 'controller') return;
     const r = this.recordOf(source);
     const button = e.type.startsWith('select') ? 'trigger' : 'squeeze';
-    if (!this.enabled) {
+    if (this.on) this.catchUp(r, source);
+    if (!this.on) {
       // A press that began while enabled still ends cleanly, without counting as a tap.
       if (e.type.endsWith('end')) { r.eventDown[button] = false; r.started[button] = false; }
       return;
@@ -453,6 +465,7 @@ export class XrControllers {
     for (const { source, active } of sessionSources(frame.session)) {
       if (classifySource(source) !== 'controller') continue;
       const r = this.recordOf(source);
+      this.catchUp(r, source);
       if (!active) {
         const grip = source.gripSpace ? frame.getPose?.(source.gripSpace, space) ?? null : null;
         out.push({ id: r.id, handedness: source.handedness, active: false, pressed: {}, taps: {}, repressed: {}, axes: { x: 0, y: 0 }, profiles: source.profiles ?? [],
@@ -464,13 +477,13 @@ export class XrControllers {
       const pad = source.gamepad ?? null;
       const standard = pad?.mapping === 'xr-standard';
       const pressed: Partial<Record<ControllerButtonInput, boolean>> = {
-        trigger: r.eventDown.trigger || (standard && !!pad!.buttons[0]?.pressed),
-        squeeze: r.eventDown.squeeze || (standard && !!pad!.buttons[1]?.pressed),
+        trigger: r.eventDown.trigger || (standard && this.padDown(r, pad!, 0)),
+        squeeze: r.eventDown.squeeze || (standard && this.padDown(r, pad!, 1)),
       };
       if (standard) {
         for (const [index, input, hand] of XR_STANDARD_BUTTONS) {
           if (hand && hand !== source.handedness && !(hand === 'right' && source.handedness === 'none')) continue;
-          if (pad!.buttons[index]?.pressed) pressed[input] = true;
+          if (this.padDown(r, pad!, index)) pressed[input] = true;
         }
       }
       const axes = standard ? { x: pad!.axes[2] ?? 0, y: -(pad!.axes[3] ?? 0) } : { x: 0, y: 0 };
@@ -494,11 +507,30 @@ export class XrControllers {
     return out;
   }
 
+  /** After a switch off: forget queued taps and held events, and carry the buttons already down so they do not read as a new press. */
+  private catchUp(r: ControllerRecord, source: XrInputSource): void {
+    if (r.epoch === this.epoch) return;
+    r.epoch = this.epoch;
+    r.eventDown.trigger = r.eventDown.squeeze = r.started.trigger = r.started.squeeze = false;
+    r.taps.trigger = r.taps.squeeze = 0;
+    r.endedHeld.trigger = r.endedHeld.squeeze = r.repressed.trigger = r.repressed.squeeze = false;
+    r.carried = {};
+    source.gamepad?.buttons.forEach((b, i) => { if (b.pressed) r.carried[i] = true; });
+  }
+
+  /** A gamepad button's state, treating one carried across a switch off as up until it is released. */
+  private padDown(r: ControllerRecord, pad: NonNullable<XrInputSource['gamepad']>, index: number): boolean {
+    const down = !!pad.buttons[index]?.pressed;
+    if (!r.carried[index]) return down;
+    if (!down) delete r.carried[index];
+    return false;
+  }
+
   private recordOf(source: object): ControllerRecord {
     let r = this.records.get(source);
     if (!r) {
       r = { id: this.nextId--, eventDown: { trigger: false, squeeze: false }, started: { trigger: false, squeeze: false }, taps: { trigger: 0, squeeze: 0 },
-        endedHeld: { trigger: false, squeeze: false }, repressed: { trigger: false, squeeze: false } };
+        endedHeld: { trigger: false, squeeze: false }, repressed: { trigger: false, squeeze: false }, epoch: this.epoch, carried: {} };
       this.records.set(source, r);
     }
     return r;
