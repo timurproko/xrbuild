@@ -52,6 +52,11 @@ export async function saveSettings(p, form, changedName, field = null) {
   const previousPublication = p.publication;
   // Each form saves only its own fields. The other card, project name, scripts and versions stay intact.
   let m = structuredClone(p.manifest);
+  if (changedName === 'domain') {
+    const domain = get('domain');
+    if (domain) m.domain = domain; else delete m.domain;
+    return queueAppManifest(p, previousManifest, m);
+  }
   if (changedName === 'handPreset') {
     if (projectRunning(p) || !get('handPreset')) return;
     await saveAppHandPreset(p.id, get('handPreset'), 'handPreset'); return;

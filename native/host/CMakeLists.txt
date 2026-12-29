@@ -125,7 +125,7 @@ target_compile_features(package-storage-tests PRIVATE cxx_std_20)
 target_compile_options(package-storage-tests PRIVATE /EHsc)
 target_compile_definitions(package-storage-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN JSON_DIAGNOSTICS=1)
 target_include_directories(package-storage-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
-target_link_libraries(package-storage-tests PRIVATE shell32 ole32)
+target_link_libraries(package-storage-tests PRIVATE shell32 ole32 uuid)
 
 # Frame-rate governor and page-frame pacer (CEF-free headers); also exercised by host-tests.
 add_executable(frame-governor-tests tests/frame_governor_tests.cpp)

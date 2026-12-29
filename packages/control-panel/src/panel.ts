@@ -54,6 +54,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { appLogDir, dataDir, log } from './env.ts';
 import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
+import { checkedPackageStorage } from './package-storage.ts';
 import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
@@ -233,6 +234,7 @@ export interface Packaging {
   setupSupported?: boolean;
   /** identity fields the packager declares */
   fields: IdentityField[];
+  packageId?: string;
   /** the platform's packages always run fullscreen (Station); otherwise Fullscreen is the person's choice */
   fullscreen?: boolean;
   /** the platform's packages always open the app's current published page: no Embed choice, Build needs publication */
@@ -3102,7 +3104,7 @@ ${target.identity.slug}`;
     if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
     const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields, publishedOnly(found.packager));
     const errors = metadataOnly ? [] : found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
-    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, ...(publishedOnly(found.packager) ? { publishedOnly: true } : {}), errors, reason: null };
+    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, ...(effectiveIdentity.id ? { packageId: effectiveIdentity.id } : {}), fullscreen: found.packager.fullscreen === true, ...(publishedOnly(found.packager) ? { publishedOnly: true } : {}), errors, reason: null };
   }
 
   /** An explicit save drops the obsolete Embed choice of each published-only platform (Headset); reads never write. */
@@ -3348,12 +3350,13 @@ ${target.identity.slug}`;
     try { out = packageOutput(path.join(this.workspace, 'builds'), packaging.channel, version); }
     catch (error) { throw new HttpError(400, (error as Error).message); }
     const identity = { ...baseIdentity, version };
-    // The package shows the version it is built with (host info `appVersion`).
-    if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
-    // The shared folder the package keeps its data in; read once here so the host gets it from its checked app.json.
-    if (config) Object.assign(config, { dataFolder: await readAppDataFolder(this.workspace) });
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
+    if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
+    if (config && packager.identityFields.some(field => field.key === 'id')) {
+      try { Object.assign(config, { packageStorage: checkedPackageStorage(m.domain, str('id')) }); }
+      catch (error) { throw new HttpError(400, (error as Error).message); }
+    } else if (config) Object.assign(config, { dataFolder: await readAppDataFolder(this.workspace) });
     const confirm = new Set(body.confirm ?? []);
     // The version the person set is the one built, also below an earlier build they deleted: a package of that exact
     // version still in the list stops it (it would be overwritten) until the person confirms deleting it

@@ -97,9 +97,9 @@ export function pointerModel(p, rp) {
  * The app's own settings as APPLICATION tabs: General (the settings no section names), then the sections its app.json
  * declares in `appSettingSections` (Sound), each with its controls.
  */
-export function appOwnSections(rp) {
-  const settings = rp.manifest?.appSettings;
-  if (!settings?.length) return [];
+export function appOwnSections(rp, project = rp) {
+  const settings = rp.manifest?.appSettings ?? [];
+  if (rp.manifest?.kind !== 'app' && !settings.length) return [];
   const values = { ...rp.manifest.appSettingValues, ...runOverrides(rp)?.appSettings };
   const control = setting => {
     const name = `appSettings.${setting.id}`, label = setting.label, value = values[setting.id] ?? setting.default;
@@ -113,7 +113,18 @@ export function appOwnSections(rp) {
     if (hasAppSettingSlider(setting)) return { kind: 'range', label, name, value, ...bounds, unit: setting.unit ?? '', error: state.fieldErrors[name] ?? null };
     return { kind: 'number', label, name, value, ...bounds, error: state.fieldErrors[name] ?? null };
   };
-  return appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) }));
+  const sections = appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) }));
+  if (rp.manifest?.kind === 'app') {
+    const packaging = project.packaging?.channel === 'desktop' || project.packaging?.channel === 'station' ? project.packaging : project.packagingChoices?.['host:'];
+    const id = packaging?.packageId ?? '<package ID>';
+    const domain = rp.manifest.domain ?? '';
+    const target = domain ? `%LOCALAPPDATA%\\..\\LocalLow\\${domain}\\${id}` : `%LOCALAPPDATA%\\Apps\\${id}`;
+    const domainControl = { kind: 'text', label: 'Domain', name: 'domain', value: domain, hint: `Windows package data: ${target}`, error: state.fieldErrors.domain ?? null, maxLength: 64, url: false };
+    const general = sections.find(section => section.key === 'general');
+    if (general) general.controls.unshift(domainControl);
+    else sections.unshift({ key: 'general', title: 'General', controls: [domainControl] });
+  }
+  return sections;
 }
 
 /**
@@ -137,7 +148,7 @@ export function appModel(p, rp, hands) {
         : { kind: 'select', select: { label: parameter.label, ...selectModel(full, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true }) } };
     }) };
   });
-  return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
+  return { own: appOwnSections(rp, p), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
 }
 
 /** What a Hands preset holds that a headset cannot use, as the status pill of its Hands tab says it. */
