@@ -120,7 +120,7 @@ test('the pinned pre-API core discovers the plugin without the opt-in and resolv
   await f.writeManifest({ ...f.manifest, settings: [...f.manifest.settings, ...f.manifest.conditionalSettings] });
   const incompatible = await legacy.catalog(f.workspace);
   assert.deepEqual(incompatible.selected, []);
-  assert.match(incompatible.problems.join('\n'), /settings.*unknown field shownWhen/);
+  assert.match(incompatible.problems.join('\n'), /settings\.fallback has an invalid shownWhen/);
 });
 
 // Opt-in plan: preparation, dependency projection, and final copied bytes follow one frozen provider choice.
