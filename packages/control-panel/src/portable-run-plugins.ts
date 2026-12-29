@@ -1,10 +1,8 @@
 // Portable plugin values for the new Run presets: passive declarations, the stored block codec and exact-owner admission.
 // Pure: no discovery, no local bindings, no capability checks. A stored block is data; only admission says a schema accepts it.
-import type { RunPlatform } from './portable-run-values.ts';
+import type { PluginBlock, PluginScalar, RunPlatform } from '../ui/shared/models/portable-run-types.ts';
+export type { PluginBlock, PluginScalar } from '../ui/shared/models/portable-run-types.ts';
 
-/** A boolean, a bounded finite number, or an enum token; a string is never free text. */
-export type PluginScalar = boolean | number | string;
-export interface PluginBlock { owner: string; schema: string; schemaVersion: string; values: Record<string, PluginScalar> }
 export type PortablePluginField =
   | { type: 'boolean' }
   | { type: 'number'; min: number; max: number; integer?: boolean }

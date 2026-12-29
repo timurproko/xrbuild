@@ -25,7 +25,7 @@ import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 import { ManualHeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from '../src/headset-runtime-gateway.ts';
-import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/headset-notices.ts';
+import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/headset-notices.ts';
 import { dataDir, REPO } from '../src/env.ts';
 import { stageControllerModels } from '../src/controller-models.ts';
 import { handProfile, previewHandScope } from '@app/runtime/core';

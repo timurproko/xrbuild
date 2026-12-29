@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createRunSettings, runFieldValues } from '../ui/shared/models/run-settings-state.ts';
-import { matchingPortablePreset } from '../ui/shared/models/portable-run-adapter.js';
+import { matchingPortablePreset } from '../ui/shared/models/portable-run-adapter.ts';
 
 const file = new URL('../ui/features/apps/run-presets.js', import.meta.url);
 const menu = 'data:text/javascript,' + encodeURIComponent(`export function mountPresetMenu(slot, options) {

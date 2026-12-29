@@ -9,7 +9,7 @@ import { isIPv4 } from 'node:net';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { HEADSET_ANDROID_TOOLS_SETUP as NO_TOOLS, HEADSET_CABLE_FIRST as PLUG_IN, HEADSET_WIFI_FIRST as WIFI_FIRST,
-  HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, HEADSET_WIFI_WAITING, headsetDebugging } from '../ui/shared/headset-notices.ts';
+  HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, HEADSET_WIFI_WAITING, headsetDebugging } from '../ui/shared/models/headset-notices.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from './headset-runtime-gateway.ts';
 import { headsetStep, type HeadsetRunTiming } from './headset-run-timing.ts';
 

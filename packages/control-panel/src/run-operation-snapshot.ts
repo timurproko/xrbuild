@@ -3,7 +3,7 @@
 // saves nothing; a device, provider or library that is gone refuses the operation instead of being replaced.
 import { createHash } from 'node:crypto';
 import { handAvailability } from '../ui/shared/models/hand-availability.ts';
-import { applicableValues, buildChoice, buildPlatform, effectivePortableValues, logicalDisplay, manifestOn, matchingPortablePreset, projectPortableValues, runPlatformChoiceOn, runSettingsChoice } from '../ui/shared/models/portable-run-adapter.js';
+import { applicableValues, buildChoice, buildPlatform, effectivePortableValues, logicalDisplay, manifestOn, matchingPortablePreset, projectPortableValues, runPlatformChoiceOn, runSettingsChoice } from '../ui/shared/models/portable-run-adapter.ts';
 import { platformChoiceOf, selectPlatform } from '../ui/shared/models/platform-choice.ts';
 import type { RunRegistry } from '../ui/shared/models/run-model.ts';
 import { composeDebugLayouts, type DebugOperationState } from './debug-layouts.ts';

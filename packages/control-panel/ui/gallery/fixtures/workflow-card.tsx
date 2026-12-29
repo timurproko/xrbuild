@@ -6,7 +6,7 @@ import { installDropdowns, installIcons, installNumberSteppers, installRanges, i
 import { showBuilds, showWorkflowCard } from '/features/apps/workflow-card.tsx';
 import { CONNECTION_KEY, markHeadsetToolsInstalling, refreshHeadsetStatus, type HeadsetStatus } from '../../features/apps/headset-link.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_ANDROID_TOOLS_SETUP, HEADSET_BROWSER_UNAVAILABLE, HEADSET_CABLE_FIRST, HEADSET_MULTIPLE,
-  HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING, headsetDebugging } from '../../shared/headset-notices.ts';
+  HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING, headsetDebugging } from '../../shared/models/headset-notices.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? 'run';
 const surface = state.startsWith('publish') ? 'publish' : state.startsWith('build') || state.startsWith('locked') ? 'build' : 'display';
