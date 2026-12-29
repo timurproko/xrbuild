@@ -508,7 +508,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .controller-settings-group > h4.ds-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
 .governor-stepper { display: block; min-width: 0; }
 .settings-empty { margin: 0; }
-.controller-settings-group [data-controller-map-host] > .ds-controller-map { grid-template-columns: minmax(0, 1fr); }
+.controller-settings-group > .ds-controller-map { grid-template-columns: minmax(0, 1fr); }
 .controller-settings-group .ds-controller-half,
 .controller-settings-group .ds-controller-half[data-hand="right"] { grid-template-areas: "callouts figure"; }
 .controller-settings-group .ds-controller-map.is-lineless .ds-controller-half { grid-template-columns: minmax(0, 1fr); grid-template-areas: "figure" "callouts"; }
@@ -521,9 +521,15 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 
 /* ---- Settings > Agents: the page is the settings card's own sections and fields and its key dialog is an ask dialog; only the key input's Show button has rules here. */
 
-/* Keep the preview's 16:9 art framed independently of the height of the settings beside it. */
-.pointer-columns { align-items: start; }
-.pointer-preview-canvas { display: block; width: 100%; height: auto; border-radius: var(--ds-radius-md); cursor: pointer; touch-action: none; }
+/* Runtime > Pointer: the Ray and Dot settings in the first column and the live preview in the second, like the Controllers map.
+   The preview has no backdrop of its own, so the card shows through. */
+.pointer-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--ds-space-section); align-items: stretch; min-width: 0; }
+.pointer-settings { display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
+.pointer-group { min-width: 0; }
+.pointer-preview { position: relative; min-width: 0; min-height: 200px; }
+.pointer-preview-host { position: absolute; inset: 0; }
+.pointer-preview-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 @container (max-width: 560px) {
-  .pointer-columns { --ds-grid-columns: 1; }
+  .pointer-columns { grid-template-columns: minmax(0, 1fr); }
+  .pointer-preview { min-height: 180px; }
 }

@@ -24,13 +24,13 @@ function PointerPreview({ preview }: { preview: PointerPreviewState }) {
     return () => { form?.removeEventListener('input', drag); view.dispose(); drawing.current = null; };
   }, []);
   useLayoutEffect(() => { drawing.current?.show(preview); }, [preview]);
-  return <canvas ref={canvas} className="pointer-preview-canvas" role="img" aria-label="Pointer preview" {...POINTER_PREVIEW_SIZE} />;
+  return <canvas ref={canvas} className="pointer-illustration" role="img" aria-label="Pointer preview" {...POINTER_PREVIEW_SIZE} />;
 }
 
 function Pointer({ model }: SectionProps) {
   const { sources, rayColour, dot, preview } = model.pointer as PointerModel;
   return (
-    <Grid className="settings-grid pointer-columns">
+    <Grid className="settings-grid pointer-layout">
       <Stack>
         <Section title="Sources" className="settings-subgroup">
           <Grid className="settings-grid">
