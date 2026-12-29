@@ -1,5 +1,6 @@
 // Local Headset Run uses stand-in adb and WebXR; no phone, Quest or running panel is touched.
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { cp, mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { gunzipSync } from 'node:zlib';
@@ -1198,16 +1199,17 @@ test('a silent Headset Dev fallback ends with its failed stage and Retry starts 
       const notice = `document.querySelector('[data-headset-launch-error]')`, retry = `${notice}?.querySelector('button')`;
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status][data-connected]') && !${dock}?.disabled`);
       await until(async () => !!panel.headsetWarm?.dev, 'the selected Dev app has a prepared worker');
-      let browserPage: URL | undefined;
-      adb.onLaunch = page => { browserPage = page; };
-      const takeLaunch = async () => {
-        await until(async () => !!browserPage, 'Android received the browser launch');
-        const page = browserPage!;
-        browserPage = undefined;
+      const browserLaunches = new EventEmitter<{ launch: [URL] }>();
+      adb.onLaunch = page => { browserLaunches.emit('launch', page); };
+      // Retry can start a cold Dev worker before Android receives the intent.
+      const clickToLaunch = async (control: string): Promise<URL> => {
+        const [[page]] = await Promise.all([
+          once(browserLaunches, 'launch', { signal: t.signal }),
+          evaluate(`${control}.click()`),
+        ]);
         return page;
       };
-      await evaluate(`${dock}.click()`);
-      const stalledPage = await takeLaunch();
+      const stalledPage = await clickToLaunch(dock);
       assert.equal(stalledPage.searchParams.get('app-headset-entry'), 'manual');
       assert.equal(stalledPage.searchParams.get('app-resume'), '1');
       await until(() => evaluate(`${label}.textContent === 'Launching'`), 'the unanswered fallback is Launching');
@@ -1223,8 +1225,7 @@ test('a silent Headset Dev fallback ends with its failed stage and Retry starts 
       assert.ok(!lines.includes(stalledPage.searchParams.get('app-immersive-run')!), 'the launch token is not logged');
       await proof(send, 'headset-fallback-retry', proofFolder);
 
-      await evaluate(`(${retry}).click()`);
-      const page = await takeLaunch(), doc = randomUUID();
+      const page = await clickToLaunch(`(${retry})`), doc = randomUUID();
       assert.notEqual(page.searchParams.get('app-immersive-run'), stalledPage.searchParams.get('app-immersive-run'));
       assert.equal((await frame(fixture, stalledPage, 'loaded', randomUUID())).status, 404);
       assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
