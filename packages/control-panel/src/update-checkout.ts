@@ -536,11 +536,11 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
     const projected = (await commands(dir, git, projection).checked(['write-tree'])).trim();
     await fs.copyFile(original, final);
     if (held.size) await replaceEntries(dir, git, final, baseEntries, file => held.has(key(file)));
-    const dry = await commands(dir, git, final).run(['read-tree', '-n', '-m', ...(held.size ? [] : ['-u']), before, projected]);
+    const dry = await commands(dir, git, final).run(['read-tree', '-n', '-m', held.size ? '-i' : '-u', before, projected]);
     if (dry.code) {
       throw new CheckoutRefusal(dry.output, await localSources());
     }
-    await commands(dir, git, final).checked(['read-tree', '-m', before, projected]);
+    await commands(dir, git, final).checked(['read-tree', '-m', ...(held.size ? ['-i'] : []), before, projected]);
     await fs.copyFile(final, path.join(prep, 'projected.index'));
     const base = new Map(baseEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
     const old = new Map(oldEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
