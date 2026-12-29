@@ -61,6 +61,26 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
         }, error => { applied(); throw error; });
       };
     })()` });
+    const { identifier: holdBuildRead } = await send('Page.addScriptToEvaluateOnNewDocument', { source: String.raw`(() => {
+      const fetchWithDelays = window.fetch;
+      window.fetch = async (input, init) => {
+        const response = await fetchWithDelays(input, init);
+        if (input !== ${JSON.stringify(`${viewerRoute}/portable-run/build`)} || init?.method !== 'GET' || window.releaseBuildSettings) return response;
+        await new Promise(resolve => { window.releaseBuildSettings = resolve; });
+        const json = response.json.bind(response);
+        response.json = async () => {
+          const data = await json();
+          const shown = event => {
+            if (event.detail.id !== ${JSON.stringify(projectId)}) return;
+            document.removeEventListener('run-settings-shown', shown);
+            window.buildSettingsShown = true;
+          };
+          document.addEventListener('run-settings-shown', shown);
+          return data;
+        };
+        return response;
+      };
+    })()` });
     const row = `document.querySelector('nav .proj[data-id="' + CSS.escape(${JSON.stringify(projectId)}) + '"]')`;
     const currentSettings = `document.querySelector('#component-settings')?.dataset.dropdownScope?.startsWith(${JSON.stringify(`${projectId}:`)})`;
     const pick = async () => {
@@ -69,6 +89,7 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
       await until(currentSettings, 'Viewer settings are selected');
     };
     await pick();
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: holdBuildRead });
     const run = { ...server.panel.runner.state(), projectId, phase: 'running', flat: false, startedMs: Date.now(), channelUrl: 'ws://127.0.0.1:9/' };
     (server.panel.runner as any).s = run; server.hub.send('run', run);
     await until(`${currentSettings} && !!document.querySelector('#act-flat:enabled') && !!document.querySelector('[name="rendering.renderScale"]')`, 'the live projection switch accepts input and render scale is present');
@@ -76,22 +97,29 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the running app');
     // An answer still on its way would redraw the card between the focus and the Tab below.
     await until(`Object.values(window.__redrawingReads).every(read => read.started > 0 && read.applied === read.started)`, 'Viewer\'s saved Run settings, the plugin inventory and the run\'s overrides are applied');
-    // Two Space presses before any host reply must both reach the same focused switch.
+    await until(`typeof window.releaseBuildSettings === 'function'`, 'the Build settings response is ready to release');
+    // Live run controls never flick back: two Space presses before any host reply must both reach the focused switch.
     const delayedView = server.panel.runner.setView, requests: boolean[] = [];
     const pending = Promise.withResolvers<void>();
     server.panel.runner.setView = flat => { requests.push(flat); return pending.promise; };
-    const press = async (key: string, code: string, windowsVirtualKeyCode: number) => {
-      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
-    };
+    const key = (type: 'keyDown' | 'keyUp', code: 'Tab' | 'Space') => send('Input.dispatchKeyEvent', {
+      type, code, ...(code === 'Tab' ? { key: 'Tab', windowsVirtualKeyCode: 9 } : { key: ' ', windowsVirtualKeyCode: 32 }),
+    });
     try {
       await evaluate(`document.querySelector('.settings-owner-heading [data-collapse]').focus()`);
-      await press('Tab', 'Tab', 9);
+      await key('keyDown', 'Tab');
+      await key('keyUp', 'Tab');
       assert.equal(await evaluate('document.activeElement.id'), 'act-flat', 'Tab reaches the live projection switch');
-      for (const [checked, mode] of [[false, 'Orthographic'], [true, 'Perspective']]) {
-        await press(' ', 'Space', 32);
-        assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#act-flat');return [document.activeElement===s,s.checked,s.nextElementSibling.textContent,s.getAttribute('aria-description')];})()`),
-          [true, checked, mode, mode], 'focus, checked state and both mode labels follow each key press');
-      }
+      const projection = () => evaluate(`(()=>{const s=document.querySelector('#act-flat');return [document.activeElement===s,s.checked,s.nextElementSibling.textContent,s.getAttribute('aria-description')];})()`);
+      await key('keyDown', 'Space');
+      // A late Build settings response asks for a Settings redraw between the two native key events.
+      await evaluate('window.releaseBuildSettings()');
+      await until('window.buildSettingsShown === true', 'the panel applied the Build settings response while Space was held');
+      await key('keyUp', 'Space');
+      assert.deepEqual(await projection(), [true, false, 'Orthographic', 'Orthographic'], 'the first Space toggles Camera even when Build settings arrive mid-press');
+      await key('keyDown', 'Space');
+      await key('keyUp', 'Space');
+      assert.deepEqual(await projection(), [true, true, 'Perspective', 'Perspective'], 'the second Space returns Camera to Perspective with focus intact');
       for (let i = 0; i < 80 && requests.length < 2; i++) await sleep(50);
       assert.deepEqual(requests, [true, false]);
     } finally { pending.resolve(); server.panel.runner.setView = delayedView; }

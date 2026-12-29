@@ -27,7 +27,7 @@ import { maintenanceRunning } from './live-events.js';
 import { refreshBuilds } from './debug.js';
 import { renderDetail, refreshWorkflow, animateDetailHeights } from './workflow/card.js';
 import { showFieldErrors, saveSettings } from './workflow/save-settings.js';
-import { pressStarted, pointerIsPressed, endPress } from './workflow/card.js';
+import { pressStarted, pointerIsPressed, endPress, endProjectionPress } from './workflow/card.js';
 import { saveEmbed } from './workflow/platform-package.js';
 
 export let workflowCtx;
@@ -276,6 +276,9 @@ document.addEventListener('pointerdown', () => { pressStarted(); }, true);
 for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, endPress, true);
 // A release the page missed must not hold the redraws back: the next move with no button down ends the press.
 document.addEventListener('pointermove', (event) => { if (pointerIsPressed() && !event.buttons) endPress(); }, true);
+document.addEventListener('keyup', (event) => { if (event.key === ' ') endProjectionPress(); }, true);
+document.addEventListener('focusout', (event) => { endProjectionPress(event.target); }, true);
+window.addEventListener('blur', () => endProjectionPress());
 }
 
 export { settingsRefreshPending, refreshWorkflow, renderDetail, platformChoiceManifest, animateDetailHeights } from './workflow/card.js';

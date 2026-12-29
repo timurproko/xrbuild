@@ -1,10 +1,7 @@
 #!/usr/bin/env node
 // PC checks: the one script for checks that need the PC with the 3D display, hand tracker and cameras
-// (docs/pc-checks.md). pc-checks.cmd beside it starts it. Every run starts an app through the local XR Build panel
-// (or, for a camera recording and its replays, the workspace's bench:hands), asks the person to move a hand, and writes
-// one log and any timeline export or recording into this folder. It leaves saved settings as it found them: Sync render
-// with tracking, Eye width, Scene detail and the camera view are switched for the current run only, and an app whose Run
-// platform is not Desktop runs on Desktop and gets its platform back when the check ends.
+// (docs/pc-checks.md). The installed-package check starts the selected executable directly, with no panel settings
+// or development host involved. Panel checks restore the Run platform if they switched it.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,14 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
 import { headsetPackageCheck } from './headset-package.mjs';
-
-export function prepareHeadsetPackageReadme(projectsRoot, project, folder) {
-  const root = fs.realpathSync(projectsRoot), readme = fs.realpathSync(path.resolve(root, project.dir, 'README.md'));
-  const relative = path.relative(root, readme);
-  if (relative.startsWith('..') || path.isAbsolute(relative) || path.basename(path.dirname(readme)) !== folder || fs.statSync(readme).nlink !== 1)
-    throw new Error('The headset package check’s disposable README is not inside the new project.');
-  fs.writeFileSync(readme, '# Embedded Check\n');
-}
+import { captureInstalledPackage } from './installed-package.mjs';
 
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +54,7 @@ export const CHECKS = [
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
+  { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 const numberOf = (c, i) => c.number ?? i + 1;
@@ -74,7 +65,8 @@ export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
   `Checks: ${CHECKS.map((c, i) => `${numberOf(c, i)} ${c.id}`).join(', ')}`,
   '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last; the scene check runs Ascendis)',
-  '  --seconds <n>      how long the hands check (default 60) or the record, turn and tune checks (default 20) record, 10 to 600',
+  '  --exe <path>       the installed Windows package executable for installed-package',
+  '  --seconds <n>      how long hands or installed-package (default 60), or record, turn and tune (default 20) record, 10 to 600',
   '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
   '  --port <n>         the XR Build panel port (default: XRB_PANEL_PORT, else 5180, 5181 and 5192)',
   '  --out <folder>     where the log goes (default: the folder of this script)',
@@ -82,7 +74,7 @@ export const USAGE = [
   '  --list             list the checks',
 ].join('\n');
 
-const VALUE_OPTIONS = new Set(['app', 'seconds', 'render', 'tracking', 'step', 'port', 'out', 'file']);
+const VALUE_OPTIONS = new Set(['app', 'exe', 'seconds', 'render', 'tracking', 'step', 'port', 'out', 'file']);
 const NUMBER_RANGES = { seconds: [10, 600], render: [1, 240], tracking: [1, 240], step: [1, 120], port: [1, 65535] };
 
 /**
@@ -90,7 +82,7 @@ const NUMBER_RANGES = { seconds: [10, 600], render: [1, 240], tracking: [1, 240]
  * Throws an Error whose message says what was wrong, for the menu to show before asking again.
  */
 export function parseCommand(words) {
-  const options = { check: null, app: null, seconds: null, render: null, tracking: null, step: null, port: null, out: SCRIPT_FOLDER, file: null, list: false, help: false };
+  const options = { check: null, app: null, exe: null, seconds: null, render: null, tracking: null, step: null, port: null, out: SCRIPT_FOLDER, file: null, list: false, help: false };
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if (!word) continue;
@@ -118,7 +110,9 @@ export function parseCommand(words) {
   const tuning = [options.render, options.tracking, options.step];
   if (tuning.some(v => v !== null) && tuning.some(v => v === null)) throw new Error('--render, --tracking and --step go together.');
   if (tuning.some(v => v !== null) && options.check && options.check !== 'sync') throw new Error('--render, --tracking and --step apply to the sync check only.');
-  if (options.seconds !== null && options.check && !['hands', 'record', 'turn', 'tune'].includes(options.check)) throw new Error('--seconds applies to the hands, record, turn and tune checks only.');
+  if (options.seconds !== null && options.check && !['hands', 'record', 'turn', 'tune', 'installed-package'].includes(options.check)) throw new Error('--seconds applies to the hands, record, turn, tune and installed-package checks only.');
+  if (options.exe !== null && options.check && options.check !== 'installed-package') throw new Error('--exe applies to the installed-package check only.');
+  if (options.check === 'installed-package' && (options.app || options.port || options.file)) throw new Error('Use --exe with installed-package, not --app, --port or --file.');
   return options;
 }
 
@@ -2023,7 +2017,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { 'headset-package': 7, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, wake: 4, mode: 8, inputs: 8 };
+const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, wake: 4, mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -2045,6 +2039,7 @@ export async function runCheck(options) {
   log.say('The check leaves your saved settings as it found them.');
 
   let run = null, outcome = null, failure = null, sample = null;
+  const packageAbort = check.id === 'installed-package' ? new AbortController() : null;
   // Ctrl+C or closing the window ends the check where it is, but a Run platform the check switched is put back first.
   // Windows ends the process about 10 s after its window closes, so the panel gets 5 s to answer, and the window, which
   // may be gone, is not written to before that.
@@ -2055,11 +2050,21 @@ export async function runCheck(options) {
   };
   const interrupted = signal => {
     log.record(`\n[${clock()}] The check was interrupted (${signal}).`);
+    if (packageAbort) { packageAbort.abort(new Error('The installed-package check was interrupted.')); return; }
     const cleanup = run?.cleanup ? run.cleanup() : sample && run?.started ? run.stopRun() : Promise.resolve();
     cleanup.then(() => sample ? deleteSample(5000) : run?.restorePlatform(5000)).catch(error => log.record(error.message)).finally(() => process.exit(1));
   };
   for (const signal of INTERRUPTS) process.on(signal, interrupted);
-  try {
+  const capture = async () => {
+    if (packageAbort) {
+      step('choosing the installed Windows package executable');
+      const exe = options.exe ?? await askForInstalledExe(packageAbort.signal);
+      const results = await captureInstalledPackage(exe, {
+        seconds: secondsOf(check.id, options), waitSeconds: HANDS_WAIT_S, signal: packageAbort.signal, log, step, move: MOVE,
+      });
+      outcome = { results };
+      return;
+    }
     step('finding the XR Build control panel');
     const needApp = !['record', 'turn', 'tune'].includes(check.id);
     // Only an app with a Scene detail App setting can be compared, and Ascendis is the one that has it.
@@ -2073,7 +2078,6 @@ export async function runCheck(options) {
       const folder = `pc-headset-package-${randomUUID().slice(0, 8)}`, name = 'Embedded Check';
       const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
-      prepareHeadsetPackageReadme(panel.projectsRoot, project, folder);
       run = new AppRun({ ...panel, project, label: name }, log);
     } else if (check.id === 'headset' || check.id === 'render' || check.id === 'wake' || check.id === 'mode' || check.id === 'inputs') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
@@ -2089,10 +2093,9 @@ export async function runCheck(options) {
       run.headsetSource = source;
     } else run = new AppRun(panel, log);
     outcome = await RUNNERS[check.id](run, options, step);
-  } catch (error) {
-    failure = error;
-  }
-  step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
+  };
+  try { await capture(); } catch (error) { failure = error; }
+  if (!packageAbort) step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
   const putBack = !['headset', 'render', 'wake', 'mode', 'inputs'].includes(check.id) && run ? await run.restorePlatform() : null;
   try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
@@ -2107,15 +2110,17 @@ export async function runCheck(options) {
   log.say(LINE);
   for (const phase of outcome?.phases ?? []) { log.record(''); for (const line of sampleTable(phase)) log.record(line); }
   for (const line of outcome?.appendix ?? []) log.record(line);
-  log.record('');
-  log.record(`Panel lines of this run (${logs.panelLines.length}):`);
-  for (const line of logs.panelLines) log.record(line);
-  log.record('');
-  if (logs.hostLines) {
-    log.record(`host.log of this run (${logs.hostLines.length} lines):`);
-    for (const line of logs.hostLines.slice(-3000)) log.record(line);
-  } else log.record('host.log: not found');
-  log.record('');
+  if (!packageAbort) {
+    log.record('');
+    log.record(`Panel lines of this run (${logs.panelLines.length}):`);
+    for (const line of logs.panelLines) log.record(line);
+    log.record('');
+    if (logs.hostLines) {
+      log.record(`host.log of this run (${logs.hostLines.length} lines):`);
+      for (const line of logs.hostLines.slice(-3000)) log.record(line);
+    } else log.record('host.log: not found');
+    log.record('');
+  }
   const files = [options.logFile, ...(outcome?.files ?? [])];
   // A stop ends the window with its reason, in front of the person until they press Enter (see showFiles).
   if (failure) {
@@ -2131,6 +2136,15 @@ export async function runCheck(options) {
 }
 
 const interactive = () => process.env.XRB_PC_CHECKS_UNATTENDED !== '1' && process.stdin.isTTY;
+
+async function askForInstalledExe(signal) {
+  if (!interactive()) throw new Error('Name the installed executable with --exe <path>.');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question('Drag the installed .exe into this window, or type its full path, then press Enter: ', { signal });
+    return answer.trim().replace(/^"(.*)"$/, '$1');
+  } finally { rl.close(); }
+}
 
 /** Asks which app to run when XR Build runs none and ran none since it opened. */
 async function askForApp(projects) {
@@ -2153,13 +2167,14 @@ async function chooseFromMenu(argv) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try {
     console.log('XR Build PC checks. Each check asks you to move a hand and writes its log beside this script. A check');
-    console.log('that runs an app runs the one XR Build is running or ran last, unless you add --app <name>.\n');
+    console.log('that runs a panel app uses the one XR Build is running or ran last, unless you add --app <name>.\n');
     CHECKS.forEach((c, i) => console.log(`  ${numberOf(c, i)}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
     console.log('');
     for (;;) {
       const answer = await rl.question('Type the number an agent gave you (and any options it gave) and press Enter: ');
       try {
-        const options = parseCommand([...argv, ...answer.trim().split(/\s+/)]);
+        const words = (answer.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []).map(word => word.replaceAll('"', ''));
+        const options = parseCommand([...argv, ...words]);
         if (options.check) return options;
         console.log('Type a check number, such as 1.');
       } catch (error) { console.log(error.message); }

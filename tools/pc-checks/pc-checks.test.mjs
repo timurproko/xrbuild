@@ -37,7 +37,7 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['19']), /There is no check 19\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\)\./);
+  assert.throws(() => parseCommand(['20']), /There is no check 20\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\)\./);
   assert.throws(() => parseCommand(['99']), /There is no check 99\..*15 \(wake\), 16 \(headset-package\)/);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
@@ -50,9 +50,21 @@ test('an unknown check or option is refused with the reason the menu shows', () 
   assert.equal(parseCommand(['12']).check, 'shake');
   assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
-  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
-  assert.throws(() => parseCommand(['cameraview', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
+  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the .*installed-package checks only\./);
+  assert.throws(() => parseCommand(['cameraview', '--seconds', '30']), /--seconds applies to the .*installed-package checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
+});
+
+// Installed-package acceptance: the same number or name selects the installed executable, not a panel app.
+test('installed-package accepts an executable and duration, but refuses panel options', () => {
+  const exe = 'C:\\Installed Apps\\Sample Station\\Sample Station.exe';
+  const byNumber = parseCommand(['19', '--exe', exe, '--seconds', '30']);
+  assert.equal(byNumber.check, 'installed-package');
+  assert.equal(byNumber.exe, exe);
+  assert.equal(byNumber.seconds, 30);
+  assert.equal(parseCommand(['installed-package', `--exe=${exe}`]).exe, exe);
+  assert.throws(() => parseCommand(['19', '--app', 'Launcher']), /Use --exe with installed-package/);
+  assert.throws(() => parseCommand(['hands', '--exe', exe]), /--exe applies to the installed-package check only/);
 });
 
 test('the requested embedded package check is available from the real command line', () => {
