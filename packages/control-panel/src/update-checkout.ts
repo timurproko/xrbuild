@@ -15,7 +15,8 @@ export interface Entry { mode: string; oid: string; file: string }
 // and receive the incoming change just before the journal is retired, so a failed write is redone from this list. A resumed checkout must
 // protect exactly what the first attempt did.
 // `adopted` is the backup ref of a move past local commits that a merged pull request already carries (`adoptedPrs` names them): the one case where `before` is not an ancestor of `target`.
-interface Journal { version: 1 | 2 | 3 | 4; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[]; adopted?: string; adoptedPrs?: string[]; carried?: number }
+interface Journal { version: 1 | 2 | 3 | 4 | 5; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[]; adopted?: string; adoptedPrs?: string[]; carried?: number; heldBackup?: HeldBackup }
+export interface HeldBackup { ref: string; commit: string }
 export const records = (text: string) => text.split('\0').filter(Boolean);
 export const treeEntries = (text: string): Entry[] => records(text).map(record => {
   const match = /^(\d+) (?:blob|commit) ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
@@ -44,7 +45,7 @@ export class CheckoutRefusal extends Error {
   }
 }
 export interface CheckoutOptions {
-  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; followed?: string[]; merged?: string[]; adopted?: { ref: string; prs: string[]; carried?: number }; before: string; target: string; branch: string;
+  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; followed?: string[]; merged?: string[]; adopted?: { ref: string; prs: string[]; carried?: number }; heldBackup?: HeldBackup; before: string; target: string; branch: string;
   ensureUnchanged: () => Promise<void>; line: (line: string) => void;
 }
 export function commands(dir: string, git: GitRunner, index?: string) {
@@ -241,16 +242,20 @@ async function scavenge(root: string, index: string) {
     await removeRetired(path.join(path.dirname(root), name), index);
   }
 }
-const JOURNAL_FIELDS = new Set(['version', 'before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed', 'merged', 'adopted', 'adoptedPrs', 'carried']);
+const JOURNAL_FIELDS = new Set(['version', 'before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed', 'merged', 'adopted', 'adoptedPrs', 'carried', 'heldBackup']);
 function parseJournal(text: string): Journal {
   const value = JSON.parse(text) as Journal;
-  if (![1, 2, 3, 4].includes(value.version) || ![value.before, value.target, value.projected].every(sha => typeof sha === 'string' && /^[0-9a-f]{40,64}$/.test(sha))
+  if (![1, 2, 3, 4, 5].includes(value.version) || ![value.before, value.target, value.projected].every(sha => typeof sha === 'string' && /^[0-9a-f]{40,64}$/.test(sha))
     || typeof value.branch !== 'string' || value.adopted !== undefined && (typeof value.adopted !== 'string' || !value.adopted.startsWith(BACKUP_PREFIX) || /\.\.|\s/.test(value.adopted)) || value.workspaceLock !== undefined && typeof value.workspaceLock !== 'boolean'
     || value.workspaceData !== undefined && typeof value.workspaceData !== 'boolean'
     || [value.followed, value.merged].some(list => list !== undefined && !(Array.isArray(list) && list.every(file => typeof file === 'string')))
     || Object.keys(value).some(field => !JOURNAL_FIELDS.has(field) && !(value.version < 4 && field === 'phase'))
-    // Only the adoption journal may name a backup, and only the one its own branch and old tip derive: that is what permits a non-fast-forward.
-    || (value.version === 4) !== (value.adopted !== undefined) || value.adopted !== undefined && value.adopted !== backupRef(value.branch, value.before)
+    // Only an adoption backup permits a non-fast-forward; a held-file backup is a separate commit.
+    || (value.version !== 5 && (value.version === 4) !== (value.adopted !== undefined)) || value.adopted !== undefined && value.adopted !== backupRef(value.branch, value.before)
+    || (value.version === 5) !== (value.heldBackup !== undefined)
+    || value.heldBackup !== undefined && (!value.heldBackup || typeof value.heldBackup !== 'object' || Object.keys(value.heldBackup).sort().join(',') !== 'commit,ref'
+      || typeof value.heldBackup.commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(value.heldBackup.commit)
+      || value.heldBackup.ref !== backupRef(value.branch, value.heldBackup.commit))
     || value.carried !== undefined && !(value.adopted !== undefined && Number.isInteger(value.carried) && value.carried > 0)
     || value.adoptedPrs !== undefined && !(value.adopted !== undefined && Array.isArray(value.adoptedPrs) && value.adoptedPrs.every(pr => typeof pr === 'string' && /^#\d+$/.test(pr))))
     throw new Error('Invalid Update checkout journal; it was preserved');
@@ -267,7 +272,7 @@ async function readJournal(root: string): Promise<Journal | null> {
     if (next !== null) {
       // A partial old next write is disposable: the published immutable fields remain authoritative.
       let candidate: Journal | null = null; try { candidate = parseJournal(next); } catch { /* interrupted old write */ }
-      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed', 'merged', 'adopted', 'adoptedPrs', 'carried'].some(field => JSON.stringify(candidate![field as keyof Journal]) !== JSON.stringify(journal[field as keyof Journal])))
+      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed', 'merged', 'adopted', 'adoptedPrs', 'carried', 'heldBackup'].some(field => JSON.stringify(candidate![field as keyof Journal]) !== JSON.stringify(journal[field as keyof Journal])))
         throw new Error('Conflicting Update journal.next; both records were preserved');
     }
     return journal;
@@ -352,6 +357,11 @@ function announceAdoption(journal: Journal, line: (line: string) => void) {
 }
 async function finishTransaction(dir: string, git: GitRunner, index: string, root: string, journal: Journal, line: (line: string) => void): Promise<string[]> {
   const { checked, run } = commands(dir, git);
+  if (journal.heldBackup) {
+    const saved = await run(['rev-parse', '--verify', '-q', `${journal.heldBackup.ref}^{commit}`]);
+    if (saved.code || saved.output.trim() !== journal.heldBackup.commit)
+      throw new Error('Held-file backup is missing or changed; journal retained without changing files');
+  }
   const head0 = (await checked(['rev-parse', 'HEAD'])).trim();
   if ((await run(['merge-base', '--is-ancestor', journal.before, journal.target])).code) {
     // Only an adopted move may leave `before` behind, and only while its backup ref is absent or already holds `before`.
@@ -445,7 +455,7 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
   const collisions = await untrackedCollisions(dir, checked, sources);
   if (collisions.length) throw new CheckoutRefusal('Untracked source paths would be overwritten', collisions);
   const deleted = records(await checked(['diff', '--name-only', '--diff-filter=D', '-z']));
-  const fetchedEntries = retained.length || deleted.length || options.journaled ? treeEntries(await checked(['ls-tree', '-rz', target])) : [];
+  const fetchedEntries = retained.length || deleted.length || options.journaled || options.heldBackup ? treeEntries(await checked(['ls-tree', '-rz', target])) : [];
   // Git may restore an unstaged deletion. Preserve it, but allow a deletion already adopted by upstream.
   const deletedConflicts = deleted.filter(file => sources.includes(file) && fetchedEntries.some(entry => entry.file === file));
   if (deletedConflicts.length) throw new CheckoutRefusal('Incoming source would restore locally deleted files', deletedConflicts);
@@ -459,7 +469,7 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
   }
   // Matching working bytes alone are not enough: a different staged personal value must also survive.
   if (!needsProjection && retained.length && (await run(['read-tree', '-n', '-m', '-u', before, target])).code !== 0) needsProjection = true;
-  if (!needsProjection && !options.journaled) {
+  if (!needsProjection && !options.journaled && !options.heldBackup) {
     line('Checkout: ordinary Git fast-forward (local work preserved).');
     let streamed = false;
     const result = await git(['-c', 'merge.autostash=false', 'merge', '--ff-only', '--no-edit', '--no-overwrite-ignore', target], dir,
@@ -501,9 +511,10 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
     await replaceEntries(dir, git, final, [...fetchedEntries.filter(entry => !staged.has(entry.file)),
       ...oldEntries.filter(entry => staged.has(entry.file)).map(entry => rewritten.get(entry.file) ?? entry)], protect);
     const followed = options.followed?.length ? options.followed : undefined, merged = options.merged?.length ? options.merged : undefined;
-    const journal: Journal = { version: options.adopted ? 4 : followed || merged ? 3 : 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace,
-      ...(followed ? { followed } : {}), ...(merged ? { merged } : {}), ...(options.adopted ? { adopted: options.adopted.ref, ...(options.adopted.prs.length ? { adoptedPrs: options.adopted.prs } : {}), ...(options.adopted.carried ? { carried: options.adopted.carried } : {}) } : {}) };
+    const journal: Journal = { version: options.heldBackup ? 5 : options.adopted ? 4 : followed || merged ? 3 : 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace,
+      ...(followed ? { followed } : {}), ...(merged ? { merged } : {}), ...(options.adopted ? { adopted: options.adopted.ref, ...(options.adopted.prs.length ? { adoptedPrs: options.adopted.prs } : {}), ...(options.adopted.carried ? { carried: options.adopted.carried } : {}) } : {}), ...(options.heldBackup ? { heldBackup: options.heldBackup } : {}) };
     await options.ensureUnchanged();
+    parseJournal(JSON.stringify(journal));
     await durableWrite(path.join(prep, 'journal.json'), JSON.stringify(journal));
     await fs.rename(prep, root); // all recovery inputs become visible together, never a partially written journal
     const landed = await finishTransaction(dir, git, index, root, journal, line);
