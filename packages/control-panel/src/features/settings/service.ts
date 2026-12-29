@@ -156,7 +156,7 @@ export class SettingsService {
 
   componentSettingsScope(query: URLSearchParams): boolean {
     const run = this.ports.run();
-    if (!run.busy || query.get('project') !== run.projectId) return false;
+    if (!run.busy || query.get('project') !== this.ports.runnerProjectId()) return false;
     const preview = this.ports.previewScope();
     if (preview) return query.get('token') === preview.token && query.get('session') === preview.session && query.get('route') === preview.route;
     const nativeRunId = this.ports.nativeRunId();
