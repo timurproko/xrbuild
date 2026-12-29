@@ -185,7 +185,7 @@ export class HeadsetLink {
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
-  async status(connection: HeadsetConnection, runtime?: (serial: string) => Promise<HeadsetStatus['runtime']>): Promise<HeadsetStatus> {
+  async status(connection: HeadsetConnection, runtime?: (serial: string, identity: string | null) => Promise<HeadsetStatus['runtime']>): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
     let quests: AdbDevice[], remembered: string | null = null;
     try {
@@ -204,7 +204,9 @@ export class HeadsetLink {
       const device = candidates[0], quest = { name: questName(device), transport: device.transport };
       try { await this.selectLaunch(device.serial); }
       catch (error) { return { tools: true, quest, reason: (error as Error).message, problem: true }; }
-      const optional = await runtime?.(device.serial).catch(() => undefined);
+      // Over Wi-Fi the serial is only an address that another headset can reuse: the adb transport session names the device, and none known means none to match.
+      const identity = device.transport === 'wifi' ? (device.transportId ? `${device.serial}#${device.transportId}` : null) : device.serial;
+      const optional = await runtime?.(device.serial, identity).catch(() => undefined);
       return { tools: true, quest, reason: null, problem: false, ...(optional ? { runtime: optional } : {}) };
     }
     const blocked = quests.find(device => device.state !== 'device');

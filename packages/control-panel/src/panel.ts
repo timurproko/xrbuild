@@ -4062,8 +4062,8 @@ ${target.identity.slug}`;
   };
   private headsetStatusByConnection = new Map<string, Promise<HeadsetStatus>>();
   private headsetStatusReads = new Set<Promise<void>>();
-  /** The last runtime status a completed read verified, with the adb device it was verified on; the device is never sent to a page. */
-  private headsetLastRuntime = new Map<string, { serial: string; runtime: NonNullable<HeadsetStatus['runtime']> }>();
+  /** The last runtime status a completed read verified, bound to the packager generation (its fence) and the adb device session it was verified on; neither is ever sent to a page. */
+  private headsetLastRuntime = new Map<string, { fence: { closed: boolean }; identity: string; runtime: NonNullable<HeadsetStatus['runtime']> }>();
   /** Closed when the Headset packager a read captured is retired; a new one stands for the next. */
   private headsetFence = { closed: false };
   private closeHeadsetFence(): void { this.headsetFence.closed = true; this.headsetFence = { closed: false }; }
@@ -4077,18 +4077,18 @@ ${target.identity.slug}`;
     if (this.swapView) return this.headsetStatusByConnection.get(key) ?? this.headsetAdb().then(link => link.status(connection));
     const runtime = this.headsetRuntime(), fence = this.headsetFence;
     let seen: string | null = null;
-    const status = this.headsetAdb().then(link => link.status(connection, runtime ? serial => { seen = serial; return this.headsetPackagerCall(fence, async () => {
+    const status = this.headsetAdb().then(link => link.status(connection, runtime ? (serial, identity) => { seen = identity; return this.headsetPackagerCall(fence, async () => {
       const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);
       // Only a copy whose build number differs from this PC's runtime is outdated; an unreadable build number is not.
       const build = state?.identity && state.remote ? await link.runtimeVersion(serial, state.remote).catch(() => null) : null;
       const outdated = !!state?.identity && headsetRuntimeOutdated(state.identity.version, build);
       return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
-    }).then(verified => { this.headsetLastRuntime.set(key, { serial, runtime: verified }); return verified; }); } : undefined)).then(async found => {
+    }).then(verified => { if (identity !== null) this.headsetLastRuntime.set(key, { fence, identity, runtime: verified }); return verified; }); } : undefined)).then(async found => {
       if (runtime && !found.runtime && !fence.closed) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
       // A poll whose packager was retired mid-read could not ask it: the last runtime status verified for the same adb device stands, never one of another device of the same model.
       if (fence.closed && !found.runtime && seen !== null) {
         const last = this.headsetLastRuntime.get(key);
-        if (last?.serial === seen) found = { ...found, runtime: last.runtime };
+        if (last?.fence === fence && last.identity === seen) found = { ...found, runtime: last.runtime };
       }
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);

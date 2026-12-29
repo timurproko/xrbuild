@@ -312,3 +312,19 @@ test('the approved owned-route cleanup leaves an existing reverse on the Quest i
   await headset.unreverse(SERIAL, [5181]);
   assert.deepEqual([...adb.reversed], [5300, 5181], 'cleanup does not remove a changed tuple');
 });
+
+// A Wi-Fi serial is an address another headset can reuse, so the runtime check is told the adb transport session instead (review of the plugin-continuity change).
+test('the runtime check is given the adb device for a cable and the transport session for Wi-Fi', async () => {
+  const adb = new StandInAdb();
+  adb.quest.listening = true; adb.wifiLink = '192.168.1.42:5555';
+  const seen: Array<[string, string | null]> = [];
+  await link(adb).status('cable', async (serial, identity) => { seen.push([serial, identity]); return undefined; });
+  await link(adb).status('wifi', async (serial, identity) => { seen.push([serial, identity]); return undefined; });
+  assert.equal(seen[0][1], seen[0][0], 'a cable device is told apart by its serial');
+  assert.equal(seen[1][0], '192.168.1.42:5555');
+  assert.match(seen[1][1]!, /^192\.168\.1\.42:5555#\d+$/, 'a Wi-Fi device is told apart by the adb transport session');
+  const devices = adb.run;
+  adb.run = async (args, opts) => { const reply = await devices(args, opts); return args[0] === 'devices' ? { ...reply, stdout: reply.stdout.replace(/\s*transport_id:\d+/g, '') } : reply; };
+  await link(adb).status('wifi', async (serial, identity) => { seen.push([serial, identity]); return undefined; });
+  assert.equal(seen[2][1], null, 'no session known: nothing to match');
+});

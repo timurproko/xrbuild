@@ -706,37 +706,55 @@ test('a Headset read that reaches its callback after the packager was retired ne
   } finally { await server.close(); }
 });
 
-test('a Headset poll cut off by a swap keeps the last verified runtime status of the same adb device, never another of the same model', { timeout: 60000 }, async t => {
+test('a Headset poll cut off by a swap keeps the last verified runtime status of the same device session of the same generation only', { timeout: 60000 }, async t => {
   const f = await fixture(t), server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
   try {
-    const verified = { installed: true, termsUrl: 'https://example.invalid/terms', outdated: true };
-    let serial = 'device-a', release: () => void = () => {}, entered: () => void = () => {}, cut = false;
-    panel.headsetRuntime = () => ({ termsUrl: verified.termsUrl });
+    let serial = 'device-a', identity: string | null = 'device-a', release: () => void = () => {}, entered: () => void = () => {}, cut = false;
+    panel.headsetRuntime = () => ({ termsUrl: 'https://example.invalid/terms' });
     panel.headsetToolsStep = async () => undefined;
+    panel.headsetRuntimeOn = async () => ({ identity: { version: 1 }, remote: 'remote' });
     panel.headsetAdb = async () => ({
       runtimeVersion: async () => null,
-      status: async (_connection: unknown, callback?: (serial: string) => Promise<any>) => {
+      status: async (_connection: unknown, callback?: (serial: string, identity: string | null) => Promise<any>) => {
         const found: any = { tools: true, reason: null, problem: false, quest: { name: 'Quest 3', transport: 'usb' } };
-        if (!cut) return { ...found, runtime: await callback!(serial) };
+        if (!cut) return { ...found, runtime: await callback!(serial, identity) };
         await new Promise<void>(resolve => { release = resolve; entered(); });
-        await callback!(serial).catch(() => {});
+        await callback!(serial, identity).catch(() => {});
         return found;
       },
     });
-    // The first read verifies through a stub callback result; the stand-in packager reports the verified status.
-    panel.headsetRuntimeOn = async () => ({ identity: { version: 1 }, remote: 'remote' });
     const connection = { mode: 'usb' } as any;
-    const cutPoll = async () => {
+    const verify = async () => { cut = false; panel.headsetStatusRead = null; return panel.headsetStatus(connection); };
+    const cutPoll = async (swaps = 1) => {
       cut = true; panel.headsetStatusRead = null;
       const waiting = new Promise<void>(resolve => { entered = resolve; });
       const poll = panel.headsetStatus(connection);
-      await waiting; panel.closeHeadsetFence(); release();
+      await waiting; for (let i = 0; i < swaps; i++) panel.closeHeadsetFence(); release();
       return poll;
     };
-    const first = await panel.headsetStatus(connection);
-    assert.equal(first.runtime.installed, true);
+    assert.equal((await verify()).runtime.installed, true);
     assert.equal((await cutPoll()).runtime?.installed, true, 'the same adb device keeps what was verified for it');
-    serial = 'device-b'; cut = false; panel.headsetStatusRead = null;
+    serial = identity = 'device-b';
     assert.equal((await cutPoll()).runtime, undefined, 'a second headset of the same model never inherits it');
+    // A result of the generation that was just replaced is not a later swap's last status.
+    serial = identity = 'device-a'; await verify(); panel.closeHeadsetFence();
+    assert.equal((await cutPoll()).runtime, undefined, 'what a closed generation verified is not carried by the next one');
+    // Over Wi-Fi the address alone is no identity: the transport session decides, and none known declines.
+    serial = '10.0.0.5:5555'; identity = '10.0.0.5:5555#4'; await verify();
+    identity = '10.0.0.5:5555#9';
+    assert.equal((await cutPoll()).runtime, undefined, 'a new session on a reused address never inherits it');
+    identity = null; await verify();
+    assert.equal((await cutPoll()).runtime, undefined, 'an unknown session declines');
+    identity = '10.0.0.5:5555#4'; await verify();
+    assert.equal((await cutPoll()).runtime?.installed, true, 'the same session keeps it');
   } finally { await server.close(); }
+});
+
+test('a current verified copy is still listed from when every plugin that declares services is disabled', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  const built = await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const ids = (await fs.readdir(path.join(f.embedded, 'plugins'))).filter(name => !name.startsWith('.'));
+  await f.write('user/xrb-plugins.json', { disabled: ids, settings: {}, panelSettings: {} });
+  const snapshot = await pluginDiscoverySnapshot(f.core, f.user);
+  assert.equal(snapshot.runtime, built.runtime, 'their names and settings still come from the verified copy, not the sources that may be mid-edit');
 });
