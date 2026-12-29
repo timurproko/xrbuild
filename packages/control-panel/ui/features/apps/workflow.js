@@ -18,7 +18,7 @@ import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberVal
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
 import { finishPackageSetup, finishRuntimeInstall, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
-import { mergeJobSnapshot, sameJobInstance } from '../../shared/job-lines.js';
+import { mergeJobSnapshot, sameJobInstance } from '../../shared/models/job-lines.ts';
 import { awaitRuntimeJob } from './runtime-job-wait.js';
 import { beginHeadsetRuntimeInstall, finishHeadsetRuntimeInstall, headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';

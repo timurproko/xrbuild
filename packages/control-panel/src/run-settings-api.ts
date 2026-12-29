@@ -14,7 +14,7 @@ import { liveId, type Manifest, type Project } from './projects.ts';
 import { readAppAiSettings, resolveAppAiStorage, saveAppAiSettings, type AppAiSettingsView } from './app-ai-settings.ts';
 import { aiPackagingWarning } from './app-ai.ts';
 import type { AgentsServiceV1, AiAvailability, AppAiSettings } from './agents-contract.ts';
-import { firstRoute } from '../ui/shared/app-ai-choices.ts';
+import { firstRoute } from '../ui/shared/models/app-ai-choices.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';

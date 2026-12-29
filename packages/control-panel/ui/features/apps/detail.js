@@ -1,6 +1,6 @@
 // Apps page script: detail.
 import { enhanceHelpText, enhanceSelects, setTabDot, installDropdowns, openColorPopover, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips, mountPositionPicker, openFloating, renderField } from '../../design-system/design-system.js';
-import { mountShortcutRecorder } from '../../shared/shortcut.js';
+import { mountShortcutRecorder } from '../../shared/shortcut-ui.ts';
 import { inReactRoot } from '../../shared/react-root.js';
 import { installLogFollowing } from '../../design-system/enhancers/job-log.js';
 import { LiveComponentEdits } from '../../shared/models/live-component-edits.ts';
@@ -17,7 +17,7 @@ import { sizePairedPlatformSlots } from './platform-slot-width.ts';
 import { platformOrderSurface, platformSlotFor, platformSlotsAfterDrop, orderedPlatformChoices } from '../../shared/models/platform-order.ts';
 import { horizontalDropSlot, unchangedHorizontalDrop } from '../../design-system/enhancers/horizontal-drop.js';
 import { bumpPackageVersion, nextPublicationVersion, versionFieldProblem } from '../../shared/models/package-version.ts';
-import { failureSummary } from '../../shared/job-lines.js';
+import { failureSummary } from '../../shared/models/job-lines.ts';
 import { ApiError } from '../../shared/panel-api-error.js';
 import { ago } from '../../shared/panel-format.js';
 import { mountReleaseMenu, showProjectTools } from './page-menus.tsx';
@@ -247,7 +247,7 @@ platformFlow = createPlatformAdapters({
 }
 
 export { syncPackageId, selected, field } from './detail/project-basics.js';
-export { projectRunning, runOverrides, applyRuntimeSettings, applyAppRunSetting, applyRunOverride, hydrateRunOverrides, RENDER_FIELD, lockSavedSettingsWhileRunning, startProjectRun, isHeadset, isPackagedHeadset, headsetChoice, watchStatusFields, saveAppHandPreset } from './detail/run-overrides.js';
+export { projectRunning, headsetRunning, runOverrides, applyRuntimeSettings, applyAppRunSetting, applyRunOverride, hydrateRunOverrides, RENDER_FIELD, lockSavedSettingsWhileRunning, startProjectRun, isHeadset, isPackagedHeadset, headsetChoice, watchStatusFields, saveAppHandPreset } from './detail/run-overrides.js';
 export { currentHandPresetBadge, syncHandPresetBadges, refreshHandPresetStatus, handsRunOnPlatform, handsOffered } from './detail/hand-adjust.js';
 export { syncPlatformSlotWidths, wirePlatformDrag, platformModel, identityModels } from './detail/platform-slots.js';
 export { publicationKey, activePublicationJob, effectivePublicationStatus, freshProject, publishFromPage, releaseLabel, releasesOf, effectiveReleases, setPublicationJobView, publicationJobTarget, reportPublicationFailure, startPublicationJob, finishPublicationJob, liveRows, openReleaseMenu } from './detail/publication.js';

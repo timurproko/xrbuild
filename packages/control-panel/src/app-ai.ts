@@ -2,8 +2,8 @@
 // provider, key, model, limits) decide every call; the plugin never learns which app asked beyond the id it counts tokens for.
 // Prompts and answers pass through memory only: nothing here writes, logs or keeps them.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { AI_KEY_OFF } from '../ui/shared/ai-notices.ts';
-import { effectiveChatModel } from '../ui/shared/app-ai-choices.ts';
+import { AI_KEY_OFF } from '../ui/shared/models/ai-notices.ts';
+import { effectiveChatModel } from '../ui/shared/models/app-ai-choices.ts';
 import { AgentsCallError, type AgentsServiceV1, type AiAvailability, type AiContentPart, type AiMessage, type AiPackagingWarning, type AppAiAvailable, type AppAiSettings } from './agents-contract.ts';
 import type { AppAiConfig } from '@app/runtime';
 import { HttpError, readBody } from './http.ts';

@@ -90,12 +90,12 @@ legacyPreviewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null 
 }
 
 export { devMode, flatMode } from './run-params/preferences.js';
-export { settleRunValues, runBlocker, runRowToggles } from './run-params/run-fields.js';
+export { settleRunValues, runBlocker, headsetRunBlocker, runRowToggles } from './run-params/run-fields.js';
 export { saveRunChoice, editRunParameter } from './run-params/run-edit.js';
 export { runPresetMenu, runPresetSlot, runPresetFor } from './run-params/presets.js';
 export { cursorScaleRange, rememberedCursorDot, rememberCursorDot } from './run-params/cursor.js';
 export { settingsManifestFor, setGovernorTuningLive } from './run-params/settings-models.js';
-export { FOLLOW_RENDERING, HEADSET_RENDER_DEFAULTS, appSettingRun, headsetRender, headsetRenderValues } from './run-params/rendering-model.js';
+export { FOLLOW_RENDERING, appSettingRun, headsetRender, headsetRenderValues, headsetUnsavedRender } from './run-params/rendering-model.js';
 export { wireNumberSlider, clearAppSettingError, currentNumberValue, restoreNumberSlider, discardNumberEdit, renderSettingsRollback, syncNumberSlider, restoreAppSettingsFields, hasAppSettingSlider } from './run-params/number-sliders.js';
 export { settingsHost, showSettings, focusIn, giveFocusBack, settingsFocus, dropSettings, redrawSettingsCard, refreshSettings } from './run-params/settings-card.js';
 export { previewTokenKey, startManagedRun, stopManagedRun, vscodeLink } from './run-params/managed-run.js';

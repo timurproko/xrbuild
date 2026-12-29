@@ -137,7 +137,6 @@ pages/hands.js
 pages/preview-hold.js
 pages/tool-recovery.js
 pages/tool-view.js
-services/hands-routes.js
 services/hands-stream.js
 services/panel-poll.js
 services/settings-writer.js
@@ -145,7 +144,6 @@ shared/controller-art.js
 shared/extension-availability.js
 shared/icon-crop.js
 shared/icon-upload.js
-shared/job-lines.js
 shared/models/headset-inputs.js
 shared/models/package-embed.js
 shared/models/portable-run-adapter.js
@@ -156,5 +154,4 @@ shared/panel-format.js
 shared/prerender.js
 shared/progress-autoclose.js
 shared/react-root.js
-shared/shortcut.js
 shared/view-state.js

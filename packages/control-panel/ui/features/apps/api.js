@@ -11,7 +11,7 @@ import { askIn } from './ask-dialog-controller.js';
 import { mountRunDock } from './run-dock.tsx';
 import { rebuildHost, restartPanel, updateBoth } from './header.js';
 import { $, projectUrl, state } from './core.js';
-import { allProjects, loadProjects } from './loading.js';
+import { allProjects, loadProjects, reloadProjectsInBackground } from './loading.js';
 import { loadManagedPlugins } from '../plugins/plugin-manager.js';
 import { adoptServedProject, platformFlow, projectRunning, representProject, selected } from './detail.js';
 import { redrawSettingsCard, renderSettingsRollback, restoreAppSettingsFields } from './run-params.js';
@@ -41,7 +41,7 @@ function watchPluginDiscovery(path) {
       if (status?.checking !== false) continue;
       const views = new Set(provisionalViews); provisionalViews.clear();
       pollingDiscovery = false;
-      if (views.has('/api/projects')) void loadProjects(true).catch(report);
+      if (views.has('/api/projects')) void reloadProjectsInBackground(true).catch(report);
       if (views.has('/api/plugins/manage')) void loadManagedPlugins(true).catch(report);
       return;
     }

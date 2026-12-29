@@ -5,13 +5,13 @@ import { Badge, ButtonLink, CompactFields, Field, Grid, Help, Notice, NumberInpu
 import { EmptyState } from '../../../design-system/composites/index.ts';
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
 import { onAgentsOfferChange } from '../../plugins/agents/agents-api.ts';
-import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
+import { AI_KEY_OFF } from '../../../shared/models/ai-notices.ts';
 import { MODEL_SEARCH } from '../../../shared/model-search.ts';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 import { AI_SETTINGS_TARGET, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, storagePicker } from '../../plugins/agents/storage-picker.ts';
 import { readAppAiSnapshot, rememberAppAiSnapshot, type AppAiSnapshot, type ProviderPresence } from './app-ai-snapshot.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
-import { availableOffers, firstRoute, modelsForKey, routeFor, STORES, type AppStoreOffers } from '../../../shared/app-ai-choices.ts';
+import { availableOffers, firstRoute, modelsForKey, routeFor, STORES, type AppStoreOffers } from '../../../shared/models/app-ai-choices.ts';
 
 /** `servicesAbsent`: the panel answered while its plugin services were away, so the providers and `available` say nothing. */
 interface AiView extends AiAvailability, PluginServicesAvailability { settings: AppAiSettings; storageChosen?: boolean }

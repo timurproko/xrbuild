@@ -1,6 +1,6 @@
 import type { AiAvailability, AiProviderOffer, AppAiSettings, AppAiStorage } from '../../../../src/agents-contract.ts';
 import { readStored, writeStored } from '../../../shared/storage.ts';
-import { modelsForKey } from '../../../shared/app-ai-choices.ts';
+import { modelsForKey } from '../../../shared/models/app-ai-choices.ts';
 
 export type ProviderPresence = Partial<Record<AppAiStorage, boolean>>;
 export type AppAiSnapshot = Pick<AiAvailability, 'providers' | 'available' | 'storageOptions' | 'storeOffers'> & { settings: AppAiSettings; presence: ProviderPresence; storageChosen?: boolean };

@@ -81,7 +81,7 @@ test('Headset Pointer shares its look across sources, preserves other inputs dur
       assert.equal(await evaluate(`${field('[name="pointerDotStyle"]')}.value`), 'ring-dot', 'Dot Off hides its adjustments without losing them');
       // While a Headset Run plays, the same controls change that run only and are never saved.
       const panel = server.panel as any, idle = panel.runner.state();
-      panel.runner.s = { ...idle, projectId: 'headset-proof', phase: 'running', startedMs: Date.now() };
+      panel.runner.s = { ...idle, projectId: 'headset-proof', phase: 'running', platform: 'headset', startedMs: Date.now() };
       panel.previewProjection = { route: '/preview/headset-proof/', token: 'token', session: 'session', projectId: 'headset-proof',
         headset: { inputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } } } };
       const scope = '/api/headset-pointer?project=headset-proof&route=/preview/headset-proof/&token=token&session=session';
@@ -100,6 +100,13 @@ test('Headset Pointer shares its look across sources, preserves other inputs dur
         assert.equal((await read()).controllerModels, 'simple');
         assert.equal((await read()).pointer.dotStyle, 'ring');
         assert.equal((await portable()).values.pointer.dotStyle, 'ring-dot', 'the run\'s change is not saved');
+        // Asked for: Input (Hands, Controllers) changes while a Headset Run plays, for that run only.
+        assert.equal(await evaluate(`${field('[name="headsetInputs"]')}.disabled`), false, 'Input stays editable while the app runs');
+        await change('[name="headsetInputs"]', JSON.stringify(['controller']));
+        for (let i = 0; i < 50; i++) { if ((await read()).hands === false) break; await sleep(100); }
+        assert.deepEqual([(await read()).hands, (await read()).controllers], [false, true], 'Hands off reaches the page, Controllers stays on');
+        await until(`!${field('[data-run-param="handRay"]')}`);
+        assert.equal((await portable()).values.general?.inputs, undefined, 'the run\'s Input is not saved');
       } finally { panel.previewProjection = null; panel.runner.s = idle; }
     });
   } finally { await server.close(); }

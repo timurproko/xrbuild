@@ -1,5 +1,5 @@
 // A real background failure gets one toast. Its full output stays in Jobs, even when a retry repeats the error.
-import { jobFailureMessage } from '../../shared/job-lines.js';
+import { jobFailureMessage } from '../../shared/models/job-lines.ts';
 import { toast } from '../../design-system/enhancers/toast.js';
 
 const scopeOf = job => JSON.stringify([job.kind, job.projectId ?? null]);

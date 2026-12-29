@@ -1,7 +1,7 @@
 // Authoring adapter for the shared prerequisite view. The packaged resource closure does not import this module.
 import { openSetupView } from './mesh-setup-view.js';
 import { stepProgress } from '../../design-system/design-system.js';
-import { displayJobLines, failureSummary } from '../../shared/job-lines.js';
+import { displayJobLines, failureSummary } from '../../shared/models/job-lines.ts';
 import { handMeshDisplayName } from '../../shared/models/hand-mesh-name.ts';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 function upload(owner, file, onProgress) {

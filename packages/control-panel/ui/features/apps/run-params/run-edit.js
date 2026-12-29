@@ -1,4 +1,4 @@
-import { applyRunOverride, isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
+import { applyRunOverride, headsetRunning, isHeadset, projectById, projectRunning, runProject, platformFlow, selected, savedManifest, representProject } from '../detail.js';
 import { api, report, shownSettings, busyFields, settingsWriter } from '../api.js';
 import { renderDetail } from '../workflow.js';
 import { platformChoiceOf } from '../../../shared/models/platform-choice.ts';
@@ -122,9 +122,10 @@ export async function editRunParameter(project, input, { dialog = false, after =
   }
   const pointer = !dialog && (edit.param.id === 'controllerModels' || edit.param.id === 'handRay');
   if (projectRunning(p)) {
-    // Controller models and Hand ray take effect in the running headset app and are not saved.
-    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id)) {
-      const apply = () => applyRunOverride(p, 'headset', { [edit.param.id]: edit.value });
+    // Input, Controller models and Hand ray take effect in the running headset app and are not saved.
+    if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id) && (edit.param.id !== 'inputs' || headsetRunning(p))) {
+      const change = edit.param.id === 'inputs' ? { hands: edit.value.includes('hand'), controllers: edit.value.includes('controller') } : { [edit.param.id]: edit.value };
+      const apply = () => applyRunOverride(p, 'headset', change);
       await (pointer ? withPointerSave(p.id, edit.param.id, apply) : apply());
       after();
     }
