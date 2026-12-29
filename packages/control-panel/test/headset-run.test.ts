@@ -1,6 +1,7 @@
 // Local Headset Run uses stand-in adb and WebXR; no phone, Quest or running panel is touched.
 import assert from 'node:assert/strict';
 import { cp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import fs from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
@@ -1235,6 +1236,21 @@ test('Stop while waiting opens nothing and hands the sensor back', { timeout: 20
   assert.equal(await markerText(), null);
 });
 
+test('closing the panel while it holds the sensor hands it back even when the preview folder cannot be removed', { timeout: 20_000 }, async t => {
+  const fixture = await sleepingQuest(t), { adb, panel, f } = fixture;
+  const previewRoot = path.join(dataDir(), 'headset-development-runtime', 'controller-preview', 'pv-held');
+  (panel as unknown as { previewModels: Promise<string> }).previewModels = Promise.resolve(path.join(previewRoot, 'xr-controllers'));
+  const realRm = fs.rm;
+  t.mock.method(fs, 'rm', (target: string, ...rest: unknown[]) => target === previewRoot
+    ? Promise.reject(new Error('preview folder is in use'))
+    : (realRm as (...args: unknown[]) => Promise<void>)(target, ...rest));
+  const starting = startHeadset(fixture);
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
+  await f.server.close();
+  await starting.catch(() => {});
+  assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC], 'the sensor is handed back before and despite the failed folder removal');
+  assert.equal(launches(adb).length, 0, 'nothing opens');
+});
 test('losing the connection while waiting ends the run without opening and tries the hand-back', { timeout: 20_000 }, async t => {
   const fixture = await sleepingQuest(t), { adb } = fixture;
   const starting = startHeadset(fixture);

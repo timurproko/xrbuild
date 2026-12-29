@@ -5921,12 +5921,13 @@ ${target.identity.slug}`;
     this.setLiveHands(null);
     this.stopPackageWatch();
     const previewModels = this.previewModels; this.previewModels = null;
-    await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {});
     const retryTab = this.runner.busy ? null : this.retryHeadsetTab;
     this.retryHeadsetTab = null;
     if (this.runner.busy) await this.runner.stop();
     else await retryTab?.();
     await within(Promise.all([this.headsetCleanup, this.headsetWarmDrain]), 3_200, 'Headset cleanup').catch(() => {});
+    // After the runner stop, so a preview folder that cannot be removed never skips the headset's sensor hand-back.
+    await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {}).catch(error => log(`[panel] Shutdown: preview cleanup failed: ${(error as Error).message}`));
     this.retryHeadsetTab = null;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
