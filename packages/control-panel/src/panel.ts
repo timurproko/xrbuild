@@ -89,6 +89,8 @@ import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
+import { packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, selectedPackager as choosePackager, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+import type { Packaging } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
@@ -147,7 +149,6 @@ import { recordReleaseRetention } from './release-retention.ts';
 export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 const PENDING_DISCOVERY_MAX_AGE_MS = 1000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
-const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
 const APP_ICON = path.join('packages', 'app-icon', 'src', 'cli.ts');
 const OPEN_FOLDER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'open-folder.ps1');
@@ -226,27 +227,6 @@ export function packageIdentityOf(m: Manifest, platform: string, fields: readonl
     }
   }
   return identity;
-}
-
-/** Whether and how a project can be packaged (shown by the UI, enforced by packageBuild). */
-export interface Packaging {
-  available: boolean;
-  /** Manifest plugin section that stores package identity. */
-  platform: string;
-  /** Folder under workspace builds/ and build/ for this package type. */
-  channel: string;
-  packager: string | null;
-  setupSupported?: boolean;
-  /** identity fields the packager declares */
-  fields: IdentityField[];
-  /** the platform's packages always run fullscreen (Station); otherwise Fullscreen is the person's choice */
-  fullscreen?: boolean;
-  /** the platform's packages always open the app's current published page: no Embed choice, Build needs publication */
-  publishedOnly?: boolean;
-  /** the packager's complaints about the project's identity, as manifest fields (package.<key>) */
-  errors: FieldError[];
-  /** why packaging is unavailable */
-  reason: string | null;
 }
 
 const normalizedLock = (value: string) => value.replace(/\r\n/g, '\n');
@@ -3020,66 +3000,19 @@ ${target.identity.slug}`;
     }, 'unpublish', snapshot);
   }
 
-  packagingOf(m: Manifest | null, metadataOnly = false): Packaging {
-    const none = (platform: string, reason: string, channel = platform): Packaging => ({ available: false, platform, channel, packager: null, fields: [], errors: [], reason });
-    if (!m) return none('', 'the manifest has errors');
-    if (m.kind !== 'app') return none('', 'test projects are not packaged');
-    const selectedPlatform = selectionOf(m).platform;
-    const target = buildTargetOf(m);
-    const found = selectedPlatform
-      ? packagerFor(this.packagers, selectedPlatform)
-      : this.packagers.found.find((item) => item.packager.standalone && targetOf(item.packager) === target) ?? null;
-    const platform = selectedPlatform || found?.packager.name || '';
-    const channel = selectedPlatform || (target === 'host' && found?.packager.standalone ? 'desktop' : found?.packager.name ?? '');
-    if (!found) return none(platform, selectedPlatform ? `no packager plugin for platform "${selectedPlatform}"` : 'the app has no standalone packager');
-    if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
-    const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields, publishedOnly(found.packager));
-    const errors = metadataOnly ? [] : found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
-    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, ...(publishedOnly(found.packager) ? { publishedOnly: true } : {}), errors, reason: null };
-  }
+  packagingOf(m: Manifest | null, metadataOnly = false): Packaging { return getPackaging(m, this.packagers, packageIdentityOf, metadataOnly); }
 
-  /** An explicit save drops the obsolete Embed choice of each published-only platform (Headset); reads never write. */
-  withoutObsoleteContentChoices(m: Manifest): Manifest {
-    return withoutObsoleteEmbed(m, this.packagers.found.filter(({ packager }) => publishedOnly(packager)).map(({ packager }) => packager.name));
-  }
+  withoutObsoleteContentChoices(m: Manifest): Manifest { return removeObsoleteContentChoices(m, this.packagers); }
 
-  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> {
-    if (!m || m.kind !== 'app') return {};
-    const choices: Array<[BuildTarget, string]> = [['host', ''], ['webxr', ''], ...this.packagers.found
-      .filter(({ packager }) => !packager.standalone)
-      .map(({ packager }): [BuildTarget, string] => [targetOf(packager), packager.name])];
-    return Object.fromEntries(choices.map(([target, platform]) => {
-      const manifest: Manifest = { ...m };
-      if (target === 'webxr') manifest.target = 'webxr'; else delete manifest.target;
-      if (platform) manifest.platform = platform; else delete manifest.platform;
-      return [`${target}:${platform}`, this.packagingOf(manifest, metadataOnly)];
-    }));
-  }
+  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> { return getPackagingChoices(m, this.packagers, packageIdentityOf, metadataOnly); }
 
-  private selectedPackager(m: Manifest) {
-    const packaging = this.packagingOf(m);
-    if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
-    return packagerFor(this.packagers, packaging.platform)!.packager;
-  }
+  private selectedPackager(m: Manifest) { return choosePackager(m, this.packagers, packageIdentityOf); }
 
   /** The package tools of the platform the app builds for; a Build that is under way asks for the one it was accepted with (`m`). */
   async packageSetupStatus(p: Project, m?: Manifest): Promise<PackagerSetupStatus> {
     return this.withPluginServices(async () => { this.manifestOf(p); return this.checkPackageSetupStatus(m ?? await this.runSettings.deliveryManifest(p)); });
   }
-  private async checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> {
-    const packaging = this.packagingOf(m);
-    if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
-    const packager = packagerFor(this.packagers, packaging.platform)!.packager;
-    if (!packager.setupStatus) return { state: 'ready' };
-    let status: unknown;
-    try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(m, packaging.platform, packager.identityFields, publishedOnly(packager))) }); }
-    catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
-    if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
-    // Only the documented fields reach the browser.
-    const { state, reason, termsUrl, steps } = status;
-    return { state, ...(reason !== undefined ? { reason } : {}), ...(termsUrl !== undefined ? { termsUrl } : {}),
-      ...(steps ? { steps: steps.map(({ id, label, state: stepState, detail, installable, termsUrl: stepTerms }) => ({ id, label, state: stepState, ...(detail !== undefined ? { detail } : {}), ...(installable ? { installable } : {}), ...(stepTerms ? { termsUrl: stepTerms } : {}) })) } : {}) };
-  }
+  private checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> { return getPackageSetupStatus(m, this.packagers, packageIdentityOf); }
 
   async packageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
     return this.withPluginServices(async () => this.preparePackageSetup(await this.prepareProject(p), acceptTerms, step));

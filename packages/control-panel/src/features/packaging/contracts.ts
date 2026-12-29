@@ -1,10 +1,24 @@
 import type { Job } from '../../jobs.ts';
 import type { Project } from '../../projects.ts';
 import type { PackageList } from '../../packages.ts';
-import type { PackagerSetupStatus } from '../../packagers.ts';
+import type { IdentityField, PackagerSetupStatus } from '../../packagers.ts';
+import type { FieldError } from '../../projects.ts';
 import type { AdmittedRunSettings, RunSettingsReceipt } from '../../run-operation-snapshot.ts';
 
 export interface RunAdmission { receipt?: RunSettingsReceipt; settings?: AdmittedRunSettings }
+
+export interface Packaging {
+  available: boolean;
+  platform: string;
+  channel: string;
+  packager: string | null;
+  setupSupported?: boolean;
+  fields: IdentityField[];
+  fullscreen?: boolean;
+  publishedOnly?: boolean;
+  errors: FieldError[];
+  reason: string | null;
+}
 
 export interface PackagingRoutePort {
   packages: Pick<PackageList, 'list' | 'delete'>;
