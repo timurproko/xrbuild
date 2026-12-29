@@ -1,6 +1,11 @@
+## RENAMED Requirements
+
+- FROM: `### Requirement: Headset Build explains settings updates`
+- TO: `### Requirement: Headset Build preserves settings delivery`
+
 ## MODIFIED Requirements
 
-### Requirement: Headset Build explains settings updates
+### Requirement: Headset Build preserves settings delivery
 
 Headset package settings SHALL retain their publication and Embedded behavior without displaying settings-update guidance in Build. Build SHALL retain the existing unpublished notice when the package opens a published page and the app is unpublished.
 
