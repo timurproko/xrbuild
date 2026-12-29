@@ -7,7 +7,7 @@ import { runEntryFor } from '../../../shared/models/run-model.ts';
 import { renderDetail } from '../workflow.js';
 import { buildsForHeadset } from './settings-models.js';
 import { devPreference } from './preferences.js';
-import { withHeadsetInput } from '../../../shared/models/headset-inputs.js';
+import { handsProblem, withHeadsetInput } from '../../../shared/models/headset-inputs.js';
 import { pendingRunValues } from '../run-params.js';
 
 // ---- Run parameters: one renderer for every platform's declaration (run-page-model.js decides, this draws) ----
@@ -160,7 +160,7 @@ export function runParameterFields(p, view = projectRunView(p), { dialog = false
 
 /** The Headset Run's Hands blocker (a Run reads the selected Hands preset even with Hands off), shown at Start with the panel's own message for it: a deleted preset and a damaged library need different repairs. The Hands tab opens so it can be repaired without ticking Hands. */
 /** It reads the Run tab's own view, as Start launches that one, whichever tab Start is pressed from. */
-export const headsetRunBlocker = (p) => (p?.served && presentProject(p.served, 'display').runSettingsView?.problems?.find((problem) => problem.field === 'hand')?.message) || null;
+export const headsetRunBlocker = (p) => (p?.served && handsProblem(presentProject(p.served, 'display').runSettingsView)) || null;
 
 /**
  * Why Start cannot run the app now: a selected display or screen that is not available, once the displays and screens are

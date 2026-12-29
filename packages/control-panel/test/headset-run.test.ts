@@ -26,7 +26,7 @@ import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from
 import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
 import { dataDir, REPO } from '../src/env.ts';
 import { stageControllerModels } from '../src/controller-models.ts';
-import { handProfile } from '@app/runtime/core';
+import { handProfile, previewHandScope } from '@app/runtime/core';
 import { readHandPresetsState, writeHandPresetsState } from '../src/hands-presets-state.ts';
 import { meshChoice } from '../src/hand-mesh-state.ts';
 
@@ -1213,11 +1213,10 @@ test('a Built Headset page started with Hands and Controllers off prepares the p
   const html = await (await fetch(page)).text(), doc = randomUUID();
   assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":false,/);
   assert.equal(pageProfile(html).sizeFactor, 1.25);
-  const scope = (panel as any).previewProjection, hands = new URL('/api/preview/hands', page);
-  for (const [name, value] of Object.entries({ route: scope.route, token: scope.token, session: scope.session, project: scope.projectId })) hands.searchParams.set(name, value as string);
-  const delivered = await (await fetch(hands)).json() as { correction: { layers: { key: string }[] } | null; problem?: unknown };
-  assert.deepEqual(delivered.correction?.layers.map((layer) => layer.key), ['core/experimental-refiner'], 'the launched page\'s Hands response delivers the preset\'s prepared correction');
-  assert.equal(delivered.problem, undefined, 'and no fallback problem');
+  const scope = previewHandScope(page.search);
+  assert.ok(scope, 'the launched page URL carries the preview Hands scope');
+  const delivered = await (await fetch(scope.endpoint)).json() as { correction: { layers: { key: string; problem?: string }[] } | null };
+  assert.deepEqual(delivered.correction?.layers.map((layer) => [layer.key, layer.problem]), [['core/experimental-refiner', undefined]], 'the page\'s scoped Hands response delivers the configured correction layer with no raw-skeleton fallback problem');
   const manifestUrl = new URL('xr-controllers/manifest.json', page), manifest = await (await fetch(manifestUrl)).json() as { profiles: { path: string; hands: string[] }[] };
   const model = await fetch(new URL(`${manifest.profiles[0]!.path}/${manifest.profiles[0]!.hands[0]}.glb`, manifestUrl));
   assert.equal(model.status, 200);

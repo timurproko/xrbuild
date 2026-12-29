@@ -106,11 +106,15 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
 const handsStamp = (intent: RunIntent) => intent.runHands ? 'revision' in intent.runHands ? intent.runHands.revision : 'unreadable' : undefined;
 const stale = () => new HttpError(409, 'The app\'s Run settings changed since they were shown; reload them and try again', { stale: 'run-settings' });
 /** The stores have no common lock: only two equal reads in a row are one state. */
-async function readRunIntent(sources: RunOperationSources, surface: RunSurface, previewPlatform: RunPlatform | undefined, headsetRun: boolean): Promise<RunIntent> {
+/**
+ * Only an admission waits for the Run-only Hands preset to hold still: the settings view, which every Publish and Update receipt
+ * may come from, reports whatever that store says and never fails because of it.
+ */
+async function readRunIntent(sources: RunOperationSources, surface: RunSurface, previewPlatform: RunPlatform | undefined, headsetRun: boolean, admitting = false): Promise<RunIntent> {
   let last = await readOnce(sources, surface, previewPlatform, headsetRun);
   for (let attempt = 0; attempt < 3; attempt++) {
     const next = await readOnce(sources, surface, previewPlatform, headsetRun);
-    if (next.revision === last.revision && handsStamp(next) === handsStamp(last)) return next;
+    if (next.revision === last.revision && (!admitting || handsStamp(next) === handsStamp(last))) return next;
     last = next;
   }
   throw stale();
@@ -193,7 +197,7 @@ async function resolveOperation(sources: RunOperationSources, intent: RunIntent,
     notices.push(managed ? `Hands: ${found.reason}; running without hand input.` : `Hand is off in the published page: ${found.reason}.`);
   });
   if (platform === 'headset' && (operation === 'headset-run' || headsetInputsOf(manifest).hands)) await check('hand', async () => {
-    if (intent.runHands && 'error' in intent.runHands) throw intent.runHands.error;
+    if (intent.runHands && 'error' in intent.runHands) { const { error } = intent.runHands; throw error instanceof HttpError ? error : new HttpError(409, `The Hands presets could not be read: ${(error as Error)?.message ?? error}`, { reason: 'hands-unavailable' }); }
     const reference = intent.hands;
     if (!reference) throw unavailable('Selected Hands preset', 'it was deleted; choose another one in Runtime > Hands', 'hands');
     hands = { ...reference, ...handSource(webxrHandProvider()) };
@@ -280,7 +284,7 @@ const throwing: Check = async (_field, work) => work();
  * current settings once. The result is detached and frozen, so no later edit or deletion reaches it.
  */
 export async function captureRunOperation(sources: RunOperationSources, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> {
-  const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run', undefined, operation === 'headset-run'), { platform } = intent;
+  const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run', undefined, operation === 'headset-run', true), { platform } = intent;
   if (receipt && (receipt.platform !== platform || receipt.revision !== intent.revision)) throw stale();
   // Only a Headset Run depends on a preset it never saved, so its receipt must name that preset's state; Publish never reads that store.
   if (operation === 'headset-run' && receipt && handsStamp(intent) !== undefined && receipt.hands !== handsStamp(intent)) throw stale();
