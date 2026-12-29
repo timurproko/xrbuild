@@ -1,6 +1,6 @@
 // The portable Run payload shared by the new preset library and app working copies: what a person chose, per Run platform.
 // Pure storage shape: nothing here reads a manifest, preference, device or library, fills a default or drops a hidden choice.
-import { isCursorScale, isCursorStyle, isPointerColor, isPointerDotStyle, isQualityPreset, renderingChoiceErrors, schemaBindingsErrors, type CursorStyle, type QualityPreset, type RenderingChoice, type SchemaBindings } from '@app/runtime';
+import { isCursorScale, isCursorStyle, isPointerColor, isPointerDotStyle, isQualityPreset, renderingChoiceErrors, schemaBindingsErrors, selectRendering, type CursorStyle, type QualityPreset, type RenderingChoice, type SchemaBindings } from '@app/runtime';
 import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
 import { validHandPresetId } from './hand-preset-id.ts';
 import { isRunPlatform, parsePluginBlocks, plainList, plainRecord, PortableRunValueError, type PluginBlock } from './portable-run-plugins.ts';
@@ -62,6 +62,7 @@ const required = (key: string, check: Field): Field => (value, field) => {
 };
 const rendering = (key: keyof RenderingChoice): Field => (value, field) => {
   if (renderingChoiceErrors({ [key]: value }).length) return refuse(field);
+  if (key === 'upscaler') return selectRendering({ upscaler: value }).upscaler;
   return key === 'renderScale' ? Math.round((value as number) * 4) / 4 : key === 'foveation' ? Math.round((value as number) * 10) / 10 : value;
 };
 

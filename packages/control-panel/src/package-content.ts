@@ -1,6 +1,6 @@
 // Operational runtime inventories. These checks are not a redistribution audit or a build-code sandbox.
 import { MAX_DEBUG_OVERLAY_CARDS, validCameraOptions, validDebugWidget, type DebugOverlayConfig } from '@app/runtime/core';
-import { validShortcut } from '../ui/shared/shortcut.js';
+import { validShortcut } from '../ui/shared/models/shortcut.ts';
 import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
 import { handProfile, type HandProfile } from '@app/runtime/core';
 import { debugTopicDeclarations, packagedInputInUse, type InputInUseConfig, type PluginDebugConfig } from './debug-topic-contract.ts';

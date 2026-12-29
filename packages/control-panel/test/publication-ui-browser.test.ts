@@ -33,6 +33,8 @@ test('published host app uses Unpublish and locked destination across stale pack
     publish: async () => { state = 'published'; return {}; },
     unpublish: async () => { state = 'unpublished'; removals++; return {}; },
   } }], problems: [] };
+  const requests: string[] = [];
+  panel.server.prependListener('request', (req: http.IncomingMessage) => { requests.push(`${req.method} ${req.url}`); });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   try {
     assert.equal((await fetch(`${panel.url}preview/sample/`)).status, 200);
@@ -60,8 +62,13 @@ test('published host app uses Unpublish and locked destination across stale pack
       assert.equal(await evaluate(`!document.querySelector('#publication-live-list .publication-live-unpublish') && !!document.querySelector('#act-publish:not(:disabled)')`), true, 'late HTTP response cannot restore a running unpublish');
       assert.equal(removals, 1);
       assert.deepEqual(await fields(), { slug: false, publisher: false });
+      const pressed = requests.length;
       await evaluate(`document.querySelector('#act-publish').click()`);
       await until(`!!document.querySelector('#publication-live-list .publication-live-unpublish:not(:disabled)')`);
+      // A second refresh and project read before the request made this button come back after the wait above on CI.
+      const sent = requests.indexOf('POST /api/projects/sample/publish', pressed);
+      assert.ok(sent > pressed, 'Publish sent its request');
+      assert.equal(requests.slice(pressed, sent).filter(request => request === 'POST /api/projects/sample/publication-refresh').length, 1, 'Publish reads the app afresh once before its request');
       assert.deepEqual(await fields(), { slug: true, publisher: false }, 'the deployed slug is read-only while another destination stays selectable');
       await sleep(250);
       assert.equal(await evaluate(`!!document.querySelector('#publication-live-list .publication-live-unpublish:not(:disabled)')`), true, 'late HTTP response cannot restore a running publish');

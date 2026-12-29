@@ -4,7 +4,7 @@ import type { DebugOverlayConfig, DebugOverlaySharedOptions } from '@app/runtime
 import { composeDebugLayouts } from './debug-layouts.ts';
 import type { DebugLayout, DebugOperationState, DebugOverlayOptions } from './debug-layouts.ts';
 import { readUserPluginConfigState, writeUserPluginConfigAtCommit } from './plugin-config.ts';
-import { validShortcut } from '../ui/shared/shortcut.js';
+import { validShortcut } from '../ui/shared/models/shortcut.ts';
 import { PANEL_DIR } from './env.ts';
 import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';

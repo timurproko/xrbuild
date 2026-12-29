@@ -4782,7 +4782,8 @@ The Render section of the Runtime card SHALL show an Upscaler section after its 
 #### Scenario: Run changes are temporary
 
 - **WHEN** the user changes either field during a run
-- **THEN** only that run changes, Default is offered, and nothing is saved
+- **THEN** only that run changes and nothing is saved
+- **AND** Resolution still offers Default for its temporary override
 
 #### Scenario: Upscaler types the app cannot run
 
@@ -4819,6 +4820,17 @@ The Render section of the Runtime card SHALL show an Upscaler section after its 
 - **GIVEN** an app whose saved `rendering.upscaler` is `linear`
 - **WHEN** it runs, or Type is shown for it
 - **THEN** it uses and shows Linear, and choosing FSR1 clears the saved value because FSR1 is the default
+
+#### Scenario: Type has two choices
+
+- **WHEN** Type is opened with Upscale on, before or during a run, and either Linear or FSR1 is selected
+- **THEN** the menu contains only Linear and FSR1, with no separate Default option
+
+#### Scenario: Legacy Default reads as FSR1
+
+- **GIVEN** a saved Upscaler Type of `default` in an app manifest or Run settings
+- **WHEN** the settings are read
+- **THEN** they apply and show FSR1 without a separate Default option
 
 ### Requirement: React Plugins and Settings pages
 

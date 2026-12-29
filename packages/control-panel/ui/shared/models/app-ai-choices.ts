@@ -1,5 +1,21 @@
-import type { AiProviderOffer, AppAiSettings, AppAiStorage } from '../../src/agents-contract.ts';
-
+export type AppAiStorage = 'this-pc' | 'cloudflare';
+export interface AiModelChoices { models: string[]; defaultModel: string }
+export interface AiProviderOffer extends AiModelChoices {
+  id: string;
+  label: string;
+  imageModel: string;
+  canImage: boolean;
+  keys: Array<{ id: string; name: string } & Partial<AiModelChoices>>;
+}
+export interface AppAiSettings {
+  enabled: boolean;
+  storage?: AppAiStorage;
+  provider: string;
+  key: string;
+  model: string;
+  maxTokens: number;
+  callsPerMinute: number;
+}
 export type AppStoreOffers = Partial<Record<AppAiStorage, AiProviderOffer[] | null>>;
 export const STORES = ['this-pc', 'cloudflare'] as const;
 export const availableOffers = (providers: AiProviderOffer[] = []) => providers.filter(provider => provider.keys.length > 0);

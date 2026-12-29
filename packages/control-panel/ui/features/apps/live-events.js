@@ -7,7 +7,7 @@ import { $, initialNavigationRequest, state } from './core.js';
 import { renderRun } from './host-run.js';
 import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRunOverrides, lockSavedSettingsWhileRunning, platformFlow, publicationJobTarget, releaseRunSurfacePins, reportPublicationFailure, selected, setPublicationJobView } from './detail.js';
 import { renderDetail } from './workflow.js';
-import { allProjects, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, loadWorkspace, quietJobs } from './loading.js';
+import { allProjects, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs } from './loading.js';
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.js';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
@@ -85,7 +85,7 @@ function connect() {
   on('packages-changed', () => loadPackages().catch(report));
   on('platform-slots-changed', saved => platformFlow.reorder({ type: 'order-incoming', saved }));
   on('projects-changed', () => {
-    loadProjects().catch(report);
+    reloadProjectsInBackground().catch(report);
     loadPackages().catch(report);
     loadHost({ quiet: true }).catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
@@ -108,9 +108,9 @@ function connect() {
     loadPlugins({ quiet: true }).catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
-  on('project', () => loadProjects().catch(report));
+  on('project', () => reloadProjectsInBackground().catch(report));
   // A publisher's status arrives after the list (it may read remote state): reload the list, served from the cache.
-  on('publication-status', () => loadProjects().catch(report));
+  on('publication-status', () => reloadProjectsInBackground().catch(report));
   es.onerror = () => { /* EventSource reconnects by itself */ };
 }
 

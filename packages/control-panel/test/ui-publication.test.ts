@@ -98,7 +98,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /showProgressDialog\('setup', job\)/, 'installation gets its own live-log progress state');
   const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8');
   assert.match(consoleSource, /const \{ jobs: list, latestMaintenance[^}]*\} = await get\('\/api\/jobs'\);[\s\S]*?for \(const j of list\) jobs\.set\(j\.id, snapshotJob\(j, jobs\.get\(j\.id\)\)\);/, 'reloading restores queued and running jobs through the snapshot merge');
-  const { mergeJobSnapshot } = await import('../ui/shared/job-lines.js');
+  const { mergeJobSnapshot } = await import('../ui/shared/models/job-lines.ts');
   const savedJob = { id: 1, instance: 'job-1', kind: 'package', state: 'running', lines: ['pipeline: stage'] };
   assert.deepEqual(mergeJobSnapshot(savedJob, { ...savedJob, lines: [] }).lines, savedJob.lines, 'the merge restores saved log lines when the live stream has none');
   assert.deepEqual(mergeJobSnapshot(savedJob, { ...savedJob, instance: 'job-2', lines: ['another job'] }).lines, savedJob.lines, 'old panel output cannot be adopted by a new job');

@@ -8,7 +8,7 @@ import { loadRun } from '../loading.js';
 import { isRestartingResponse } from '../../shell/navigation.js';
 import { isPanelNetworkError } from '../../../shared/models/panel-availability.ts';
 import { toast } from '../../../design-system/enhancers/toast.js';
-import { preparationStepText } from '../../../shared/job-lines.js';
+import { preparationStepText } from '../../../shared/models/job-lines.ts';
 import { previewProjectionChannel, legacyPreviewProjectionChannel } from '../run-params.js';
 
 export const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
@@ -30,6 +30,8 @@ export async function startManagedRun(p, mode, flat, request) {
   const previousRun = state.run;
   const startedMs = Date.now();
   state.run = { projectId: p.id, mode, flat, phase: 'starting', startedMs };
+  // A new run starts from blank meters, as the run event does: the ended run's last status line said it drew frames.
+  state.status = null; state.statsSince = null;
   renderDetail(true);
   renderRun();
   try {

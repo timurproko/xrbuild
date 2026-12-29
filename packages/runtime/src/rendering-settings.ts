@@ -136,15 +136,17 @@ const fields = {
 } as const;
 const keys = Object.keys(fields) as (keyof RenderingChoice)[];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const storedRenderingValue = (key: keyof RenderingChoice, value: unknown): unknown =>
+  key === 'upscaler' && value === 'default' ? UPSCALER_DEFAULT : value;
 
-/** Problems with a manifest choice, or a run/idle patch when resets are allowed. */
+/** Stored values may contain the legacy Type spelling; a live or idle patch uses the current choices and null resets. */
 export function renderingChoiceErrors(value: unknown, allowReset = false): Array<{ field: string; message: string }> {
   if (value === undefined) return [];
   if (!object(value)) return [{ field: 'rendering', message: 'rendering must be an object' }];
   const errors: Array<{ field: string; message: string }> = [];
   for (const key of Object.keys(value)) if (!Object.hasOwn(fields, key)) errors.push({ field: `rendering.${key}`, message: `rendering.${key} is not a rendering setting` });
   for (const key of keys) {
-    const v = value[key];
+    const v = allowReset ? value[key] : storedRenderingValue(key, value[key]);
     if (v !== undefined && !(v === null && allowReset) && !fields[key].valid(v)) errors.push({ field: `rendering.${key}`, message: `rendering.${key} must be ${fields[key].expectation}` });
   }
   return errors;
@@ -153,7 +155,7 @@ export function renderingChoiceErrors(value: unknown, allowReset = false): Array
 /** Resolve explicit choices in priority order, without filling preset defaults yet. */
 export function selectRendering(...sources: unknown[]): RenderingChoice {
   const pairs = keys.flatMap(key => {
-    const value = sources.map(source => object(source) ? source[key] : undefined)
+    const value = sources.map(source => object(source) ? storedRenderingValue(key, source[key]) : undefined)
       .map(value => (key === 'renderScale' || key === 'foveation') && typeof value === 'string' ? Number(value) : value).find(fields[key].valid);
     return value !== undefined ? [[key, value]] : [];
   });

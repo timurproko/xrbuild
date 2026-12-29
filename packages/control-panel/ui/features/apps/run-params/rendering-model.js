@@ -76,9 +76,8 @@ export function renderModel(p) {
   const selectedQuality = match && !complete ? `~match:${match}` : match;
   const matchLabel = QUALITY_CHOICES.find(([id]) => id === match)?.[1];
   const choose = (label, key, value, choices, tooltip, disabledOptions = [], unavailable = false) => {
-    // Eye width lists no Default: of its two values, picking the one its preset or app gives already stops choosing it
-    // (saveRenderEdit while idle, patchRenderIntent during a run), so Default would only ever sit beside Panel.
-    const follow = key !== 'quality' && key !== 'eyeWidth' && Object.hasOwn(chosen, key);
+    // Picking the inherited Eye width or Type already clears its override, so neither needs a third option.
+    const follow = key !== 'quality' && key !== 'eyeWidth' && key !== 'upscaler' && Object.hasOwn(chosen, key);
     const options = follow ? [...choices, [FOLLOW_RENDERING, 'Default']] : choices;
     return { label, ...selectModel(`rendering.${key}`, value, {
       options: options.map(([id]) => id), optionLabels: {

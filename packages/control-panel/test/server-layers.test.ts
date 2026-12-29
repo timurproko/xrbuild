@@ -39,21 +39,8 @@ export function featureOf(file: string): string | null {
  */
 export const ALLOWANCE: ReadonlyArray<readonly [file: string, target: string]> = [
   // src reads ui/ only through ui/shared/models; these are the other ui files it reads today.
-  ['src/app-ai.ts', 'ui/shared/ai-notices.ts'],
-  ['src/app-ai.ts', 'ui/shared/app-ai-choices.ts'],
-  ['src/app-ai-settings.ts', 'ui/shared/app-ai-choices.ts'],
-  ['src/run-settings-api.ts', 'ui/shared/app-ai-choices.ts'],
-  ['src/debug-tools.ts', 'ui/shared/shortcut.js'],
-  ['src/host-runner.ts', 'ui/shared/shortcut.js'],
-  ['src/package-content.ts', 'ui/shared/shortcut.js'],
-  ['src/plugin-manager.ts', 'ui/shared/shortcut.js'],
-  ['src/jobs.ts', 'ui/shared/job-lines.js'],
-  ['src/packaging.ts', 'ui/shared/job-lines.js'],
   ['src/headset-adb.ts', 'ui/shared/headset-notices.ts'],
   ['src/panel.ts', 'ui/shared/headset-notices.ts'],
-  ['src/navigation.ts', 'ui/services/hands-routes.js'],
-  ['src/server.ts', 'ui/services/hands-routes.js'],
-  ['src/dev.ts', 'ui/design-system/enhancers/preparation-progress.js'],
   ['src/server.ts', 'ui/gallery/fixtures/prerequisite-setup-fixture.js'],
   // A helper reaches the app layer: public entries that re-export the server or Panel, and type imports of its options.
   ['src/dev.ts', 'src/server.ts'],
