@@ -448,12 +448,7 @@ export class AppRun {
     }
   }
 
-  /**
-   * One Render variant on the Quest, by itself: the variant's values are saved for the disposable app, the app starts over the
-   * cable, and the page's own readback of its session is read once it has drawn. `live` then changes Foveation in the running
-   * app and reads the session again. Resolves to `{ before, after }`, each a readback or null when the page sent none.
-   */
-  async runHeadsetRender(render, live, seconds, step) {
+  async runHeadsetRender(render, live = [], seconds, step) {
     await this.stopAny();
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
@@ -462,7 +457,10 @@ export class AppRun {
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
-    const readback = async () => (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.foveation?.readback ?? null;
+    const readback = async () => {
+      const reading = (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.foveation?.readback;
+      return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
+    };
     try {
       await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
       let before = null;
@@ -470,15 +468,32 @@ export class AppRun {
         const { state } = await api(this.port, 'GET', '/api/run');
         if (state.projectId === this.project.id && state.phase === 'running' && state.headset?.frameReady && (before = await readback())) { this.startedMs = state.startedMs; break; }
       }
-      await sleep(seconds * 1000);
-      before = (await readback()) ?? before;
-      let after = null;
-      if (live && before) {
-        step(`changing Foveation to ${live.foveation} while the app runs.`);
-        await this.setRendering(live);
-        for (let i = 0; i < 20 && after?.chosen?.foveation !== live.foveation; i++) { await sleep(500); after = await readback(); }
+      if (before) await sleep(seconds * 1000);
+      const after = [];
+      let previous = before;
+      for (const foveation of live) {
+        if (!before) {
+          step(`skipping live Foveation ${foveation}: startup sent no active-layer readback.`);
+          after.push(null);
+          continue;
+        }
+        step(`changing Foveation to ${foveation} while the app runs.`);
+        await this.setRendering({ foveation });
+        let observed = null;
+        // A return to 0 with no report for the preceding choice could still be the startup report.
+        if (previous && previous.chosen?.foveation !== foveation) {
+          for (let i = 0; i < 20; i++) {
+            const reading = await readback();
+            if (reading?.chosen?.foveation === foveation) {
+              observed = reading;
+              if (!reading.foveationSupported || reading.foveation === foveation) break;
+            }
+            await sleep(500);
+          }
+        }
         await sleep(seconds * 1000);
-        after = (await readback()) ?? after;
+        after.push(observed);
+        previous = observed;
       }
       return { before, after };
     } finally {
@@ -1021,26 +1036,27 @@ export function shakeResults(variants) {
   return lines;
 }
 
-/**
- * The headset Render variants, one run each. `render` is what the disposable app saves; `live` is a Foveation change made
- * while it runs. Foveation 0.5 and Render scale 100% are what an app with nothing saved runs with.
- */
 export const RENDER_VARIANTS = [
   { name: 'Defaults (Anti-aliasing Auto, Render scale 100%, Foveation 0.5)', render: {} },
   { name: 'Anti-aliasing On', render: { antialias: 'on' } },
   { name: 'Anti-aliasing Off', render: { antialias: 'off' } },
   { name: 'Render scale 150%', render: { renderScale: 1.5 } },
-  { name: 'Foveation 0, then 1 while running', render: { foveation: 0 }, live: { foveation: 1 } },
-  { name: 'Foveation 1', render: { foveation: 1 } },
+  { name: 'Foveation 0 at startup', render: { foveation: 0 }, live: [1, 0] },
+  { name: 'Foveation 1 at fresh startup', render: { foveation: 1 } },
 ];
 
-/** One line per variant of what the session really used, then what the readings say about jagged edges. */
 export function renderResults(variants) {
-  const read = r => !r ? 'the page sent no readback' : `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer ?? 'no'} layer ${r.width}x${r.height}, foveation ${r.foveation ?? 'not readable'}${r.foveationSupported ? '' : ' (this browser cannot change it)'}, scale ${r.framebufferScale}`;
-  const lines = ['Headset Render variants (what the session read back, not what was saved):'];
+  const read = (r, expected) => {
+    if (!r?.layer) return 'the page sent no active-layer readback for this step';
+    const result = `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer} layer ${r.width}x${r.height}, fixedFoveation ${r.foveation ?? 'not readable'}`;
+    const status = !r.foveationSupported ? ' (unsupported on this layer)'
+      : expected !== undefined && r.foveation !== expected ? ` (does not match requested ${expected})` : '';
+    return `${result}${status}, scale ${r.framebufferScale}`;
+  };
+  const lines = ['Headset Render variants (active-layer readback after an XR frame):'];
   for (const v of variants) {
-    lines.push(`  ${v.name}: ${read(v.before)}`);
-    if (v.live) lines.push(`    after Foveation ${v.live.foveation} while running: ${read(v.after)}`);
+    lines.push(`  ${v.name}: ${read(v.before, v.render.foveation)}`);
+    v.live?.forEach((value, i) => lines.push(`    after Foveation ${value} while running: ${read(v.after[i], value)}`));
   }
   const auto = variants[0]?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
   lines.push('');
@@ -1210,9 +1226,6 @@ const RUNNERS = {
     return { phases: [off.phase, on.phase], results, files: variants.map(v => v.file).filter(Boolean) };
   },
 
-  // Each variant is a fresh start, so its 60-second hand timeline holds only that variant. The layers and Sync render's
-  // values are set for the run alone; the 10 s the readings skip cover the layers settling.
-  // Every variant starts the app again, so each one is read from a session that began with exactly its values.
   async render(run, options, step) {
     const seconds = secondsOf('render', options), variants = [];
     for (const variant of RENDER_VARIANTS) {
@@ -1939,7 +1952,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 8, mode: 8, inputs: 8 };
+const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */

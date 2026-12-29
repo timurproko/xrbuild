@@ -11,6 +11,7 @@ g.innerHeight ??= 720;
 
 class FakeSession extends EventTarget {
   inputSources: unknown[] = [];
+  readonly renderState = { baseLayer: { framebufferWidth: 3360, framebufferHeight: 1760 } };
   async end() {
     this.dispatchEvent(new Event('end'));
   }
@@ -58,7 +59,7 @@ function fakeRenderer() {
       get isPresenting() { return !!session; },
       setReferenceSpaceType(t: string) { this.referenceSpaceType = t; },
       setFramebufferScaleFactor() {},
-      setFoveation() {},
+      getBaseLayer: () => session?.renderState.baseLayer ?? null,
       async setSession(s: FakeSession) {
         session = s;
         s.addEventListener('end', () => (session = null));
