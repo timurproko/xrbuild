@@ -158,9 +158,9 @@ export function runParameterFields(p, view = projectRunView(p), { dialog = false
   return fields;
 }
 
-/** The Headset Run's missing-preset blocker (a Run needs the selected Hands preset even with Hands off), shown at Start; the Hands tab opens so the preset can be chosen without ticking Hands. */
+/** The Headset Run's Hands blocker (a Run reads the selected Hands preset even with Hands off), shown at Start with the panel's own message for it: a deleted preset and a damaged library need different repairs. The Hands tab opens so it can be repaired without ticking Hands. */
 /** It reads the Run tab's own view, as Start launches that one, whichever tab Start is pressed from. */
-export const headsetRunBlocker = (p) => p?.served && presentProject(p.served, 'display').runSettingsView?.problems?.some((problem) => problem.field === 'hand') ? 'The selected Hands preset was deleted: choose another one in Runtime > Hands to run' : null;
+export const headsetRunBlocker = (p) => (p?.served && presentProject(p.served, 'display').runSettingsView?.problems?.find((problem) => problem.field === 'hand')?.message) || null;
 
 /**
  * Why Start cannot run the app now: a selected display or screen that is not available, once the displays and screens are

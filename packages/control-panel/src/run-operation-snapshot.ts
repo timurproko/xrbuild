@@ -63,7 +63,7 @@ const takesHand = (m: Manifest) => !!selectionOf(m).inputs?.includes('hand');
 /** Which saved platform an admission reads: the app's Run platform, or the one Build and Export package. */
 export type RunSurface = 'run' | 'build';
 
-async function readOnce(sources: RunOperationSources, surface: RunSurface, previewPlatform?: RunPlatform): Promise<RunIntent> {
+async function readOnce(sources: RunOperationSources, surface: RunSurface, previewPlatform: RunPlatform | undefined, headsetRun: boolean): Promise<RunIntent> {
   const { core, workspace } = sources, { scope, key, project } = await sources.app(), manifest = project.manifest;
   if (!manifest) throw new HttpError(409, 'The app needs a valid manifest');
   const slot = await readActiveRunSlot(workspace, scope, runSlotSeed(manifest)), platform = surface === 'build' ? buildPlatform(manifest) : previewPlatform ?? slot.platform;
@@ -74,9 +74,9 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
   if (platform === 'headset') {
     // A headset's hands come from WebXR: the chosen preset still supplies its appearance, drawing and correction layers.
     const general = (values as PortableRunValuesByPlatform['headset']).general;
-    // A Run can turn Hands on while it plays, so its preset is admitted whatever Input was saved; Build and Publish admit it only for a saved Hands.
+    // A Headset Run can turn Hands on while it plays, so it admits its preset whatever Input was saved; Build and Publish admit it only for a saved Hands.
     const savedHands = general?.inputs ? general.inputs.includes('hand') : headsetInputsOf(manifestOn(manifest, runSettingsChoice(manifest, platform))).hands;
-    if (surface === 'run' || savedHands) {
+    if (headsetRun || savedHands) {
       // With Hands saved off the preset is read for a Run only: it stays out of the receipt, so Publish ignores the Hands store.
       try { hands = await resolveOperationHands(core, workspace, (values as PortableRunValuesByPlatform['headset']).hands?.presetId); } catch (error) { if (savedHands) throw error; runHands = { error }; }
       if (!savedHands && !runHands) runHands = { revision: hands ? `${hands.libraryRevision}:${hands.baseRevision ?? ''}` : 'missing-preset' };
@@ -106,10 +106,10 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
 const handsStamp = (intent: RunIntent) => intent.runHands ? 'revision' in intent.runHands ? intent.runHands.revision : 'unreadable' : undefined;
 const stale = () => new HttpError(409, 'The app\'s Run settings changed since they were shown; reload them and try again', { stale: 'run-settings' });
 /** The stores have no common lock: only two equal reads in a row are one state. */
-async function readRunIntent(sources: RunOperationSources, surface: RunSurface, previewPlatform?: RunPlatform): Promise<RunIntent> {
-  let last = await readOnce(sources, surface, previewPlatform);
+async function readRunIntent(sources: RunOperationSources, surface: RunSurface, previewPlatform: RunPlatform | undefined, headsetRun: boolean): Promise<RunIntent> {
+  let last = await readOnce(sources, surface, previewPlatform, headsetRun);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await readOnce(sources, surface, previewPlatform);
+    const next = await readOnce(sources, surface, previewPlatform, headsetRun);
     if (next.revision === last.revision && handsStamp(next) === handsStamp(last)) return next;
     last = next;
   }
@@ -244,7 +244,7 @@ export interface RunSettingsView {
   problems: Array<{ field: string; message: string }>;
 }
 export async function readRunIntentView(sources: RunOperationSources, surface: RunSurface = 'run', previewPlatform?: RunPlatform): Promise<RunSettingsView> {
-  const intent = await readRunIntent(sources, surface, previewPlatform), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
+  const intent = await readRunIntent(sources, surface, previewPlatform, surface === 'run'), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
   const host = values as PortableRunValuesByPlatform['desktop'], own = manifestOn(intent.manifest, runSettingsChoice(intent.manifest, platform)), selection = selectionOf(own);
   await resolveOperation(sources, intent, surface === 'build' ? 'build' : platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : surface === 'run' ? 'headset-run' : 'publish', async (field, work) => {
     try { return await work(); } catch (error) { if (!(error instanceof HttpError)) throw error; problems.push({ field, message: error.message }); return undefined; }
@@ -280,10 +280,10 @@ const throwing: Check = async (_field, work) => work();
  * current settings once. The result is detached and frozen, so no later edit or deletion reaches it.
  */
 export async function captureRunOperation(sources: RunOperationSources, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> {
-  const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run'), { platform } = intent;
+  const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run', undefined, operation === 'headset-run'), { platform } = intent;
   if (receipt && (receipt.platform !== platform || receipt.revision !== intent.revision)) throw stale();
-  // Only a Headset Run depends on a preset it never saved; Publish takes the same receipt and ignores that store.
-  if (operation === 'headset-run' && receipt?.hands !== undefined && receipt.hands !== handsStamp(intent)) throw stale();
+  // Only a Headset Run depends on a preset it never saved, so its receipt must name that preset's state; Publish never reads that store.
+  if (operation === 'headset-run' && receipt && handsStamp(intent) !== undefined && receipt.hands !== handsStamp(intent)) throw stale();
   const runs = { 'native-run': 'desktop', 'browser-preview': 'browser', 'headset-run': 'headset' } as const;
   if (operation in runs && platform !== runs[operation as keyof typeof runs]) throw new HttpError(409, `The app's Run platform is ${platform[0].toUpperCase() + platform.slice(1)}; start it there or change the platform`);
   const { owner, ...resolved } = await resolveOperation(sources, intent, operation, throwing);

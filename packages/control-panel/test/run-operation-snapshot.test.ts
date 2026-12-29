@@ -155,6 +155,24 @@ test('a Headset with Hands off reads no Hands preset for Build or Publish, a Hea
 });
 // Asked for: "make hands hidden if they not avaliable on some platform ... so i will not have this modal eather". Run's Input
 // hides Hands while no tracker can be taken, so the run leaves it out and says why instead of refusing.
+// Source: review of live-input: a Run's receipt must name its Hands preset, Publish never reads that store, and a damaged store is not a deleted preset.
+test('with Hands off a Run needs the receipt\'s preset stamp, Publish survives a damaged Hands store, and the view tells damage from deletion', async t => {
+  const f = await fixture(t, { target: 'webxr', platform: 'headset', inputs: ['hand'], headset: { hands: false } }); await f.choose('headset');
+  await f.hands(presets => { presets.push(f.preset('p-one', 'native-a')); });
+  await f.write('headset', { hands: { presetId: 'p-one' } });
+  const { receipt } = await f.view(), { hands: stamp, ...bare } = receipt as any;
+  assert.ok(stamp, 'the Run view stamps the preset it read');
+  await f.capture('headset-run', receipt);
+  await assert.rejects(f.capture('headset-run', bare), status(409, /changed/), 'a receipt without the stamp is old');
+  await fs.writeFile(path.join(f.workspace, 'config', 'hands', 'presets.json'), '{ not json');
+  assert.equal((await f.capture('publish', receipt)).hands, undefined, 'Publish never reads the Hands store');
+  const damaged = (await f.view()).problems.find(problem => problem.field === 'hand')!.message;
+  assert.match(damaged, /invalid/);
+  await fs.rm(path.join(f.workspace, 'config', 'hands', 'presets.json'));
+  await f.hands(presets => { presets.splice(0, presets.length); });
+  const deleted = (await f.view()).problems.find(problem => problem.field === 'hand')!.message;
+  assert.match(deleted, /deleted/); assert.notEqual(deleted, damaged);
+});
 test('a deleted Hands preset stays chosen and refuses; an unset one uses the only tracker without saving it, and none of two', async t => {
   const f = await fixture(t, { inputs: ['hand'] });
   const before = await f.bytes(); assert.deepEqual((await f.capture('native-run')).hands!.source, { owner: 'workspace:trackers', id: 'native-a' }); assert.deepEqual(await f.bytes(), before);
