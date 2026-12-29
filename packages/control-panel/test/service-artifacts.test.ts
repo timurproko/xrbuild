@@ -1,3 +1,4 @@
+import http from 'node:http';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -833,22 +834,48 @@ test('a ready restart held back by a real running job is checked again after the
   const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
   const panel = server.panel as any;
   let restarts = 0;
-  panel.beginRestart = () => { restarts++; };
+  panel.onRestart = () => { restarts++; };
   let finish!: () => void;
   const busy = panel.jobs.start('cache-cleanup', null, 'a person\'s running job', () => new Promise<void>(resolve => { finish = resolve; }));
   try {
     await panel.loadInitialServices();
-    await panel.resumeReadyHandoff();
+    await panel.resumeReadyHandoff(); await sleep(150);
     assert.equal(restarts, 0, 'a running job holds the ready restart back');
     assert.equal(panel.restartOwed, true, 'and it stays owed');
     await changeSource(f, 9);
     finish(); await panel.jobs.wait(busy);
-    await panel.startOwedRestart();
+    await panel.startOwedRestart(); await sleep(150);
     assert.equal(restarts, 0, 'the copy went out of date while the job ran, so the restart is not taken');
     assert.equal(panel.restartNeedsReadyCopy, false);
     await setupEmbeddedServices(f.core, f.user, f.ctx);
-    await panel.resumeReadyHandoff();
+    await panel.resumeReadyHandoff(); await sleep(150);
     assert.equal(restarts, 1, 'a ready copy and nothing running restart by themselves');
+  } finally { await server.close(); }
+});
+
+test('a Rebuild that leaves newer panel code, finished while a real job runs, owes its restart and takes it once the job ends', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  const panel = server.panel as any;
+  let restarts = 0, finish!: () => void;
+  panel.onRestart = () => { restarts++; };
+  const busy = panel.jobs.start('web-build', null, 'a person\'s running job', () => new Promise<void>(resolve => { finish = resolve; }));
+  t.after(() => finish());
+  try {
+    await panel.loadInitialServices();
+    const source = path.join(f.core, 'packages/control-panel/src');
+    await fs.mkdir(source, { recursive: true });
+    await fs.writeFile(path.join(source, 'newer.ts'), 'export {};');
+    assert.equal(panel.panelCodeOutdated(), true, 'the panel code on disk is newer than the running panel');
+    await panel.jobs.wait(panel.jobs.start('host-rebuild', null, 'Rebuild', async () => ({})));
+    await sleep(150);
+    assert.equal(restarts, 0, 'the running job holds the restart back');
+    assert.equal(panel.restartOwed, true, 'the Rebuild owes the restart');
+    assert.notEqual(panel.owedRetry, null, 'and the panel tries it again by itself');
+    finish(); await panel.jobs.wait(busy);
+    for (let i = 0; i < 250 && !restarts; i++) await sleep(100);
+    assert.equal(restarts, 1, 'the retry takes the restart once nothing runs');
   } finally { await server.close(); }
 });
 
@@ -872,13 +899,19 @@ test('a warm replacement with no usable copy rebuilds it and then hands over wit
   await assert.rejects(setupEmbeddedServices(f.core, f.user, failingRun), /fixture failure/);
   const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
   const panel = server.panel as any;
+  // The worker's `restart` message is the only thing replaced: it asks the supervisor for a replacement panel.
   let restarts = 0;
-  panel.beginRestart = () => { restarts++; };
+  panel.warmRestartEnabled = true;
+  panel.onRestart = () => { restarts++; };
   try {
-    panel.pendingUpdateActivation = { jobId: 1, message: 'Updated.', notBefore: 0 };
+    // A finished Update that needs a restart queues its own activation, as the Update job does.
+    const update = panel.jobs.start('update', null, 'Update', async () => ({ state: 'updated', restartRequired: true, repositories: [] }));
+    await panel.jobs.wait(update);
+    for (let i = 0; i < 100 && restarts < 1; i++) await sleep(100);
+    assert.equal(restarts, 1, 'the Update asked for its replacement panel');
     panel.failWarmPreparation('The replacement panel could not prepare', 'rebuild-required');
-    for (let i = 0; i < 1500 && !restarts; i++) await sleep(100);
-    assert.equal(restarts, 1, 'the copy was rebuilt and the pending Update handed over');
+    for (let i = 0; i < 1500 && restarts < 2; i++) await sleep(100);
+    assert.equal(restarts, 2, 'the copy was rebuilt and the pending Update was handed over again');
     assert.equal(panel.jobs.list().find((job: any) => job.kind === 'host-rebuild')?.state, 'done');
     assert.equal(panel.restartIgnoresActivation, false, 'the handoff ends with its restart');
   } finally { await server.close(); }
@@ -900,44 +933,62 @@ test('the keeper forwards its recovery mode to the rebuild it starts', { timeout
   } finally { await server.close(); }
 });
 
-test('Plugins reads and saves keep the shown copy until its replacement commits, then follow it', { timeout: 180000 }, async t => {
+test('Plugins, platforms and saves keep the shown copy until its replacement commits, then follow it', { timeout: 180000 }, async t => {
   const f = await fixture(t);
-  const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', reload: 'in-place' } };
+  const manifest = { name: '@fixture/publisher', type: 'module', version: '1.0.0', dependencies: { '@fixture/library': 'workspace:*' }, scripts: { build: 'node build.mjs' }, xrBuild: { publisher: './dist/publisher.mjs', packager: './packager.mjs', reload: 'in-place' } };
   const meta = (version: string, key: string) => ({ title: 'Publisher', type: 'publisher', version, settings: [{ key, label: key, type: 'boolean', default: true }] });
+  const packager = (name: string) => `export const packager={name:'${name}',label:'${name} label',target:'webxr',standalone:false,identityFields:[],validate:()=>[],build:async()=>({})};`;
   await f.write('core/embedded/plugins/publisher/package.json', manifest);
   await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('1.0.0', 'first'));
+  await f.write('core/embedded/plugins/publisher/packager.mjs', packager('demo-old'));
   await setupEmbeddedServices(f.core, f.user, f.ctx);
   const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() }), panel = server.panel as any;
+  let release!: () => void, reached = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const extensions = panel.extensions, refresh = extensions.refresh.bind(extensions);
   try {
     await panel.loadInitialServices();
     await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-    const headers = { origin: new URL(server.url).origin, 'content-type': 'application/json' }, url = `${server.url}api/plugins/manage/publisher`;
-    // HTTP reads wait for a discovery that is running, so the held swap is read in process and the routes after it commits.
+    const origin = new URL(server.url).origin, headers = { origin, 'content-type': 'application/json' }, url = `${server.url}api/plugins/manage/publisher`;
+    const get = async (route: string) => { const response = await fetch(`${server.url}${route}`, { signal: AbortSignal.timeout(20000) }); return { json: await response.json() as any, checking: response.headers.get('x-ds-plugin-discovery') }; };
     const shown = async () => {
-      const row = (await panel.managedPlugins()).find((plugin: any) => plugin.key.endsWith(':publisher'));
-      return { version: row.version, fields: (row.settings ?? []).map((field: any) => field.key), revision: row.schemaRevision as string, problem: panel.pluginServiceStatus().problem };
+      const { json, checking } = await get('api/plugins/manage');
+      const row = json.plugins.find((plugin: any) => plugin.key.endsWith(':publisher'));
+      return { checking, view: { version: row.version, fields: (row.settings ?? []).map((field: any) => field.key), revision: row.schemaRevision as string, problem: json.services.problem } };
     };
-    const before = await shown();
-    assert.deepEqual([before.version, before.fields, before.problem], ['1.0.0', ['first'], null]);
+    const platforms = async () => { const { json } = await get('api/plugins'); return { names: json.headsetPlatforms as string[], labels: json.packagerLabels as Record<string, string> }; };
+    const before = (await shown()).view, oldPlatforms = await platforms();
+    assert.deepEqual([before.version, before.fields, before.problem, oldPlatforms.names], ['1.0.0', ['first'], null, ['demo-old']]);
     await f.write('core/embedded/plugins/publisher/xrb-plugin.json', meta('2.0.0', 'second'));
-    let release!: () => void, reached = false;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const extensions = panel.extensions, refresh = extensions.refresh.bind(extensions);
+    await f.write('core/embedded/plugins/publisher/packager.mjs', packager('demo-new'));
     extensions.refresh = async (...args: unknown[]) => { reached = true; await gate; return refresh(...args); };
     await setupEmbeddedServices(f.core, f.user, f.ctx);
-    panel.discoveryMaxAgeMs = 3_600_000;
+    panel.discoveryMaxAgeMs = 0;
     const scanning = panel.synchronizePluginServices(true).catch(() => {});
     for (let i = 0; i < 200 && !reached; i++) await sleep(50);
     assert.equal(reached, true, 'the swap is held at its last step');
-    assert.deepEqual(await shown(), before, 'every public value is still the previous copy\'s in the middle of the swap');
+    // A save whose route started before the swap commits: its body arrives after it.
+    const admitted = await new Promise<{ send: (body: string) => Promise<number> }>(resolve => {
+      const request = http.request(url, { method: 'PUT', headers });
+      const done = new Promise<number>(settled => request.on('response', response => { response.resume(); settled(response.statusCode ?? 0); }));
+      request.write('{"settings":{"second":false},');
+      resolve({ send: async rest => { request.end(rest); return done; } });
+    });
+    await sleep(300);
+    const during = await shown();
+    assert.equal(during.checking, 'checking', 'the Plugins list answers from the loaded copy while the scan runs');
+    assert.deepEqual(during.view, before, 'every public value is still the previous copy\'s in the middle of the swap');
     release(); await scanning;
-    panel.discoveryMaxAgeMs = 0;
-    const after = await shown();
-    assert.deepEqual([after.version, after.fields], ['2.0.0', ['second']], 'after the commit every public value is the new copy\'s');
+    panel.discoveryMaxAgeMs = 3_600_000;
+    const after = (await shown()).view, newPlatforms = await platforms();
+    assert.deepEqual([after.version, after.fields, newPlatforms.names], ['2.0.0', ['second'], ['demo-new']], 'after the commit every public value is the new copy\'s');
+    assert.equal(newPlatforms.labels['demo-new'], 'demo-new label');
+    assert.equal(newPlatforms.labels['demo-old'], undefined, 'no label of the previous copy is left beside the new platform');
     assert.notEqual(after.revision, before.revision);
-    const fresh = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { second: false }, schema: after.revision }) });
-    assert.equal(fresh.status, 200, 'a save made from the fields now shown lands');
+    assert.equal(await admitted.send(`"schema":"${before.revision}"}`), 409, 'a save admitted before the commit is refused once the new copy shows other fields');
     const late = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { first: true }, schema: before.revision }) });
     assert.equal(late.status, 409, 'a save made from the fields the old copy showed is refused once the new copy shows others');
-  } finally { await server.close(); }
+    const fresh = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ settings: { second: false }, schema: after.revision }) });
+    assert.equal(fresh.status, 200, 'a save made from the fields now shown lands');
+  } finally { release(); await server.close(); }
 });

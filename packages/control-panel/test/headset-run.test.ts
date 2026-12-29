@@ -1268,3 +1268,31 @@ test('a Dev Headset page head carries the chosen Hands preset\'s profile', { tim
   await admitted.report('left');
   assert.equal((await stopping).json.phase, 'idle');
 });
+
+test('a device poll started before a plugin swap commits keeps the last verified runtime only for the same adb device', { timeout: 30_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const first = adb.quest.cable!, second = '2G0YC1ZF8K04ZZ';
+  adb.runtimeInstalled = true;
+  assert.equal((await device(f)).runtime.installed, true, 'the copy is verified once in this generation');
+  // The poll is held at its adb read, so the swap commits while it is in flight.
+  const poll = async (change: () => void) => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; }), run = adb.run;
+    adb.run = async (args, ...rest) => { if (args.includes('devices')) await gate; return run(args, ...rest); };
+    panel.headsetStatusRead = null;
+    const read = device(f);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    panel.closeHeadsetFence(); change(); release();
+    try { return await read; } finally { adb.run = run; }
+  };
+  const same = await poll(() => {});
+  assert.equal(same.runtime?.installed, true, 'the same adb device keeps the status verified before the commit');
+  panel.headsetStatusRead = null;
+  assert.equal((await device(f)).runtime.installed, true, 'the new generation verifies it again');
+  const other = await poll(() => { adb.quest.cable = second; adb.runtimeInstalled = false; });
+  assert.notEqual(other.runtime?.installed, true, 'another device of the same model never inherits the first one\'s status');
+  panel.headsetStatusRead = null;
+  assert.equal((await device(f)).runtime.installed, false, 'the next poll reads the other device itself');
+  assert.notEqual(first, second);
+});
