@@ -475,18 +475,28 @@ test('an independent core interrupted before its branch moves resumes with the u
   });
 });
 
-test('an independent core takes the default branch as a merge commit and merges an unsaved edit on other lines of a changed file', async t => {
-  const f = await fixture(t), dir = f.workspace.checkout;
-  await seedSource(f);
-  await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'a commit nothing merged');
-  const pub = f.workspace.publisher;
-  await fs.writeFile(path.join(pub, source), base.replace('e\n', 'E-upstream\n'));
-  git(pub, 'add', '.'); git(pub, 'commit', '-qm', 'upstream source change'); git(pub, 'push', '-q', 'origin', 'HEAD:main');
-  await write(f, source, 'A-unsaved\nb\nc\nd\ne\n');
-  const result = await forward(f, 'full', f.runner, 'core');
-  assert.equal(result.held, undefined);
-  assert.equal(await read(f, source), 'A-unsaved\nb\nc\nd\nE-upstream\n');
-  assert.equal(git(dir, 'rev-list', '--parents', '-n1', 'HEAD').split(' ').length, 3, 'HEAD is a merge commit');
+test('an independent core takes the default branch as a merge commit and merges an unsaved edit on other lines of a changed file, but refuses one on the same line', async t => {
+  for (const [name, edit, merges] of [['other lines', 'A-unsaved\nb\nc\nd\ne\n', true], ['the same line', 'a\nb\nc\nd\nE-unsaved\n', false]] as const) await t.test(name, async t => {
+    const f = await fixture(t), dir = f.workspace.checkout;
+    await seedSource(f);
+    const own = await commit(f, file, 'a\nLOCAL\nc\nd\ne\n', 'a commit nothing merged');
+    const pub = f.workspace.publisher;
+    await fs.writeFile(path.join(pub, source), base.replace('e\n', 'E-upstream\n'));
+    git(pub, 'add', '.'); git(pub, 'commit', '-qm', 'upstream source change'); git(pub, 'push', '-q', 'origin', 'HEAD:main');
+    await write(f, source, edit);
+    if (merges) {
+      const result = await forward(f, 'full', f.runner, 'core');
+      assert.equal(result.held, undefined);
+      assert.equal(await read(f, source), 'A-unsaved\nb\nc\nd\nE-upstream\n');
+      assert.equal(git(dir, 'rev-list', '--parents', '-n1', 'HEAD').split(' ').length, 3, 'HEAD is a merge commit');
+    } else {
+      await assert.rejects(forward(f, 'full', f.runner, 'core'), (error: Error & { blockingFiles?: string[] }) => {
+        assert.deepEqual(error.blockingFiles, [source]); assert.match(error.message, /clashes with your unsaved edits in .*Save or undo that line/); return true;
+      });
+      assert.equal(f.workspace.head(), own, 'the branch did not move');
+      assert.equal(await read(f, source), edit, 'the unsaved edit is untouched');
+    }
+  });
 });
 
 test('an adopted move holds a staged project edit that clashes and keeps a clean one apart from the incoming lines', async t => {
