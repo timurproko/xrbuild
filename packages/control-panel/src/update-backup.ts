@@ -97,7 +97,7 @@ export async function verifyHeldBackup(dir: string, git: GitRunner, options: {
 }
 
 export async function saveHeldBackupFromMarker(dir: string, git: GitRunner, marker: string): Promise<{
-  ref: string; commit: string; branch: string; before: string; target: string; defaultBranch: string; files: string[];
+  ref: string; commit: string; branch: string; before: string; target: string; defaultBranch: string; files: string[]; contents: HeldContents;
 }> {
   const value: unknown = JSON.parse(await fs.readFile(marker, 'utf8'));
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Held update needs replanning');
@@ -115,5 +115,6 @@ export async function saveHeldBackupFromMarker(dir: string, git: GitRunner, mark
     files: held.files as string[], contents: held.contents as HeldContents };
   const ref = await saveHeldBackup(dir, git, options);
   const commit = (await checked(['rev-parse', '--verify', `${ref}^{commit}`])).trim();
-  return { ref, commit, branch: options.branch, before: options.before, target: options.target, defaultBranch: options.defaultBranch, files: options.files };
+  await verifyHeldBackup(dir, git, { ref, commit, before: options.before, files: options.files, contents: options.contents });
+  return { ref, commit, branch: options.branch, before: options.before, target: options.target, defaultBranch: options.defaultBranch, files: options.files, contents: options.contents };
 }

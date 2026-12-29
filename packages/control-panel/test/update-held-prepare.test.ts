@@ -27,6 +27,7 @@ test('the requested backup prepares from the held marker without moving or chang
   assert.equal(backup.before, before);
   assert.equal(backup.target, target);
   assert.deepEqual(backup.files, [file]);
+  assert.equal(backup.contents[file], '7357bb0e7d84e829c69ceb9f8d039dea334d2f11d3f693006d81bb1fc3283290');
   assert.equal(git(dir, 'show', `${backup.ref}:${file}`), 'const label = "local";');
   assert.equal(f.workspace.head(), before);
   assert.equal(await fs.readFile(path.join(dir, file), 'utf8'), 'const label = "local";\n');
