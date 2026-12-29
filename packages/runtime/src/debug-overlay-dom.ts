@@ -22,7 +22,7 @@ function alignRows(sheet:HTMLElement,columns:number,pitch:number,align:string):v
     row=[];used=0;
   };
   // Match the grid's row-major wrapping; translate the occupied part of a row without changing its tracks or height.
-  for(const card of sheet.children as HTMLCollectionOf<HTMLElement>){
+  for(const card of Array.from(sheet.children as HTMLCollectionOf<HTMLElement>)){
     const span=columns>1&&card.dataset.width==='fill'?2:1;
     if(used+span>columns)place();
     // Clamp before the card library measures tracks, or a stale two-block span can create an implicit second track.
