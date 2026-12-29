@@ -6055,6 +6055,22 @@ The Screenshots camera SHALL stay in the Apps run bar on every painted frame aft
 - **WHEN** a Headset run goes from Launching to Running and the person takes the headset off and on again
 - **THEN** the run bar shows the camera on every frame
 
+### Requirement: The shared data folder is a workspace setting
+
+Settings SHALL offer one workspace-wide name for the shared packaged-app data folder, blank meaning Apps, and SHALL refuse a name that is not one plain folder name.
+
+#### Scenario: Name saved
+- **WHEN** the person sets a valid name
+- **THEN** the next package build carries it
+
+### Requirement: Logs are kept in the workspace
+
+The panel SHALL write each app's host log to `<workspace>\logs\apps\<app id>\` and its own log to `<workspace>\logs\panel\`, keeping browser caches in its local data folder.
+
+#### Scenario: Two apps run in turn
+- **WHEN** a second app runs after the first
+- **THEN** the first app's host log is still in its own folder
+
 ### Requirement: Play wakes a sleeping headset before opening the app
 
 Before opening the app, Play over the cable SHALL read the headset's power over adb without changing it. An awake or unreadable headset SHALL start as before with no added wait. A headset read as asleep or in standby SHALL be sent Meta's simulated put-on, read about once a second, and the app SHALL open once after it is awake. Run SHALL keep its ordinary starting status and show no new message. Stop while waiting SHALL open nothing.
@@ -6101,19 +6117,3 @@ One owner per verified headset SHALL hold the sensor through a cross-process loc
 
 - **WHEN** two panels recover the same abandoned hold
 - **THEN** exactly one becomes the owner and the other leaves the sensor alone
-
-### Requirement: The shared data folder is a workspace setting
-
-Settings SHALL offer one workspace-wide name for the shared packaged-app data folder, blank meaning Apps, and SHALL refuse a name that is not one plain folder name.
-
-#### Scenario: Name saved
-- **WHEN** the person sets a valid name
-- **THEN** the next package build carries it
-
-### Requirement: Logs are kept in the workspace
-
-The panel SHALL write each app's host log to `<workspace>\logs\apps\<app id>\` and its own log to `<workspace>\logs\panel\`, keeping browser caches in its local data folder.
-
-#### Scenario: Two apps run in turn
-- **WHEN** a second app runs after the first
-- **THEN** the first app's host log is still in its own folder
