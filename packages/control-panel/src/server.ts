@@ -54,7 +54,6 @@ import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
 import { discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder } from './extension-catalog.ts';
-import { readAppAiBody } from './app-ai.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
 import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
@@ -66,6 +65,7 @@ import type { ProviderSettingsOptions } from './project-provider-settings.ts';
 import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
+import { defaultSettingsPort } from './features/settings/routes.ts';
 import { createDispatcher, isPassiveRequest, type RouteContext } from './platform/routes.ts';
 import { EventBus } from './platform/events.ts';
 import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
@@ -76,7 +76,7 @@ import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
-import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
+import { appSettingsDocument, renderingDocument } from '@app/runtime';
 import { renderForRuntime } from '../ui/shared/models/render-settings.js';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
@@ -723,6 +723,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     workspace: workspaceRoutePort,
     screenshots: panel.screenshotService,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
+    settings: defaultSettingsPort(core, workspace, projects, {
+      componentSettingsScope: query => panel.componentSettingsScope(query),
+      runtimeSettings: projectId => panel.runtimeSettings(projectId),
+      appCursor: project => panel.appCursor(project),
+      appRendering: project => panel.appRendering(project),
+      reportRenderingBaseline: (query, body) => panel.reportRenderingBaseline(query, body),
+      appAi: panel.appAi,
+    }, id => findProject(id)),
   };
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
@@ -1070,25 +1078,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (activation) events.emit('update-activation', activation);
       return;
     }
-    if (is('GET', 'component-settings')) {
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Component settings scope is not active');
-      const p = await findProject(url.searchParams.get('project')!);
-      const groups = p.manifest ? await projectComponentGroups(core, workspace, projects, p.manifest) : [];
-      // Discovery yields: recheck the run before exposing its values.
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Component settings scope is not active');
-      res.setHeader('cache-control', 'no-store');
-      // Temporary values chosen while this run is live override the saved ones for this run only.
-      const runtime = panel.runtimeSettings(p.id)?.componentSettings ?? {};
-      return sendJson(res, 200, Object.fromEntries(groups.map(group => [group.id, { ...group.values, ...runtime[group.id] }])));
-    }
-    // The cursor a running app reads live, behind the same run scope as its component settings.
-    if (is('GET', 'app-cursor')) {
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App cursor scope is not active');
-      const cursor = await panel.appCursor(await findProject(url.searchParams.get('project')!));
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App cursor scope is not active');
-      res.setHeader('cache-control', 'no-store');
-      return sendJson(res, 200, cursor);
-    }
     // The Controller models, Hand ray and pointer look a running headset page reads live, behind the same run scope.
     if (is('GET', 'headset-pointer')) {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
@@ -1096,36 +1085,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!choice || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, choice);
-    }
-    if (aiCall) {
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
-      const body = await readAppAiBody(req);
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
-      return panel.appAi.handle(url.searchParams.get('project')!, body, res);
-    }
-    // Reports from managed apps are scoped observations, not settings writes.
-    if (report) {
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
-      const raw = await readBody(req, 1024);
-      let body: unknown;
-      try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid rendering baseline'); }
-      panel.reportRenderingBaseline(url.searchParams, body);
-      res.writeHead(204, { 'cache-control': 'no-store' }); res.end(); return;
-    }
-    // The Render settings a running app reads live, behind the same run scope as its cursor.
-    if (is('GET', 'app-rendering')) {
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
-      const rendering = panel.appRendering(await findProject(url.searchParams.get('project')!));
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App rendering scope is not active');
-      res.setHeader('cache-control', 'no-store');
-      return sendJson(res, 200, rendering);
-    }
-    if (is('GET', 'app-settings')) {
-      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App settings scope is not active');
-      const p = await findProject(url.searchParams.get('project')!);
-      if (!panel.componentSettingsScope(url.searchParams) || !p.manifest?.appSettings?.length) throw new HttpError(404, 'App settings scope is not active');
-      res.setHeader('cache-control', 'no-store');
-      return sendJson(res, 200, resolveAppSettings(p.manifest.appSettings, panel.runtimeSettings(p.id)?.appSettings, p.manifest.appSettingValues));
     }
     if (is('GET', 'projects')) {
       // Read before any status: an announcement made while the list is composed then reaches the page on connect.

@@ -47,7 +47,7 @@ import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedC
 import { BackgroundKeeper, backgroundRebuildEnabled, readBackgroundRebuildSetting, writeBackgroundRebuildSetting, type KeeperHost, type Piece, type PieceOutcome, type WatchRoot } from './background-rebuild.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
-import { controllerMappingsPayload, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
+import { resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 
@@ -5151,10 +5151,6 @@ ${target.identity.slug}`;
         sendJson(res, 200, { folder: await writeAppDataFolder(this.workspace, folder) });
         return true;
       }
-      return false;
-    }
-    if (api[0] === 'controllers' && api[1] === 'mappings') {
-      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace)); return true; }
       return false;
     }
     if (api[0] === 'hands' && api[1] === 'presets') {
