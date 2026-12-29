@@ -1,6 +1,6 @@
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { isHeadset, runOverrides, projectRunning } from '../detail.js';
-import { renderIntent, renderValues, matchingQuality } from '../../../shared/models/render-settings.js';
+import { renderIntent, renderValues, renderForRuntime, matchingQuality, headsetRendering, HEADSET_ANTIALIAS_MODES } from '../../../shared/models/render-settings.js';
 import { report } from '../api.js';
 import { state } from '../core.js';
 import { projectRunView, selectModel } from './run-fields.js';
@@ -27,10 +27,7 @@ export const AO_CHOICES = [['off', 'Off'], ['half', 'Half'], ['full', 'Full']];
 export const QUALITY_TOOLTIP = 'Apply a complete rendering preset: Low draws 4.7 million pixels per frame, Medium 8.3 million, High 16.6 million (on a 3840 x 2160 3D display).';
 
 /** The Anti-aliasing choices a headset session has: the context's multisampling is on or off, and Auto leaves it to the runtime. */
-export const HEADSET_ANTIALIAS_CHOICES = ANTIALIAS_CHOICES.filter(([id]) => ['auto', 'on', 'off'].includes(id));
-
-/** Defaults a headset app shows when it has no saved choice; the runtime's own (FOVEATION.default) for Foveation. */
-export const HEADSET_RENDER_DEFAULTS = Object.freeze({ antialias: 'auto', renderScale: 1, foveation: 0.5 });
+export const HEADSET_ANTIALIAS_CHOICES = ANTIALIAS_CHOICES.filter(([id]) => HEADSET_ANTIALIAS_MODES.includes(id));
 
 export const FOVEATION_RANGE = Object.freeze({ min: 0, max: 1, step: 0.1 });
 
@@ -109,13 +106,14 @@ export function renderModel(p) {
   return { selects: [quality, occlusion, aa, scale, eyeWidths], upscaler: [upscaling, upscaleType] };
 }
 
-/** What a headset app shows and runs with: this run's choice while it runs, else the saved one. */
+/** What a headset app shows and runs with: this run's choice while it runs, else the saved one, as a headset session applies it. */
 export function headsetRenderValues(p) {
   const m = p.manifest, live = runOverrides(p);
-  const intent = live?.rendering ?? renderIntent(m);
-  const { antialias, renderScale, foveation } = renderValues(m, intent, live?.renderingBaseline);
-  return { antialias: antialias ?? HEADSET_RENDER_DEFAULTS.antialias, renderScale: renderScale ?? HEADSET_RENDER_DEFAULTS.renderScale, foveation: foveation ?? HEADSET_RENDER_DEFAULTS.foveation };
+  return headsetRendering(renderValues(m, live?.rendering ?? renderIntent(m), live?.renderingBaseline));
 }
+
+/** What a headset app runs with while no Render value is saved for it: the app's own choices, as a headset session applies them. */
+export const headsetUnsavedRender = p => headsetRendering(renderForRuntime(p.served?.manifest ?? p.manifest));
 
 /**
  * A headset's Render choices: only what a headset session takes. Anti-aliasing and Render scale are read when the page
@@ -128,7 +126,7 @@ function headsetRenderModel(p) {
   const choose = (label, key, value, choices, tooltip) => ({ label, ...selectModel(`rendering.${key}`, value, {
     options: choices.map(([id]) => id), optionLabels: Object.fromEntries(choices), raw: true, disabled: running, title: locked ?? tooltip }) });
   const aa = choose('Anti-aliasing', 'antialias', values.antialias, HEADSET_ANTIALIAS_CHOICES,
-    'Auto and On smooth edges with 4 samples per pixel; Off draws jagged edges and costs less. Takes effect on the next Run.');
+    'Auto and On smooth edges with 4 samples per pixel; Off draws jagged edges and costs less. An app\'s MSAA, FXAA or SMAA runs as Off on a headset. Takes effect on the next Run.');
   const scales = (RENDER_SCALE_CHOICES.includes(values.renderScale) ? RENDER_SCALE_CHOICES : [...RENDER_SCALE_CHOICES, values.renderScale].sort((a, b) => a - b))
     .map(value => [String(value), scaleLabel(value)]);
   const scale = choose('Render scale', 'renderScale', String(values.renderScale), scales,

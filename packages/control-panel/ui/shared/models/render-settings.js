@@ -10,6 +10,26 @@ export const RENDER_RECIPES = Object.freeze({
   high: Object.freeze({ quality: 'high', ambientOcclusion: 'full', antialias: 'msaa-2', renderScale: 1, eyeWidth: 'full' }),
 });
 
+/** The Anti-aliasing a headset session can run with: its WebGL context multisamples (Auto, On) or does not (Off). */
+export const HEADSET_ANTIALIAS_MODES = Object.freeze(['auto', 'on', 'off']);
+/** What a headset app runs with where nothing gives a value; Foveation's is the runtime's FOVEATION.default. */
+export const HEADSET_RENDER_DEFAULTS = Object.freeze({ antialias: 'auto', renderScale: 1, foveation: 0.5 });
+
+/**
+ * The Anti-aliasing, Render scale and Foveation a headset session runs with for resolved Render `values`. A desktop-only
+ * Anti-aliasing (MSAA, FXAA, SMAA) runs as Off: the runtime creates the context without multisampling for it
+ * (rendererOptions), and a headset session draws straight into the headset's layer, without the per-eye passes those
+ * modes use elsewhere.
+ */
+export function headsetRendering(values = {}) {
+  const antialias = values.antialias ?? HEADSET_RENDER_DEFAULTS.antialias;
+  return {
+    antialias: HEADSET_ANTIALIAS_MODES.includes(antialias) ? antialias : 'off',
+    renderScale: values.renderScale ?? HEADSET_RENDER_DEFAULTS.renderScale,
+    foveation: values.foveation ?? HEADSET_RENDER_DEFAULTS.foveation,
+  };
+}
+
 export const renderIntent = (manifest = {}) => ({ ...manifest.rendering, ...(manifest.renderingPreset ? { preset: manifest.renderingPreset } : {}) });
 
 export function withRenderIntent(manifest, { preset, ...fields }) {
