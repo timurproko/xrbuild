@@ -60,6 +60,10 @@ Build and startup SHALL reject unsafe or invalid path segments. Startup SHALL re
 - **WHEN** an unassigned package's existing destination has host cache or logs but no ownership marker
 - **THEN** the package claims and uses that root without deleting its contents, except that Host is not adopted this way
 
+#### Scenario: Unity same-root upgrade
+- **WHEN** an assigned package's existing destination contains Unity's `Player.log` but no ownership marker
+- **THEN** the package claims the root and adds its files without deleting Unity's files
+
 #### Scenario: Interrupted first start
 - **WHEN** the destination is empty or contains only an empty or truncated marker for that identity
 - **THEN** startup claims the destination and completes the marker

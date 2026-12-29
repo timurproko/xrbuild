@@ -178,8 +178,8 @@ std::wstring dataDir(const std::wstring& packageFolder, DataMove* move) {
 }
 
 namespace {
-bool inspectExistingStorage(const std::wstring& path, bool* empty, bool* onlyMarker, bool* hostData) {
-  *empty = true; *onlyMarker = true; *hostData = false;
+bool inspectExistingStorage(const std::wstring& path, bool* empty, bool* onlyMarker, bool* hostData, bool* unityData) {
+  *empty = true; *onlyMarker = true; *hostData = false; *unityData = false;
   WIN32_FIND_DATAW entry{};
   HANDLE search = FindFirstFileW((path + L"\\*").c_str(), &entry);
   if (search == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND;
@@ -192,6 +192,8 @@ bool inspectExistingStorage(const std::wstring& path, bool* empty, bool* onlyMar
     if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
         (CompareStringOrdinal(name.c_str(), -1, L"cef_cache", -1, TRUE) == CSTR_EQUAL ||
          CompareStringOrdinal(name.c_str(), -1, L"logs", -1, TRUE) == CSTR_EQUAL)) *hostData = true;
+    if (!(entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+        CompareStringOrdinal(name.c_str(), -1, L"Player.log", -1, TRUE) == CSTR_EQUAL) *unityData = true;
   } while (FindNextFileW(search, &entry));
   const DWORD error = GetLastError();
   FindClose(search);
@@ -200,7 +202,7 @@ bool inspectExistingStorage(const std::wstring& path, bool* empty, bool* onlyMar
 }
 
 bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const std::wstring& id,
-                     std::wstring* result, std::string* error, bool allowLegacy) {
+                     std::wstring* result, std::string* error, bool allowLegacy, bool allowUnity) {
   result->clear();
   error->clear();
   if (!validDataFolder(narrow(group)) || !validDataFolder(narrow(id))) {
@@ -233,10 +235,10 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
                              FILE_SHARE_READ, nullptr, created ? CREATE_NEW : OPEN_EXISTING,
                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   if (!created && owner == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_NOT_FOUND) {
-    bool empty = false, onlyMarker = false, hostData = false;
+    bool empty = false, onlyMarker = false, hostData = false, unityData = false;
     const bool legacy = allowLegacy && CompareStringOrdinal(group.c_str(), -1, L"Apps", -1, TRUE) == CSTR_EQUAL &&
                         CompareStringOrdinal(id.c_str(), -1, L"Host", -1, TRUE) != CSTR_EQUAL;
-    if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData) || !(empty || (legacy && hostData)))
+    if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData, &unityData) || !(empty || (legacy && hostData) || (allowUnity && unityData)))
       return fail("storage destination is not owned by this package");
     owner = CreateFileW(marker.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
                         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -255,8 +257,8 @@ bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const 
     if (!ReadFile(owner, actual.data(), static_cast<DWORD>(actual.size()), &read, nullptr) || read != actual.size())
       return fail("cannot read storage ownership marker");
     if (actual.size() < expected.size() && expected.compare(0, actual.size(), actual) == 0) {
-      bool empty = false, onlyMarker = false, hostData = false;
-      if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData) || !onlyMarker)
+      bool empty = false, onlyMarker = false, hostData = false, unityData = false;
+      if (!inspectExistingStorage(leaf, &empty, &onlyMarker, &hostData, &unityData) || !onlyMarker)
         return fail("storage destination belongs to another package");
       CloseHandle(owner); locks.pop_back();
       owner = CreateFileW(marker.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
@@ -317,7 +319,7 @@ bool knownStorageDir(bool low, const std::wstring& group, const std::wstring& id
   }
   const std::wstring root(base);
   CoTaskMemFree(base);
-  return ownedStorageDir(root, group, id, result, error, !low);
+  return ownedStorageDir(root, group, id, result, error, !low, low);
 }
 
 std::wstring logDir(const std::wstring& data) {

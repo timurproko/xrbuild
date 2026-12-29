@@ -135,7 +135,15 @@ int main() {
     check(std::filesystem::is_empty(foreignTarget), "junction target unchanged");
     const auto low = root / L"LocalLow";
     std::filesystem::create_directories(low / L"Apps" / L"OtherApp" / L"logs");
-    check(!logx::ownedStorageDir(low.wstring(), L"Apps", L"OtherApp", &chosen, &error), "assigned Apps domain does not adopt an unmarked log folder");
+    check(!logx::ownedStorageDir(low.wstring(), L"Apps", L"OtherApp", &chosen, &error, false, true), "assigned Apps domain does not adopt an unmarked host log folder");
+    std::filesystem::create_directories(low / L"Example Company" / L"ExistingApp");
+    std::ofstream(low / L"Example Company" / L"ExistingApp" / L"Player.log") << "Unity player log";
+    std::ofstream(low / L"Example Company" / L"ExistingApp" / L"saved-data") << "Unity settings";
+    check(logx::ownedStorageDir(low.wstring(), L"Example Company", L"ExistingApp", &chosen, &error, false, true), "approved Unity same-root upgrade");
+    std::ifstream unity(low / L"Example Company" / L"ExistingApp" / L"saved-data");
+    std::string unityValue; std::getline(unity, unityValue);
+    check(unityValue == "Unity settings", "Unity saved data left unchanged");
+    check(std::filesystem::is_regular_file(low / L"Example Company" / L"ExistingApp" / L".app-storage-owner"), "Unity root marked");
     check(logx::ownedStorageDir(low.wstring(), L"Example Company", L"Showroom", &chosen, &error), "assigned storage created");
     check(chosen == (low / L"Example Company" / L"Showroom").wstring(), "assigned path");
     std::ifstream foreign(local / L"Apps" / L"Existing" / L"foreign");
