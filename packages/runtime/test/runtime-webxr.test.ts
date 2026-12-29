@@ -832,6 +832,27 @@ test('a tap queued before Controllers goes off, or a button held across it, does
   await s.runtime.exitXR();
 });
 
+// Source: part live-input review finding: a thumbstick held across Controllers off is not a new direction on turn-on.
+test('a thumbstick held across Controllers off reads as centred until it returns, then reads again', async (t) => {
+  t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
+  g.__APP_HAND_POLICY__ = 'webxr';
+  g.__APP_XR_INPUTS__ = { hands: false, controllers: true, handRay: false, controllerModels: 'simple', live: true };
+  const s = await controllerSession();
+  const pointer = { controllerModels: 'simple' as const, handRay: false, pointer: DEFAULT_POINTER_LOOK };
+  const c = s.controller();
+  const stick = () => (s.runtime as unknown as { xrControllerStates: { axes: { x: number; y: number } }[] }).xrControllerStates[0]!.axes;
+  const gamepad = c.source.gamepad as { axes: number[] };
+  c.aim(0.005); gamepad.axes[2] = 1; s.frame();
+  assert.equal(stick().x, 1, 'a held direction reads while Controllers is on');
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: false }); s.frame();
+  s.runtime.applyHeadsetPointer({ ...pointer, controllers: true }); s.frame(); s.frame();
+  assert.deepEqual(stick(), { x: 0, y: 0 }, 'the direction held through the switch is not read');
+  gamepad.axes[2] = 0; s.frame();
+  gamepad.axes[2] = -1; s.frame();
+  assert.equal(stick().x, -1, 'a new deflection after it centred reads');
+  await s.runtime.exitXR();
+});
+
 // Source: part live-input review finding: a controller first seen while a Run has Controllers off holds nothing that presses on turn-on.
 test('a controller that appears holding its trigger while Controllers is off does not click when Controllers turns on', async (t) => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });

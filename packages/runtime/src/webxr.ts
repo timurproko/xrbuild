@@ -8,6 +8,7 @@ import type { DisplayInfo } from './host.ts';
 import { MSG_HANDS, NUM_KEYPOINTS, PROTOCOL_VERSION, type HandCapabilities, type HandsMessage, type Vec3, type WireHand } from './protocol.ts';
 import { FIRST_CONTROLLER_ID } from './interaction/core/interactor.ts';
 import type { ControllerButtonInput } from './controller-mapping.ts';
+import { THUMBSTICK } from './controller-actions.ts';
 
 export type XrMode = 'immersive-ar' | 'immersive-vr';
 
@@ -392,6 +393,8 @@ interface ControllerRecord {
   epoch: number;
   /** gamepad buttons already down when Controllers turned back on: not a press until they are released */
   carried: Partial<Record<number, boolean>>;
+  /** the thumbstick was off its centre at turn-on: read as centred until it returns */
+  stickCarried: boolean;
 }
 
 /** xr-standard gamepad buttons other than trigger and squeeze (which also come from session events). */
@@ -486,7 +489,8 @@ export class XrControllers {
           if (this.padDown(r, pad!, index)) pressed[input] = true;
         }
       }
-      const axes = standard ? { x: pad!.axes[2] ?? 0, y: -(pad!.axes[3] ?? 0) } : { x: 0, y: 0 };
+      if (r.stickCarried && centred(pad?.axes)) r.stickCarried = false;
+      const axes = standard && !r.stickCarried ? { x: pad!.axes[2] ?? 0, y: -(pad!.axes[3] ?? 0) } : { x: 0, y: 0 };
       const taps: Partial<Record<ControllerButtonInput, number>> = {};
       if (r.taps.trigger) taps.trigger = r.taps.trigger;
       if (r.taps.squeeze) taps.squeeze = r.taps.squeeze;
@@ -515,6 +519,7 @@ export class XrControllers {
     r.taps.trigger = r.taps.squeeze = 0;
     r.endedHeld.trigger = r.endedHeld.squeeze = r.repressed.trigger = r.repressed.squeeze = false;
     r.carried = {};
+    r.stickCarried = !centred(source.gamepad?.axes);
     source.gamepad?.buttons.forEach((b, i) => { if (b.pressed) r.carried[i] = true; });
   }
 
@@ -531,12 +536,15 @@ export class XrControllers {
     let r = this.records.get(source);
     if (!r) {
       r = { id: this.nextId--, eventDown: { trigger: false, squeeze: false }, started: { trigger: false, squeeze: false }, taps: { trigger: 0, squeeze: 0 },
-        endedHeld: { trigger: false, squeeze: false }, repressed: { trigger: false, squeeze: false }, epoch: this.epoch > 0 ? -1 : this.epoch, carried: {} };
+        endedHeld: { trigger: false, squeeze: false }, repressed: { trigger: false, squeeze: false }, epoch: this.epoch > 0 ? -1 : this.epoch, carried: {}, stickCarried: false };
       this.records.set(source, r);
     }
     return r;
   }
 }
+
+/** Inside the thumbstick dead zone, where `ControllerActions` reads no direction. */
+const centred = (axes: readonly number[] | undefined): boolean => Math.abs(axes?.[2] ?? 0) < THUMBSTICK.DEAD_ZONE && Math.abs(axes?.[3] ?? 0) < THUMBSTICK.DEAD_ZONE;
 
 const CONTROLLER_EVENTS = ['selectstart', 'selectend', 'squeezestart', 'squeezeend'] as const;
 
