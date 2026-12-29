@@ -87,6 +87,7 @@ import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
+import { projectAdmissionRefusal } from './platform/job-admission.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
@@ -4754,10 +4755,11 @@ ${target.identity.slug}`;
   }
 
   private refuseIfBusy(id: string): void {
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-    if (this.runner.projectId === id) throw new HttpError(409, `${id} is running: stop it first`);
-    const busy = this.jobs.active().find((j) => j.projectId === id);
-    if (busy) throw new HttpError(409, `${busy.title} is ${busy.state} for this project`);
+    const refusal = projectAdmissionRefusal(id, {
+      active: () => this.jobs.active(),
+      runnerProjectId: () => this.runner.projectId,
+    });
+    if (refusal) throw new HttpError(409, refusal);
   }
 
   /** Archive (projects/<section>/x -> projects/archive/x) or unarchive (back to its section). */
