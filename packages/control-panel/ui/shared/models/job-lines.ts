@@ -6,12 +6,26 @@ export { sameJobInstance };
 
 export type PipelineStage = 'resolve' | 'stage' | 'verify' | 'target';
 export type JobProgress = { phase: PipelineStage; activity: string; at: number; total: number | null };
-type JobLike = { [key: string]: any };
+type JobLike = {
+  id?: unknown;
+  instance?: unknown;
+  kind?: string;
+  title?: string;
+  queuedMs?: number | null;
+  startedMs?: number | null;
+  state?: string;
+  lines?: readonly unknown[];
+  stage?: string | null;
+  progress?: JobProgress | null;
+  operation?: string | null;
+  failureCode?: string;
+  waitingFor?: string | null;
+};
 
 /** Only explicit maintenance attempts affect the status bar's recovery priority. */
 export const isMaintenanceAttempt = ({ kind, title }: JobLike) => kind === 'update' || kind === 'host-rebuild' || kind === 'web-build' && title?.startsWith('rebuild:');
 
-const jobRank = (state: string) => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
+const jobRank = (state: string | undefined) => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
 /** Merge a summary with streamed state/output only when it is the very same job. */
 export function mergeJobSnapshot(snapshot: JobLike, live: JobLike): JobLike {
   if (!sameJobInstance(snapshot, live)) return { ...snapshot, lines: snapshot.lines ?? [] };
@@ -133,11 +147,11 @@ export function progressText(job: JobLike | null | undefined): string | null {
   const progress = job?.progress;
   if (progress && Number.isSafeInteger(progress.at)) {
     const label = LABELS[progress.activity] ?? `${progress.activity[0].toUpperCase()}${progress.activity.slice(1)}`;
-    return Number.isSafeInteger(progress.total) && progress.total > 0
+    return progress.total !== null && Number.isSafeInteger(progress.total) && progress.total > 0
       ? `${label}: ${count(Math.min(progress.at, progress.total))} of ${count(progress.total)}`
       : `${label}: ${count(progress.at)} files`;
   }
-  return STAGE_TEXT[job?.stage] ?? null;
+  return STAGE_TEXT[job?.stage ?? ''] ?? null;
 }
 
 /**
@@ -251,8 +265,9 @@ export function jobFailureMessage(job: JobLike): string {
     'packager-setup': 'installing support', 'tool-setup': 'installing tools', 'headset-runtime': 'installing XR Build Dev', publication: 'publishing', 'icon-render': 'rendering the icon',
     'cache-cleanup': 'cleaning the cache', 'desktop-setup': 'setting up Desktop', 'mesh-setup': 'installing hand mesh support', update: 'updating',
     'project-refresh': 'refreshing the app', 'publisher-account': 'signing in', 'publisher-setup': 'setting up the publisher' };
-  const work = (job.kind === 'publication' && Object.hasOwn(operation, job.operation) ? operation[job.operation] : undefined)
-    ?? (Object.hasOwn(kind, job.kind) ? kind[job.kind] : 'building');
+  const kindName = job.kind ?? '', operationName = job.operation ?? '';
+  const work = (kindName === 'publication' && Object.hasOwn(operation, operationName) ? operation[operationName] : undefined)
+    ?? (Object.hasOwn(kind, kindName) ? kind[kindName] : 'building');
   if (job.failureCode === 'inputs-changed') return `Files changed while ${work}, so try again.`;
   if (job.failureCode === 'prerequisite-failed') return 'An earlier step did not finish, so try again.';
   return `Something went wrong while ${work}.`;
@@ -296,9 +311,10 @@ const PREPARATION_STEPS: Array<[RegExp, string]> = [
  * step line of the job's log. Null once the job has none, or when it has not started.
  */
 export function preparationStepText(job: JobLike | null | undefined): string | null {
-  if (!job || !['queued', 'running'].includes(job.state)) return null;
-  for (let i = (job.lines?.length ?? 0) - 1; i >= 0; i--) {
-    const line = String(job.lines[i]);
+  if (!job || !['queued', 'running'].includes(job.state ?? '')) return null;
+  const lines = job.lines ?? [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = String(lines[i]);
     const step = PREPARATION_STEPS.find(([pattern]) => pattern.test(line));
     if (step) return step[1];
     const app = /^(.+?): rebuilding \(/.exec(line);
