@@ -1,7 +1,7 @@
 /**
  * What Smoothing reports about itself while it runs, for its card: how noisy the tracker is, how much the drawn wrist
  * jitters and how far it trails the tracker's own wrist. The lag uses the PC checks' method (wristSteps in
- * tools/pc-checks/pc-checks.mjs), so the card's number can be set against a check's log; the jitter is the same quadratic residual
+ * tools/pc-checks/timeline.mjs), so the card's number can be set against a check's log; the jitter is the same quadratic residual
  * the noise table was measured with.
  */
 export interface CorrectionReadouts {
