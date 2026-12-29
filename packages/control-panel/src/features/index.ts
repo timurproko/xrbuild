@@ -1,5 +1,6 @@
 import type { Route } from '../platform/routes.ts';
-import { jobs, type JobsRoutePort } from './jobs/contracts.ts';
+import type { JobsRoutePort } from './jobs/contracts.ts';
+import { jobs } from './jobs/routes.ts';
 import { debug, type DebugRoutePorts } from './debug/routes.ts';
 import { calibration, type CalibrationRoutePorts } from './calibration/routes.ts';
 import { panelExtensions, type PanelExtensionRoutePorts } from './panel-extensions/routes.ts';
