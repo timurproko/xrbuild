@@ -118,8 +118,8 @@ test('AI Devices lists stand-in registrations, puts waiting first and lets the p
     await evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === 'Cancel').click()`);
     assert.deepEqual(await evaluate(header), ['Ready', true, false]);
     assert.match(text, /New devices/, 'the setting is labelled');
-    assert.match(text, /Choose Wait if you share the app: each new device shows a code until you allow it\. Published pages always wait\./);
-    assert.doesNotMatch(text, /24 hours|monthly budget/i, 'nothing is shown that the relay does not enforce');
+    for (const label of ['Accepting for 24 h more', 'Devices per app', 'Tokens per device a month', 'Tokens per app a month']) assert.match(text, new RegExp(label), `${label} is shown`);
+    assert.match(text, /Published pages always wait\./);
     assert.equal(await evaluate(`!!${devicesTab}`), false);
     await proof('zero');
 
@@ -242,7 +242,7 @@ test('a New devices change (Stop now) survives a Settings redraw and the relay f
     assert.deepEqual(controls, { policyDisabled: true, policy: 'Accepting for 24 h more', relayDisabled: false, storageDisabled: false });
     t.diagnostic(JSON.stringify(controls));
     await release();
-    await wait(`!${newDevices}.disabled && /Stop now/.test(${newDevices}.textContent)`);
+    await wait(`!${newDevices}.disabled && /Not accepting/.test(${newDevices}.textContent)`);
     const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
     assert.equal((await station.register()).state, 'waiting', 'an installed app waits once new devices are stopped');
   });
