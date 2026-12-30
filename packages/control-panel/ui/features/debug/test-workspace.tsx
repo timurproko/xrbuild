@@ -57,7 +57,7 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
       if (spec.id === 'inputs' || spec.id === 'pointer-input') needs.push({text:'Both controllers within reach'});
       if (spec.id === 'handlook') needs.push({text:'Uses the Hands preset chosen in the app\'s Headset Hands tab, or the default hand.'});
       play = spec.id === 'pointer-input'
-        ? 'Play opens a disposable Dev server copy on the Quest and checks the connection before each step. While the app runs it changes Controller models, Hand ray, the pointer\'s look and Input by itself and asks after each change; your app and its saved settings stay as they are.'
+        ? 'Play opens a disposable Dev server copy on the Quest and checks the connection before each step. While the app runs it changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input by itself and asks after each change; your app and its saved settings stay as they are.'
         : 'Play prepares a disposable Dev server copy and checks the headset connection before launch.';
     } else if (platform === 'browser') {
       play = 'Play opens the app in the browser, then relaunches it.';

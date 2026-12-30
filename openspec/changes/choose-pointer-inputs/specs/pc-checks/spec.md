@@ -10,7 +10,8 @@ The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer
 
 #### Scenario: Pointer changes without Stop
 - **WHEN** the Live Pointer step runs
-- **THEN** it turns the Controller switch off and on, sets Ray pointer's Mode to Controllers, Hands, both and None, changes the ray Colour, sets Dot's Mode to Controllers, Hands and None, and changes the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
+- **THEN** from both inputs in each Mode it turns the Controller switch off and on, sets Ray pointer's Mode to Hands, Controllers and None, sets Dot's Mode to Controllers, Hands, both and None, and changes the ray Colour and the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
+- **AND** with Controllers alone in Ray pointer's Mode it asks whether a hand's dot presses a button when the wearer pinches, and with Hands alone in Dot's Mode whether a controller's ray shows without a dot
 
 #### Scenario: Saved values after Stop
 - **WHEN** the Live Pointer step stops its run

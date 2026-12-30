@@ -1,17 +1,21 @@
 # Controller models
 
 Headset apps can show realistic models of the controllers a person holds, with their buttons, trigger and thumbstick
-moving as they are pressed. The setting is per app: the **Pointer** tab's **Controller** group, **Style** (app.json
-`headset.controllerModels`), shown for headset apps while **Controllers** is on, with Off, Simple ray and Realistic. It changes while a headset Run plays, for that run only. The selected Headset Run preset or Custom values reach the device through **Publish**, which stamps the published page and includes the required Realistic assets. Changing this setting requires re-publishing; rebuilding the launcher alone does not apply it. The installed launcher uses the new page on its next load without an APK rebuild solely for this setting.
+moving as they are pressed. The setting is per app: the **Pointer** tab's **Controller** switch, shown for headset apps while **Controllers** is on, with
+Controllers in **Ray pointer**'s **Mode** for the controller's ray (app.json `headset.controllerModels`, and
+`headset.controllerRay: false` for a model without its ray). It changes while a headset Run plays, for that run only. The selected Headset Run preset or Custom values reach the device through **Publish**, which stamps the published page and includes the required Realistic assets. Changing this setting requires re-publishing; rebuilding the launcher alone does not apply it. The installed launcher uses the new page on its next load without an APK rebuild solely for this setting.
 
-| Value | What a headset session draws | What the build carries |
-| --- | --- | --- |
-| `realistic` (default, not stored) | a model at each supported controller's grip, plus its ray and cursor | the models, about 2.4 MB |
-| `simple` | the ray and cursor | nothing extra |
-| `off` | only the cursor where a controller points; input still works | nothing extra |
+| Value | Pointer tab | What a headset session draws | What the build carries |
+| --- | --- | --- | --- |
+| `realistic` (default, not stored) | Controller on, Controllers in Ray pointer's Mode | a model at each supported controller's grip, plus its ray | the models, about 2.4 MB |
+| `realistic`, `controllerRay: false` | Controller on, no Controllers in Ray pointer's Mode | the model without a ray | the models, about 2.4 MB |
+| `simple` | Controller off, Controllers in Ray pointer's Mode | the ray | nothing extra |
+| `off` | Controller off, no Controllers in Ray pointer's Mode | neither; input still works | nothing extra |
+
+The dot where a controller points is **Dot**'s choice (Controllers in its **Mode**) in every row.
 
 There is no switch inside the headset. Desktop and 3D-display apps never carry the models. A controller whose profile is
-not staged, a model that fails to load, or a page without staged models keeps the simple ray. Ordinary browser previews and rebuilds of an exported source tree draw the simple ray (they have no staged models). Every Headset Run, whatever Input it started with, serves verified models in both dev and built modes, even when Simple ray or Off is selected; the runtime requests them only for Realistic.
+not staged, a model that fails to load, or a page without staged models keeps the simple ray. Ordinary browser previews and rebuilds of an exported source tree draw the simple ray (they have no staged models). Every Headset Run, whatever Input it started with, serves verified models in both dev and built modes, even with the Controller switch off; the runtime requests them only while it is on.
 
 ## Where the files come from
 

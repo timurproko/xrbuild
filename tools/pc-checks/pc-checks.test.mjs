@@ -2074,28 +2074,32 @@ test('All steps start each step on its own run and change the running app before
   assert.deepEqual(starts.map(values => [values.general.inputs, values.general.controllerModels, values.general.handRay ?? null]), [
     [['controller'], 'realistic', null], [['hand','controller'], 'realistic', true], [['controller'], 'realistic', false],
   ]);
-  assert.deepEqual(starts[1].pointer, { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' });
+  assert.deepEqual(starts[1].pointer, { rayColor: '#ffffff', rayDot: true, handDot: true, controllerDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' });
+  // The patches the panel's Pointer tab sends a running app for each choice (savePointerChoice in save-settings.js).
+  const rays = (controller, hand) => ({ controllerModels: 'realistic', controllerRay: controller, handRay: hand });
   const changes = [
-    [{ controllerModels: 'off' }, 'Controller Style Off'], [{ controllerModels: 'simple' }, 'Controller Style Simple ray'],
-    [{ controllerModels: 'realistic' }, 'Controller Style Realistic'], [{ handRay: false }, 'Hand ray Off'], [{ handRay: true }, 'Hand ray On'],
-    [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { rayDot: false } }, 'Ray Dot Off'], [{ pointer: { rayDot: true } }, 'Ray Dot On'],
-    [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'], [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'],
+    [{ controllerModels: 'simple', controllerRay: true }, 'Controller Off'], [{ controllerModels: 'realistic', controllerRay: true }, 'Controller On'],
+    [rays(false, true), 'Ray pointer Hands'], [rays(true, false), 'Ray pointer Controllers'],
+    [{ pointer: { rayDot: true, handDot: false, controllerDot: true } }, 'Dot Controllers'], [{ pointer: { rayDot: true, handDot: true, controllerDot: false } }, 'Dot Hands'],
+    [{ pointer: { rayDot: true, handDot: true, controllerDot: true } }, 'Dot both'],
+    [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'],
+    [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'], [rays(false, false), 'Ray pointer None'], [{ pointer: { rayDot: false, handDot: false, controllerDot: false } }, 'Dot None'],
     [{ hands: true }, 'Hands are now on'], [{ controllers: false }, 'Controllers are now off'], [{ controllers: true }, 'Controllers are on again'],
   ];
-  assert.deepEqual(puts, changes.map(([headset], i) => ({ run: i < 11 ? 2 : 3, headset })));
+  assert.deepEqual(puts, changes.map(([headset], i) => ({ run: i < 13 ? 2 : 3, headset })));
   for (const [headset, words] of changes) {
     const at = events.indexOf(`put ${JSON.stringify(headset)}`);
     assert.ok(events[at + 1].startsWith(`ask ${words}`), `${words} is asked right after its change: ${events[at + 1]}`);
   }
-  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 16 + 5);
+  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 19 + 5);
   assert.deepEqual(readings.filter(row => !row.saved).slice(-5).map(row => [row.label, row.hands, row.controllers]), [
     ['Controllers only', 0, 2], ['Hands added', 2, 2], ['Picked up', 2, 2], ['Controllers removed', 2, 0], ['Controllers back', 2, 2],
   ]);
   assert.deepEqual(readings.find(row => row.saved), { label: 'Saved after Stop', saved: { changed: [], temporaryCleared: true } });
   assert.match(log, /Waist aim: 0:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim/);
-  assert.match(log, /Controller Style Off: 2:2:0 \(hands:controllers:tracked\), page models off, model off/);
+  assert.match(log, /Controller Off: 2:2:0 \(hands:controllers:tracked\), page models simple, model off/);
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 1 mm from the ray's tip\r?\n/);
-  assert.match(log, /Saved after Stop: saved Input, Controller Style, Hand ray and Pointer unchanged; the run's temporary settings are gone/);
+  assert.match(log, /Saved after Stop: saved Input and Pointer unchanged; the run's temporary settings are gone/);
   assert.equal(copyLeft, false);
 });
 
@@ -2106,7 +2110,7 @@ test('Live Pointer asks whether the dot is on the tip of a hand ray and a contro
   const asks = events.filter(line => line.startsWith('ask ')).map(line => line.slice(4));
   const tip = ray => `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`;
   assert.equal(asks[asks.indexOf('Put the controllers down and raise your hands. Is there a ray from each hand?') + 1], tip('hand'), 'asked while the hands\' rays are on');
-  assert.equal(asks[asks.indexOf('Pick up the controllers and point at a button on the panel.') + 1], tip('controller'));
+  assert.match(asks[asks.indexOf(tip('controller')) - 1], /^Dot both: /, 'asked once the controllers\' rays and dots are both on');
   for (const ray of ['hand', 'controller']) assert.deepEqual(choices[tip(ray)], ['On the tip', 'Away from the tip', 'No dot', 'Could not tell']);
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
   assert.match(log, /Controller ray dot on tip: .*, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
@@ -2115,8 +2119,8 @@ test('Live Pointer asks whether the dot is on the tip of a hand ray and a contro
 test('Live Pointer reports a live change that reached the saved settings or outlived Stop', async t => {
   const { starts, readings, log } = await liveCheck(t, { part: 'pointer', leaky: true });
   assert.equal(starts.length, 1);
-  assert.deepEqual(readings.find(row => row.saved).saved, { changed: ['pointer.rayColor', 'pointer.dotStyle', 'pointer.dotScale', 'pointer.dotColor'], temporaryCleared: false });
-  assert.match(log, /Saved after Stop: WRONG: the saved pointer\.rayColor, pointer\.dotStyle, pointer\.dotScale, pointer\.dotColor changed; the run's temporary settings are still held \(WRONG\)/);
+  assert.deepEqual(readings.find(row => row.saved).saved, { changed: ['pointer.rayColor', 'pointer.rayDot', 'pointer.handDot', 'pointer.controllerDot', 'pointer.dotStyle', 'pointer.dotScale', 'pointer.dotColor'], temporaryCleared: false });
+  assert.match(log, /Saved after Stop: WRONG: the saved pointer\.rayColor, pointer\.rayDot, pointer\.handDot, pointer\.controllerDot, pointer\.dotStyle, pointer\.dotScale, pointer\.dotColor changed; the run's temporary settings are still held \(WRONG\)/);
 });
 
 test('Next in Live Input skips the measuring but keeps the live changes and every question, and each row is marked moved on', async t => {

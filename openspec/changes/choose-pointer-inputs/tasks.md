@@ -11,4 +11,4 @@
 - [x] 3.2 Add the dropdown's round `swatch` variant with its Design page, follow every choice in the preview, and label the Controllers tab Controller.
 
 ## 4. Debug Tests and guides
-- [ ] 4.1 Change the Controller switch, both Modes and the dot per input in Live Pointer, and update the README, guides and catalog.
+- [x] 4.1 Change the Controller switch, both Modes and the dot per input in Live Pointer, and update the README, guides and catalog.

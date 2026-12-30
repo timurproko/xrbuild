@@ -72,7 +72,7 @@ offers only the choices that fit the input and the app's own actions under **App
 action the app does not declare or of the wrong kind. The component
 highlights an input on hover and focus, opens its menu when the drawn input is clicked, and stacks the controllers below
 720 px. The right system button is a disabled field marked Reserved by the system. It is used by App → Controllers
-([controller mappings](controller-mappings.md)): the Display card's Controllers section has Left and Right tabs, and
+([controller mappings](controller-mappings.md)): the Display card's Controller section has Left and Right tabs, and
 `mountControllerIsland(island, app, { hands, heading, running, saved, edit, api, report })` in
 `ui/features/hands/controller-mapping.js` fills and wires one tab's island. The library's **Controller map** page draws the
 same Display card through `showSettingsCard` and that call, with a sample headset app.
