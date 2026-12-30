@@ -21,6 +21,14 @@ function drawDot(ctx: Context, size: number, style: PointerPreviewState['look'][
   ctx.fill(); ctx.restore();
 }
 
+// The hand is drawn at the controller's real-world scale: about as long as the controller, its palm a little wider than
+// the controller's head. Its ray leaves the middle fingertip, a point given in the hand's own units.
+const HAND = { x: 128, y: 336, angle: 0.35, scale: 2.1 }, HAND_RAY_FROM = { x: 6, y: -42 };
+const onHand = ({ x, y }: Point): Point => {
+  const cos = Math.cos(HAND.angle), sin = Math.sin(HAND.angle);
+  return { x: HAND.x + (x * cos - y * sin) * HAND.scale, y: HAND.y + (x * sin + y * cos) * HAND.scale };
+};
+
 function controller(ctx: Context, x: number, y: number, angle: number, down: boolean) {
   const face = () => { ctx.beginPath(); ctx.moveTo(-27, -2); ctx.bezierCurveTo(-28, -20, -14, -30, 2, -30); ctx.bezierCurveTo(18, -30, 29, -19, 29, -3); ctx.bezierCurveTo(29, 13, 18, 24, 3, 25); ctx.bezierCurveTo(-13, 26, -26, 15, -27, -2); ctx.closePath(); };
   const grip = () => { ctx.beginPath(); ctx.moveTo(-16, 6); ctx.bezierCurveTo(-19, 40, -15, 74, -8, 96); ctx.quadraticCurveTo(2, 104, 11, 95); ctx.bezierCurveTo(17, 74, 20, 40, 18, 6); ctx.closePath(); };
@@ -99,11 +107,11 @@ export function createPointerPreview(canvas: HTMLCanvasElement, initial: Pointer
       if (state.models === 'off' || state.look.rayDot) dot(rightHit, pressed);
     }
     if (state.hands && (state.handRay || state.models !== 'off')) {
-      ctx.save(); ctx.translate(150, 326); ctx.rotate(0.35); ctx.fillStyle = 'rgba(222,196,170,0.75)';
+      ctx.save(); ctx.translate(HAND.x, HAND.y); ctx.rotate(HAND.angle); ctx.scale(HAND.scale, HAND.scale); ctx.fillStyle = 'rgba(222,196,170,0.75)';
       rr(ctx, -18, -10, 36, 40, 12); ctx.fill();
       for (const [x, y, len] of [[-14, -34, 26], [-5, -42, 34], [4, -40, 32], [13, -32, 24], [20, -2, 22]]) { rr(ctx, x - 4, y, 8, len, 4); ctx.fill(); }
       ctx.restore();
-      if (state.handRay) { beam({ x: 176, y: 292 }, leftHit); if (state.look.rayDot) dot(leftHit, false); }
+      if (state.handRay) { beam(onHand(HAND_RAY_FROM), leftHit); if (state.look.rayDot) dot(leftHit, false); }
     }
   };
   const press = (down: boolean) => { if (pressed !== down) { pressed = down; paint(); } };

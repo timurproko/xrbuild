@@ -1151,7 +1151,7 @@ export const MODE_VARIANTS = [{ mode: 'vr', name: 'VR' }, { mode: 'mr', name: 'M
  * with no fallback was accepted as mixed reality and a VR run was always VR.
  */
 export function modeResults(variants) {
-  const lines = ['Headset Mode (what the run used, not what was saved):'];
+  const lines = ['Headset Output (what the run used, not what was saved):'];
   for (const v of variants) {
     const r = v.reading;
     if (!r) { lines.push(`  ${v.name}: no reading`); continue; }

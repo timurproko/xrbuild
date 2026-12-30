@@ -250,9 +250,11 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned after the tooltip redraw fix: the tooltip code is tree-shaken from setup. Only minified local names
   // change; the bundle has the same length and no marker, visible text, import or URL changes.
   // Shared copy feedback now positions pills outside copy blocks; setup's log stays inside its copy block. No new markers.
+  // Re-pinned (dropdown option pictures and one-line options): the dropdown code is tree-shaken from setup. Only one
+  // minified local name changes (J to U, six times); same 32,602-byte length, no marker, visible text, import or URL changes.
   // A dropdown list lines up with one edge of its trigger inside the card or panel around it before falling back to the
   // window clamp. No markers, visible text, imports or URLs change.
-  'setup.mjs': ['158f14a5cc4cff0c230697affe12c39dd274ffe752bbabfe780c26a22b6147b0', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'setup.mjs': ['052df2164c1a1ee3b507b5f862f806f8af40af8ac125f318ad581387b8b065f3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -344,11 +346,13 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Large answer buttons, dialog instructions and folded chevrons add shared rules without visible text, URLs or branded markers.
   // Setup has no stackable workspace; the responsive layout changes no setup controls or audited markers.
   // Action badges add button.state hover, focus and spinner rules; the setup view has no action badge. No markers, text, imports or URLs change.
+  // Folding sidebar headings, card headers, output lists, revealed row actions, floating dialogs, option pictures and
+  // one-line options add ds-prefixed and shared rules; setup draws none of them. No content, URL or marker changes.
   // A saving dropdown draws its spinner in the chevron's place instead of widening its button; the setup view draws no
   // dropdown. No markers, text, imports or URLs change.
   // Segmented tabs in a labeled field take the field control height, and a header run button waiting on the panel is
   // grey with no hover or press fill; the setup view draws neither. No markers, text, imports or URLs change.
-  'design-system.css': ['0d45d87814ad02405163ef91017146bc8e47450d0689725f2abbb227fae749ad', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'design-system.css': ['3ca8ee2fba8062084d5f68d1089b9ba5ab2482109f81d336a61bcb9791210b0c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -414,8 +418,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Workflow, Hands and plugin groups use the chip gap; Run options wrap at the right edge. No marker changes.
   // Headset Render tab preview layout: five internal layout rules (.render-columns, .render-settings, .render-preview, canvas) and one container query. No marker or visible text changes.
   // The shared stylesheet now owns the folded chevron; removing its page rule changes no setup text or branded markers.
+  // The card header and the revealed delete move to the shared stylesheet; only those page rules are removed. No marker changes.
   // The app card's toolbar beside the Platform tabs takes the field control height; setup has no app card. No marker changes.
-  'style.css': ['2838b90ef83d3228d44d94ff97db74570e78e9b188cda25df7c1d1e395f6c6d2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'style.css': ['aea636f705670b19eba7b51789dbedf71c36b159899b0c8f0f25c971a792d025', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

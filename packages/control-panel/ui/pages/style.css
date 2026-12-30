@@ -3,9 +3,8 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 #settings-nav { align-self: start; }
 .settings-module-heading, .settings-owner-heading { position: sticky; top: var(--ds-workspace-sticky-top); z-index: var(--ds-z-sticky); background: var(--ds-surface-page); box-shadow: var(--ds-shadow-sticky-mask); }
 .settings-owner-heading { justify-content: space-between; width: 100%; }
-/* Inside its card the title row is the card's header: no sticky mask, a divider below like a tab row. */
-.card > .settings-owner-heading { position: static; z-index: auto; box-shadow: none; background: transparent; display: flex; align-items: center; gap: var(--ds-space-8); width: auto; border-bottom: 1px solid var(--ds-border-default); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--ds-text-secondary); }
-/* The card's 12px stack gap plus this inset puts its body 16px below the divider. */
+/* Inside its card the title row is the shared card header (design-system.css): no sticky mask. */
+.card > .settings-owner-heading { position: static; z-index: auto; box-shadow: none; background: transparent; width: auto; }
 .card > .settings-owner-heading { margin-block-end: calc(var(--ds-space-4) + var(--settings-ink-alignment, 0px)); }
 /* Balance the half-pixel of optical leading across the initial label's letterforms. */
 .settings-plugin-card { --settings-ink-alignment: calc(var(--ds-space-1) / 2); }
@@ -161,10 +160,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* A package that was just built slides in at the top of the list; the ones already there just make room. */
 @keyframes package-in { from { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-new { animation: package-in var(--ds-duration-slow) cubic-bezier(.2, .8, .2, 1) both; }
-/* A row's delete icon shows while the row is hovered or holds focus; without hover (touch) it always shows. */
-.package-history .item .package-delete { opacity: 0; transition: opacity var(--ds-duration-fast); }
-.package-history .item:is(:hover, :focus-within) .package-delete { opacity: 1; }
-@media (hover: none) { .package-history .item .package-delete { opacity: 1; } }
 @keyframes package-out { to { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-out { animation: package-out var(--ds-duration-slow) cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .package-history .item.package-new { animation: none; } .package-history .item.package-out { animation: none; opacity: 0; } }

@@ -12,10 +12,24 @@ export function SidebarList({ children, compact, ...rest }: { children?: ReactNo
   return <ScrollArea {...rest} className={join('ds-workspace-sidebar-content ds-sidebar-list nav-list', compact && 'ds-sidebar-list--compact', rest.className)}>{children}</ScrollArea>;
 }
 
-export function SidebarSection({ heading, children }: { heading?: string; children?: ReactNode }) {
-  return <section className="ds-sidebar-list-section">
-    {heading == null ? null : <h2 className="ds-sidebar-list-label"><span className="ds-sidebar-list-label-text">{heading}</span></h2>}
-    <div className="ds-sidebar-list-items">{children}</div>
+export interface SidebarFold {
+  collapsed: boolean;
+  onToggle(): void;
+  /** The id of the rows the heading folds (`aria-controls`). */
+  bodyId: string;
+}
+
+/**
+ * A titled group of rows. With `fold`, the whole heading is one button (click, Enter or Space) with the shared chevron at
+ * its end, in line with the rows' trailing counts; the owner keeps whether it is folded.
+ */
+export function SidebarSection({ heading, fold, children }: { heading?: string; fold?: SidebarFold; children?: ReactNode }) {
+  const text = <span className="ds-sidebar-list-label-text">{heading}</span>;
+  return <section className="ds-sidebar-list-section" data-collapsed={fold?.collapsed ? '' : undefined}>
+    {heading == null ? null : <h2 className="ds-sidebar-list-label">{fold
+      ? <button type="button" className="ds-sidebar-list-fold ds-focus-inset" aria-expanded={!fold.collapsed} aria-controls={fold.bodyId} onClick={fold.onToggle}>{text}<span className="card-chevron" aria-hidden="true" /></button>
+      : text}</h2>}
+    <div className="ds-sidebar-list-items" id={fold?.bodyId} hidden={fold?.collapsed}>{children}</div>
   </section>;
 }
 
