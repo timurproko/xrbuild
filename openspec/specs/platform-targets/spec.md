@@ -742,6 +742,26 @@ The Headset Run tab SHALL show the connection's status and let the person pick C
 - **WHEN** the person chooses WiFi and plays with a headset available on the cable
 - **THEN** the panel can enable its Wi-Fi transport and save the address for reconnecting without the cable
 
+#### Scenario: Brief cable inventory loss
+- **WHEN** a cable check temporarily fails to list a ready headset but a bounded fresh read finds one authorized headset
+- **THEN** the panel does not publish an intervening Disconnected state, and Play can use the freshly confirmed cable transport
+
+#### Scenario: Persistent cable loss
+- **WHEN** fresh cable checks still find no usable headset after bounded confirmation
+- **THEN** the panel reports the disconnection or diagnostic and Play cannot start from a cached device
+
+#### Scenario: Optional runtime check is still pending
+- **WHEN** the cable is confirmed but the optional development runtime check has not answered
+- **THEN** the panel does not report Disconnected or offer Install based on the missing answer
+
+#### Scenario: Cable headset confirmed asleep
+- **WHEN** an authorized headset on the cable reports that it is asleep
+- **THEN** the existing status pill reads Asleep in its warning tone without a wake command or a new restriction on Play
+
+#### Scenario: Power is unknown or awake
+- **WHEN** the authorized cable headset is awake or its power reading is inconclusive
+- **THEN** status does not show Asleep from that reading and the connection still follows the separate cable check
+
 ### Requirement: Headset setup pins Android platform-tools
 
 Headset setup SHALL include a step that installs a pinned Android platform-tools release into the plugin's tools folder after the person accepts the Android SDK license, from its Setup checklist or from the Run tab's Install. The panel SHALL run only that adb, or while that step has not run the adb in the Android SDK Headset setup installed, and SHALL NOT look for one on the PC's path or in another tool's folder.
