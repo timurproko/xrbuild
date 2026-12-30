@@ -1,3 +1,4 @@
+export { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 export interface ExternalToolLink {id:string;label:string;url:string;passPanelOrigin?:boolean}
 export interface ManagedToolLink {id:string;label:string;route:string}
 export type ToolLink=ExternalToolLink|ManagedToolLink;

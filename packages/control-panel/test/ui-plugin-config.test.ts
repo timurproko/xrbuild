@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import { test } from 'node:test';
 import { publicationResultHtml, publisherAccessExplains } from '../ui/shared/models/publisher-account.ts';
 import { appSource } from './app-source.ts';
@@ -10,7 +11,22 @@ import { configControlValue, configDisabled, configIsDirty, hasPluginSettings, s
 import { loadReact } from './helpers/react-markup.ts';
 
 const source = (await appSource()).replace(/\r\n/g, '\n');
-const fn = (name: string) => { const start = source.indexOf(`${name}(`); assert.ok(start >= 0, name); return source.slice(start, source.indexOf('\n}\n', start) + 2); };
+const appFile = ts.createSourceFile('app.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+const declaration = (name: string): string => {
+  for (const statement of appFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement.getText(appFile);
+    if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations)
+      if (ts.isIdentifier(item.name) && item.name.text === name) return `const ${item.getText(appFile)};`;
+  }
+  throw new Error(`Missing UI declaration ${name}`);
+};
+const fn = (name: string) => {
+  const match = /^(?:async )?function ([A-Za-z_$][\w$]*)$/.exec(name);
+  assert.ok(match, name);
+  return declaration(match[1]);
+};
+// The plugin controller now has TypeScript-only annotations; evaluate its transpiled declarations in this isolated harness.
+const executable = (name: string) => ts.transpileModule(declaration(name), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 
 type Context = { choice(plugin: unknown, setting: any): unknown; busy(publisher: string | undefined): string | null };
 type Markup = { render(plugin: unknown, ctx: Context): string; drafts: Map<string, Record<string, unknown>> };
@@ -144,7 +160,7 @@ function harness(api: (method: string, url: string, body?: any) => Promise<any>,
   const document = { getElementById: (id: string) => { if (!errors.has(id)) errors.set(id, { textContent: '', hidden: true }); return errors.get(id); } };
   const local = new Map<string, unknown>([['p', { productionOrigin: 'typed' }]]);
   const save = new Function('state', 'api', 'ApiError', 'document', 'renderSettingsViews', 'loadProjects', 'loadManagedPlugins', 'pluginConfigDrafts', 'shownConfigFields', 'configControlValue', 'configDisabled', 'notifyPluginUi', 'pluginPaused',
-    `${fn('async function savePluginConfig')}\nreturn savePluginConfig;`)(
+    `${executable('pluginSettingInput')}\n${executable('savePluginConfig')}\nreturn savePluginConfig;`)(
     { managedPlugins: [p] }, api, ApiError, document, () => { calls.render++; }, async () => { calls.projects++; }, async () => { calls.plugins++; }, local,
     shownConfigFields, configControlValue, configDisabled, () => { calls.notified++; }, (plugin: { availability?: { state: string } }) => plugin.availability?.state === 'unavailable') as (form: unknown) => Promise<void>;
   return { plugin: p, calls, save, drafts: local, dirty: () => configIsDirty(p, local.get('p') as Record<string, unknown>), error: (id: string) => errors.get(`${id}-error`) };
@@ -220,15 +236,15 @@ test('invalid values show inline and stale saves reload what is on disk', async 
 });
 
 test('switches save instantly, configuration fields only remember drafts, and a destination switch redraws', () => {
-  assert.match(fn('async function onSettingsChange'), /event\.target\.form === form\) return whilePluginSaving[^\n]*\/\/ not a configuration field inside a destination row/);
+  assert.match(fn('async function onSettingsChange'), /target\.form === form\) return whilePluginSaving\(form\.dataset\.pluginSettings!, \(\) => savePluginSettings\(form\)\);[^\n]*\/\/ not a configuration field inside a destination row/);
   assert.match(source, /host\.addEventListener\('input', rememberConfigDraft\)/);
   const save = fn('async function savePluginSettings');
-  assert.match(save, /if \(plugin\.config\?\.some\(\(setting\) => setting\.shownWhen\)\) \{\n\s+\/\/[^\n]*\n\s+await loadManagedPlugins\(\)\.catch\(\(\) => \{\}\);\n\s+renderSettingsViews\(\);/);
+  assert.match(save, /if \(plugin\.config\?\.some\(\(setting: PluginSetting\) => setting\.shownWhen\)\) \{\n\s+\/\/[^\n]*\n\s+await loadManagedPlugins\(\)\.catch\(\(\) => \{\}\);\n\s+renderSettingsViews\(\);/);
   assert.match(save, /if \(!control\.form \|\| control\.form === form\) control\.disabled = true/, 'configuration controls are left alone');
 });
 
 test('unconfigured publishers are named "(not configured)" instead of their placeholder host', () => {
-  const name = new Function(`${fn('function publisherDisplayName')}\nreturn publisherDisplayName;`)() as (item: unknown) => string;
+  const name = new Function(`${executable('publisherDisplayName')}\nreturn publisherDisplayName;`)() as (item: unknown) => string;
   assert.equal(name({ name: 'production-web', label: 'Production', origin: '', configured: false }), 'Production (not configured)');
   assert.equal(name({ name: 'production-web', origin: '', configured: false }), 'production-web (not configured)');
   assert.equal(name({ name: 'local-test', label: 'Localhost', origin: 'https://127.0.0.1:8443', configured: true }), '127.0.0.1');
@@ -330,7 +346,7 @@ test('a choice field shows the plugin\'s options, flags a saved value no longer 
     assert.match(storage(await draw(undefined)), /Choose Subscription first\./);
   } finally { drafts.clear(); }
   assert.match(fn('function rememberConfigDraft'), /item\.type === 'choice' && item\.dependsOn\?\.includes\(setting\.key\)/, 'a committed dependency change reloads its dependents');
-  assert.match(fn('async function loadConfigChoices'), /if \(value && !configChoiceCache\.get\(cacheKey\)\.options\.some\(\(option\) => option\.value === value\)\) \{\n\s+pluginConfigDrafts\.set\(plugin\.id, \{ \.\.\.pluginConfigDrafts\.get\(plugin\.id\), \[setting\.key\]: '' \}\);/, 'and clears a value no longer offered');
+  assert.match(fn('async function loadConfigChoices'), /if \(value && !configChoiceCache\.get\(cacheKey\)!\.options\.some\(\(option\) => option\.value === value\)\) \{\n\s+pluginConfigDrafts\.set\(plugin\.id, \{ \.\.\.pluginConfigDrafts\.get\(plugin\.id\), \[setting\.key\]: '' \}\);/, 'and clears a value no longer offered');
 });
 
 test('a setup step after sign-in keeps the account row and names its action; a ready destination shows its site address', async t => {
