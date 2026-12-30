@@ -63,7 +63,7 @@ export const CHECKS = [
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
-  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
+  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy in each saved Mode, switches both ways while it runs, and holds each appearance for ${s} s`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
@@ -574,8 +574,46 @@ export class AppRun {
       await sleep(seconds * 1000);
       const state = await this.state(), now = state.headset;
       if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
-      context().reading?.({label:'Mode',lane:drawn.automatic?'XR Build Dev':'Meta Browser',mode:now.mrFallback?'vr':mode,document:drawn.frameDocument});
-      return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: state.phase === 'running' };
+      const lane = drawn.automatic ? 'XR Build Dev' : 'Meta Browser';
+      context().reading?.({label:'Mode',lane,mode:now.mrFallback?'vr':mode,document:drawn.frameDocument,modeAvailable:now.modeAvailable === true && !now.mrFallback});
+      const switches = [];
+      if (now.modeAvailable === true && !now.mrFallback) {
+        const settingsUrl = `/api/projects/${this.id}/runtime-settings`;
+        const current = async () => {
+          const state = await this.state();
+          if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== drawn.frameDocument) throw new Error('The headset run or document changed during the Mode comparison.');
+          return state.headset;
+        };
+        const waitFor = async (read, description) => {
+          for (let i = 0; i < 40; i++) {
+            await current();
+            const value = await read();
+            if (value) return value;
+            await sleep(500);
+          }
+          throw new Error(`Could not confirm ${description} in the running headset.`);
+        };
+        for (const target of [mode === 'vr' ? 'mr' : 'vr', mode]) {
+          step(`switching live to ${target.toUpperCase()}; look at whether the room or the app background is visible.`);
+          const generation = await waitFor(async () => {
+            const headset = (await api(this.port, 'GET', settingsUrl))?.headset;
+            return headset?.confirmedMode?.document === drawn.frameDocument && headset.modeGeneration && (!headset.mode || headset.mode.requestId === headset.confirmedMode.requestId) ? headset.modeGeneration : null;
+          }, 'the current Mode before switching');
+          const requestId = randomUUID();
+          const started = Date.now();
+          await api(this.port, 'PUT', settingsUrl, { run: this.startedMs, headset: { mode: { mode: target, requestId, document: drawn.frameDocument, generation } } });
+          await waitFor(async () => {
+            const headset = await current();
+            return headset.mode?.requestId === requestId && headset.mode.mode === target;
+          }, `the switch to ${target.toUpperCase()}`);
+          const elapsedMs = Date.now() - started;
+          switches.push({ mode: target, elapsedMs });
+          context().reading?.({ label: 'Live Mode', lane, mode: target, document: drawn.frameDocument, elapsedMs });
+          await sleep(seconds * 1000);
+        }
+      }
+      const final = await this.state();
+      return { lane, runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: final.projectId === this.project.id && final.startedMs === this.startedMs && final.phase === 'running' && final.headset?.frameDocument === drawn.frameDocument, switches, unavailableReason: now.modeAvailable === true ? null : now.modeUnavailableReason ?? 'not reported' };
     } finally {
       const active = await this.state();
       if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
@@ -1123,6 +1161,8 @@ export function modeResults(variants) {
     if (!r) { lines.push(`  ${v.name}: no reading`); continue; }
     const used = !r.drawn ? 'no immersive frame was drawn' : v.mode === 'vr' ? 'VR' : r.fellBack ? 'VR (MR was not available, the blue notice shows)' : 'MR';
     lines.push(`  ${v.name} saved: ${used}, started through ${r.lane}${r.stillRunning ? '' : ', but the run had ended when it was read'}`);
+    if (r.switches?.length) for (const change of r.switches) lines.push(`    Live switch to ${change.mode.toUpperCase()}: confirmed in ${change.elapsedMs} ms`);
+    else lines.push(`    Live switches not tested: ${r.unavailableReason ?? (r.fellBack ? 'MR fell back to VR' : 'no confirmation')}`);
   }
   const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
   lines.push('', lanes.length ? `Lane covered by this run: ${lanes.join(', ')}. Run the check again with XR Build Dev ${lanes[0] === 'XR Build Dev' ? 'removed (Remove under Headset in the panel)' : 'installed (Install under Headset in the panel)'} to cover the other lane.` : 'No lane was read.');
