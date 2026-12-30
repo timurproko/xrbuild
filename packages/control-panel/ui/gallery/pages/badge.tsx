@@ -1,4 +1,4 @@
-import { Badge, type Tone } from '/design-system/components/index.ts';
+import { Badge, Icon, type Tone } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const tone = (label: string, value: Tone) => ({ label, node: <Badge tone={value}>{label}</Badge> });
@@ -9,6 +9,7 @@ export default definePage({
   variants: [
     tone('Neutral', 'neutral'), tone('None', 'none'), tone('Ok', 'ok'), tone('Warn', 'warn'),
     { label: 'Soft warning', node: <Badge tone="warn" variant="soft">Unavailable</Badge> },
+    { label: 'Action', node: <Badge action={{ run: () => {} }}>Refresh <Icon name="refresh" size="sm" /></Badge> },
     tone('Error', 'err'), tone('Rebuild', 'rebuild'), tone('Live', 'live'), tone('Run', 'run'),
   ],
   usage: {

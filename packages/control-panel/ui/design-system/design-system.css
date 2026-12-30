@@ -640,6 +640,14 @@ button.ds-tool-button svg { display: block; flex: none; }
 .ds-error-banner:empty { display: none; }
 .state, .chip { font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); padding: var(--ds-space-4) var(--ds-space-10); border-radius: var(--ds-radius-pill); white-space: nowrap; display: inline-flex; align-items: center; gap: var(--ds-space-6); }
 .chip[role="button"] { cursor: pointer; }
+button.state { border: 0; cursor: pointer; font-family: inherit; }
+button.state:hover:not([aria-disabled="true"]) { color: var(--ds-interactive); background: var(--ds-interactive-subtle); }
+button.state:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
+button.state[aria-disabled="true"] { cursor: default; }
+button.state .ds-icon { color: var(--ds-interactive); }
+button.state .ds-icon svg { width: 13px; height: 13px; }
+button.state[aria-busy="true"] .ds-icon svg { animation: ds-spin var(--ds-duration-spin) linear infinite; }
+@media (prefers-reduced-motion: reduce) { button.state[aria-busy="true"] .ds-icon svg { animation: none; } }
 .state.none, .chip { color: var(--ds-text-secondary); border: 1px dashed var(--ds-border-default); }
 .state.neutral { background: var(--ds-surface-subtle); color: var(--ds-text-secondary); }
 .state.busy, .chip.warn { background: var(--ds-warning-subtle); color: var(--ds-warning); border: 0; }
