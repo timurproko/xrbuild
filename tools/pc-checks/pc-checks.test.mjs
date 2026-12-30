@@ -1436,6 +1436,56 @@ test('headset Render check records startup 0, live 1, live 0 and a fresh startup
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
+// The captain's ask: Anti-aliasing and Render scale change while a headset app runs. The Render check's last step makes
+// those changes in one run and keeps what the page reports for each new layer, in the same log as the other steps.
+test('headset Render check changes Anti-aliasing and Render scale in one run and logs each layer the page reports', async () => {
+  // A Quest 3 projection layer at 100% (both eyes side by side); the page reports a choice only once a layer made with it drew.
+  const layerAt = ({ antialias, renderScale }) => headsetRenderReadback(0.5, 0.5, { width: Math.round(3360 * renderScale), height: Math.round(1760 * renderScale),
+    framebufferScale: renderScale, layerAntialias: antialias !== 'off', chosen: { antialias, renderScale, foveation: 0.5 } });
+  let phase = 'idle', startedMs = 0, chosen = null, shown = null, starts = 0;
+  const writes = [];
+  const server = http.createServer(async (req, res) => {
+    const send = value => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    const body = async () => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString()); };
+    switch (`${req.method} ${req.url}`) {
+      case 'GET /api/run/state': return send({ phase, projectId: 'ui-kit', startedMs });
+      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true, frameDocument: `document-${startedMs}` } } });
+      case 'GET /api/projects/ui-kit/portable-run': return send({ platform: 'headset', workingRevision: 'render-variant', receipt: {} });
+      case 'PUT /api/projects/ui-kit/portable-run': await body(); return send({});
+      case 'GET /api/headset/device?connection=cable': return send({ quest: { transport: 'usb' } });
+      case 'POST /api/projects/ui-kit/headset-run': phase = 'running'; startedMs++; starts++; chosen = shown = { antialias: 'auto', renderScale: 1 }; return send({});
+      case 'POST /api/run/stop': phase = 'idle'; return send({});
+      case 'PUT /api/projects/ui-kit/runtime-settings': {
+        const { run, rendering } = await body();
+        writes.push([run, rendering]); chosen = { ...chosen, ...rendering }; return send({});
+      }
+      case 'GET /api/projects/ui-kit/runtime-settings': {
+        // The first read after a change still finds the old layer: the page is making the new one.
+        const readback = layerAt(shown);
+        shown = chosen;
+        return send({ renderingBaseline: { foveation: { readback } } });
+      }
+      default: res.writeHead(404).end();
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const run = new AppRun({ port: server.address().port, project: { id: 'ui-kit' }, label: 'UI Kit' }, { say() {} });
+    const steps = [], variant = RENDER_VARIANTS.at(-1);
+    const { before, after } = await run.runHeadsetRender(variant.render, variant.live, 0, line => steps.push(line));
+    assert.equal(starts, 1, 'every change reaches the same run');
+    assert.deepEqual(writes, [[1, { antialias: 'off' }], [1, { renderScale: 1.5 }], [1, { antialias: 'on' }], [1, { renderScale: 1 }]]);
+    assert.deepEqual(steps.filter(line => line.startsWith('changing')), ['changing Anti-aliasing to Off while the app runs.', 'changing Render scale to 150% while the app runs.',
+      'changing Anti-aliasing to On while the app runs.', 'changing Render scale to 100% while the app runs.']);
+    assert.deepEqual([before, ...after].map(r => [r.width, r.height, r.layerAntialias]), [[3360, 1760, true], [3360, 1760, false], [5040, 2640, false], [5040, 2640, true], [3360, 1760, true]]);
+    const lines = renderResults([{ ...variant, before, after }]);
+    assert.ok(lines.includes('    after Render scale 150% while running: context antialias on, projection layer 5040x2640, fixedFoveation 0.5, scale 1.5, layer antialias off'), lines.join('\n'));
+    assert.equal(lines.at(-1), 'Anti-aliasing and Render scale while running: Render scale gave the session a new layer size 2 of 2 times, Anti-aliasing reached the layer 2 of 2 times, Foveation stayed 0.5.');
+    const kept = renderResults([{ ...variant, before, after: after.map(r => ({ ...r, width: 3360, height: 1760, layerAntialias: true, foveation: 1 })) }]);
+    assert.equal(kept.at(-1), 'Anti-aliasing and Render scale while running: Render scale gave the session a new layer size 0 of 2 times, Anti-aliasing reached the layer 1 of 2 times, Foveation did not stay at its startup value.');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 // XR2-763 part b-vr-mr-mode: the mode check says which session each saved Mode really got and which lane started it.
 test('mode results name the session each Mode got and the lane, and ask for the other lane', () => {
   const reading = (over = {}) => ({ lane: 'XR Build Dev', runtimeInstalled: true, drawn: true, fellBack: false, stillRunning: true, ...over });

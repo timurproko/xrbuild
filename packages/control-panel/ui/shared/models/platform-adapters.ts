@@ -216,7 +216,8 @@ export function createPlatformAdapters<P extends PlatformProject>(io: PlatformAd
       while (saves.writes[p.id] && (saves.writes[p.id].queued ?? saves.writes[p.id]).surface !== surface) await settled(p.id);
       return select({ type: 'platform-press', projectId: p.id, surface, choice, request: nextRequest() });
     },
-    switchSurface: (p, surface) => select({ type: 'surface-switch', projectId: p.id, surface }, { project: io.facts(p) }, { animate: true }),
+    // The tab strip eases the card to the new surface's height itself, as every tabbed card does; the render only draws it.
+    switchSurface: (p, surface) => select({ type: 'surface-switch', projectId: p.id, surface }, { project: io.facts(p) }),
     /**
      * A Run press: from Build or Publish a pin keeps the tab for the length of the run. `start` runs once every platform
      * save of the app has landed; the pin is then released unless the run holds it, also when a save or the start failed.
