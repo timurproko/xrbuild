@@ -6,7 +6,7 @@
 // Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance.
 import { mountConsole, whenPageReady } from './console.js';
 import { mountPanelExtensions } from './panel-extensions.js';
-import { openFloating } from '../../design-system/design-system.js';
+import { openFloating, positionFloating } from '../../design-system/design-system.js';
 import { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
@@ -122,6 +122,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.addEventListener('click', outside);
   doc.defaultView?.addEventListener('resize', closeMore);
   moreMenu.addEventListener('keydown', event => menuKeyboard(event, moreMenu, () => { closeMore(); moreButton()?.focus(); }));
+  // Rows reach the open menu at any time: the Screenshots tab and a plugin's console tab register once their modules load.
+  // Placed again before the browser paints its new size, the menu keeps opening up from More instead of growing down over
+  // the button and past the window's bottom edge.
+  const resized = new ResizeObserver(() => { if (!moreMenu.hidden) positionFloating(moreMenu, { anchor: moreButton() }); });
+  resized.observe(moreMenu);
   for (const item of STATUS_ITEMS) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
   const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: entry.hint }]));
   const reloading = { hidden: true, tooltip: undefined };
@@ -378,7 +383,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); extensions?.dispose(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); extensions?.dispose(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); resized.disconnect(); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, refresh, configure, syncBlocked, closeSession, connectionLost, noteRestartingUpdate, refreshExtensions,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },

@@ -236,6 +236,9 @@ test('More uses all the opening-side space and only scrolls in a low window', {s
     for (const zoom of [1,1.5]) for (const low of [false,true]) {
       await send('Emulation.setDeviceMetricsOverride',{width:Math.floor(1280/zoom),height:low?170:720,deviceScaleFactor:zoom,mobile:false});
       await navigate(panel.url,`!!document.xrbConsole && !!document.querySelector('[data-status-menu=more]')`);
+      // The read counts every row, so it waits for the Screenshots and plugin tabs that register after the page loads;
+      // a tab that arrives while More is open is the next test's case.
+      await evaluate(`document.xrbStatusBar.refreshExtensions().then(()=>true)`);
       await evaluate(`document.xrbStatusBar.set('restart',{needed:true});document.querySelector('[data-status-menu=more]').click()`);
       const shape = await evaluate(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const m=document.querySelector('.ds-status-more-menu');
         const box=m.getBoundingClientRect(), button=document.querySelector('[data-status-menu=more]').getBoundingClientRect();
@@ -255,6 +258,33 @@ test('More uses all the opening-side space and only scrolls in a low window', {s
       assert.deepEqual([shape.scroll,shape.gutter,last],[low,low,true]);
       assert.ok(shape.top>=8 && shape.bottom<=shape.anchor-5);
     }
+  });
+});
+
+// Seen on CI: More was placed while a console tab had not yet registered, and its row then grew the open menu down past
+// the button. The frame after a row arrives already shows the menu placed again, still ending above More.
+test('an open More menu is placed again above its button when a console tab arrives', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000}, async t => {
+  const root = await temporaryDirectory(t,{prefix:'status-more-late'}), workspace = path.join(root,'workspace');
+  const repo = path.resolve(import.meta.dirname,'../../..'), port = await freePort(), panel = createServer({ repo, workspace, port });
+  await new Promise<void>(r=>panel.server.listen(port,'127.0.0.1',r));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
+    await navigate(panel.url,`!!document.xrbConsole && !!document.querySelector('[data-status-menu=more]')`);
+    await evaluate(`document.xrbStatusBar.refreshExtensions().then(()=>true)`);
+    // Two frames on: what the first frame after the change painted.
+    const read = `(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const m=document.querySelector('.ds-status-more-menu'),box=m.getBoundingClientRect();
+      return {open:!m.hidden,labels:[...m.querySelectorAll('[data-status-show]')].map(e=>e.textContent.trim()),top:box.top,bottom:box.bottom,
+        anchor:document.querySelector('[data-status-menu=more]').getBoundingClientRect().top};})()`;
+    await evaluate(`document.querySelector('[data-status-menu=more]').click()`);
+    const before = await evaluate(read);
+    await evaluate(`document.xrbConsole.registerTab({id:'hand-capture',label:'Hand capture'});true`);
+    const after = await evaluate(read);
+    t.diagnostic(JSON.stringify({before,after}));
+    assert.deepEqual([before.open,after.open],[true,true]);
+    assert.deepEqual([...after.labels].sort(),[...before.labels,'Hand capture'].sort(),'the tab\'s row arrived in the open menu');
+    assert.ok(after.top<before.top,'the menu grew up');
+    assert.ok(Math.abs(after.bottom-before.bottom)<0.5 && after.bottom<=after.anchor-5,'and still ends just above More');
   });
 });
 
