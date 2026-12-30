@@ -51,6 +51,7 @@ function connect() {
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
     observeLiveMode(r);
+    if (!toggled && r.platform === 'headset') redrawSettingsCard();
     settleRunValues(r);
     void hydrateRunOverrides();
     if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (platformFlow.pinned()) void releaseRunSurfacePins().catch(report); }

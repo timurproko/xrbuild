@@ -13,7 +13,7 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 // The confirmed selection stays visible until a headset frame, including after a timeout.
 test('Headset Run Mode follows confirmed frames and recovers after timeout and reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
-  const f = await componentSettingsFixture(t, { launcher: { name: 'UI Kit' } }), panel = f.server.panel as any, client = runSettingsClient(f.server.url);
+  const f = await componentSettingsFixture(t, { launcher: { name: 'UI Kit', appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: 'Hello', maxLength: 40 }] } }), panel = f.server.panel as any, client = runSettingsClient(f.server.url);
   panel.packagers = { found: [{ dir: f.core, run: HEADSET_DECLARATION, packager: { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds'); } } }], problems: [] };
   panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await client.platform('launcher', 'headset');
@@ -101,8 +101,11 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
         await untilSecond(`${field}.value==='vr' && !${button}.disabled`);
         await select('MR');
         const next = await untilSettings(value => value?.mode?.mode === 'mr');
+        await evaluate(`(() => { const input=document.querySelector('[name="appSettings.caption"]'); input.focus(); input.value='Draft caption'; input.dispatchEvent(new Event('input',{bubbles:true})); window.__modeDraft=input; })()`);
         await report(`mode:mr:${next.mode.requestId}`);
         await until(`${field}.value==='mr' && !${button}.disabled`);
+        assert.equal(await evaluate(`window.__modeDraft===document.querySelector('[name="appSettings.caption"]') && window.__modeDraft.value==='Draft caption' && document.activeElement===window.__modeDraft`), true, 'a draft in the Application card survives confirmation');
+        await evaluate(`window.__modeDraft.blur()`);
         await untilSecond(`${field}.value==='mr' && !${button}.disabled`);
         await select('VR');
         const last = await untilSettings(value => value?.mode?.mode === 'vr');

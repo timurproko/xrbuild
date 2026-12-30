@@ -1,12 +1,12 @@
 import { state, projectUrl } from '../core.js';
 import { api } from '../api.js';
-import { renderDetail } from '../workflow.js';
+import { redrawSettingsCard } from '../run-params/settings-card.js';
 
 const CONFIRM_MS = 5000;
 let current = null;
 
 const active = (entry) => current === entry && state.run?.projectId === entry.projectId && state.run?.startedMs === entry.startedMs && state.run?.phase === 'running';
-const redraw = () => renderDetail(true);
+const redraw = () => redrawSettingsCard();
 
 function sendProbe(entry, warning = null, supersedes = undefined) {
   if (!active(entry) || !entry.document) return;
