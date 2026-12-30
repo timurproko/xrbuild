@@ -366,13 +366,14 @@ test('XRB_PLUGIN_RELOAD=restart restarts after a plugin services reload', async 
 test('a swap waits for a status read already started on the old publisher, and falls back when it does not end', async t => {
   const f = await components(t);
   await f.change();
-  const panel = f.server.panel as unknown as { publicationStatuses: Map<string, { refresh: Promise<void> | null }>; statusDrainMs: number };
+  const panel = f.server.panel;
   panel.statusDrainMs = 50;
+  const statuses = panel.publishing.statuses;
   // The read starts while components build, so nothing before the reload clears it.
   const setup = f.server.panel.rebuildDeps.setupServices;
   f.server.panel.rebuildDeps.setupServices = async (core, workspace, job) => {
     const built = await setup(core, workspace, job);
-    panel.publicationStatuses.set('demo\nid\nslug', { refresh: new Promise<void>(() => {}) } as never);
+    statuses.set('demo\nid\nslug', { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: new Promise<void>(() => {}), generation: 0 });
     return built;
   };
   const done = await rebuild(f);
