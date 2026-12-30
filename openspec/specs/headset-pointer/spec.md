@@ -72,7 +72,7 @@ The Pointer tab SHALL show the illustrated app panel, hand, controller, rays and
 
 #### Scenario: Hand and controller at one scale
 - **WHEN** the preview draws a hand and a realistic controller
-- **THEN** the hand is drawn at the controller's real-world scale, a little shorter than the controller, its palm as wide as the controller's head and its middle level with the controller's, with its ray leaving the fingertips
+- **THEN** the hand is drawn at the controller's real-world scale, at least about as tall as the controller, with its ray leaving the fingertips
 
 ### Requirement: A Headset Run takes Pointer changes live
 
