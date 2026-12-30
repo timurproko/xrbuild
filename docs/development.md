@@ -274,8 +274,14 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   Chrome's startup counts inside the test's own time limit, so a browser test's limit is the fixture's startup
   allowance, `BROWSER_STARTUP_MS` (60 s), for each Chrome it starts, plus the time its own steps need, as in
   `timeout: BROWSER_STARTUP_MS + 30000`. On loaded hosted runners Chrome has taken over 30 s to load its launch page.
-  A test's time limit ends when its browser is ended. Chrome's helper processes keep the profile open after that,
-  on a loaded runner for over a minute, so each test file waits for them and removes the profiles after its last test.
+  A test's time limit ends when its browser is ended. The ending asks Chrome to close, also after a failed test, and
+  gives it 10 s to exit by itself: Chrome ended from outside while it starts an unsandboxed helper leaves that helper
+  suspended for good, outside Chrome's job and naming the profile, because Chromium adds a helper to its job only
+  after creating it. A browser that does not exit in time, or exits with a failure, is ended with its process tree,
+  and on Windows so is every process whose `--user-data-dir` is its profile. A browser whose test never reached its
+  own ending, as one stopped at its time limit, is ended that way when its file ends. Chrome's helper processes keep
+  the profile open after the browser exits, on a loaded runner for over a minute, so each test file waits for them and
+  removes the profiles after its last test.
 - `.xrbuild` - ignored independent private clone: projects, plugins and pinned Git LFS dependencies, with its own
   `.git` and LFS hooks; credentials, installed packages and generated builds stay ignored in that repository.
 - `tools/add-to-start.vbs` - adds the ordinary "XR Build" user-workspace shortcut; `--repo` and `--user` can
@@ -937,6 +943,8 @@ Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwi
   tree in `<run>/b`, runs the named test executables and downstream fixtures (`--env=NAME[=<file>]` points a fixture
   variable at the build output), then removes the run. It never moves the product host cache, plugin install roots,
   receipts or published runtimes. An explicit `--build-dir` is yours and is never deleted.
+- When a `pnpm test:focus` command fails or is stopped, every process still using a browser profile (`--user-data-dir`)
+  inside its run is ended first (Windows), since a test file stopped from outside never ended its browsers.
 - The run is removed after success, failure and Ctrl+C, after the child has exited; its exit status is kept, and a
   removal failure is printed and makes a passing run fail. `--keep` or `XRB_TEST_KEEP_OUTPUT=1` keeps it and prints
   where; kept workflow output still follows the workflow's own task cleanup.
