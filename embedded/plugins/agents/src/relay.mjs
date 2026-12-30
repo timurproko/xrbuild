@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CallError, redact } from './http.mjs';
-import { RELAY_VERSION } from '../relay/core.mjs';
+import { RELAY_VERSION, SETTING_LIMITS } from '../relay/core.mjs';
 
 const ADMIN_TARGET = 'xr-build/agents/relay-admin-token';
 const SCRIPT_NAME = 'app-relay';
@@ -29,11 +29,20 @@ const invalidUpload = (action, detail) => /(?:no such|missing) module|module .*n
 
 export const RELAY_PRICE = 'Cloudflare\'s free plan covers light use; heavier use is about $5 a month for the Workers plan. The AI provider\'s own charges are separate.';
 
-/** Every value the relay enforces or follows, drawn on the page with its meaning, so none is a hidden default. */
+const range = key => `${SETTING_LIMITS[key][0].toLocaleString('en-US')} to ${SETTING_LIMITS[key][1].toLocaleString('en-US')}`;
+/** Every value the relay enforces or follows, drawn on the page with its meaning, so none is a hidden default. The New
+ * devices options are chosen from the relay's state by `fieldsFor`, because each shows what it would do now. */
 export const RELAY_FIELDS = [
-  { key: 'newDevices', label: 'New devices', type: 'select', options: [{ value: 'automatic', label: 'Approve automatically' }, { value: 'wait', label: 'Wait for my approval' }],
-    hint: 'Choose Wait if you share the app: each new device shows a code until you allow it. Published pages always wait.' },
+  { key: 'newDevices', label: 'New devices', type: 'select', options: [{ value: 'stop', label: 'Stop now' }, { value: 'accept', label: 'Accept for 24 h' }],
+    hint: 'Each build with AI on starts 24 hours in which new apps are allowed on their own. Published pages always wait.' },
+  { key: 'deviceCap', label: 'Devices per app', type: 'number', hint: `The most devices one app may have allowed (${range('deviceCap')}). More wait until you revoke one or raise this.` },
+  { key: 'deviceTokenBudget', label: 'Tokens per device a month', type: 'number', hint: `AI tokens one device may use in a calendar month (${range('deviceTokenBudget')}).` },
+  { key: 'appTokenBudget', label: 'Tokens per app a month', type: 'number', hint: `AI tokens all devices of one app may use in a calendar month (${range('appTokenBudget')}).` },
 ];
+const hoursLeft = ms => Math.max(1, Math.ceil(ms / 3_600_000));
+const fieldsFor = windowMs => RELAY_FIELDS.map(field => field.key !== 'newDevices' ? field : windowMs > 0
+  ? { ...field, options: [{ value: 'accept', label: `Accepting for ${hoursLeft(windowMs)} h more` }, { value: 'stop', label: 'Stop now' }] }
+  : { ...field, options: [{ value: 'stop', label: 'Not accepting' }, { value: 'accept', label: 'Accept for 24 h' }] });
 
 const OUTDATED_KEY = 'The relay runs older code that cannot use a chosen key. Open Plugins > AI to update it, then build again.';
 const STARTING = 'Cloudflare is starting the relay. This can take a few minutes.';
@@ -183,7 +192,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
   let setupWork = null, setupAbort = null, setupProblem = '', setupHelp = '';
 
   function describe() {
-    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.relayPermissions(),
+    const base = { price: RELAY_PRICE, fields: fieldsFor(view?.settings.windowMs ?? 0), permissions: !!cloudflare?.relayPermissions(),
       ...(setupWork ? { settingUp: true } : {}), ...(setupProblem ? { setupProblem } : {}), ...(setupHelp ? { setupHelp } : {}), ...cloudflare?.relayAuthorization?.() };
     if (!address()) {
       const store = cloudflare?.describe?.();
@@ -193,7 +202,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
     const notice = health !== 'ready' ? problem : outdated() ? updateProblem || 'The relay runs older code. Sign in to Cloudflare so it can be updated.' : keysProblem;
     return { ...base, state: health, address: address(), ...(notice ? { problem: notice } : {}),
       ...(retryAt ? { retryAfterMs: Math.max(2_500, retryAt - now()) } : {}),
-      ...(view ? { values: { newDevices: view.settings.newDevices },
+      ...(view ? { values: { newDevices: view.settings.windowMs > 0 ? 'accept' : 'stop', deviceCap: String(view.settings.deviceCap ?? ''), deviceTokenBudget: String(view.settings.deviceTokenBudget ?? ''), appTokenBudget: String(view.settings.appTokenBudget ?? '') },
         devices: view.devices.map(({ id, app, name, platform, state, code, createdAt, lastCallAt, tokensMonth }) => ({ id, app, name, platform, state, createdAt, lastCallAt, tokensMonth, ...(code ? { code } : {}) })) } : {}) };
   }
 
@@ -330,7 +339,16 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
 
   return {
     describe, refresh, syncKeys, setup, remove, address, cancelSetup, settingUp: () => !!setupWork,
-    async settings({ newDevices }) { healthy(await admin('PUT', '/settings', { newDevices })); },
+    /** `values`: the panel's strings, of which the relay takes numbers; New devices is the window's start or stop. */
+    async settings(values) {
+      const body = {};
+      for (const [key, value] of Object.entries(values)) {
+        if (key === 'newDevices') body.window = value;
+        else if (/^\d{1,10}$/.test(String(value))) body[key] = Number(value);
+        else throw new CallError(`${RELAY_FIELDS.find(field => field.key === key)?.label ?? 'That setting'} must be a whole number.`, 400);
+      }
+      healthy(await admin('PUT', '/settings', body));
+    },
     async device({ id, action }) {
       if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id) || !['allow', 'deny', 'revoke'].includes(action)) throw new CallError('Choose a device and Allow, Deny or Revoke.', 400);
       healthy(await admin('POST', `/devices/${id}/${action}`));
