@@ -6,7 +6,7 @@ import { HttpError } from './http.ts';
 import { handProfile, type HandProfile } from '@app/runtime/core';
 import { correctionChoice, type CorrectionChoice } from './hand-correction-state.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
-import { readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
+import { readHandsFile, readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
 import { replaceFile, type Manifest } from './projects.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 
@@ -52,19 +52,10 @@ function validate(raw: unknown): Omit<HandPresetsState, 'revision'> {
 }
 export async function readHandPresetsState(core: string, workspace: string): Promise<HandPresetsState> {
   const file = path.join(workspace, FILE);
-  try { assertWritablePath(core, workspace, file); } catch (e) { throw new HttpError(409, `Hands preset store is unsafe: ${(e as Error).message}`); }
-  const stat = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
-  if (!stat) return { version: 1, selected: 'default', presets: [], revision: hash(null) };
-  if (!stat.isFile() || stat.size > MAX_BYTES) throw new HttpError(409, 'Hands preset store is unsafe or oversized');
-  const handle = await fs.open(file, 'r'); let bytes: Buffer;
-  try {
-    const opened = await handle.stat();
-    if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== 1) throw new HttpError(409, 'Hands preset store changed while opening');
-    const buffer = Buffer.alloc(MAX_BYTES + 1); let size = 0;
-    while (size < buffer.length) { const r = await handle.read(buffer, size, buffer.length - size, null); if (!r.bytesRead) break; size += r.bytesRead; }
-    if (size > MAX_BYTES) throw new HttpError(409, 'Hands preset store is oversized');
-    bytes = buffer.subarray(0, size);
-  } finally { await handle.close(); }
+  const bytes = await readHandsFile(file, 'Hands preset store', MAX_BYTES, () => {
+    try { assertWritablePath(core, workspace, file); } catch (e) { throw new HttpError(409, `Hands preset store is unsafe: ${(e as Error).message}`); }
+  });
+  if (!bytes) return { version: 1, selected: 'default', presets: [], revision: hash(null) };
   try { return { ...validate(JSON.parse(bytes.toString('utf8'))), revision: hash(bytes) }; }
   catch { throw new HttpError(409, 'Hands preset store is invalid; review config/hands/presets.json'); }
 }

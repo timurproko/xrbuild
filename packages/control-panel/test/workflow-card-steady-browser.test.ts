@@ -123,6 +123,9 @@ test('the app card keeps its platforms, package fields, Builds and Publish while
     await until(`document.querySelectorAll('#packages .item').length === 2`, 'the reopened page lists the builds');
     assert.deepEqual(await evaluate(SHOWN), STATION_BUILD, 'Build on a page opened while a rebuild is pending');
     // The services are absent, so Build says Refreshing while the background rebuild loads them; it never says to rebuild.
+    // A new page checks the hand preset first and Build names that check until it lands, which can be after the builds
+    // are listed: the hint is read once the page shows it.
+    await until(`${BUILD_WAIT}[1] !== null`, 'the reopened page says why Build waits');
     assert.equal(await evaluate(`${BUILD_WAIT}[1]`), 'Refreshing', 'the reopened page names no rebuild');
   });
 });

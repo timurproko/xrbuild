@@ -298,3 +298,20 @@ test('Settings and runs agree on a manifest that points at another app\'s own Cu
   assert.equal(p.handCustomPreset, theirs, 'Settings shows those same values as Custom');
   assert.equal(p.handPresets.some((preset: { id: string }) => preset.id === theirs), false, 'they stay out of the preset list');
 });
+
+// Intent (bug fix): a save renames a new store over presets.json, so a read can inspect one file and open the next. With a named
+// preset selected, the Hands page's cards read the store every second while another card saves, and such a read failed with 409.
+test('a read that opens the preset store a save has just replaced returns the saved store', async t => {
+  const { core, workspace } = await fixture(t);
+  const before = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Showcase', revision: (await readHandPresetsState(core, workspace)).revision });
+  const file = path.join(workspace, 'config/hands/presets.json'), open = fs.open;
+  let replacing = false, replaced = false;
+  // The save runs after the read looked at the store and before it opens it.
+  t.mock.method(fs, 'open', async (target: Parameters<typeof open>[0], ...rest: unknown[]) => {
+    if (!replacing && target === file) { replacing = true; await mutateHandPresets(core, workspace, 'rename', before.selected, { name: 'Renamed', revision: before.revision }); replaced = true; }
+    return (open as (...args: unknown[]) => ReturnType<typeof open>)(target, ...rest);
+  });
+  const read = await readHandPresetsState(core, workspace);
+  assert.ok(replaced, 'the save replaced the store during the read');
+  assert.equal(read.presets.find(preset => preset.id === before.selected)?.name, 'Renamed');
+});

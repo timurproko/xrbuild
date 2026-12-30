@@ -35,8 +35,9 @@ test('profile and mesh delivery report only the run own preset; rename/delete ne
   panel.liveHands.acknowledge(panel.liveHands.envelope);
   assert.equal((await request(`?presetId=${a}`)).data.deliveryState, 'applied');
   assert.equal((await request(`?presetId=${b}`)).data.deliveryState, 'saved');
-  let meshCalls = 0; const originalMesh = panel.applyMeshChoice.bind(panel);
-  panel.applyMeshChoice = (...args: any[]) => { meshCalls++; return originalMesh(...args); };
+  const hands = panel.handsRouteService;
+  let meshCalls = 0; const originalMesh = hands.applyMeshChoice.bind(hands);
+  hands.applyMeshChoice = (...args: any[]) => { meshCalls++; return originalMesh(...args); };
   for (const id of [b, a]) {
     const s = (await request(`/postprocessing?presetId=${id}`)).data;
     assert.equal((await request('/postprocessing', 'PUT', { presetId: id, selected: null, revision: s.revision, registryRevision: s.registryRevision })).status, 200);

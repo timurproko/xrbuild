@@ -11,14 +11,18 @@ import { CallError } from '../src/http.mjs';
 import { providerAdapters } from '../src/providers/index.mjs';
 import { HEADERS, PLATFORMS, SKEW_MS, deviceIdOf, publicJwk, sha256Hex, signingString, verifySignature } from './protocol.mjs';
 
-export const NEW_DEVICES = ['automatic', 'wait'];
-export const DEFAULT_SETTINGS = { newDevices: 'automatic' };
+/** How long new devices are approved on their own after an AI-enabled build, unless the person stops it sooner. */
+export const WINDOW_MS = 24 * 60 * 60_000;
+export const WINDOW_ACTIONS = ['accept', 'stop'];
+/** `deviceCap`: allowed devices per app. The budgets are tokens (input plus output) per calendar month, per device and per app. */
+export const DEFAULT_SETTINGS = { deviceCap: 10, deviceTokenBudget: 200_000, appTokenBudget: 2_000_000, windowUntil: 0 };
+export const SETTING_LIMITS = { deviceCap: [1, 100], deviceTokenBudget: [1, 1_000_000_000], appTokenBudget: [1, 1_000_000_000] };
 /** Abuse guards, not the person's limits: anyone holding a package can register a key, so unanswered requests are capped per app. */
 export const MAX_WAITING_PER_APP = 20;
 export const MAX_DEVICES_PER_APP = 500;
 /** The code version the admin state reports, so the panel can update a relay set up by an earlier version in place. A relay
  * from before versions existed reports none. */
-export const RELAY_VERSION = 2;
+export const RELAY_VERSION = 3;
 export const KEY_DELETED = 'The key chosen for this app was deleted. Choose another key in its AI settings, then build or publish it again.';
 const KEY_ID = /^[a-z0-9-]{1,40}$/;
 const BODY_MAX = 12 * 1024 * 1024;
@@ -95,8 +99,10 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     const devices = [...(await storage.list({ prefix: `dev:` })).values()].filter(device => device.app === app);
     if (devices.length >= MAX_DEVICES_PER_APP) throw new Refusal('This app has too many devices. Revoke some in Plugins > AI > Devices.', 429);
     const settings = await readSettings();
-    // A published page can be opened by anyone, so it always waits; an installed app follows the person's setting.
-    const approved = platform !== 'page' && settings.newDevices === 'automatic';
+    // A published page can be opened by anyone, so it always waits; an installed app is approved only while the window after
+    // a build is open and the app has room under its device cap.
+    const open = settings.windowUntil > now() && devices.filter(device => device.state === 'approved').length < settings.deviceCap;
+    const approved = platform !== 'page' && open;
     if (!approved && devices.filter(device => device.state === 'waiting').length >= MAX_WAITING_PER_APP) throw new Refusal('Too many devices are waiting. Review them in Plugins > AI > Devices.', 429);
     const device = { id, app, name: clean(body.name, 80) || 'Unnamed device', platform, jwk, state: approved ? 'approved' : 'waiting', ...(approved ? {} : { code: newCode() }), createdAt: now(), lastCallAt: null };
     await storage.put(`dev:${id}`, device);
@@ -148,6 +154,7 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     if (!chat && !config.canImage) throw new Refusal('The app\'s provider makes no images.', 409);
     const input = chat ? chatInput(body, config) : imageInput(body);
     await admit(device, config);
+    await withinBudgets(device, app);
     const route = { baseUrl: `${String(env.GATEWAY_BASE).replace(/\/+$/, '')}/${adapter.gatewayPath}`, headers: { 'cf-aig-authorization': `Bearer ${env.GATEWAY_TOKEN}`, ...(alias ? { 'cf-aig-byok-alias': alias } : {}) } };
     const options = { fetch: fetchImpl, signal: request.signal };
     const finish = async usage => { await addUsage(device, app, usage); };
@@ -192,9 +199,16 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     recent.push(at);
     await storage.put(`rate:${device.id}`, recent);
   }
+  /** Refuses a call once this month's tokens reach the device's or the app's budget. A call in flight is not cut off, so a
+   * budget can be passed by one call's tokens. */
+  async function withinBudgets(device, app) {
+    const settings = await readSettings(), month = monthOf(now());
+    if (((await storage.get(`use:${month}:${device.id}`)) ?? 0) >= settings.deviceTokenBudget) throw new Refusal(`This device used its ${settings.deviceTokenBudget.toLocaleString('en-US')} AI tokens for this month. The budget can be raised in Plugins > AI.`, 429, { code: 'device-budget' });
+    if (((await storage.get(`usea:${month}:${app}`)) ?? 0) >= settings.appTokenBudget) throw new Refusal(`This app used its ${settings.appTokenBudget.toLocaleString('en-US')} AI tokens for this month. The budget can be raised in Plugins > AI.`, 429, { code: 'app-budget' });
+  }
   async function addUsage(device, app, usage) {
-    const total = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0), key = `use:${monthOf(now())}:${device.id}`;
-    await storage.put(key, ((await storage.get(key)) ?? 0) + total);
+    const total = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0), month = monthOf(now());
+    for (const key of [`use:${month}:${device.id}`, `usea:${month}:${app}`]) await storage.put(key, ((await storage.get(key)) ?? 0) + total);
   }
 
   // ---- administration (the panel only; the admin token is a Worker secret) ----
@@ -205,8 +219,17 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     if (request.method === 'GET' && path === '/state') return reply(200, await adminState());
     if (request.method === 'PUT' && path === '/settings') {
       const body = parseJson(await readBody(request));
-      if (!NEW_DEVICES.includes(body.newDevices)) throw new Refusal('newDevices must be automatic or wait.', 400);
-      await storage.put('settings', { ...(await readSettings()), newDevices: body.newDevices });
+      const next = { ...(await readSettings()) };
+      for (const [name, [min, max]] of Object.entries(SETTING_LIMITS)) {
+        if (body[name] === undefined) continue;
+        if (!Number.isInteger(body[name]) || body[name] < min || body[name] > max) throw new Refusal(`${name} must be a whole number from ${min} to ${max}.`, 400);
+        next[name] = body[name];
+      }
+      if (body.window !== undefined) {
+        if (!WINDOW_ACTIONS.includes(body.window)) throw new Refusal('window must be accept or stop.', 400);
+        next.windowUntil = body.window === 'accept' ? now() + WINDOW_MS : 0;
+      }
+      await storage.put('settings', next);
       return reply(200, await adminState());
     }
     if (request.method === 'PUT' && path === '/keys') {
@@ -216,7 +239,10 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     let match = /^\/apps\/([a-z0-9-]+)$/.exec(path);
     if (request.method === 'PUT' && match) {
       if (!APP_ID.test(match[1])) throw new Refusal('The app id is not valid.', 400);
-      await storage.put(`app:${match[1]}`, appConfig(parseJson(await readBody(request))));
+      const config = appConfig(parseJson(await readBody(request)));
+      await storage.put(`app:${match[1]}`, config);
+      // Each AI-enabled build opens the window again, so the devices that install the new package are approved.
+      if (config.enabled) await storage.put('settings', { ...(await readSettings()), windowUntil: now() + WINDOW_MS });
       return reply(200, await adminState());
     }
     match = /^\/devices\/([0-9a-f]{32})\/(allow|deny|revoke)$/.exec(path);
@@ -224,6 +250,11 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
       const device = await storage.get(`dev:${match[1]}`);
       if (!device) throw new Refusal('That device is not known.', 404);
       const [, , action] = match;
+      if (action === 'allow' && device.state !== 'approved') {
+        const { deviceCap } = await readSettings();
+        const approved = [...(await storage.list({ prefix: 'dev:' })).values()].filter(other => other.app === device.app && other.state === 'approved').length;
+        if (approved >= deviceCap) throw new Refusal(`This app already has ${deviceCap} allowed devices. Revoke one or raise the cap first.`, 409);
+      }
       device.state = action === 'allow' ? 'approved' : action === 'deny' ? 'denied' : 'revoked';
       delete device.code;
       await storage.put(`dev:${device.id}`, device);
@@ -256,7 +287,8 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     const devices = [...(await storage.list({ prefix: 'dev:' })).values()].map(device => ({ ...publicDevice(device, true), tokensMonth: usage.get(`use:${month}:${device.id}`) ?? 0 }));
     devices.sort((a, b) => b.createdAt - a.createdAt);
     const apps = Object.fromEntries([...(await storage.list({ prefix: 'app:' }))].map(([key, value]) => [key.slice(4), value]));
-    return { version: RELAY_VERSION, settings: await readSettings(), keys: await storage.get('keys') ?? {}, apps, devices };
+    const { windowUntil, ...settings } = await readSettings();
+    return { version: RELAY_VERSION, settings: { ...settings, windowMs: Math.max(0, windowUntil - now()) }, keys: await storage.get('keys') ?? {}, apps, devices };
   }
 
   async function handle(request) {
