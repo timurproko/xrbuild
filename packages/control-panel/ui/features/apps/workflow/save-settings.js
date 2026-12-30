@@ -86,9 +86,9 @@ export async function saveSettings(p, form, changedName, field = null) {
   // Each form saves only its own fields. The other card, project name, scripts and versions stay intact.
   let m = structuredClone(p.manifest);
   if (changedName === 'domain') {
-    const domain = get('domain');
-    if (domain) m.domain = domain; else delete m.domain;
-    return queueAppManifest(p, previousManifest, m);
+    // Domain is a Desktop Run value: a preset saves it, and a typed empty one is the explicit choice of no Domain.
+    if (projectRunning(p)) return;
+    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'main', { domain: get('domain') })), { name: changedName }); return;
   }
   if (changedName === 'handPreset') {
     if (projectRunning(p) || !get('handPreset')) return;

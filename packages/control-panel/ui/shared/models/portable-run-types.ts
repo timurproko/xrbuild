@@ -21,6 +21,8 @@ export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; co
 export type PortableControllers = SchemaBindings;
 /** The headset's ray colour and dot look (`headset.pointer`); an absent field is today's look. */
 export interface PortablePointer { rayColor?: string; rayDot?: boolean; dotStyle?: 'dot' | 'ring' | 'ring-dot'; dotScale?: number; dotColor?: string; handDot?: boolean; controllerDot?: boolean }
+/** The Windows package data folder's Domain; an explicit empty one means no Domain. */
+export interface PortableMain { domain?: string }
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }
 export interface PortableHands { presetId: string }
 export interface PortableDebug { layoutIds: string[] }
@@ -34,7 +36,7 @@ export interface PluginBlock { owner: string; schema: string; schemaVersion: str
 
 export interface PortableRunValuesByPlatform {
   browser: { general?: GeneralHost; mouse?: PortableMouse; hands?: PortableHands; render?: PortableRender; plugins?: PluginBlock[] };
-  desktop: { general?: GeneralDesktop & { display?: DisplayChoice }; mouse?: PortableMouse; hands?: PortableHands; debug?: PortableDebug; render?: PortableRender; plugins?: PluginBlock[] };
+  desktop: { main?: PortableMain; general?: GeneralDesktop & { display?: DisplayChoice }; mouse?: PortableMouse; hands?: PortableHands; debug?: PortableDebug; render?: PortableRender; plugins?: PluginBlock[] };
   headset: { general?: GeneralHeadset; pointer?: PortablePointer; hands?: PortableHands; controllers?: PortableControllers; render?: PortableRender; plugins?: PluginBlock[] };
 }
 export type PortableRunValues<P extends RunPlatform = RunPlatform> = PortableRunValuesByPlatform[P];

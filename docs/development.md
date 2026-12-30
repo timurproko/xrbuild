@@ -1016,8 +1016,8 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 
 Logs: when the panel runs the host it passes `APP_HOST_DATA_DIR` (`%LOCALAPPDATA%\XRBuild`, where the browser cache stays) and
 `APP_HOST_LOG_DIR`, the workspace's `logs\apps\<app id>`, so each app keeps its own `host.log` and `cef.log`; the panel's own
-log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain from App General and its
-package ID. An unassigned package uses `%LOCALAPPDATA%\Apps\<package ID>`; a package assigned a domain uses
+log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain of its admitted Desktop Run values (the Main tab, saved in Desktop Run presets, shared by
+Station builds) and its package ID. An unassigned package uses `%LOCALAPPDATA%\Apps\<package ID>`; a package assigned a domain uses
 `%LOCALAPPDATA%\..\LocalLow\<domain>\<package ID>`. Windows resolves both known folders directly; the `..` notation is
 only a convenient way to show their relationship on a standard profile. A bare standalone host uses
 `%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles

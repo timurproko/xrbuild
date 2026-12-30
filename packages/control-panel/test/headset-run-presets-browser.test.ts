@@ -248,11 +248,15 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     const runGeometry = await platformGeometry();
     assert.equal(runGeometry.segments.length, 3);
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings .platform-options button')).paddingInlineStart`), '12px', 'platform controls retain the ordinary segmented padding');
-    assert.equal(runGeometry.height, 36);
+    // In a labeled field the Platform tabs are as tall as an input or select, the field control height token; Chrome keeps
+    // layout sizes in 1/64 px steps, so the tabs and the token may round apart by one step.
+    const fieldControlHeight = await evaluate(`(()=>{const probe=document.createElement('div');probe.style.height='var(--ds-select-h)';document.querySelector('#settings').append(probe);const height=probe.getBoundingClientRect().height;probe.remove();return height;})()`);
+    assert.ok(Math.abs(runGeometry.height - fieldControlHeight) < 0.05, `Run's Platform tabs are ${runGeometry.height} px tall, a field control ${fieldControlHeight} px`);
     assert.equal(await evaluate(`!!document.querySelector('.ds-segmented-fixed,.ds-segment-measure')`), false, 'no custom sizing or hidden measurement markup');
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true'`);
-    assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
+    const buildHeight = (await platformGeometry()).height;
+    assert.ok(Math.abs(buildHeight - fieldControlHeight) < 0.05, `Build's Platform tabs are ${buildHeight} px tall, a field control ${fieldControlHeight} px`);
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='general'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>[e.dataset.tab, e.textContent.trim()])`),
       [['general', 'Display'], ['pointer', 'Pointer'], ['render', 'Render'], ['controllers', 'Controller']]);

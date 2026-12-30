@@ -57,10 +57,10 @@ test('effective inputs leave out Hands where it is not offered and keep it saved
 
 // Feature sections (hands-section-platform-, headset-mouse-, app-cursor-, app-debug-panel-, controller-mapping-browser).
 const TABS: Array<{ name: string; platform: keyof typeof MANIFEST; manifest: object; facts: object; tabs: string[] }> = [
-  { name: 'Desktop mouse, keyboard with Debug installed', platform: 'desktop', manifest: {}, facts: { debugAvailable: true, handsRun: true }, tabs: ['mouse', 'debug'] },
-  { name: 'Desktop without the Debug module', platform: 'desktop', manifest: {}, facts: { debugAvailable: false }, tabs: ['mouse'] },
-  { name: 'Desktop Hands that runs here', platform: 'desktop', manifest: { inputs: ['hand'] }, facts: { handsRun: true, debugAvailable: true }, tabs: ['hands', 'debug'] },
-  { name: 'Desktop Hands needing setup keeps its section', platform: 'desktop', manifest: { inputs: ['hand'] }, facts: { handsRun: true, handsAvailable: false }, tabs: ['hands'] },
+  { name: 'Desktop mouse, keyboard with Debug installed', platform: 'desktop', manifest: {}, facts: { debugAvailable: true, handsRun: true }, tabs: ['main', 'mouse', 'debug'] },
+  { name: 'Desktop without the Debug module', platform: 'desktop', manifest: {}, facts: { debugAvailable: false }, tabs: ['main', 'mouse'] },
+  { name: 'Desktop Hands that runs here', platform: 'desktop', manifest: { inputs: ['hand'] }, facts: { handsRun: true, debugAvailable: true }, tabs: ['main', 'hands', 'debug'] },
+  { name: 'Desktop Hands needing setup keeps its section', platform: 'desktop', manifest: { inputs: ['hand'] }, facts: { handsRun: true, handsAvailable: false }, tabs: ['main', 'hands'] },
   { name: 'Browser with a native-only Hands preset', platform: 'browser', manifest: { inputs: ['mouse', 'hand'] }, facts: { handsRun: false, debugAvailable: true }, tabs: ['mouse'] },
   { name: 'Browser Hands that runs in WebXR', platform: 'browser', manifest: { inputs: ['hand'] }, facts: { handsRun: true, debugAvailable: true }, tabs: ['hands'] },
   { name: 'Desktop building for a headset has no cursor', platform: 'desktop', manifest: {}, facts: { buildsForHeadset: true, debugAvailable: true }, tabs: ['debug'] },
@@ -78,7 +78,7 @@ test('feature sections follow the declaration over stored values and supplied fa
 
 test('an undeclared host platform keeps the target capability: the host Debug overlay', () => {
   const d = runEntryFor(registry, { target: 'host', platform: 'station' })!.declaration;
-  assert.deepEqual(runFeatureTabs(d, { values: runSnapshot(d, {}).stored, facts: { debugAvailable: true } }), ['mouse', 'debug']);
+  assert.deepEqual(runFeatureTabs(d, { values: runSnapshot(d, {}).stored, facts: { debugAvailable: true } }), ['main', 'mouse', 'debug']);
 });
 
 // Review CP3-F1: main's per-consumer answer for a disabled display provider is kept as it is (a known inconsistency):
@@ -122,7 +122,8 @@ for (const platform of ['desktop', 'browser'] as const) for (const available of 
     // Without display labels the first chip is no name; the rest are the input chip, if any, and the view's mode.
     const chip = available ? row.chip : row.hiddenChip;
     assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, snap.effective)).slice(1), [...(chip ? [chip] : []), '3D']);
-    assert.deepEqual(runFeatureTabs(entry.declaration, { values: snap.stored, facts }), available ? row.tabs : row.hiddenTabs);
+    // Main is Desktop's first tab for an app; Browser has none (XR2-1016).
+    assert.deepEqual(runFeatureTabs(entry.declaration, { values: snap.stored, facts }), [...(platform === 'desktop' ? ['main'] : []), ...(available ? row.tabs : row.hiddenTabs)]);
     assert.equal(JSON.stringify(manifest), before, 'reading never changes the saved input');
   });
 }

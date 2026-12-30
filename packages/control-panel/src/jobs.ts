@@ -3,6 +3,9 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { appendJobLine, isMaintenanceAttempt, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/shared/models/job-lines.ts';
 
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'headset-runtime' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
@@ -140,6 +143,23 @@ export async function killTree(pid: number | undefined): Promise<void> {
   else { try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } } }
 }
 
+/**
+ * The longest working folder Windows starts a program in: MAX_PATH less the trailing backslash and terminator. Long path
+ * support does not lift it (measured with it on: 258 characters start, 259 fail).
+ */
+const WINDOWS_START_FOLDER_LIMIT = 258;
+
+/** Node's own start error ("spawn cmd.exe ENOENT") blames the program even when its working folder is the cause. */
+function startFailure(cmd: string, cwd: string | URL | undefined, error: NodeJS.ErrnoException): Error {
+  const folder = cwd === undefined ? process.cwd() : path.resolve(cwd instanceof URL ? fileURLToPath(cwd) : cwd);
+  const reason = !existsSync(folder) ? 'the folder does not exist'
+    : process.platform === 'win32' && folder.length > WINDOWS_START_FOLDER_LIMIT
+      ? `the folder is ${folder.length} characters long, and Windows starts programs only in folders of up to ${WINDOWS_START_FOLDER_LIMIT} characters; use a shorter folder`
+      : error.message;
+  return Object.assign(new Error(`Could not start ${cmd} in ${folder}: ${reason}`, { cause: error }),
+    { code: error.code, errno: error.errno, syscall: error.syscall, path: error.path });
+}
+
 /** Streams an owned command; cooperative recipe workers stop their command before releasing locks/receipts. */
 export function runProcess(cmd: string, args: string[], onLine: (l: string) => void, opts: JobProcessOptions = {}, signal?: AbortSignal): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -156,12 +176,21 @@ export function runProcess(cmd: string, args: string[], onLine: (l: string) => v
       } else force();
     };
     signal?.addEventListener('abort', onAbort, { once: true });
+    const release = () => { signal?.removeEventListener('abort', onAbort); clearTimeout(fallback); };
     const out = new LineSplitter(onLine), err = new LineSplitter(onLine);
-    p.stdout!.setEncoding('utf8').on('data', (d: string) => out.push(d));
-    p.stderr!.setEncoding('utf8').on('data', (d: string) => err.push(d));
-    p.on('error', reject);
+    // A command Windows refuses to start still gets its output pipes, and reading them fails with ENOTCONN; unheard,
+    // that error ends this whole process. The child's own 'error' below reports why it did not start.
+    const pipeError = (error: Error) => { if (p.pid !== undefined) onLine(`Output pipe failed: ${error.message}`); };
+    p.stdout!.setEncoding('utf8').on('data', (d: string) => out.push(d)).on('error', pipeError);
+    p.stderr!.setEncoding('utf8').on('data', (d: string) => err.push(d)).on('error', pipeError);
+    p.on('error', (error: NodeJS.ErrnoException) => {
+      if (p.pid !== undefined) { reject(error); return; }
+      // With an IPC channel no 'close' follows a failed start, so nothing else releases the Cancel listener.
+      release();
+      reject(startFailure(cmd, spawnOptions.cwd, error));
+    });
     p.on('close', async (code) => {
-      signal?.removeEventListener('abort', onAbort); clearTimeout(fallback);
+      release();
       await killing;
       out.flush(); err.flush();
       if (signal?.aborted) reject(new JobCancelled()); else resolve(code ?? 1);

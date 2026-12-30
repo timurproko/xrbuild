@@ -2,10 +2,11 @@
 // Pure storage shape: nothing here reads a manifest, preference, device or library, fills a default or drops a hidden choice.
 import { isCursorScale, isCursorStyle, isPointerColor, isPointerDotStyle, isQualityPreset, renderingChoiceErrors, schemaBindingsErrors, selectRendering, type CursorStyle, type QualityPreset, type RenderingChoice, type SchemaBindings } from '@app/runtime';
 import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
+import { checkedDomain } from './package-storage.ts';
 import { validHandPresetId } from './hand-preset-id.ts';
 import { isRunPlatform, parsePluginBlocks, plainList, plainRecord, PortableRunValueError, type PluginBlock } from './portable-run-plugins.ts';
 
-import type { RunPlatform, DisplayChoice, MonitorChoice, PointerInput, HeadsetInput, GeneralHost, GeneralDesktop, GeneralHeadset, PortableControllers, PortablePointer, PortableMouse, PortableHands, PortableDebug, PortableRender, PortableRunValuesByPlatform, PortableRunValues } from '../ui/shared/models/portable-run-types.ts';
+import type { RunPlatform, DisplayChoice, MonitorChoice, PointerInput, HeadsetInput, GeneralHost, GeneralDesktop, GeneralHeadset, PortableControllers, PortablePointer, PortableMain, PortableMouse, PortableHands, PortableDebug, PortableRender, PortableRunValuesByPlatform, PortableRunValues } from '../ui/shared/models/portable-run-types.ts';
 export type { RunPlatform, DisplayChoice, MonitorChoice, PointerInput, HeadsetInput, GeneralHost, GeneralDesktop, GeneralHeadset, PortableControllers, PortablePointer, PortableMouse, PortableHands, PortableDebug, PortableRender, PortableRunValuesByPlatform, PortableRunValues } from '../ui/shared/models/portable-run-types.ts';
 
 type Field = (value: unknown, field: string) => unknown;
@@ -40,6 +41,12 @@ const rendering = (key: keyof RenderingChoice): Field => (value, field) => {
 };
 
 const host = { monitor: matches(MONITOR), inputs: inputs('mouse', 'keyboard', 'hand'), fullscreen: bool, perspective: bool };
+/** Text, judged by the packager's own Domain rule; an empty one is kept as the explicit choice of no Domain. */
+const main = group({ domain: (value, field) => {
+  if (typeof value !== 'string') return refuse(field);
+  try { checkedDomain(value); } catch { return refuse(field); }
+  return value;
+} });
 const mouse = group({ cursor: when(isCursorStyle), cursorScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field) });
 const pointer = group({ rayColor: when(isPointerColor), rayDot: bool, dotStyle: when(isPointerDotStyle), dotScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field), dotColor: when(isPointerColor), handDot: bool, controllerDot: bool });
 const hands = required('presetId', when(value => validHandPresetId(value) && value !== 'default'));
@@ -59,7 +66,7 @@ const controllers: Field = (value, field) => {
 };
 const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
-  desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
+  desktop: { main, general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
   headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple'), controllerRay: bool, mode: oneOf('vr', 'mr') }), pointer, hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
 };

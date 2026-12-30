@@ -169,3 +169,29 @@ test('a headset Pointer look is kept whole or in part, and any bad field is refu
     refused('headset', { pointer });
   refused('desktop', { pointer: { rayDot: true } }); refused('browser', { pointer: { rayDot: true } });
 });
+
+// Intent (XR2-1016): Domain is a Desktop Run value in Main, saved in presets; Browser and Headset have no Main. It is judged by the
+// packager's own rule, and an explicit empty Domain means no Domain rather than the app's own.
+test('Main stores a Domain on Desktop only, as the package storage rule allows, and an empty one is kept', async () => {
+  const { projectPortableValues } = await import('../ui/shared/models/portable-run-adapter.ts');
+  assert.deepEqual(parsePortableRunValues('desktop', { main: { domain: 'Example Company' } }), { main: { domain: 'Example Company' } });
+  assert.deepEqual(parsePortableRunValues('desktop', { main: { domain: '' } }), { main: { domain: '' } }, 'an empty Domain is an explicit choice');
+  for (const bad of ['../other', 'a/b', 'Америя', 'CON', 'ends.', 'x'.repeat(65), null, 7, ['Example Company']]) refused('desktop', { main: { domain: bad } }, `Domain ${show(bad)}`);
+  refused('desktop', { main: { domain: 'Example Company', extra: 1 } });
+  refused('browser', { main: { domain: 'Example Company' } });
+  refused('headset', { main: { domain: 'Example Company' } });
+  const app = { domain: 'Old Company' };
+  assert.equal(projectPortableValues('desktop', app, { main: { domain: 'Example Company' } }).manifest.domain, 'Example Company', 'a preset\'s Domain replaces the app\'s');
+  assert.equal(projectPortableValues('desktop', app, {}).manifest.domain, 'Old Company', 'a preset without a Domain keeps the app\'s own');
+  assert.equal('domain' in projectPortableValues('desktop', app, { main: { domain: '' } }).manifest, false, 'an empty Domain clears the app\'s');
+  assert.equal(app.domain, 'Old Company', 'the app is not changed');
+});
+
+// Intent: Save preset stores the Domain shown even when empty; a preset saved with no Domain must stay checked after a reload,
+// when the shown values carry no Domain, while a different Domain is still a different choice.
+test('a preset with an empty Domain matches values with none, and a different Domain does not', async () => {
+  const { samePortableValues } = await import('../ui/shared/models/portable-run-adapter.ts');
+  const saved = { main: { domain: '' }, general: { fullscreen: true } };
+  assert.equal(samePortableValues(saved, { general: { fullscreen: true } }), true);
+  assert.equal(samePortableValues(saved, { main: { domain: 'Example Company' }, general: { fullscreen: true } }), false);
+});

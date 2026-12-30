@@ -52,4 +52,5 @@ export function presetsSlot() {
 export const runPresetOptions = (projectId, after = () => {}) => ({ projectId, settings: settingsOfShownTab, onError: report, after,
   locked: () => { const p = projectById(projectId); return !!p && projectRunning(p); },
   // The Run platform the page shows, which names the menu until the first read answers.
+  domain: () => { const p = projectById(projectId); return p ? runProject(p).manifest.domain ?? '' : undefined; },
   platform: () => { const p = projectById(projectId); return (p && runEntryFor(panelRunRegistry(), runProject(p).manifest)?.ownerKey) ?? null; } });

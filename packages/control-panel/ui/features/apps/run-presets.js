@@ -11,7 +11,7 @@ export const runPresetNameProblem = name => /[^\s\p{Z}\p{Cf}\p{M}]/u.test(name) 
  * list changed elsewhere is refused and shown again. `settings` are the page's Run settings (run-settings-state.js);
  * `locked()` tells whether the app runs, when its values stay as they are.
  */
-export function mountRunPresets(slot, { projectId, settings, onError, after = () => {}, locked = () => false, platform = () => null }) {
+export function mountRunPresets(slot, { projectId, settings, onError, after = () => {}, locked = () => false, platform = () => null, domain = () => undefined }) {
   const scope = () => settings.scope?.(projectId);
   const scopeKey = () => scope()?.key ?? platform();
   const view = () => {
@@ -43,7 +43,10 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
       let working;
       const saved = await library(({ values, workingRevision }) => {
         working = workingRevision;
-        return preset ? { action: 'overwrite', id: preset.id, values } : { action: 'add', name: args.name, values };
+        // Desktop's Main shows the app's own Domain until one is chosen; a preset keeps what Main shows.
+        const shown = expected === 'desktop' && values.main?.domain === undefined ? domain() : undefined;
+        const stored = shown === undefined ? values : { ...values, main: { ...values.main, domain: shown } };
+        return preset ? { action: 'overwrite', id: preset.id, values: stored } : { action: 'add', name: args.name, values: stored };
       });
       const id = preset?.id ?? saved.createdId;
       // Another preset may hold the same values: the one just saved is the one in use. The Apply is decided on the values the
