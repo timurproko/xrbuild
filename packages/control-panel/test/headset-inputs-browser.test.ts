@@ -117,7 +117,7 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true' && ${idle('#component-settings [name="headsetMode"]')}`);
       const notice = `document.querySelector('[data-headset-mode-fallback]')`;
       const show = (headset: object | undefined, phase = 'running') => {
-        const run = { ...server.panel.runner.state(), projectId: 'headset-proof', phase, startedMs: Date.now(), ...(headset ? { headset } : {}) };
+        const run = { ...server.panel.runner.state(), projectId: 'headset-proof', platform: 'headset', phase, startedMs: Date.now(), ...(headset ? { headset } : {}) };
         (server.panel.runner as any).s = run; server.hub.send('run', run);
       };
       const entered = { stage: 'enter', pageLoaded: true, frameReady: false };
