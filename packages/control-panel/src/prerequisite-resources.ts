@@ -346,7 +346,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Action badges add button.state hover, focus and spinner rules; the setup view has no action badge. No markers, text, imports or URLs change.
   // A saving dropdown draws its spinner in the chevron's place instead of widening its button; the setup view draws no
   // dropdown. No markers, text, imports or URLs change.
-  'design-system.css': ['3c53924c0a3c05e8257d230f50acd9c8f12323c3fdb72a00e5ac1ce0e67c8afe', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Segmented tabs in a labeled field take the field control height, and a header run button waiting on the panel is
+  // grey with no hover or press fill; the setup view draws neither. No markers, text, imports or URLs change.
+  'design-system.css': ['0d45d87814ad02405163ef91017146bc8e47450d0689725f2abbb227fae749ad', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -412,7 +414,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Workflow, Hands and plugin groups use the chip gap; Run options wrap at the right edge. No marker changes.
   // Headset Render tab preview layout: five internal layout rules (.render-columns, .render-settings, .render-preview, canvas) and one container query. No marker or visible text changes.
   // The shared stylesheet now owns the folded chevron; removing its page rule changes no setup text or branded markers.
-  'style.css': ['6d70b9fdc731fc6c166088c8de691cdc40dd48c840134ed0db0d28728640a930', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // The app card's toolbar beside the Platform tabs takes the field control height; setup has no app card. No marker changes.
+  'style.css': ['2838b90ef83d3228d44d94ff97db74570e78e9b188cda25df7c1d1e395f6c6d2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
