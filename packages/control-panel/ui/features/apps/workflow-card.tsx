@@ -321,8 +321,7 @@ function WorkflowTabs({ model, tools }: { model: WorkflowModel; tools: ReactNode
   }));
   return (
     <Tabs label="Project workflow" stripId={`project-workflow-${model.projectId}`} className="project-workflow-tabs" tabs={models} selected={surface}
-      onSelect={key => { const tab = present.find(entry => entry.key === key); if (tab && !tab.disabled && tab.key !== surface) actions.selectSurface(tab.key); }}
-      stripProps={{ 'data-panel-height-managed': '' }}>
+      onSelect={key => { const tab = present.find(entry => entry.key === key); if (tab && !tab.disabled && tab.key !== surface) actions.selectSurface(tab.key); }}>
       <span className="spacer" /><div className="hero-actions ds-card-edge-actions">{tools}</div>
     </Tabs>
   );
