@@ -1,6 +1,6 @@
 ## 1. Headset page draws the controller, its ray and each dot separately
-- [ ] 1.1 Read `controllerRay`, `handDot` and `controllerDot` in the page's inputs, pointer look and live poll, keeping saved values' meaning.
-- [ ] 1.2 Draw the controller beam only with its ray, each hit dot only with its input's dot, and aim a hand with its dot on even without its ray.
+- [x] 1.1 Read `controllerRay`, `handDot` and `controllerDot` in the page's inputs, pointer look and live poll, keeping saved values' meaning.
+- [x] 1.2 Draw the controller beam only with its ray, each hit dot only with its input's dot, and aim a hand with its dot on even without its ray.
 
 ## 2. Pointer choices are saved, stamped and carried in presets
 - [ ] 2.1 Declare `controllerRay` as a Headset Run parameter and accept the per-input dots in the pointer look, the manifest and portable Run values.

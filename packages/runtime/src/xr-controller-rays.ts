@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Interactor } from './interaction/core/interactor.ts';
 import { RING_DOT_RATIO, RING_HOVER_SCALE, RING_INNER_RATIO } from './interaction/core/cursor-drawing.ts';
-import { DEFAULT_POINTER_LOOK, resolvePointerLook, type PointerDotStyle, type PointerLook } from './pointer-look.ts';
+import { controllerDotOn, DEFAULT_POINTER_LOOK, resolvePointerLook, type PointerDotStyle, type PointerLook } from './pointer-look.ts';
 import { clearOverlayDepth } from './stereo.ts';
 
 /** Sizes in metres; the colours are the defaults of `PointerLook`. */
@@ -14,8 +14,10 @@ const BEAM_OPACITY = 0.55, BEAM_OPACITY_OVER_TARGET = 1, DOT_OPACITY = 0.95, DOT
 export interface ControllerRayInput {
   id: number;
   ray: THREE.Ray | null;
-  /** false: only the cursor where the ray meets a control, no beam (controller models `off`) */
+  /** false: no beam, only the cursor where the ray meets a control */
   beam?: boolean;
+  /** the cursor where the ray meets a control; unset follows the look's controller dot (`controllerDotOn`) */
+  dot?: boolean;
 }
 
 interface Drawn {
@@ -59,8 +61,8 @@ export class ControllerRays extends THREE.Group {
 
   /**
    * Places each controller's beam and cursor: the beam ends where the ray meets the target it hovers or holds, else a
-   * control's surface, else after a fixed length; the cursor shows only on a hit, and with the look's ray Dot on (a
-   * pointer without a beam always shows it). Over a control the beam brightens in its colour and the cursor tightens;
+   * control's surface, else after a fixed length; the cursor shows only on a hit, and with the input's dot on, with or
+   * without its beam. Over a control the beam brightens in its colour and the cursor tightens;
    * while pressed the cursor dips. Controllers not listed are removed.
    */
   update(controllers: readonly ControllerRayInput[], interaction: Interactor, unitsPerMetre: number): void {
@@ -80,7 +82,7 @@ export class ControllerRays extends THREE.Group {
       d.beam.scale.set(r, length, r);
       d.beam.material.color.set(look.rayColor);
       d.beam.material.opacity = onTarget ? BEAM_OPACITY_OVER_TARGET : BEAM_OPACITY;
-      d.cursor.visible = !!hit && (!beam || look.rayDot);
+      d.cursor.visible = !!hit && (c.dot ?? controllerDotOn(look));
       if (d.cursor.visible && hit) {
         d.cursor.geometry = this.dotGeometries[look.dotStyle];
         d.cursor.material.color.set(look.dotColor);
