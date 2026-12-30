@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
-import { EventHub } from '../src/http.ts';
-import { Panel } from '../src/panel.ts';
+import { PluginServices } from '../src/features/plugins/service.ts';
+import type { NativeProviders, PluginsHost } from '../src/features/plugins/contracts.ts';
 import { MAX_CONFIG_CHOICES, normalizeConfigChoices, writeUserPluginConfig } from '../src/plugin-config.ts';
 import { effectiveSettings, pluginMeta, validateSettings } from '../src/plugin-manager.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -13,6 +13,23 @@ async function workspace(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'plugin-choice' });
   await fs.mkdir(path.join(root, 'projects'), { recursive: true });
   return root;
+}
+/** The host the plugin services read from: no jobs, no busy holds and no extensions, so discovery and choices run alone. */
+function fakeHost(root: string): PluginsHost {
+  const idle = () => false;
+  return {
+    repo: REPO, workspace: root, events: { emit() {} },
+    activeJobs: () => [], startJob: () => { throw new Error('this test starts no job'); },
+    pluginDirs: async () => ({}), nativeProvidersSeam: () => undefined,
+    disposing: idle, restartPreparing: idle, restartPending: idle, savingHands: idle, preparingRebuild: idle,
+    preparingNativeRun: idle, preparingPreview: idle, handsBusy: idle, runnerBusy: idle, maintainingCache: idle,
+    changingPlugins: idle, setChangingPlugins() {}, pluginConsumers: () => 0, enterPluginConsumer: () => () => {},
+    settingsWritesBusy: idle, captureOwner: () => null, refuseCaptureConflict() {}, refuseRestartFileWrite() {},
+    withRestartFileWrite: work => work(() => {}), markWarmActivity() {}, extensionsBusy: idle,
+    extensions: { has: () => false, needsRestart: () => false, invalidate: async () => {}, refresh: async () => {} },
+    publishing: { statusReads: () => [], clearStatuses() {} }, clearFreshness() {}, clearHeadsetStatus() {},
+    settingInUse: () => null, nativeProviders: async () => ({}) as NativeProviders,
+  };
 }
 async function meta(root: string, id: string, config: unknown, extra: Record<string, unknown> = {}) {
   const dir = path.join(root, 'plugins', id);
@@ -74,16 +91,16 @@ export async function configChoices(context, key, values) {
   if (key === 'account') return values.subscription === 's1' ? { options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }] } : { options: [], problem: 'No storage accounts in this subscription.' };
   return { options: [{ value: 'x', label: 'x' }, { value: 'x', label: 'y' }] };
 }`);
-  const panel = new Panel(REPO, root, new EventHub());
-  await panel.loadPublishers();
-  const key = panel.publishers.found.find(item => item.publisher.name === 'chooser')!.plugin!.key;
+  const services = new PluginServices(fakeHost(root));
+  await services.loadPublishers();
+  const key = services.publishers.found.find(item => item.publisher.name === 'chooser')!.plugin!.key;
   const fields = (await pluginMeta(root, 'chooser')).config!;
-  assert.deepEqual(await panel.pluginConfigChoices(key, fields, 'subscription', {}), { options: [{ value: 's1', label: 'XR Demos' }, { value: 's2', label: 'Other' }] });
-  assert.deepEqual(await panel.pluginConfigChoices(key, fields, 'account', { subscription: 's1' }), { options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }] });
-  assert.deepEqual(await panel.pluginConfigChoices(key, fields, 'account', { subscription: 's2', unrelated: 'ignored' }), { options: [], problem: 'No storage accounts in this subscription.' });
-  await assert.rejects(panel.pluginConfigChoices(key, fields, 'nope', {}), /key must name a choice field/);
-  await assert.rejects(panel.pluginConfigChoices(key, fields, 'account', { subscription: 'a\nb' }), /valid configuration values/);
-  const check = (changes: Record<string, unknown>) => panel.plugins.checkChoiceValues({ key, id: 'chooser' }, fields, changes, 'absent');
+  assert.deepEqual(await services.pluginConfigChoices(key, fields, 'subscription', {}), { options: [{ value: 's1', label: 'XR Demos' }, { value: 's2', label: 'Other' }] });
+  assert.deepEqual(await services.pluginConfigChoices(key, fields, 'account', { subscription: 's1' }), { options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }] });
+  assert.deepEqual(await services.pluginConfigChoices(key, fields, 'account', { subscription: 's2', unrelated: 'ignored' }), { options: [], problem: 'No storage accounts in this subscription.' });
+  await assert.rejects(services.pluginConfigChoices(key, fields, 'nope', {}), /key must name a choice field/);
+  await assert.rejects(services.pluginConfigChoices(key, fields, 'account', { subscription: 'a\nb' }), /valid configuration values/);
+  const check = (changes: Record<string, unknown>) => services.checkChoiceValues({ key, id: 'chooser' }, fields, changes, 'absent');
   await check({ subscription: 's1', account: 'xrdemoapps' });
   await check({ subscription: '', account: '' });
   await assert.rejects(check({ subscription: 's1', account: 'someone-else' }), /Storage account: choose one of the offered options/);
@@ -91,12 +108,14 @@ export async function configChoices(context, key, values) {
   // A saved value the plugin no longer offers is kept when it is not changed.
   await writeUserPluginConfig(root, 'chooser', fields, { subscription: 's1', account: 'gone' }, 'absent');
   const saved = await (await import('../src/plugin-config.ts')).readUserPluginConfigState(root, 'chooser', fields);
-  await panel.plugins.checkChoiceValues({ key, id: 'chooser' }, fields, { subscription: 's1', account: 'gone' }, saved.revision);
+  await services.checkChoiceValues({ key, id: 'chooser' }, fields, { subscription: 's1', account: 'gone' }, saved.revision);
 
   // The same options over HTTP, with the plugin's key percent-encoded as the page sends it.
   const { createServer } = await import('../src/server.ts'), { freePort } = await import('../src/host-runner.ts');
   const port = await freePort(), app = createServer({ repo: REPO, workspace: root, port });
   t.after(() => app.close());
+  // The server's panel loads its plugin services as the panel does at start, before the first request reads them.
+  await app.panel.plugins.refreshPluginServices();
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   const choices = (body: unknown) => fetch(`http://127.0.0.1:${port}/api/plugins/manage/${encodeURIComponent(key)}/config/choices`, {
     method: 'POST', headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
