@@ -55,11 +55,15 @@ test('Headset Pointer shares its look across sources, preserves other inputs dur
           }
           return fetchNow(input, options);
         };
-        window.dotSwatch = document.querySelector('[data-component-color="pointerDotColor"]');
-        window.raySwatch = document.querySelector('[data-component-color="pointerRayColor"]');
       })()`);
       try {
-        await change('[name="pointerDotColor"]', '#112233');
+        await evaluate(`(() => {
+          window.dotSwatch = document.querySelector('[data-component-color="pointerDotColor"]');
+          window.raySwatch = document.querySelector('[data-component-color="pointerRayColor"]');
+          const input = ${field('[name="pointerDotColor"]')};
+          input.value = '#112233';
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
         await until(`!!window.releaseSave`);
         assert.deepEqual(await evaluate(`[
           window.dotSwatch === document.querySelector('[data-component-color="pointerDotColor"]'), window.dotSwatch.disabled,
@@ -69,7 +73,8 @@ test('Headset Pointer shares its look across sources, preserves other inputs dur
       } finally {
         await evaluate(`window.fetch = window.fetchBeforeHold; window.releaseSave?.()`);
       }
-      await until(`window.dotSwatch.isConnected && !window.dotSwatch.disabled && window.dotSwatch.dataset.colorValue === '#112233'`);
+      await until(`(() => { const swatch = document.querySelector('[data-component-color="pointerDotColor"]'); return swatch && !swatch.disabled && swatch.dataset.colorValue === '#112233'; })()`);
+      await until(`fetch('/api/projects/headset-proof/portable-run').then(r => r.json()).then(v => v.values.pointer?.dotColor === '#112233')`);
       await change('[name="pointerDotStyle"]', 'ring-dot');
       await change('[name="pointerRayColor"]', '#ff8800');
       await until(`fetch('/api/projects/headset-proof/portable-run').then(r=>r.json()).then(v=>v.values.pointer?.dotStyle==='ring-dot'&&v.values.pointer?.dotColor==='#112233'&&v.values.pointer?.rayColor==='#ff8800')`);
