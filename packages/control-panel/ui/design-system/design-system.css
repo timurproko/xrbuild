@@ -743,8 +743,10 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .dropdown-btn[aria-invalid="true"] { border-color: var(--ds-error); }
 .dropdown-btn[aria-expanded="true"], .dropdown-btn:focus-visible, .dropdown-btn:hover:not(:disabled):is([aria-expanded="true"], :focus-visible) { outline: none; border-color: var(--ds-interactive); box-shadow: var(--ds-shadow-selected); }
 .dropdown-btn[aria-expanded="true"]::after, .dropdown-btn[aria-expanded="true"]:hover:not(:disabled)::after { border-color: var(--ds-interactive); transform: translateY(-30%) rotate(225deg); }
-.dropdown:has(select[aria-busy="true"]) .dropdown-btn, .dropdown[aria-busy="true"] .dropdown-btn { padding-right: 56px; }
-.dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 0; bottom: 0; right: 34px; margin: auto 0; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
+/* While a choice saves, the 14px spinner takes the chevron's place, centred where the chevron's centre is, so the button
+   keeps its width instead of growing for the spinner. */
+.dropdown:has(select[aria-busy="true"]) .dropdown-btn::after, .dropdown[aria-busy="true"] .dropdown-btn::after { visibility: hidden; }
+.dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - 14px / 2); margin: auto 0; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 @keyframes ds-spin { to { transform: rotate(360deg); } }
 /* An icon button whose action is running (Refresh while checking) spins its icon. */
 /* Spinning is its own state, apart from busy (aria-busy, for assistive technology) and disabled: an icon button sets

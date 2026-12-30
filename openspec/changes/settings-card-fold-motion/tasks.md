@@ -6,3 +6,8 @@
 ## 2. Build's Fullscreen requirement matches what Build shows
 
 - [x] 2.1 Describe Fullscreen on Build as General's Run value, with no toggle beside the package mode dropdown.
+
+## 3. A saving dropdown keeps its width
+
+- [x] 3.1 Draw the shared dropdown's save spinner in the chevron's place, with no extra padding, and hide the chevron until the save ends.
+- [x] 3.2 Measure the Build package mode pill idle, while a held save is pending and after it in a browser test.

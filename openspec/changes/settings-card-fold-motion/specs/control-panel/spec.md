@@ -33,3 +33,15 @@ Build SHALL show no Fullscreen toggle of its own beside the package mode dropdow
 
 - **WHEN** the person selects Station on Build
 - **THEN** the Platform row shows no Fullscreen toggle, and the Station package opens fullscreen whatever General's Fullscreen shows
+
+## ADDED Requirements
+
+### Requirement: A saving dropdown keeps its width
+
+While a dropdown's choice is being saved, its spinner SHALL take the chevron's place, centred where the chevron is, and the dropdown SHALL keep the width it has before and after the save; the chevron SHALL return when the save ends. The dropdown SHALL stay busy for assistive technology, and a list still loading SHALL keep showing its own label, such as Refreshing.
+
+#### Scenario: Choosing Published on Build
+
+- **GIVEN** the Build package mode pill shows Embedded on Desktop, Station or Headset
+- **WHEN** the person chooses Published and its save is still in progress
+- **THEN** the spinner shows where the chevron was and the pill is as wide as before, and after the save the chevron returns at the same width

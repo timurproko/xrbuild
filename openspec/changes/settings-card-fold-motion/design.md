@@ -12,6 +12,7 @@ The Runtime and App cards fold through one shared hook. Its fold runs the panel'
 
 - The fold hook finds its card from its tab strip and hands it to the panel's height animation, which eases that card instead of the column when given one. The column stays the default for callers that change more than one card.
 - Build's Fullscreen requirement is rewritten to what Build shows on the default branch: General's Fullscreen is the Desktop Run value that the package starts with, and a packager that always runs fullscreen keeps doing so.
+- A saving dropdown hides its chevron and centres the spinner where the chevron's centre is, with no extra padding, so every dropdown that shows the save spinner keeps its width. Its aria-busy state and a loading list's own label, such as Refreshing, stay as they are.
 
 ## Risks / Trade-offs
 
