@@ -31,6 +31,18 @@ async function fixture(t: TestContext, manifest: object) {
   panel.preparationNeeded = async () => false;
   await panel.remoteUpdates.pause();
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve)); onTeardown(t, () => server.close());
+  const captures: any[] = [], runtimeCalls: Array<{ manifest: any; selection: any }> = [];
+  const capture = panel.runSettings.capture.bind(panel.runSettings);
+  panel.runSettings.capture = async (...args: any[]) => {
+    const settings = await capture(...args);
+    captures.push(structuredClone(settings));
+    return settings;
+  };
+  const runtimeConfig = panel.runtimeConfig.bind(panel);
+  panel.runtimeConfig = async (manifest: any, selection: any) => {
+    runtimeCalls.push(structuredClone({ manifest, selection }));
+    return runtimeConfig(manifest, selection);
+  };
   const delivery = (): PackagingDeliveryPort => ({
     runSettings: panel.runSettings,
     registry: panel.packagers,
@@ -38,20 +50,28 @@ async function fixture(t: TestContext, manifest: object) {
     manifestOf: project => project.manifest!,
     appControllerMapping: manifest => panel.appControllerMapping(manifest),
     requirePlatform: async () => {},
-    runtimeConfig: (manifest, selection) => panel.runtimeConfig(manifest, selection),
+    runtimeConfig: (manifest, selection) => runtimeConfig(manifest, selection),
   });
   const recorded: Recorded[] = [], client = runSettingsClient(server.url);
   const settled = async () => { for (const job of panel.jobs.active()) await panel.jobs.wait(job); };
-  const through = async (action: 'package' | 'export-source') => {
-    recorded.length = 0;
-    const reply = await client.act('sample', action); await settled();
+  const recordCaptured = async (action: 'package' | 'export-source') => {
     const project = (await readProject(dir, 'sample', 'unsorted'))!, operation = action === 'package' ? 'build' : 'export';
-    const port = delivery(), admission = await admitDelivery(port, project, operation, {}), result = await deliveryInputs(port, project.manifest!, admission);
+    const settings = captures.at(-1);
+    assert.ok(settings, `${action} captured its admitted Run settings`);
+    const port = delivery(), admission = await admitDelivery(port, project, operation, { settings }), result = await deliveryInputs(port, project.manifest!, admission);
+    const actual = runtimeCalls.at(-1);
+    assert.ok(actual, `${action} resolved its run configuration through the real route`);
+    assert.deepEqual(actual.manifest, result.m, `${action} used the admitted app manifest`);
+    assert.deepEqual(actual.selection, result.selection, `${action} used the admitted Run selection`);
     recorded.push(structuredClone({ config: result.config, plugins: result.plugins, selection: result.selection, m: result.m }));
-    assert.equal(recorded.length, 1, `${action} resolved its run configuration once: ${JSON.stringify(reply.json)}`);
-    return recorded[0];
+    return recorded.at(-1)!;
   };
-  return { workspace, dir, file, app, server, panel, providers, recorded, client, settled, through, delivery };
+  const through = async (action: 'package' | 'export-source') => {
+    recorded.length = 0; captures.length = 0; runtimeCalls.length = 0;
+    await client.act('sample', action); await settled();
+    return recordCaptured(action);
+  };
+  return { workspace, dir, file, app, server, panel, providers, recorded, client, settled, through, recordCaptured, captures, runtimeCalls, delivery };
 }
 const packaged = (r: Recorded) => portableHostConfig({ plugins: r.plugins, selection: r.selection, config: r.config } as any) as any;
 
@@ -105,6 +125,7 @@ for (const wait of ['host rebuild', 'preparation'] as const) test(`a Build waiti
   let rebuild: any;
   if (wait === 'host rebuild') rebuild = panel.jobs.start('host-rebuild', null, 'fixture rebuild', () => gate.opened);
   else { panel.preparationNeeded = async () => true; panel.prepareFor = () => gate.opened; }
+  f.recorded.length = 0; f.captures.length = 0; f.runtimeCalls.length = 0;
   const reply = await client.act('sample', 'package');
   assert.equal(reply.status, 202, JSON.stringify(reply.json)); assert.deepEqual(f.recorded, []);
   // Everything it was made from changes while it waits.
@@ -113,7 +134,7 @@ for (const wait of ['host rebuild', 'preparation'] as const) test(`a Build waiti
   await client.choose('sample', { general: { fullscreen: true, perspective: false, inputs: ['keyboard'] }, mouse: { cursor: 'ring' } });
   await client.platform('sample', 'browser');
   gate.open(); if (rebuild) await panel.jobs.wait(rebuild);
-  const job = await panel.jobs.wait(panel.jobs.get(reply.json.id)), [made] = f.recorded, host = packaged(made);
+  const job = await panel.jobs.wait(panel.jobs.get(reply.json.id)), made = await f.recordCaptured('package'), host = packaged(made);
   assert.equal(f.recorded.length, 1); assert.equal(made.selection.platform, '');
   assert.deepEqual([host.plugins.desktop.fullscreen, host.cameraProjection, host.inputs, host.cursor], [false, undefined, ['mouse'], undefined]);
   assert.equal(job.state, 'failed', 'this workspace has no host to package');
