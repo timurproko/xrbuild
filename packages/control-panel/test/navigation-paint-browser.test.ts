@@ -22,10 +22,13 @@ test('every module paints its correct shell before slow APIs and remote fonts', 
   onTeardown(t, () => panel.close());
   const listeners = panel.server.listeners('request');
   panel.server.removeAllListeners('request');
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+  // Held, not delayed: no API answers until the test has seen the shell, so the paint is checked against that order,
+  // never against how fast the machine is.
+  let held: Array<() => void> | null = null;
+  const release = () => { const waiting = held ?? []; held = null; for (const serve of waiting) serve(); };
   panel.server.on('request', (req, res) => {
     const serve = () => { if (!res.destroyed) for (const listener of listeners) listener.call(panel.server, req, res); };
-    if (req.url?.startsWith('/api/')) { const timer = setTimeout(() => { timers.delete(timer); serve(); }, 2500); timers.add(timer); }
+    if (held && req.url?.startsWith('/api/')) held.push(serve);
     else serve();
   });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
@@ -36,11 +39,12 @@ test('every module paints its correct shell before slow APIs and remote fonts', 
       await send('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*', '*fonts.gstatic.com*'] });
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.shellPaint=null;requestAnimationFrame(function check(){const h=document.querySelector('.ds-app-bar'),m=document.querySelector('main:not([hidden])');if(h&&m&&getComputedStyle(h).visibility==='visible'&&m.getBoundingClientRect().height){window.shellPaint={at:performance.now(),title:h.innerText,frame:m.id};}else requestAnimationFrame(check);});` });
         await evaluate('window.shellPaint=null');
+        held = [];
         await send('Page.navigate', { url: origin + route });
         let paint: {at:number;title:string;frame:string} | null = null;
         for (let n=0;n<100;n++) { paint=await evaluate('window.shellPaint');if(paint)break;await sleep(50); }
-        assert.ok(paint, `${route} has a visible frame while APIs are pending`);
-        assert.ok(paint.at < 2200, `${route} does not await the 2500ms APIs: ${JSON.stringify(paint)}`);
+        release();
+        assert.ok(paint, `${route} has a visible frame while its APIs are unanswered`);
         assert.ok(paint.title.includes(title), JSON.stringify(paint));
         if (frame) assert.equal(paint.frame, frame);
     });
@@ -50,6 +54,6 @@ test('every module paints its correct shell before slow APIs and remote fonts', 
       assert.equal(await evaluate(`new URLSearchParams(location.search).get('module')`),'settings-fixture','a faster provider scan cannot discard the requested module');
     });
   } finally {
-    for (const timer of timers) clearTimeout(timer);
+    release();
   }
 });
