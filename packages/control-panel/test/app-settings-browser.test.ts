@@ -1,4 +1,3 @@
-import { listMonitors } from '../src/monitors.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -427,9 +426,6 @@ test('a Runtime heading button focused while the panel is still loading keeps it
   // startup answer redraws the card, so the next Tab continues from it. The redraw used to drop focus from controls
   // with no id or name, and Tab then started again inside the new card.
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable' } });
-  // Tab must land on the Display dropdown below the heading; with the fixture's one-screen list Display is not drawn as one,
-  // so this test keeps the machine's own screen read.
-  f.server.panel.monitors = listMonitors;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (js: string, message: string) => {
       for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
@@ -456,7 +452,9 @@ test('a Runtime heading button focused while the panel is still loading keeps it
       await until(`!!${button} && !!window.releasePlugins`, 'the Runtime card is drawn while the plugin read is held');
       assert.equal(await evaluate('document.body.dataset.panelLoaded'), undefined, 'the startup reads have not finished');
       await evaluate(`window.card = document.querySelector('#component-settings'); ${button}.focus(); window.releasePlugins()`);
-      await until(`document.body.dataset.panelLoaded !== undefined`, 'the startup reads finished');
+      // Tab skips Display while it refreshes, so the focus journey waits for the dropdown to be usable.
+      await until(`document.body.dataset.panelLoaded !== undefined && !document.querySelector('#component-settings .dropdown-btn[aria-busy="true"]')`,
+        'the startup reads finished and no Runtime dropdown is refreshing');
       assert.equal(await evaluate(`window.card.isConnected && document.activeElement === ${button}`), true, 'the Runtime heading keeps focus through the redraw');
     };
 
