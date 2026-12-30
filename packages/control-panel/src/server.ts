@@ -819,7 +819,16 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     settings: settingsPort,
     update: panel.updateRoutePort,
   };
-  if (opts.projectPorts) Object.assign(featurePorts.projects, opts.projectPorts);
+  if (opts.projectPorts) {
+    const overrides = opts.projectPorts;
+    // The test seam can be changed after server creation, so the feature must read the live override object.
+    featurePorts.projects = new Proxy(featurePorts.projects, {
+      get(target, property, receiver) {
+        if (Object.prototype.hasOwnProperty.call(overrides, property)) return Reflect.get(overrides, property, receiver);
+        return Reflect.get(target, property, receiver);
+      },
+    });
+  }
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
