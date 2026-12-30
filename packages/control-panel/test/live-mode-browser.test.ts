@@ -123,8 +123,11 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await select('MR');
       held = await untilSettings(value => value?.mode?.mode === 'mr');
       const expired = held.mode.requestId;
+      await evaluate(`(() => { const input=document.querySelector('[name="appSettings.caption"]'); input.focus(); input.value='Timeout draft'; input.dispatchEvent(new Event('input',{bubbles:true})); window.__timeoutDraft=input; })()`);
       held = await untilSettings(value => !!value?.modeProbe);
       await until(`${field}.value==='vr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Mode')`);
+      assert.equal(await evaluate(`window.__timeoutDraft===document.querySelector('[name="appSettings.caption"]') && window.__timeoutDraft.value==='Timeout draft' && document.activeElement===window.__timeoutDraft`), true, 'a draft in the Application card survives the timeout redraw');
+      await evaluate(`window.__timeoutDraft.blur()`);
       await capture('mode-timeout.png');
       await report(`mode:mr:${expired}`);
       assert.equal(await evaluate(`${field}.value`), 'vr');
