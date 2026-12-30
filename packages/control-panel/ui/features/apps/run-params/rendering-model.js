@@ -3,6 +3,7 @@ import { isHeadset, runOverrides, projectRunning } from '../detail.js';
 import { renderIntent, renderValues, renderForRuntime, matchingQuality, headsetRendering, HEADSET_ANTIALIAS_MODES } from '../../../shared/models/render-settings.ts';
 import { report } from '../api.js';
 import { state } from '../core.js';
+import { renderDetail } from '../workflow.js';
 import { projectRunView, selectModel } from './run-fields.js';
 import { ANTIALIAS_MENU_CHOICES } from '../run-params.js';
 
@@ -30,8 +31,6 @@ export const QUALITY_TOOLTIP = 'Apply a complete rendering preset: Low draws 4.7
 export const HEADSET_ANTIALIAS_CHOICES = ANTIALIAS_CHOICES.filter(([id]) => HEADSET_ANTIALIAS_MODES.includes(id));
 
 export const FOVEATION_RANGE = Object.freeze({ min: 0, max: 1, step: 0.1 });
-
-const HEADSET_LOCKED = 'Stop the app to change its Run values.';
 
 /** Whether the Run platform this app shows is a headset (not a WebXR app in a browser, which has no headset session). */
 export const headsetRender = p => isHeadset(p?.manifest) && projectRunView(p)?.entry.declaration.platform === 'headset';
@@ -116,21 +115,45 @@ export function headsetRenderValues(p) {
 export const headsetUnsavedRender = p => headsetRendering(renderForRuntime(p.served?.manifest ?? p.manifest));
 
 /**
- * A headset's Render choices: only what a headset session takes. Anti-aliasing and Render scale are read when the page
- * creates its context and session, so they are locked while the app runs; Foveation changes the running session at once.
+ * How long a headset Anti-aliasing or Render scale picked during a run shows Refreshing at most: the headset makes its
+ * layer again and reports it once that layer has drawn, which an app built with an older runtime never does.
+ */
+export const LAYER_REFRESH_MS = 10000;
+const layerRefreshes = new Map();
+
+/** Shows Refreshing on this headset Render field until the running headset reports a layer made with the pick. */
+export function holdLayerRefresh(p, key) {
+  const id = `${p.id}|${key}`, hold = { at: Date.now(), startedMs: state.run?.startedMs };
+  layerRefreshes.set(id, hold);
+  setTimeout(() => { if (layerRefreshes.get(id) === hold) { layerRefreshes.delete(id); renderDetail(); } }, LAYER_REFRESH_MS + 50);
+}
+
+function layerRefreshing(p, key, value, readback) {
+  const id = `${p.id}|${key}`, hold = layerRefreshes.get(id);
+  if (!hold) return false;
+  const chosen = readback?.chosen, reported = !chosen ? undefined : key === 'antialias' ? headsetRendering({ antialias: chosen.antialias }).antialias : chosen.renderScale;
+  if (hold.startedMs !== state.run?.startedMs || Date.now() - hold.at > LAYER_REFRESH_MS || reported === value) { layerRefreshes.delete(id); return false; }
+  return true;
+}
+
+/**
+ * A headset's Render choices: only what a headset session takes. While the app runs each one changes that run: Foveation
+ * at once, Anti-aliasing and Render scale through a new layer in the same session, which shows Refreshing until it draws.
  */
 function headsetRenderModel(p) {
   const running = projectRunning(p), live = runOverrides(p);
-  const values = headsetRenderValues(p);
-  const locked = running ? HEADSET_LOCKED : undefined;
-  const choose = (label, key, value, choices, tooltip) => ({ label, ...selectModel(`rendering.${key}`, value, {
-    options: choices.map(([id]) => id), optionLabels: Object.fromEntries(choices), raw: true, disabled: running, title: locked ?? tooltip }) });
+  const values = headsetRenderValues(p), readback = live?.renderingBaseline?.foveation?.readback;
+  const choose = (label, key, value, choices, tooltip) => {
+    const refreshing = running && layerRefreshing(p, key, values[key], readback);
+    return { label, ...selectModel(`rendering.${key}`, value, { options: choices.map(([id]) => id), optionLabels: Object.fromEntries(choices), raw: true,
+      disabled: refreshing, busyLabel: refreshing ? 'Refreshing' : null, title: tooltip }) };
+  };
   const aa = choose('Anti-aliasing', 'antialias', values.antialias, HEADSET_ANTIALIAS_CHOICES,
-    'Auto and On smooth edges with 4 samples per pixel; Off draws jagged edges and costs less. An app\'s MSAA, FXAA or SMAA runs as Off on a headset. Takes effect on the next Run.');
+    'Auto and On smooth edges with 4 samples per pixel; Off draws jagged edges and costs less. An app\'s MSAA, FXAA or SMAA runs as Off on a headset. Changes the running app.');
   const scales = (RENDER_SCALE_CHOICES.includes(values.renderScale) ? RENDER_SCALE_CHOICES : [...RENDER_SCALE_CHOICES, values.renderScale].sort((a, b) => a - b))
     .map(value => [String(value), scaleLabel(value)]);
   const scale = choose('Render scale', 'renderScale', String(values.renderScale), scales,
-    'Pixels drawn per pixel of each eye: above 100% is sharper and slower, below saves GPU. Takes effect on the next Run.');
+    'Pixels drawn per pixel of each eye: above 100% is sharper and slower, below saves GPU. Changes the running app.');
   // A run says whether the headset's browser takes Foveation; before that, and without a run, it is offered.
   const unsupported = live?.renderingBaseline?.foveation?.supported === false;
   const foveation = { kind: 'range', label: 'Foveation', name: 'rendering.foveation', value: values.foveation, ...FOVEATION_RANGE, unit: '', error: null,
