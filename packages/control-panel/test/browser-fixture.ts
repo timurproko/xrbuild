@@ -37,9 +37,15 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
   let debugRequest: Parameters<typeof collectBrowserFailure>[1];
   let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
   let chromeEvents: ReturnType<typeof recordChromeEvents> | undefined;
+  let closing = false;
   processHandle.on('error', error => launchError = error);
   processHandle.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
   const exited = new Promise<void>(resolve => processHandle.once('close', () => resolve()));
+  const endBrowser = endingBrowsers.launched(processHandle, exited, {
+    profile,
+    release() { trace?.close(); chromeEvents?.close(); socket?.close(); firstPage.close(); },
+    removeProfile: () => rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }),
+  });
   try {
     const port = await waitForBrowserPort({
       deadlineMs: startup.deadlineMs,
@@ -72,7 +78,7 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       socket!.addEventListener('open', opened, { once: true }); socket!.addEventListener('error', failed, { once: true }); socket!.addEventListener('close', closed, { once: true });
     });
     trace?.mark('targetConnectedMs');
-    let id = 0, closing = false, started = false;
+    let id = 0, started = false;
     // A page command goes to the page the tab shows (tab mode) or to the connected page; `key` and `session` are where it
     // was last sent.
     interface Command { method: string; params: object; page: boolean; key?: number; session?: string; resolve(value: any): void; reject(error: unknown): void }
@@ -207,10 +213,13 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     throw error;
   } finally {
     trace?.close();
-    chromeEvents?.close(); socket?.close(); processHandle.kill(); firstPage.close();
-    // 'close' waits for every process holding the inherited stderr pipe, which includes each Chrome helper process
-    // that keeps the profile's files open; ending the browser process alone does not free them.
-    endingBrowsers.track(processHandle, exited, () => rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+    // Ending Chrome from outside while it creates a helper leaves that helper suspended for good, so the browser of a
+    // failed test is still asked to close and gets to exit by itself; its reply is not awaited.
+    if (!closing && socket?.readyState === WebSocket.OPEN) {
+      closing = true;
+      try { socket.send(JSON.stringify({ id: 0, method: 'Browser.close' })); } catch { /* the ending below ends it */ }
+    }
+    endBrowser();
   }
 }
 

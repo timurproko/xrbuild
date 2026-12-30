@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
-const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
+const { temporaryDirectory, onTeardown, endTestBrowser } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 type BrowserTarget = { type: string; url: string; webSocketDebuggerUrl?: string };
 type Browser = {
@@ -33,6 +33,16 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
   processHandle.on('error', error => launchError = error);
   processHandle.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
   const exited = new Promise<void>(resolve => processHandle.once('close', () => resolve()));
+  let closing = false, ending: Promise<void> | undefined;
+  const end = (graceMs?: number) => ending ??= (async () => {
+    await endTestBrowser(processHandle, { profile, ...(graceMs === undefined ? {} : { graceMs }) });
+    socket?.close();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]); }
+    finally { if (timer) clearTimeout(timer); }
+  })();
+  // Runs before the profile is removed, also for a test stopped at its time limit that never reached its own ending.
+  onTeardown(t, () => end(0));
   try {
     const port = await waitForBrowserPort({
       deadlineMs: startup.deadlineMs,
@@ -59,7 +69,7 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
       const timer = setTimeout(() => { clear(); reject(new Error('Browser debugging connection exceeded the startup deadline')); }, timeout);
       socket!.addEventListener('open', opened, { once: true }); socket!.addEventListener('error', failed, { once: true }); socket!.addEventListener('close', closed, { once: true });
     });
-    let id = 0, closing = false, started = false;
+    let id = 0, started = false;
     const pending = new Map<number, { resolve: (value: any) => void; reject: (error: unknown) => void }>();
     const listeners = new Set<(event: BrowserEvent) => void>();
     socket.addEventListener('message', event => {
@@ -121,9 +131,12 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
     closing = true;
     await send('Browser.close');
   } finally {
-    socket?.close(); processHandle.kill();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]); }
-    finally { if (timer) clearTimeout(timer); }
+    // Ending Chrome from outside while it creates a helper leaves that helper suspended for good, so the browser of a
+    // failed test is still asked to close and gets to exit by itself; its reply is not awaited.
+    if (!closing && socket?.readyState === WebSocket.OPEN) {
+      closing = true;
+      try { socket.send(JSON.stringify({ id: 0, method: 'Browser.close' })); } catch { /* end() ends it */ }
+    }
+    await end();
   }
 }
