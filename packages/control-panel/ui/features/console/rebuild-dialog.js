@@ -652,7 +652,10 @@ export function rebuildHostInPlace(origin = globalThis.location?.origin, options
 export async function updateInPlace(origin = globalThis.location?.origin, options = {}) {
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
-  if (maintenance.has(safe)) return maintenance.get(safe);
+  const held = maintenance.get(safe), closed = reviews.get(safe);
+  if (held && !closed?.closed()) return held;
+  // A review's dialog is already closed but its close event has not arrived: that close is the dismissal.
+  if (held) { closed.dismiss(); await held; }
   const response = await fetch(new URL('/api/update/conflict', safe), { cache: 'no-store' }).catch(() => null);
   if (response?.ok) {
     const review = await response.json();
@@ -663,6 +666,8 @@ export async function updateInPlace(origin = globalThis.location?.origin, option
   return work;
 }
 
+/** The Update review each panel origin has open, so a repeat Update after its close is not taken for the same review. */
+const reviews = new Map();
 const UPDATE_PLACEHOLDER = () => ({kind: 'update', state: 'running', lines: []});
 
 /**
@@ -707,6 +712,7 @@ async function reviewUpdate(safe, origin, options) {
         resolve(startAndFollowJob(safe, '/api/update', UPDATE_PLACEHOLDER(), {...options, reviewed: reviewedCommits(read)}, 'Update', 'Update'));
       },
     };
+    reviews.set(safe, {dismiss: handlers.dismiss, closed: () => !starting && !progress.open});
     void check();
-  });
+  }).finally(() => reviews.delete(safe));
 }
