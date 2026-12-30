@@ -6,11 +6,12 @@ export default definePage({
   usedIn: 'Debug Tests',
   variants: [
     { label: 'Blocked preparation', frame: { src: '/gallery/fixtures/dialogs.html?state=test-preparation', height: 480 } },
+    { label: 'Waiting, with Next', frame: { src: '/gallery/fixtures/dialogs.html?state=test-waiting', height: 320 } },
     { label: 'Observation', frame: { src: '/gallery/fixtures/dialogs.html?state=test-observation', height: 320 } },
   ],
   usage: {
     import: "import { RunModal } from '/features/debug/run-modal.tsx';",
-    code: '<RunModal spec={spec} run={run} pending={pending} stop={stop} answer={answer} />',
+    code: '<RunModal spec={spec} run={run} pending={pending} stop={stop} next={next} answer={answer} />',
     live: <Text as="p" variant="help">Retry moves the sample to the observation. No headset is used and no answer is saved.</Text>,
   },
 });

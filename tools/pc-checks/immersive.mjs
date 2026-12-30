@@ -1,31 +1,76 @@
+// What the person should do, or what the panel waits for, from the panel's own run state. Every headset test that waits for the
+// first immersive frame says it through this one function, so the dialog never repeats one sentence across different stages.
+// `queued`: the panel answered the launch with a job that has not started the run yet.
+export function headsetWaitText(state, run, queued = false) {
+  const head = state.projectId === run.project.id && state.phase !== 'idle' ? state.headset : undefined;
+  const warning = state.projectId === run.project.id && state.phase !== 'idle' && state.warning ? `${state.warning} ` : '';
+  if (!head) {
+    if (queued) return 'The panel queued this launch behind another job. Waiting for it to start.';
+    if (state.projectId === run.project.id && state.phase === 'starting') return `${warning}Starting the Dev server for the app copy.`;
+    return 'Preparing the app copy and its Dev dependencies.';
+  }
+  if (head.stage === 'enter' && !head.automatic) return `${warning}Press Enter in Meta Browser on the headset.`;
+  if (!head.pageLoaded) return `${warning}Waking the headset if it is asleep, then opening the app on it. Wear the headset.`;
+  if (head.stage === 'session') return `${warning}The immersive session started. Put on the headset and wait for the app's first frame.`;
+  return `${warning}The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.`;
+}
+
+// The panel's own reason for a launch that ended, kept as the message so the recovery question shows it.
+export class LaunchEnded extends Error {}
+
 // An Android launch or a loaded page is not a draw. Keep the document lease with the reading so a replacement document cannot answer for this attempt.
-export async function freshImmersion(run, job, api, sleep, instruction, previous) {
-  const deadline = Date.now() + 240000;
-  let enteredAt = 0, admitted = false;
+// `job` is the panel's launch answer, or a function returning it while the launch request is still pending.
+// `wait.pending()` is true while that request has not answered; `wait.failure()` is its error; `wait.moved()` is true once the person pressed Next,
+// which ends the wait and resolves to null.
+export async function freshImmersion(run, job, api, sleep, instruction, previous, wait = {}) {
+  const jobOf = typeof job === 'function' ? job : () => job;
+  let deadline = Date.now() + 240000, enteredAt = 0, admitted = false, shown = '', inEnter = false;
   for (;;) {
+    if (wait.moved?.()) return null;
+    const failure = wait.failure?.();
+    if (failure) throw failure;
+    // Read before the state: a launch that answered while the read was in flight may not be in what the read saw.
+    const answered = !wait.pending?.(), launch = jobOf();
     const { state } = await api(run.port, 'GET', '/api/run');
+    const now = Date.now();
+    if (!answered) deadline = now + 240000;
+    const text = headsetWaitText(state, run, launch?.id !== undefined && state.phase === 'idle' && answered);
+    if (text !== shown) instruction(shown = text);
     if (state.projectId === run.project.id && state.phase !== 'idle') {
       admitted = true;
       const head = state.headset;
-      if (head?.stage === 'enter' && !head.automatic && !enteredAt) {
-        enteredAt = Date.now(); instruction('Press Enter in Meta Browser on the headset.');
-      }
+      const entering = head?.stage === 'enter' && !head.automatic;
+      if (entering && !inEnter) enteredAt = now;
+      inEnter = entering;
       if (state.phase === 'running' && head?.frameReady && head.frameDocument && head.frameDocument !== previous) {
         run.startedMs = state.startedMs;
         return head;
       }
     }
-    if (state.phase === 'idle' && (admitted || !job?.id)) throw new Error('The launch ended without an immersive frame.');
-    if (state.phase === 'idle' && job?.id) {
-      const status = await api(run.port, 'GET', `/api/jobs/${job.id}`);
-      if (['failed','cancelled','done'].includes(status.state)) throw new Error(status.error || 'The launch ended without an immersive frame.');
+    if (state.phase === 'idle' && (admitted || !launch?.id) && answered) throw new LaunchEnded(state.warning || 'The launch ended without an immersive frame.');
+    if (state.phase === 'idle' && launch?.id) {
+      const status = await api(run.port, 'GET', `/api/jobs/${launch.id}`);
+      if (['failed','cancelled','done'].includes(status.state)) throw new LaunchEnded(status.error || state.warning || 'The launch ended without an immersive frame.');
     }
-    if (Date.now() > (enteredAt ? enteredAt + 120000 : deadline)) throw new Error(enteredAt ? 'Manual entry did not produce an immersive frame.' : 'The headset did not report a fresh immersive frame.');
+    if (now > (inEnter ? enteredAt + 120000 : deadline)) throw new Error(inEnter ? 'Manual entry did not produce an immersive frame.' : 'The headset did not report a fresh immersive frame.');
     await sleep(500);
   }
 }
 
-export async function observeHeadset(run, values, api, sleep, step, observe) {
+/**
+ * Sends the panel's headset launch and waits for the first fresh immersive frame while that request is still open: XR Build Dev
+ * answers it only at the first frame, so waiting for the answer first would leave the person without a word for the whole launch.
+ * Resolves to the frame's readings, or null when `wait.moved()` ended the wait.
+ */
+export async function launchHeadset(run, body, api, sleep, instruction, previous, wait = {}) {
+  let launch = null, failure = null, pending = true;
+  api(run.port, 'POST', `/api/projects/${run.id}/headset-run`, body, 600000).then(job => { launch = job; }, error => { failure = error; }).finally(() => { pending = false; });
+  // A request still open when the wait ends is cancelled by the caller's Stop; its rejection is already handled above.
+  const head = await freshImmersion(run, () => launch, api, sleep, instruction, previous, { ...wait, pending: () => pending, failure: () => failure });
+  return { head, job: launch };
+}
+
+export async function observeHeadset(run, values, api, sleep, step, observe, advance) {
   await run.stopAny();
   let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
   if (view.platform !== 'headset') view = await run.runOnDesktop(view, 'headset');
@@ -35,20 +80,28 @@ export async function observeHeadset(run, values, api, sleep, step, observe) {
   const device = await api(run.port, 'GET', '/api/headset/device?connection=cable');
   if (!device.quest || device.problem || device.setup) throw new Error(device.reason || 'Connect an authorized headset over USB.');
   const previous = (await run.state()).headset?.frameDocument;
-  step('Wear the headset. Opening the prepared app over USB.');
   run.started = true; run.startedMs = null;
+  // Next stays offered through the wait and the measuring that follows, and once pressed it stays pressed for this step.
+  const hold = advance?.();
+  const moved = () => !!hold?.signal.aborted;
   try {
-    const job = await api(run.port, 'POST', `/api/projects/${run.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-    const drawn = await freshImmersion(run, job, api, sleep, step, previous);
+    const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step, previous, { moved });
     const read = async () => {
+      if (!drawn) return {};
       const { state } = await api(run.port, 'GET', '/api/run');
-      if (state.phase !== 'running' || state.projectId !== run.project.id || state.startedMs !== run.startedMs || !state.headset?.frameReady || state.headset.frameDocument !== drawn.frameDocument) throw new Error('The headset left the measured immersive document.');
+      if (state.phase !== 'running' || state.projectId !== run.project.id || state.startedMs !== run.startedMs || !state.headset?.frameReady || state.headset.frameDocument !== drawn.frameDocument) {
+        if (moved()) return {};
+        throw new Error('The headset left the measured immersive document.');
+      }
       return state.headset;
     };
-    const evidence = await observe(read, { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', mode: drawn.mrFallback ? 'vr' : (view.values.general?.mode ?? 'mr'), document: drawn.frameDocument, controllerModels: view.values.general?.controllerModels ?? 'realistic', preset: view.values.hands?.presetId ?? null });
-    await read();
+    const settings = { lane: drawn ? (drawn.automatic ? 'XR Build Dev' : 'Meta Browser') : null, mode: drawn?.mrFallback ? 'vr' : (view.values.general?.mode ?? 'mr'), document: drawn?.frameDocument ?? null, controllerModels: view.values.general?.controllerModels ?? 'realistic', preset: view.values.hands?.presetId ?? null };
+    const evidence = await observe(read, settings, { moved, noFrame: !drawn });
+    if (drawn && !moved()) await read();
     return evidence;
   } finally {
+    hold?.end();
+    step('Stopping the app on the headset.');
     const state = await run.state();
     if (state.phase !== 'idle' && state.projectId === run.project.id) await run.stopRun();
     run.started = false;

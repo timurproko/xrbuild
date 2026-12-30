@@ -8,6 +8,8 @@ export interface CheckRun extends CheckSelection {
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
   appLabel?: string;
   preparation?: {steps: string[]; current: number};
+  /** The check is in a wait or a measurement the person can end with Next. */
+  canAdvance?: boolean;
   current: string | null; completed: string[]; instruction: string; attempt: number;
   prompt: { id: string; question: string; choices: string[]; recovery?: boolean } | null;
   files: RunFile[];
