@@ -2079,19 +2079,19 @@ test('All steps start each step on its own run and change the running app before
   const rays = (controller, hand) => ({ controllerModels: 'realistic', controllerRay: controller, handRay: hand });
   const changes = [
     [{ controllerModels: 'simple', controllerRay: true }, 'Controller Off'], [{ controllerModels: 'realistic', controllerRay: true }, 'Controller On'],
-    [rays(false, true), 'Ray pointer Hands'], [rays(true, false), 'Ray pointer Controllers'],
+    [rays(false, true), 'Ray pointer Hands'], [rays(true, false), 'Ray pointer Controllers'], [rays(true, true), 'Ray pointer both'],
     [{ pointer: { rayDot: true, handDot: false, controllerDot: true } }, 'Dot Controllers'], [{ pointer: { rayDot: true, handDot: true, controllerDot: false } }, 'Dot Hands'],
     [{ pointer: { rayDot: true, handDot: true, controllerDot: true } }, 'Dot both'],
     [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'],
     [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'], [rays(false, false), 'Ray pointer None'], [{ pointer: { rayDot: false, handDot: false, controllerDot: false } }, 'Dot None'],
     [{ hands: true }, 'Hands are now on'], [{ controllers: false }, 'Controllers are now off'], [{ controllers: true }, 'Controllers are on again'],
   ];
-  assert.deepEqual(puts, changes.map(([headset], i) => ({ run: i < 13 ? 2 : 3, headset })));
+  assert.deepEqual(puts, changes.map(([headset], i) => ({ run: i < 14 ? 2 : 3, headset })));
   for (const [headset, words] of changes) {
     const at = events.indexOf(`put ${JSON.stringify(headset)}`);
     assert.ok(events[at + 1].startsWith(`ask ${words}`), `${words} is asked right after its change: ${events[at + 1]}`);
   }
-  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 19 + 5);
+  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 20 + 5);
   assert.deepEqual(readings.filter(row => !row.saved).slice(-5).map(row => [row.label, row.hands, row.controllers]), [
     ['Controllers only', 0, 2], ['Hands added', 2, 2], ['Picked up', 2, 2], ['Controllers removed', 2, 0], ['Controllers back', 2, 2],
   ]);

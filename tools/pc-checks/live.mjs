@@ -37,6 +37,7 @@ export const LIVE_STEPS = {
     onTip('hand'),
     change('Ray pointer Controllers', rays(true, false), 'the rays from your hands should go, leaving a dot where each hand points'),
     { label: 'Hand dot pinch', question: 'Point a hand at a button so its dot is on it, and pinch. Did the button press?', choices: ['Pressed','Did not press','No dot','Could not tell'] },
+    change('Ray pointer both', rays(true, true), 'the rays from your hands should come back'),
     change('Dot Controllers', dots(false, true), 'the dot where each hand points should go'),
     change('Dot Hands', dots(true, false), 'the dot where each hand points should come back'),
     { label: 'Controller without dot', question: 'Pick up the controllers and point at a button on the panel. Is there a ray with no dot at its end?', choices: ['Ray, no dot','A dot too','No ray','Could not tell'] },
