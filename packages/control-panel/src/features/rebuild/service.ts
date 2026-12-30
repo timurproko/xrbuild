@@ -449,6 +449,13 @@ export class RebuildService implements RebuildRoutePort {
     return null;
   }
 
+  /** GET host: the Rebuild needed notice, the host's freshness and the apps that need Rebuild. */
+  async hostStatus(): Promise<object> {
+    const pending = await this.port.pendingNoticeLabels();
+    const { repo, workspace } = this.port.paths();
+    return { ...await resolvedHostFreshness(repo, workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending, appsNeedRebuild: await this.appsNeedingRebuild(), workspace };
+  }
+
   /** Rebuild of the host: the host steps, then the workspace apps that need it. `all` prepares every entry. */
   hostRebuild(all: boolean): Job {
     const preparation: RebuildPreparationRequest = all ? { action: 'rebuild', native: true, force: true } : { action: 'rebuild', native: true };

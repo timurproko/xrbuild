@@ -103,7 +103,7 @@ test('Rebuild and Rebuild all run the apps step after the host steps and return 
   const order: string[] = [], apps: AppsStep = { rebuilt: ['Headset sample'], current: ['Static page'], failed: [] };
   panel.prepareFor = async () => { order.push('host steps'); return false; };
   panel.rebuild.rebuildStaleApps = async () => { order.push('apps'); return apps; };
-  panel.appsNeedingRebuild = async () => ['Headset sample'];
+  panel.rebuild.appsNeedingRebuild = async () => ['Headset sample'];
   for (const all of [false, true]) {
     order.length = 0;
     const reply = await fetch(`${origin}/api/host/rebuild`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ all }) });

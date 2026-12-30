@@ -17,6 +17,8 @@ export interface PendingPreparation { id: string; label: string; preparedBy: boo
 
 /** What the rebuild feature needs from the panel: its paths, jobs, state readers and the shared build helpers it does not own. */
 export interface RebuildPort {
+  /** The labels of the preparation entries that are not ready, for the Rebuild needed notice. */
+  pendingNoticeLabels(): Promise<string[]>;
   paths(): { repo: string; workspace: string; projects: string };
   activeJobs(): Job[];
   waitForJob: JobRunner['wait'];
@@ -60,6 +62,8 @@ export interface RebuildRoutePort {
   retryBackgroundRebuild(): boolean;
   /** The reason Rebuild of the host is refused now, or null when it may start. */
   hostRebuildRefusal(): Promise<string | null>;
+  /** The Rebuild needed notice and the host's freshness, as GET host reports them. */
+  hostStatus(): Promise<object>;
   hostRebuild(all: boolean): Job;
   desktopCheck(): Promise<unknown>;
   setupDesktop(body: DesktopSetupBody): Promise<Job>;

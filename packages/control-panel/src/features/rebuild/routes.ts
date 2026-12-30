@@ -3,6 +3,10 @@ import { HttpError, readJson, sendJson } from '../../http.ts';
 import type { DesktopSetupBody, RebuildRoutePort } from './contracts.ts';
 
 export const rebuild = defineFeature<RebuildRoutePort>('rebuild', (service, route) => [
+  route('GET', 'host', 'independent', false, async ({ res }) => {
+    sendJson(res, 200, await service.hostStatus());
+    return { handled: true };
+  }),
   route('GET', 'background-rebuild', 'wait', false, ({ res }) => {
     sendJson(res, 200, service.backgroundRebuildState());
     return { handled: true };

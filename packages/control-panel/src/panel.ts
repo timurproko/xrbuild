@@ -1909,6 +1909,7 @@ export class Panel {
       refuseIfLaunchBlocked: p => this.refuseIfLaunchBlocked(p, { preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview }),
       restart: () => this.beginRestart(),
       activity: { append: entry => this.activity.append(entry) },
+      pendingNoticeLabels: async () => (await this.preparations.pending({ action: 'notice' })).map(item => item.entry.label),
       desktopBusy: () => this.desktopSetup.isBusy(),
       desktopTools: () => this.desktopSetup.deps.tools(),
       desktopCheck: () => this.desktopSetup.check(),
@@ -4019,12 +4020,6 @@ export class Panel {
       return false;
     }
     switch (key) {
-      case 'GET host': {
-        // The Rebuild needed notice: every entry of the preparation list that is not ready, by its short label.
-        const pending = await this.preparations.pending({ action: 'notice' });
-        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), appsNeedRebuild: await this.appsNeedingRebuild(), workspace: this.workspace });
-        return true;
-      }
       case 'GET panel': {
         const freshness = this.panelFreshness();
         const pluginRestartNeeded = this.extensions.needsRestart() || this.pluginServiceStatus().recovery === 'restart';

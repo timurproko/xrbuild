@@ -24,7 +24,7 @@ export function testPanelFeaturePorts(): PanelFeaturePorts {
     },
     rebuild: {
       backgroundRebuildState: unused, setBackgroundRebuild: unused, retryBackgroundRebuild: unused, hostRebuildRefusal: unused,
-      hostRebuild: unused, desktopCheck: unused, setupDesktop: unused,
+      hostRebuild: unused, desktopCheck: unused, setupDesktop: unused, hostStatus: unused,
     },
   };
 }
