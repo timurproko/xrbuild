@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
+import { StartTimer } from './immersive.mjs';
+import { movable } from './next.mjs';
+import { partsFor } from './parts.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(folder, 'pc-checks.mjs');
@@ -1597,7 +1600,7 @@ const WOKEN_RUN = [
 ];
 // `ends`: 'before-draw' ends the run before any draw, 'during-wait' after its draw, 'after-observation' once the check has
 // read the run after the wait.
-async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, afterStop = [], panel = false } = {}) {
+async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, afterStop = [], panel = false, press = null, again = 0 } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-wake' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1642,11 +1645,13 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
   t.after(() => new Promise(resolve => server.close(resolve)));
   const waits = { ...WAKE_WAIT_S };
   t.after(() => Object.assign(WAKE_WAIT_S, waits));
-  Object.assign(WAKE_WAIT_S, { asleep: 0, again: 0 });
+  Object.assign(WAKE_WAIT_S, { asleep: 0, again });
   const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
   const options = { ...parseCommand(['wake', '--app', 'launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 };
   const [file] = await (panel ? executeCheck({ ...options, id:'wake-selection', part:'cable', platform:'headset' }, {
     ownedOnly: true, answer: async (_question, choices) => choices[0], reading: row => readings.push(row),
+    // `press`: the person presses Next once the wait after the draw has been announced.
+    ...(press ? { advance: () => ({ signal: press.signal, end() {} }), instruction: text => { if (/Take the headset off again/.test(text)) press.abort(); } } : {}),
   }) : runCheck(options))
     .catch(error => { if (!error.logged) throw error; return error.files; });
   return { readings, requests, log: fs.readFileSync(file, 'utf8'), copy };
@@ -1664,6 +1669,15 @@ test('the wake check qualifies one attempt from the first reading through the ad
   assert.match(log, /Draw: the panel confirmed an immersive draw in XR Build Dev, and the log holds a first immersive frame after the admitted page\./);
   assert.match(log, /cable: \[panel\] \[Headset timing\] headset asleep, put-on simulated \+731ms from click/);
   assert.equal(fs.existsSync(copy), false, 'the disposable copy is removed');
+});
+
+test('Next in Wake ends the timed survival wait, still asks the wearer and marks the reading and the survival line as moved on', async t => {
+  const started = Date.now();
+  const { readings, log } = await wakeCheck(t, { panel: true, press: new AbortController(), again: 600 });
+  assert.ok(Date.now() - started < 20000, 'the ten-minute wait was cut short');
+  assert.equal(readings.find(row => row.label === 'Wake on Play').movedOn, true);
+  assert.match(log, /Survival after hand-back: moved on by the person before the wait was over, so this is not a measured survival; after a timed 10-minute wait/);
+  assert.match(log, /the wearer saw the app drawing/);
 });
 
 test('the survival result gives the timed wait and the panel\'s lease, never a second sleep or a drawing app', async t => {
@@ -1806,7 +1820,7 @@ test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset
 // and showed the same general reason when the launch ended. The dialog must say what the person does or what the panel waits for,
 // show the panel's own failure reason, and let the person end the wait with Next.
 // `states`: what GET /api/run answers, one entry per poll, the last repeated; `launch`: how XR Build Dev's headset-run request ends.
-async function questPanel(t, { states, launch }) {
+async function questPanel(t, { states, launch, check = 'inputs', part = 'hands' }) {
   const root = await temporaryDirectory(t, { prefix: 'pc-quest-wait' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1853,8 +1867,8 @@ async function questPanel(t, { states, launch }) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
   const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
-  const options = parseCommand(['inputs', '--part', 'hands', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
-  return { run: io => executeCheck({ ...options, id: 'quest-wait', part: 'hands', platform: 'headset' }, { ownedOnly: true, ...io }) };
+  const options = parseCommand([check, '--part', part, '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
+  return { run: io => executeCheck({ ...options, id: 'quest-wait', part, platform: 'headset' }, { ownedOnly: true, ...io }) };
 }
 const QUEST_OPENING = { phase: 'starting', headset: { stage: 'opening', pageLoaded: false, frameReady: false, automatic: true } };
 const QUEST_LOADED = { phase: 'running', headset: { stage: 'opening', pageLoaded: true, frameReady: false, automatic: true } };
@@ -1909,11 +1923,86 @@ test('Next while measuring keeps the readings taken and still marks the step mov
   assert.equal(readings[0].hands, 1);
 });
 
+// XR2-1005: the same Next for every other headset test that waits, from the shared helper and wait code. The person presses it
+// (the stand-in's pressed signal) while the app has not drawn, or while the step measures; the step goes on and its report says so.
+const pressOn = (press, pattern) => text => { if (pattern.test(text)) press.abort(); };
+const holdOf = press => () => ({ signal: press.signal, end() {} });
+const WAITING = [{ phase: 'idle' }, QUEST_OPENING, QUEST_LOADED, QUEST_LOADED, QUEST_LOADED, QUEST_LOADED];
+
+test('Next in Render before a frame goes on with the readback missing and the report line saying so', async t => {
+  const panel = await questPanel(t, { launch: 'open-until-frame', states: WAITING, check: 'render', part: partsFor('render')[0].id });
+  const press = new AbortController(), readings = [];
+  const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
+  assert.deepEqual(readings, [{ label: 'Rendering', movedOn: true }]);
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /Defaults .*: moved on by the person, so this is not a measured result\. Readbacks missing: the startup readback and every live change\./);
+  assert.match(log, /Start stages over cable \(moved on before the first drawn frame\): preparing the copy [\d.]+ s/);
+});
+
+test('Next in Mode after the first frame skips the hold but still reads the session and marks it moved on', async t => {
+  const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN], check: 'mode', part: 'vr' });
+  const press = new AbortController(), readings = [], started = Date.now();
+  const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
+  assert.ok(Date.now() - started < 10000, 'the 15 s Mode hold was cut short');
+  assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'vr', document: 'document-1', modeAvailable: false, movedOn: true }]);
+  assert.match(fs.readFileSync(file, 'utf8'), /VR: moved on by the person, so this is not a measured result\.\r?\n\s+VR saved: VR, started through XR Build Dev/);
+});
+
+test('Next in App launch before the app draws marks the step moved on instead of confirming a new run', async t => {
+  const panel = await questPanel(t, { launch: 'open-until-frame', states: WAITING, check: 'launch', part: 'open' });
+  const press = new AbortController(), readings = [];
+  const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
+  assert.deepEqual(readings, [{ label: 'Open', document: 'null', movedOn: true }]);
+  assert.match(fs.readFileSync(file, 'utf8'), /Open app: moved on by the person before the new headset run was confirmed\./);
+});
+
+test('Next in the Headset test before the first draw ends the wait, still stops the run and records the step as moved on', async t => {
+  const panel = await questPanel(t, { launch: 'open-until-frame', states: WAITING, check: 'headset', part: 'cable' });
+  const press = new AbortController(), readings = [];
+  const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
+  assert.deepEqual(readings, [{ label: 'Initial draw', lane: null, movedOn: true }]);
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /Cable: Meta Quest 3 moved on by the person before startup, reload and Stop were all confirmed\./);
+  assert.match(log, /Start stages over cable \(moved on before the first drawn frame\)/);
+});
+
+test("every start stage of a launch is timed from the panel's run state and named in the log", () => {
+  const run = { project: { id: 'copy' } }, own = phase => ({ projectId: 'copy', phase });
+  const timer = new StartTimer(0);
+  timer.see({ phase: 'idle' }, run, false, 0);
+  timer.see(own('starting'), run, false, 41000);
+  timer.see({ ...own('starting'), headset: { pageLoaded: false } }, run, false, 47500);
+  timer.see({ ...own('running'), headset: { pageLoaded: true } }, run, false, 56500);
+  timer.see({ ...own('running'), headset: { pageLoaded: true, frameReady: true } }, run, false, 58000);
+  assert.equal(timer.line('cable', 'drawn', 60000), 'Start stages over cable (drawn): preparing the copy 41.0 s, starting the Dev server 6.5 s, opening the app 9.0 s, first drawn frame 3.5 s; 60.0 s in all.');
+});
+
+test('a start stage the launch never showed reads not seen', () => {
+  const run = { project: { id: 'copy' } };
+  const timer = new StartTimer(1000);
+  timer.see({ projectId: 'copy', phase: 'running', headset: { pageLoaded: true } }, run, false, 1500);
+  assert.equal(timer.line('cable', 'moved on before the first drawn frame', 4000), 'Start stages over cable (moved on before the first drawn frame): preparing the copy not seen, starting the Dev server not seen, opening the app not seen, first drawn frame 2.5 s; 3.0 s in all.');
+});
+
+test("Next cuts a wait short once pressed, and the run's own Stop still ends it with an error", async () => {
+  const press = new AbortController(), stop = new AbortController();
+  const next = movable(() => ({ signal: press.signal, end() {} }), stop.signal);
+  setTimeout(() => press.abort(), 50);
+  const started = Date.now();
+  assert.equal(await next.pause(60000), true);
+  assert.ok(Date.now() - started < 5000);
+  assert.equal(await next.pause(60000), true, 'once pressed it stays pressed for the step');
+  const held = movable(() => ({ signal: new AbortController().signal, end() {} }), stop.signal);
+  setTimeout(() => stop.abort(), 50);
+  await assert.rejects(held.pause(60000), { name: 'AbortError' });
+  assert.equal(await movable(undefined).pause(20), false, 'a run with no Next never moves on');
+});
+
 // The ask behind the live Pointer and Input tests: one Headset test in Debug Tests that shows realistic controller models
 // and the dot from three heights, then changes Controller models, Hand ray, the pointer's look and Input while the app
 // runs, asks the wearer after each change and reads back after Stop that the saved Run settings did not change.
 // `leaky` stands for a panel that writes a live change into the saved settings and keeps it after Stop.
-async function liveCheck(t, { part = 'all', leaky = false } = {}) {
+async function liveCheck(t, { part = 'all', leaky = false, press = null } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-live' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1974,7 +2063,8 @@ async function liveCheck(t, { part = 'all', leaky = false } = {}) {
   const options = { check: 'pointer-input', id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
   const [file] = await executeCheck(options, {
     ownedOnly: true, reading: row => readings.push(row),
-    answer: async (question, choices) => { events.push(`ask ${question}`); return choices[0]; },
+    answer: async (question, choices) => { events.push(`ask ${question}`); press?.abort(); return choices[0]; },
+    ...(press ? { advance: () => ({ signal: press.signal, end() {} }) } : {}),
   });
   return { starts, puts, events, readings, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
 }
@@ -2013,6 +2103,14 @@ test('Live Pointer reports a live change that reached the saved settings or outl
   assert.equal(starts.length, 1);
   assert.deepEqual(readings.find(row => row.saved).saved, { changed: ['pointer.rayColor', 'pointer.dotStyle', 'pointer.dotScale', 'pointer.dotColor'], temporaryCleared: false });
   assert.match(log, /Saved after Stop: WRONG: the saved pointer\.rayColor, pointer\.dotStyle, pointer\.dotScale, pointer\.dotColor changed; the run's temporary settings are still held \(WRONG\)/);
+});
+
+test('Next in Live Input skips the measuring but keeps the live changes and every question, and each row is marked moved on', async t => {
+  const press = new AbortController();
+  const { puts, events, readings } = await liveCheck(t, { part: 'input', press });
+  assert.deepEqual(puts.map(body => body.headset), [{ hands: true }, { controllers: false }, { controllers: true }]);
+  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5);
+  assert.deepEqual(readings.map(row => row.movedOn), [true, true, true, true, true]);
 });
 
 test('Live Input selected by itself starts one run and makes only its own changes', async t => {

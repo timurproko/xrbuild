@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {watch} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
@@ -43,7 +44,7 @@ test('Windows display enumeration returns human-readable labels without changing
   const monitors=await listMonitors();
   for(const monitor of monitors){assert.ok(monitor.name);assert.notEqual(monitor.name,monitor.device);assert.ok(Number.isInteger(monitor.index));}
 });
-test('a screen read past its limit ends the processes PowerShell started, so none keeps a TEMP file open', {skip:process.platform!=='win32',timeout:30000},async t=>{
+test('a screen read past its limit ends the processes PowerShell started, so none keeps a TEMP file open', {skip:process.platform!=='win32',timeout:60000},async t=>{
   // Intent (bug fix): a slow read used to end PowerShell alone. The C# compiler Add-Type had started kept its output
   // files in TEMP open, and the CI test runner could not remove its run folder (EBUSY) after every test passed.
   // ping.exe stands in for that compiler: PowerShell starts it with its output redirected to a file in TEMP.
@@ -51,13 +52,25 @@ test('a screen read past its limit ends the processes PowerShell started, so non
   const held=path.join(dir,'held.out'),started=path.join(dir,'child.pid'),script=path.join(dir,'slow-read.ps1');
   await fs.writeFile(script,[
     `$child = Start-Process -FilePath ping.exe -ArgumentList '-n','120','127.0.0.1' -RedirectStandardOutput '${held}' -NoNewWindow -PassThru`,
-    `Set-Content -LiteralPath '${started}' -Value $child.Id`,
+    // Renamed into place, so child.pid never appears without the whole id in it.
+    `Set-Content -LiteralPath '${started}.tmp' -Value $child.Id`,
+    `Move-Item -LiteralPath '${started}.tmp' -Destination '${started}'`,
     'Start-Sleep -Seconds 120',
   ].join('\n'));
   let pid=0;
   onTeardown(t,()=>{ if(pid) try{process.kill(pid);}catch{/* the read has already ended it */} });
-  assert.deepEqual(await readMonitorScript(script,5000),[]);
-  pid=Number(await fs.readFile(started,'utf8').catch(()=>assert.fail('PowerShell had not started its child within the 5 s limit')));
+  // A cold PowerShell on a busy hosted runner has taken over 10 s to reach its script, so the read's limit is reached
+  // once PowerShell has started its child, not at a fixed time; 30 s bounds that wait.
+  const limit=new AbortController();
+  const childStarted=new Promise<number>(resolve=>{
+    const watcher=watch(dir,()=>void fs.readFile(started,'utf8').then(id=>stop(Number(id)),()=>{/* not renamed into place yet */}));
+    const deadline=setTimeout(()=>stop(0),30000);
+    const stop=(id:number)=>{watcher.close();clearTimeout(deadline);resolve(id);};
+  });
+  const read=readMonitorScript(script,limit.signal);
+  pid=await childStarted;limit.abort();
+  assert.deepEqual(await read,[]);
+  assert.ok(pid,'PowerShell had not started its child within 30 s');
   await fs.rm(held);
   assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
 });

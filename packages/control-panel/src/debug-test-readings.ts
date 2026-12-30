@@ -28,6 +28,8 @@ const INPUT_LABELS = ['Hands only','Realistic: aim','Simple ray: aim','Off: aim'
 function missingReadings(row: Record<string, unknown>, diag: unknown) {
   const missing: string[] = [];
   if (typeof row.document !== 'string' || !row.document) missing.push('immersive frame');
+  if (row.label === 'Rendering' && !row.before) missing.push('active-layer readback');
+  if (row.label === 'Output' && !row.mode) missing.push('mode reading');
   if (INPUT_LABELS.includes(row.label as string)) {
     if (count(row.hands) === null) missing.push('hands drawn');
     if (count(row.controllers) === null) missing.push('active controllers');
