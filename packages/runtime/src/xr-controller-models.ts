@@ -22,7 +22,7 @@ export interface ControllerModelInput {
   profiles: readonly string[];
   grip: { position: Vec3; orientation: readonly [number, number, number, number] } | null;
   gamepad: ControllerGamepad | null;
-  /** true: this controller's model is not drawn this frame (a hand of its side is tracked); its slot and loaded model stay */
+  /** true: this controller's model is not drawn this frame (a hand of its side is drawn); its slot and loaded model stay */
   hidden?: boolean;
 }
 
