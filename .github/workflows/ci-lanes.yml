@@ -3,7 +3,8 @@ name: CI lanes
 # Manual only. Runs one lane on the chosen branch and publishes no CI required check: the pull request's own CI stays the
 # merge gate. The native lane runs the same steps as the nightly host job in ci.yml (keep the two in step; the policy test
 # compares every step and the job env of both, in both directions). The files lane runs the named test files back to back, the given number of rounds,
-# in one job; use it for repeat rounds of an edited or flaky test, embedded plugin owner tests included.
+# in one job; use it for repeat rounds of an edited or flaky test, embedded plugin owner tests and the hand-tracking sample's
+# tests included.
 on:
   workflow_dispatch:
     inputs:
@@ -179,6 +180,13 @@ jobs:
       # Files lane: the same browser and mesh supervisor setup and per-file limit as a control-panel shard.
       - if: inputs.lane == 'files'
         run: pnpm install --frozen-lockfile
+      # The hand-tracking sample is a package of the separate embedded workspace, which the root install leaves out, and
+      # its test files import ws, three and @mediapipe/tasks-vision. Only a run naming one of its files installs its locked
+      # dependencies, without lifecycle scripts as the Embedded public boundaries job installs that workspace.
+      - name: Install the hand-tracking sample's dependencies
+        if: inputs.lane == 'files' && contains(inputs.files, 'embedded/plugins/input-hands/samples/hand-tracking/')
+        working-directory: embedded
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter ./plugins/input-hands/samples/hand-tracking
       - if: inputs.lane == 'files'
         run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
       - if: inputs.lane == 'files'
