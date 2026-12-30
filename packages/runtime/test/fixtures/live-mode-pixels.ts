@@ -12,7 +12,7 @@ export async function connectedMode(options: { noAr?: boolean; nonAlpha?: boolea
   Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async (mode: string) => !(options.noAr && mode === 'immersive-ar'), requestSession: async (mode: string) => { requests++; if (options.rejectAr && mode === 'immersive-ar') throw new Error('AR session refused'); return session; } }, configurable: true });
   Object.assign(globalThis, { __APP_HAND_POLICY__: 'webxr', __APP_XR_INPUTS__: { hands: false, controllers: false, live: true, mode: options.mode ?? 'vr' } });
   const originalFetch = globalThis.fetch;
-  const reports: string[] = [], receipts: { stage: string; status: number }[] = [];
+  const reports: string[] = [], receipts: { stage: string; status: number }[] = [], probes: string[] = [];
   let holdNext = false, release: (() => void) | undefined, held: string | undefined, claimed = false;
   globalThis.fetch = async (target, init) => {
     const frame = new URL(String(target), location.href).pathname === '/api/headset/frame';
@@ -25,6 +25,10 @@ export async function connectedMode(options: { noAr?: boolean; nonAlpha?: boolea
       }
     }
     const response = await originalFetch(target, init);
+    if (new URL(String(target), location.href).pathname === '/api/headset-pointer' && response.ok) {
+      const pointer = await response.clone().json();
+      if (pointer.modeProbe?.requestId) probes.push(pointer.modeProbe.requestId);
+    }
     if (frame) {
       const stage = JSON.parse(body).stage;
       if (stage === 'loaded' && response.ok) claimed = true;
@@ -45,7 +49,7 @@ export async function connectedMode(options: { noAr?: boolean; nonAlpha?: boolea
   try { await app.runtime.enterXR(); } catch (error) { if (!options.rejectAr) throw error; }
   let drawing = true;
   const timer = setInterval(() => { if (drawing) session.frame(); }, 40);
-  return { pause: () => { drawing = false; }, resume: () => { drawing = true; }, reports: () => reports, receipts: () => receipts, holdNext: () => { held = undefined; holdNext = true; }, held: () => held, release: () => { release?.(); release = undefined; }, requests: () => requests, close: async () => { release?.(); clearInterval(timer); await app.runtime.exitXR(); app.dispose(); renderer.dispose(); globalThis.fetch = originalFetch; } };
+  return { pause: () => { drawing = false; }, resume: () => { drawing = true; }, reports: () => reports, receipts: () => receipts, sawProbe: (id: string) => probes.includes(id), holdNext: () => { held = undefined; holdNext = true; }, held: () => held, release: () => { release?.(); release = undefined; }, requests: () => requests, close: async () => { release?.(); clearInterval(timer); await app.runtime.exitXR(); app.dispose(); renderer.dispose(); globalThis.fetch = originalFetch; } };
 }
 
 export default async function liveModePixels() {

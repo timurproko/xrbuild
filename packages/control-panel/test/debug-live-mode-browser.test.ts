@@ -13,7 +13,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 test('Debug Tests live Mode step switches both ways on one runtime and times out without a frame', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 100000 }, async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
-  const idle = panel.runner.state(), runId = Date.now(), origin = f.server.url;
+  const idle = panel.runner.state(), runId = Date.now(), origin = new URL(f.server.url).origin;
   panel.runner.s = { ...idle, projectId: 'launcher', platform: 'headset', phase: 'running', startedMs: runId };
   panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher', headset: { inputs: { hands: true, controllers: true, controllerModels: 'realistic', handRay: false, pointer: DEFAULT_POINTER_LOOK } } };
   const startup = new ManualHeadsetStartup(`${origin}/app?app-headset-entry=manual`, status => panel.runner.set({ headset: status }), () => {});
@@ -42,11 +42,13 @@ test('Debug Tests live Mode step switches both ways on one runtime and times out
       await until(async () => (await settings())?.confirmedMode?.document === document);
       const first = await switchHeadsetModes(runner, document, 'vr', 0, () => {}, 'Meta Browser');
       assert.deepEqual(first.map((value: {mode: string}) => value.mode), ['mr', 'vr']);
+      await until(async () => { const headset = await settings(); return headset?.confirmedMode?.mode === 'vr' && headset?.confirmedMode?.requestId === headset?.mode?.requestId; });
       const bridge = randomUUID(), generation = (await settings()).modeGeneration;
       assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: runId, headset: { mode: { mode: 'mr', requestId: bridge, document, generation } } })).status, 200);
       await until(async () => (await settings())?.confirmedMode?.requestId === bridge);
       const second = await switchHeadsetModes(runner, document, 'mr', 0, () => {}, 'Meta Browser');
       assert.deepEqual(second.map((value: {mode: string}) => value.mode), ['vr', 'mr']);
+      await until(async () => { const headset = await settings(); return headset?.confirmedMode?.mode === 'mr' && headset?.confirmedMode?.requestId === headset?.mode?.requestId; });
       const finalState = panel.runner.state();
       const reading = { lane: 'Chrome fixture', drawn: finalState.headset.frameReady, stillRunning: finalState.phase === 'running' };
       for (const line of modeResults([{ mode: 'vr', name: 'VR', reading: { ...reading, switches: first } }, { mode: 'mr', name: 'MR', reading: { ...reading, switches: second } }])) log.record(line);

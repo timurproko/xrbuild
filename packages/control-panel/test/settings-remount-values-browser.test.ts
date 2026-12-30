@@ -7,7 +7,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 test('project reload refreshes saved Run switch and Render stepper values', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
-  await client.choose('launcher', { general: { frameGovernor: true, frameGovernorMinFps: 30, frameGovernorTargetHz: 45, frameGovernorStepFps: 15 } });
+  await client.choose('launcher', { general: { fullscreen: false, frameGovernor: true, frameGovernorMinFps: 30, frameGovernorTargetHz: 45, frameGovernorStepFps: 15 } });
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (condition: string) => {
       for (let i = 0; i < 160; i++) { if (await evaluate(condition)) return; await sleep(50); }
@@ -15,11 +15,12 @@ test('project reload refreshes saved Run switch and Render stepper values', { sk
     };
     await navigate(f.server.url, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
-    await until(`${runSettingsRead('launcher')} && !!document.querySelector('#act-frameGovernor') && !!document.querySelector('#settings-frameGovernorMinFps')`);
-    assert.deepEqual(await evaluate(`[document.querySelector('#act-frameGovernor').checked, document.querySelector('#settings-frameGovernorMinFps').value]`), [true, '30']);
-    await client.choose('launcher', { general: { frameGovernor: false, frameGovernorMinFps: 45, frameGovernorTargetHz: 45, frameGovernorStepFps: 15 } });
+    await until(`${runSettingsRead('launcher')} && !!document.querySelector('#act-fullscreen') && !!document.querySelector('#settings-frameGovernorMinFps')`);
+    assert.deepEqual(await evaluate(`[document.querySelector('#act-fullscreen').checked, document.querySelector('#settings-frameGovernorMinFps').value]`), [false, '30']);
+    await client.choose('launcher', { general: { fullscreen: true, frameGovernor: true, frameGovernorMinFps: 45, frameGovernorTargetHz: 45, frameGovernorStepFps: 15 } });
     f.server.hub.send('project', {});
-    await until(`!document.querySelector('#act-frameGovernor').checked && document.querySelector('#settings-frameGovernorMinFps').value==='45'`);
-    assert.deepEqual(await evaluate(`[document.querySelector('#act-frameGovernor').checked, document.querySelector('#settings-frameGovernorMinFps').value]`), [false, '45']);
+    await until(`document.querySelector('#act-fullscreen').checked`);
+    await until(`document.querySelector('#settings-frameGovernorMinFps').value==='45'`);
+    assert.deepEqual(await evaluate(`[document.querySelector('#act-fullscreen').checked, document.querySelector('#settings-frameGovernorMinFps').value]`), [true, '45']);
   });
 });

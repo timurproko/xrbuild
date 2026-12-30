@@ -20,7 +20,7 @@ test('live Mode renders the current background in both eyes without another sess
   const url = `${origin}/?app-immersive-run=30ef5ae7-6aa6-4d7d-8830-c87d26b59458&app-headset-entry=manual&app-preview-panel=${encodeURIComponent(origin)}`;
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(url, 'document.readyState === "complete"');
-    const proof = await evaluate(`(async () => { ${chunk.code}\n return await liveModePixels(); })()`);
+    const proof = await evaluate(`(async () => { ${chunk.code}\n return await liveModePixels.default(); })()`);
     t.diagnostic(JSON.stringify(proof));
     assert.deepEqual(proof.errors, []);
     assert.equal(proof.glError, 0);
