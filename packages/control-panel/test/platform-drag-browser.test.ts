@@ -9,6 +9,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 const fakePackager = (name: string, target?: string) => ({ dir: '', packager: { name, label: name === 'headset' ? 'Headset' : 'Station', target,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds in UI fixture'); } } as any });
 
+// Previews of unseen platforms are held until the first dragstart, then released: they must not redraw the Settings card.
 // Platform targets spec: native drag changes only the visible surface and keeps each order after reload.
 test('native platform drags keep Desktop first on Run and Station first on Build after reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
@@ -18,7 +19,7 @@ test('native platform drags keep Desktop first on Run and Station first on Build
   assert.equal((await f.request('PUT', '/api/layout', { ...layout, platformSlots: ['desktop', 'headset', 'alt'] })).status, 200);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const read=fetch;window.fetch=async(...args)=>{const response=await read(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};})()` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const read=fetch;let open;const gate=new Promise(resolve=>open=resolve);window.__previewsHeld=0;window.__previewsDone=0;document.addEventListener('dragstart',e=>{if(e.isTrusted)open()},true);window.fetch=async(...args)=>{if(String(args[0]).includes('/portable-run/platform/')){window.__previewsHeld++;await gate;const reply=await read(...args);window.__previewsDone++;return reply;}const response=await read(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return new Response(JSON.stringify({...data,standaloneTargets:['webxr']}),{headers:{'content-type':'application/json'}});}return response;};})()` });
     const order = `Array.from(document.querySelectorAll('#settings .platform-options button'),b=>b.dataset.choice)`;
     const until = async (expression: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression+' '+JSON.stringify(await evaluate(`({writes:window.__layoutWrites,done:window.__layoutDone,snapshot:window.__dropSnapshot,events:window.__dragEvents,order:${order},surface:document.querySelector('.project-workflow-tabs [aria-selected="true"]')?.dataset.surface,toasts:[...document.querySelectorAll('.ds-toast')].map(e=>e.textContent)})`))); };
     const ready = async () => {
@@ -42,6 +43,9 @@ test('native platform drags keep Desktop first on Run and Station first on Build
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x: point.x, y: point.y });
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, x: point.x + 18, y: point.y });
       await until(`window.__dragEvents.some(e=>e.type==='dragstart'&&e.trusted)`);
+      // The held preview replies of the other platforms land now, inside the drag, and must not rebuild the Settings card.
+      await until(`window.__previewsDone===window.__previewsHeld`);
+      await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
       if (to === 'cancel') {
         await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });

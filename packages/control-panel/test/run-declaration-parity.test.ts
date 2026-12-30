@@ -133,8 +133,8 @@ for (const platform of ['desktop', 'browser'] as const) for (const available of 
 test('migration live Headset input: controllers, none and failure share one snapshot', () => {
   const entry = entryOf('headset'), base = Object.freeze({ headset: Object.freeze({ handRay: true }) });
   const rows = [
-    { inputs: ['hand'], fields: ['inputs', 'mode', 'handRay'], tabs: ['pointer', 'hands'], chips: ['Hands', 'MR', 'Hand ray'] },
-    { inputs: [], fields: ['inputs', 'mode'], tabs: [], chips: ['MR'] },
+    { inputs: ['hand'], fields: ['mode', 'inputs', 'handRay'], tabs: ['pointer', 'hands'], chips: ['MR', 'Hands', 'Hand ray'] },
+    { inputs: [], fields: ['mode', 'inputs'], tabs: [], chips: ['MR'] },
   ];
   let state: any, shown: any = base, remembered = 'controller-left';
   for (const row of rows) {
@@ -154,20 +154,20 @@ test('migration live Headset input: controllers, none and failure share one snap
   assert.deepEqual(refused.rolledBack, base);
   assert.equal(refused.state.edits.size, 0);
   const restored = runSnapshot(entry.declaration, { manifest: refused.rolledBack! });
-  assert.deepEqual(runFields(entry.declaration, { values: restored.values }).map(f => f.id), ['inputs', 'mode', 'handRay', 'controllerModels']);
+  assert.deepEqual(runFields(entry.declaration, { values: restored.values }).map(f => f.id), ['mode', 'inputs', 'handRay', 'controllerModels']);
   const tabs = runFeatureTabs(entry.declaration, { values: restored.stored });
   assert.deepEqual(tabs, ['pointer', 'hands', 'controller-left', 'controller-right']);
   assert.deepEqual(settingsTabSelection(['run', ...tabs], remembered), { active: 'run', remember: null }, 'restoring Controllers does not resurrect LEFT');
-  assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, restored.effective)), ['Hands, Controllers', 'MR', 'Hand ray', 'Realistic']);
+  assert.deepEqual(runParameterTags(runChipObservations(entry.declaration, restored.effective)), ['MR', 'Hands, Controllers', 'Hand ray', 'Realistic']);
 });
 
 // headset-inputs / run-switch-instant / run-field-layout: all visibility/chip combinations.
 // IDs are declaration order; real half-column layout and switches-line geometry remain page assertions.
 const HEADSET_ROWS = [
-  { name: 'both', hands: true, controllers: true, fields: ['inputs', 'mode', 'handRay', 'controllerModels'], inputChip: 'Hands, Controllers', rayVisible: true, modelsVisible: true, tabs: ['pointer', 'hands', 'controller-left', 'controller-right'] },
-  { name: 'Hands', hands: true, controllers: false, fields: ['inputs', 'mode', 'handRay'], inputChip: 'Hands', rayVisible: true, modelsVisible: false, tabs: ['pointer', 'hands'] },
-  { name: 'Controllers', hands: false, controllers: true, fields: ['inputs', 'mode', 'controllerModels'], inputChip: 'Controllers', rayVisible: false, modelsVisible: true, tabs: ['pointer', 'controller-left', 'controller-right'] },
-  { name: 'none', hands: false, controllers: false, fields: ['inputs', 'mode'], inputChip: '', rayVisible: false, modelsVisible: false, tabs: [] },
+  { name: 'both', hands: true, controllers: true, fields: ['mode', 'inputs', 'handRay', 'controllerModels'], inputChip: 'Hands, Controllers', rayVisible: true, modelsVisible: true, tabs: ['pointer', 'hands', 'controller-left', 'controller-right'] },
+  { name: 'Hands', hands: true, controllers: false, fields: ['mode', 'inputs', 'handRay'], inputChip: 'Hands', rayVisible: true, modelsVisible: false, tabs: ['pointer', 'hands'] },
+  { name: 'Controllers', hands: false, controllers: true, fields: ['mode', 'inputs', 'controllerModels'], inputChip: 'Controllers', rayVisible: false, modelsVisible: true, tabs: ['pointer', 'controller-left', 'controller-right'] },
+  { name: 'none', hands: false, controllers: false, fields: ['mode', 'inputs'], inputChip: '', rayVisible: false, modelsVisible: false, tabs: [] },
 ];
 for (const row of HEADSET_ROWS) for (const [models, label] of [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']]) for (const ray of [false, true]) {
   test(`migration Headset chips: ${row.name}, models ${models}, ray ${ray}`, () => {
@@ -178,15 +178,15 @@ for (const row of HEADSET_ROWS) for (const [models, label] of [['off', 'Off'], [
     assert.deepEqual(fields.map(f => f.id), row.fields);
     assert.deepEqual(runFields(d, { values: snap.values, dialog: true }).map(f => f.id), row.fields, 'same fields in Run and Save preset');
     assert.deepEqual(runFeatureTabs(d, { values: snap.stored }), row.tabs);
-    assert.deepEqual(runParameterTags(runChipObservations(d, snap.effective)), [...(row.inputChip ? [row.inputChip] : []), 'MR', ...(row.rayVisible && ray ? ['Hand ray'] : []), ...(row.modelsVisible ? [label] : [])]);
+    assert.deepEqual(runParameterTags(runChipObservations(d, snap.effective)), ['MR', ...(row.inputChip ? [row.inputChip] : []), ...(row.rayVisible && ray ? ['Hand ray'] : []), ...(row.modelsVisible ? [label] : [])]);
     assert.equal(snap.stored.handRay, ray, 'hidden saved ray is retained, not summarized');
     assert.equal(snap.stored.controllerModels, models, 'hidden saved models are retained, not summarized');
     if (row.modelsVisible) assert.deepEqual(fields.find(f => f.id === 'controllerModels')!.options!.map(o => [o.value, o.label]), [['off', 'Off'], ['simple', 'Simple ray'], ['realistic', 'Realistic']]);
   });
 }
 
-// Mode (VR or MR): only the non-default VR is stored, and a refused save puts the shown value back.
-test('Headset Mode stores only VR, reads MR when unset, and a refused save returns to the saved value', () => {
+// Output (VR or MR): only the non-default VR is stored, and a refused save puts the shown value back.
+test('Headset Output stores only VR, reads MR when unset, and a refused save returns to the saved value', () => {
   const entry = entryOf('headset'), mode = entry.declaration.parameters.find(p => p.id === 'mode')!;
   assert.deepEqual(writeParameter(mode, 'vr', Object.freeze({})).manifest, { headset: { mode: 'vr' } });
   assert.deepEqual(writeParameter(mode, 'mr', Object.freeze({ headset: Object.freeze({ mode: 'vr' }) })).manifest, {}, 'MR is the default and leaves no trace');

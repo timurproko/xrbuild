@@ -90,27 +90,27 @@ test('Browser fields read monitors only and keep Desktop wording-free names', ()
   ]);
 });
 
-test('Headset fields come from its declaration in its own namespace: Input and Controller models, then Hand ray', () => {
+test('Headset fields come from its declaration in its own namespace: Output, Input and Controller models, then Hand ray', () => {
   const names = (manifest: object, dialog = false) => runFieldViews(view(manifest), { dialog }).map(f => [f.id, f.group, f.value, f.tooltip !== null, f.dom]);
   assert.deepEqual(names(HEADSET), [
-    ['inputs', 'dropdowns', ['hand', 'controller'], false, { name: 'headsetInputs', attributes: {} }],
     ['mode', 'dropdowns', 'mr', true, { name: 'headsetMode', attributes: {} }],
+    ['inputs', 'dropdowns', ['hand', 'controller'], false, { name: 'headsetInputs', attributes: {} }],
     ['handRay', 'pointer', false, false, { labelId: 'settings-headset-hand-ray-label', id: 'act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
     ['controllerModels', 'pointer', 'realistic', true, { name: 'headsetControllerModels', attributes: {} }],
     ['dev', 'platform-row', false, true, { id: 'act-dev', attributes: {} }],
   ]);
   assert.deepEqual(names({ ...HEADSET, headset: { hands: false } }, true), [
-    ['inputs', 'dropdowns', ['controller'], false, { name: 'headsetDialogInputs', attributes: {} }],
     ['mode', 'dropdowns', 'mr', true, { name: 'headsetDialogMode', attributes: {} }],
+    ['inputs', 'dropdowns', ['controller'], false, { name: 'headsetDialogInputs', attributes: {} }],
     ['controllerModels', 'pointer', 'realistic', true, { name: 'headsetDialogControllerModels', attributes: {} }],
   ]);
   assert.deepEqual(names({ ...HEADSET, headset: { controllers: false, handRay: true } }, true).map(([id, , value, , dom]) => [id, value, dom]), [
-    ['inputs', ['hand'], { name: 'headsetDialogInputs', attributes: {} }],
     ['mode', 'mr', { name: 'headsetDialogMode', attributes: {} }],
+    ['inputs', ['hand'], { name: 'headsetDialogInputs', attributes: {} }],
     ['handRay', true, { labelId: 'dialog-settings-headset-hand-ray-label', id: 'dialog-act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
   ]);
-  // The declaration locks only Mode while an app runs; Input is limited to the active Headset Run by the page, and the Pointer fields change live.
-  assert.deepEqual(runFieldViews(view(HEADSET, { facts: { running: true } })).map(f => [f.id, f.disabled]), [['inputs', false], ['mode', true], ['handRay', false], ['controllerModels', false]]);
+  // The declaration locks only Output while an app runs; Input is limited to the active Headset Run by the page, and the Pointer fields change live.
+  assert.deepEqual(runFieldViews(view(HEADSET, { facts: { running: true } })).map(f => [f.id, f.disabled]), [['mode', true], ['inputs', false], ['handRay', false], ['controllerModels', false]]);
 });
 
 test('field edits write exactly what the Display, Input and Headset fields always wrote', () => {
@@ -197,8 +197,8 @@ const UNOFFERED: Array<{ name: string; manifest: object; observed: object; facts
     fields: [{ id: 'display', value: 'desktop:0', options: [{ value: 'desktop:0', label: 'Main' }] },
       { id: 'inputs', value: ['mouse'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
   { name: 'an unknown Headset controller model reads as Realistic', manifest: { kind: 'app', target: 'webxr', platform: 'headset', headset: { controllerModels: 'weird' } }, observed: MAIN_SCREEN,
-    fields: [{ id: 'inputs', value: ['hand', 'controller'], options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }] },
-      { id: 'mode', value: 'mr', options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }] },
+    fields: [{ id: 'mode', value: 'mr', options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }] },
+      { id: 'inputs', value: ['hand', 'controller'], options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }] },
       { id: 'controllerModels', value: 'realistic', options: [{ value: 'off', label: 'Off' }, { value: 'simple', label: 'Simple ray' }, { value: 'realistic', label: 'Realistic' }] }] },
 ];
 test('a selected display the platform does not offer stays selected and says so, and an unoffered input is hidden, in Run and the Run dialog', () => {

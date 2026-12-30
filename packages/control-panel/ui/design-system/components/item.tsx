@@ -34,7 +34,8 @@ export function Notice({ className, tone = 'warn', ...props }: Omit<ItemProps, '
   return <Item role="status" tone={tone} {...props} className={join('ds-notice-row', className)} />;
 }
 
-/** The column that stacks Item rows one under another. */
-export function ItemList({ className, ...rest }: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }) {
-  return <div {...rest} className={join('list', className)} />;
+/** The column that stacks Item rows one under another. `output` is a list of runs, each with its output under it (Jobs,
+ *  Debug test results): pill and actions share the top line and the output's time sits on its summary line. */
+export function ItemList({ className, output, ...rest }: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement>; output?: boolean }) {
+  return <div {...rest} className={join('list', output && 'ds-output-list', className)} />;
 }

@@ -59,7 +59,8 @@ export function mouseModel(p) {
 
 /**
  * Controller models and Hand ray come from the Run declaration; the look is `headset.pointer`. While the app runs,
- * this run's temporary choices show over the saved ones. A group is null while nothing in it applies.
+ * this run's temporary choices show over the saved ones. A group is null while nothing in it applies, and a group whose
+ * switch is off shows no fields.
  */
 export function pointerModel(p, rp) {
   const view = projectRunView(rp);
@@ -72,19 +73,22 @@ export function pointerModel(p, rp) {
   const look = pointerLook(rp.manifest?.headset?.pointer, live.pointer);
   const mode = models?.value ?? 'off';
   const saving = name => pointerFieldSaving(p.id, name);
-  const fixed = (name, label, value) => ({ name, label, value, disabled: saving(name) });
+  const colour = (name, swatchLabel, value) => ({ name, label: 'Color', swatchLabel, value, disabled: saving(name) });
+  // Hand ray turns on the hand's ray only; a controller draws its own whenever its Style is Simple ray or Realistic.
+  const rays = !!handRay?.value || !!models && mode !== 'off';
   return {
-    sources: {
-      controllerModels: models ? runDropdownModel({ ...models, disabled: models.disabled || saving('controllerModels') }) : null,
-      handRay: handRay ? runSwitchModel({ ...handRay, disabled: handRay.disabled || saving('handRay') }, false) : null,
-    },
-    rayColour: fixed('pointerRayColor', 'Ray colour', look.rayColor),
+    // The group is CONTROLLER, so the declaration's Controller models reads Style here.
+    controller: models ? runDropdownModel({ ...models, label: 'Style', disabled: models.disabled || saving('controllerModels') }) : null,
+    ray: handRay || rays ? {
+      toggle: handRay ? runSwitchModel({ ...handRay, disabled: handRay.disabled || saving('handRay') }, false) : null,
+      colour: rays ? colour('pointerRayColor', 'Choose ray color', look.rayColor) : null,
+    } : null,
     dot: {
       toggle: { label: 'Dot', labelId: 'settings-pointer-dot-label', checked: look.rayDot, disabled: saving('pointerRayDot'), inverted: false,
         attributes: { id: 'settings-pointer-ray-dot', name: 'pointerRayDot' } },
       fields: look.rayDot ? {
         style: selectModel('pointerDotStyle', look.dotStyle, { disabled: saving('pointerDotStyle'), options: POINTER_DOT_STYLES.map(style => style.value), optionLabels: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, style.value === 'dot' ? 'Dot' : style.label])), raw: true }),
-        colour: fixed('pointerDotColor', 'Dot colour', look.dotColor),
+        colour: colour('pointerDotColor', 'Choose dot color', look.dotColor),
         scale: { name: 'pointerDotScale', disabled: saving('pointerDotScale'), value: look.dotScale, min: POINTER_DOT_SCALE.min, max: POINTER_DOT_SCALE.max, step: POINTER_DOT_SCALE.step },
       } : null,
     },

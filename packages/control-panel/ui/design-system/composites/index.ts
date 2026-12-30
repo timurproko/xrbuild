@@ -20,3 +20,4 @@ export { SearchBar, SearchField, type SearchFieldProps } from './search-field.ts
 export { Toast, type ToastAction, type ToastProps, type ToastTone } from './toast.tsx';
 export { useAutoclose, type AutocloseStorage } from './use-autoclose.ts';
 export { useFloatingMenu } from './use-floating-menu.ts';
+export { useFloatingDialog } from './use-floating-dialog.ts';
