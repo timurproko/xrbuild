@@ -109,7 +109,8 @@ const models: Record<string, object> = {
   'locked-run': { ...build, lock: 'run' },
   // A Build started over out-of-date components prepares in its own job: no dialog, the step shows after the button.
   'build-preparing': { ...build, action: { button: { id: 'act-package', label: 'Build', disabled: true, busy: true }, spinner: 'Building' } },
-  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' }, toggles: [], build: null, action: null,
+  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' }, toggles: [],
+    packageMode: { embedded: false, busy: false }, build: null, action: null,
     buildPublicationText: 'Publish this app before building for Headset.' },
   'manifest-errors': { ...base, manifest: false, tabs: null, notices: { tags: [], errors: [{ field: 'name', message: 'is required' }] } },
 };
