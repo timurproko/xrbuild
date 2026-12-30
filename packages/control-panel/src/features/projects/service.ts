@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { defaultIcon } from '@xr-build/app-icon';
 import { execFile } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -7,8 +8,13 @@ import { HttpError } from '../../http.ts';
 import type { Job, JobContext, JobKind } from '../../jobs.ts';
 import { log } from '../../env.ts';
 import { assertEditableProject, assertWritablePath } from '../../project-access.ts';
-import { prepareEmbeddedProject, projectWritableRoot, withEmbeddedProjectLock } from '../../embedded-project-state.ts';
-import { ARCHIVE, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, PROJECTS, saveManifest, UNSORTED, validateManifest, type Manifest, type Project } from '../../projects.ts';
+import { prepareEmbeddedProject, projectWritableRoot, withEmbeddedProjectLock, embeddedManifestRevision } from '../../embedded-project-state.ts';
+import { projectFile } from '../../embedded-projects.ts';
+import { refreshManifest } from '../../embedded-source-refresh.ts';
+import { readProjectRunSettings, type ProjectRunSettings } from '../../project-run-settings.ts';
+import { ARCHIVE, defaultEntry, isArchivedId, isInside, liveId, MANIFEST, ManifestConflictError, MoveRefused, PROJECTS, projectManifest, readProject, saveManifest as writeManifest, UNSORTED, validateManifest, type Manifest, type Project } from '../../projects.ts';
+import type { ProjectManifestWriteBody, ProjectRouteResult } from './contracts.ts';
+import type { PublisherStatus } from '../../publishers.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from '../../layout.ts';
 import { discoverProjectCatalog } from '../../extension-catalog.ts';
 
@@ -138,5 +144,171 @@ export async function updateManifest(
   const next = change(project.manifest);
   if (validateManifest(next, project.dir).length) return;
   editableManifest(core, projects, project);
-  await saveManifest(project.dir, next, project.manifestMtimeMs);
+  await writeManifest(project.dir, next, project.manifestMtimeMs);
+}
+
+export interface ProjectManifestWritePort {
+  core: string;
+  projects: string;
+  withoutObsoleteContentChoices(manifest: Manifest): Manifest;
+  assertProjectIdle(project: Project): void;
+  componentErrors(manifest: Manifest, previous?: Manifest): Promise<unknown[]>;
+  publicationErrors(manifest: Manifest): unknown[];
+  publicationOf(manifest: Manifest | null): Promise<{ status: PublisherStatus | null }>;
+  readRunSettings(project: Project): Promise<ProjectRunSettings>;
+  prepareProject(project: Project): Promise<Project>;
+  withAppSettingsWrite<T>(project: Project, write: () => Promise<T>): Promise<T>;
+  detail(project: Project): Promise<unknown>;
+  resolve(id: string): Promise<Project>;
+  log(line: string): void;
+}
+
+export interface ProjectIconPort {
+  core: string;
+  projects: string;
+  detail(project: Project): Promise<unknown>;
+  resolve(id: string): Promise<Project>;
+  projectUpdated(project: unknown): void;
+  log(line: string): void;
+}
+
+async function checkProjectWriteRevision(
+  core: string,
+  projects: string,
+  project: Project,
+  writeRevision: number,
+  writeManifestRevision: string,
+): Promise<void> {
+  if (project.origin === 'bundled') assertEditableProject(core, projects, project);
+  const current = project.origin === 'bundled' ? await readProject(project.dir, project.id, project.section) : null;
+  if (project.origin === 'bundled' && (!current || embeddedManifestRevision({ ...project, ...current }) !== writeManifestRevision))
+    throw new HttpError(409, 'Project settings changed; reload before saving', { stale: 'manifest' });
+  if ((await fs.stat(path.join(project.dir, projectManifest(project)))).mtimeMs !== writeRevision)
+    throw new ManifestConflictError('Project settings changed; reload before saving');
+}
+
+export async function saveProjectManifest(
+  project: Project,
+  body: ProjectManifestWriteBody,
+  port: ProjectManifestWritePort,
+): Promise<ProjectRouteResult> {
+  if (!body.manifest) throw new HttpError(400, 'manifest missing');
+  let manifest = port.withoutObsoleteContentChoices(body.manifest);
+  body.manifest = manifest;
+  const appSettingsChanged = JSON.stringify(project.manifest?.appSettings) !== JSON.stringify(manifest.appSettings)
+    || JSON.stringify(project.manifest?.appSettingValues) !== JSON.stringify(manifest.appSettingValues);
+  if (appSettingsChanged) port.assertProjectIdle(project);
+  const componentErrors = await port.componentErrors(manifest, project.manifest ?? undefined);
+  if (componentErrors.length) return { status: 400, body: { error: 'invalid component settings', fields: componentErrors } };
+  const publicationErrors = port.publicationErrors(manifest);
+  if (publicationErrors.length) return { status: 400, body: { error: 'invalid publication settings', fields: publicationErrors } };
+
+  const editTime = project.manifestMtimeMs;
+  let writeRevision = project.manifestMtimeMs;
+  let writeManifestRevision = embeddedManifestRevision(project);
+  let writable = projectWritableRoot(port.projects, project);
+  if (project.origin === 'bundled') {
+    const legacy = project.readOnly && project.manifest ? await port.readRunSettings(project) : null;
+    if (typeof body.revision !== 'string') throw new HttpError(400, 'The current project manifest revision is required');
+    if (body.revision !== embeddedManifestRevision(project, legacy?.revision))
+      throw new HttpError(409, 'Project settings changed; reload before saving', { stale: 'manifest' });
+    const wasRaw = project.readOnly, previousManifest = project.manifest;
+    port.assertProjectIdle(project);
+    project = await port.prepareProject(project);
+    if (previousManifest && project.manifest) {
+      manifest = refreshManifest(previousManifest, manifest, project.manifest, project.dir)!;
+      body.manifest = manifest;
+    }
+    if (wasRaw && legacy && project.importedRunRevision !== legacy.revision)
+      throw new HttpError(409, 'Personal settings changed during preparation; reload before saving');
+    writeRevision = project.manifestMtimeMs;
+    writeManifestRevision = embeddedManifestRevision(project);
+    writable = projectWritableRoot(port.projects, project);
+  }
+
+  const before = project.manifest?.publication, after = manifest.publication;
+  const selectsAnotherPublisher = !!before && !!after && before.publisher !== after.publisher;
+  const changesSelectedRoute = !!before && (!after || (!selectsAnotherPublisher && before.slug !== after.slug));
+  if (changesSelectedRoute && !body.confirm?.includes('publication-route')) {
+    const state = await port.publicationOf(project.manifest ?? null);
+    if (state.status?.state !== 'unpublished')
+      throw new HttpError(409, 'Changing an active publication route may strand installed packages.', { needsConfirm: 'publication-route', previousUrl: state.status?.selectedUrl });
+  }
+
+  try {
+    assertEditableProject(port.core, port.projects, project);
+    assertWritablePath(port.core, writable, path.join(project.dir, projectManifest(project)));
+    if (body.mtimeMs !== undefined && body.mtimeMs !== editTime) throw new ManifestConflictError('Project settings changed; reload before saving');
+    const write = () => withEmbeddedProjectLock(port.core, port.projects, project, async () => {
+      await checkProjectWriteRevision(port.core, port.projects, project, writeRevision, writeManifestRevision);
+      return writeManifest(project.dir, manifest, writeRevision);
+    });
+    const result = await (appSettingsChanged ? port.withAppSettingsWrite(project, write) : write());
+    if (result.errors.length) return { status: 400, body: { error: 'invalid settings', fields: result.errors } };
+  } catch (error) {
+    if (error instanceof ManifestConflictError) throw new HttpError(409, error.message, { stale: 'manifest' });
+    throw error;
+  }
+  port.log(`[projects] saved ${project.id}/${MANIFEST}`);
+  return { status: 200, body: await port.detail(await port.resolve(project.id)) };
+}
+
+export async function readProjectIcon(project: Project): Promise<Buffer> {
+  const file = project.manifest?.icon
+    ? await projectFile(project, project.manifest.icon).catch((error: HttpError) => { if (error.status === 404) return null; throw error; })
+    : null;
+  const png = file ? await fs.readFile(file) : null;
+  return png ?? defaultIcon(256, project.manifest?.iconColor, project.manifest?.iconShape);
+}
+
+const isPng = (png: Buffer) => png.length > 8 && png.readUInt32BE(0) === 0x89504e47 && png.readUInt32BE(4) === 0x0d0a1a0a;
+
+export async function saveProjectIcon(
+  project: Project,
+  readPng: () => Promise<Buffer>,
+  port: ProjectIconPort,
+): Promise<ProjectRouteResult> {
+  const manifest = manifestOf(project);
+  const png = await readPng();
+  if (!isPng(png)) throw new HttpError(400, 'the icon must be a PNG');
+  const relative = manifest.icon ?? 'icon.png';
+  const file = path.resolve(project.dir, relative);
+  if (!isInside(project.dir, relative)) throw new HttpError(400, 'icon path outside the project');
+  const writable = projectWritableRoot(port.projects, project);
+  assertWritablePath(port.core, writable, file);
+  assertWritablePath(port.core, writable, path.join(project.dir, projectManifest(project)));
+  const writeRevision = project.manifestMtimeMs;
+  const writeManifestRevision = embeddedManifestRevision(project);
+  await withEmbeddedProjectLock(port.core, port.projects, project, async () => {
+    await checkProjectWriteRevision(port.core, port.projects, project, writeRevision, writeManifestRevision);
+    await fs.writeFile(file, png);
+    if (!manifest.icon) await writeManifest(project.dir, { ...manifest, icon: relative }, writeRevision);
+  });
+  port.log(`[projects] icon of ${project.id} written (${png.length} bytes)`);
+  const detail = await port.detail(await port.resolve(project.id));
+  port.projectUpdated(detail);
+  return { status: 200, body: detail };
+}
+
+export async function deleteProjectIcon(project: Project, port: ProjectIconPort): Promise<ProjectRouteResult> {
+  const manifest = manifestOf(project);
+  if (manifest.icon) {
+    const file = path.resolve(project.dir, manifest.icon);
+    const writable = projectWritableRoot(port.projects, project);
+    assertWritablePath(port.core, writable, file);
+    assertWritablePath(port.core, writable, path.join(project.dir, projectManifest(project)));
+    const next = { ...manifest };
+    delete next.icon;
+    const writeRevision = project.manifestMtimeMs;
+    const writeManifestRevision = embeddedManifestRevision(project);
+    await withEmbeddedProjectLock(port.core, port.projects, project, async () => {
+      await checkProjectWriteRevision(port.core, port.projects, project, writeRevision, writeManifestRevision);
+      await writeManifest(project.dir, next, writeRevision);
+      await fs.unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+    });
+    port.log(`[projects] custom icon of ${project.id} removed`);
+  }
+  const detail = await port.detail(await port.resolve(project.id));
+  port.projectUpdated(detail);
+  return { status: 200, body: detail };
 }

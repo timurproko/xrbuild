@@ -1,12 +1,13 @@
 import path from 'node:path';
 import { packageIdentityOf } from './projects.ts';
 import { ARCHIVE, isArchivedId, liveId, projectManifest } from '../../projects.ts';
-import { readJson, sendJson, HttpError } from '../../http.ts';
+import { readBody, readJson, sendJson, HttpError } from '../../http.ts';
 import type { Job } from '../../jobs.ts';
 import { packagerFor } from '../../packagers.ts';
 import { defineFeature } from '../../platform/routes.ts';
-import type { ProjectRoutePort } from './contracts.ts';
+import type { ProjectManifestWriteBody, ProjectRoutePort } from './contracts.ts';
 
+const ICON_LIMIT = 8 * 1024 * 1024;
 const jobSummary = (job: Job) => ({ ...job, lines: undefined });
 
 export const projects = defineFeature<ProjectRoutePort>('projects', (service, route) => {
@@ -20,7 +21,11 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
       else id = `${archivePrefix}/${id}`;
     }
     const scoped = method === 'POST' && rest[0] === 'headset-run';
-    let project = await service.resolve(id, scoped);
+    let project = await service.resolve(id, method, rest, scoped);
+    if (project.origin === 'bundled' && ['PUT', 'DELETE'].includes(method) && rest.length === 1 && rest[0] === 'icon') {
+      service.assertProjectIdle(project);
+      project = await service.prepareProject(project);
+    }
     if ((method === 'GET' || method === 'HEAD') && rest.length === 0) {
       sendJson(res, 200, await service.detail(project));
       return { handled: true as const };
@@ -42,6 +47,29 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
       res.setHeader('cache-control', 'no-store');
       sendJson(res, 200, timeline);
       return { handled: true as const };
+    }
+    if (method === 'PUT' && rest.length === 1 && rest[0] === 'manifest') {
+      const result = await service.saveManifest(project, await readJson<ProjectManifestWriteBody>(req));
+      sendJson(res, result.status, result.body);
+      return { handled: true as const };
+    }
+    if (rest.length === 1 && rest[0] === 'icon') {
+      if (method === 'GET') {
+        const png = await service.readIcon(project);
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        res.end(png);
+        return { handled: true as const };
+      }
+      if (method === 'PUT') {
+        const result = await service.saveIcon(project, () => readBody(req, ICON_LIMIT));
+        sendJson(res, result.status, result.body);
+        return { handled: true as const };
+      }
+      if (method === 'DELETE') {
+        const result = await service.deleteIcon(project);
+        sendJson(res, result.status, result.body);
+        return { handled: true as const };
+      }
     }
     if (method === 'POST' && rest.length === 1) {
       switch (rest[0]) {
@@ -87,7 +115,7 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
           service.assertProjectIdle(project);
           const copied = await service.copyProject(project, body.folder, body.name);
           service.projectsChanged();
-          sendJson(res, 201, await service.detail(await service.resolve(copied)));
+          sendJson(res, 201, await service.detail(await service.resolve(copied, 'GET', [])));
           return { handled: true as const };
         }
         case 'duplicate': {
@@ -111,7 +139,7 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
           const copied = await service.duplicateProject(project, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);
           service.log(`[projects] duplicated ${id} as ${copied}`);
           service.projectsChanged();
-          sendJson(res, 201, await service.detail(await service.resolve(copied)));
+          sendJson(res, 201, await service.detail(await service.resolve(copied, 'GET', [])));
           return { handled: true as const };
         }
         case 'keep-working-sources':

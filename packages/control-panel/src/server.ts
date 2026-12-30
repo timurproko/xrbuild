@@ -16,24 +16,20 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { automaticDevLaunch } from '@xr-build/dev-panel';
-import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelLogFile, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
 import { isHeadsetConnection } from './headset-adb.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
-  ARCHIVE,
   defaultEntry,
   defaultManifest,
   discoverProjects,
   identityOf,
   isArchivedId,
-  isInside,
   MoveRefused,
   PROJECTS,
   UNSORTED,
-  ManifestConflictError,
   MANIFEST,
   projectManifest,
   saveManifest,
@@ -41,7 +37,6 @@ import {
   type Manifest,
   type Project,
   readProject,
-  liveId,
 } from './projects.ts';
 import { prependDocumentHead } from '@app/runtime/core';
 import { headsetEndedDocument } from '@app/runtime/headset-ended';
@@ -49,7 +44,6 @@ import { headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { Panel } from './panel.ts';
 import { adoptCorePublications } from './core-publication-adoption.ts';
 import { publisherUnconfigured } from './publishers.ts';
-import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
 import { discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder } from './extension-catalog.ts';
@@ -67,6 +61,7 @@ import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
 import { defaultSettingsPort, projectSettingsRoute, runSettingsProjectRoute } from './features/settings/routes.ts';
+import { deleteProjectIcon, readProjectIcon, saveProjectIcon, saveProjectManifest } from './features/projects/service.ts';
 import { developmentSnapshotRefusal } from './features/update/routes.ts';
 import { createDispatcher, isPassiveRequest, type RouteContext } from './platform/routes.ts';
 import { EventBus } from './platform/events.ts';
@@ -86,7 +81,6 @@ import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validate
 import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
 
 export const APP_NAME = 'ds-control-panel';
-const ICON_LIMIT = 8 * 1024 * 1024;
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
  * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
@@ -192,7 +186,6 @@ export interface ShortcutRecoveryOptions {
   intervalMs?: number;
 }
 
-const isPng = (b: Buffer) => b.length > 8 && b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(4) === 0x0d0a1a0a;
 const canonicalPath = (p: string) => {
   try { return realpathSync.native(p).toLowerCase(); } catch { return path.resolve(p).toLowerCase(); }
 };
@@ -717,6 +710,21 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       return true;
     },
   };
+  const settingsPort = defaultSettingsPort(core, workspace, projects, {
+    componentSettingsScope: query => panel.componentSettingsScope(query),
+    runtimeSettings: projectId => panel.runtimeSettings(projectId),
+    appCursor: project => panel.appCursor(project),
+    appRendering: project => panel.appRendering(project),
+  }, id => findProject(id), {
+    runSettingsRoute: (method, project, rest, read) => panel.runSettings.projectRoute(method, project, rest, read),
+    readProjectRunSettings: project => readProjectRunSettings(core, workspace, project),
+    saveRunSettings: (project, overrides, revision) => panel.saveRunSettings(project, overrides, revision),
+    saveAppCursor: (project, body) => panel.saveAppCursor(project, body),
+    saveAppRendering: (project, body) => panel.saveAppRendering(project, body),
+    setRunSettings: (project, run, body) => panel.setRunSettings(project, run, body as Parameters<Panel['setRunSettings']>[2]),
+    validateComponentSettings: (project, values) => projectComponentErrors(core, workspace, projects, { ...project.manifest!, componentSettings: values as Manifest['componentSettings'] }, project.manifest),
+    assertCursorWritable: project => assertWritablePath(core, projectWritableRoot(projects, project), path.join(project.dir, projectManifest(project))),
+  });
   const featurePorts: PanelFeaturePorts = {
     debug: debugRoutePort,
     calibration: calibrationRoutePort,
@@ -745,7 +753,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         };
       },
       detail: project => describeProject(projects, project, panel),
-      resolve: (id, scoped) => findProject(id, scoped),
+      resolve: async (id, method, rest, scoped) => {
+        const project = await findProject(id, scoped);
+        if (project.origin === 'bundled' && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
+        if (project.origin !== 'bundled' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) assertEditableProject(core, projects, project);
+        return project;
+      },
       refuseIfBusy: projectId => panel.refuseProjectIfBusy(projectId),
       assertProjectIdle: project => panel.assertProjectIdle(project),
       prepareProject: project => panel.prepareProject(project),
@@ -760,6 +773,35 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const source = project.workingRoot ? await panel.prepareProject(project) : project;
         return duplicateProject(core, projects, source, folder, name, taken, fieldsOf, takenIds);
       }),
+      saveManifest: (project, body) => saveProjectManifest(project, body, {
+        core, projects,
+        withoutObsoleteContentChoices: manifest => panel.withoutObsoleteContentChoices(manifest),
+        assertProjectIdle: project => panel.assertProjectIdle(project),
+        componentErrors: (manifest, previous) => projectComponentErrors(core, workspace, projects, manifest, previous),
+        publicationErrors: manifest => panel.publicationErrors(manifest),
+        publicationOf: manifest => panel.publicationOf(manifest),
+        readRunSettings: project => readProjectRunSettings(core, workspace, project),
+        prepareProject: project => panel.prepareProject(project),
+        withAppSettingsWrite: (project, write) => panel.withAppSettingsWrite(project, write),
+        detail: project => describeProject(projects, project, panel),
+        resolve: id => findProject(id),
+        log: line => log(line),
+      }),
+      readIcon: project => readProjectIcon(project),
+      saveIcon: (project, readPng) => saveProjectIcon(project, readPng, {
+        core, projects,
+        detail: project => describeProject(projects, project, panel),
+        resolve: id => findProject(id),
+        projectUpdated: project => events.emit('project', project),
+        log: line => log(line),
+      }),
+      deleteIcon: project => deleteProjectIcon(project, {
+        core, projects,
+        detail: project => describeProject(projects, project, panel),
+        resolve: id => findProject(id),
+        projectUpdated: project => events.emit('project', project),
+        log: line => log(line),
+      }),
       projectsChanged: () => events.emit('projects-changed', {}),
       log: line => log(line),
       deleteProject: project => panel.deleteProject(project),
@@ -768,30 +810,19 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       handTimeline: (projectId, runId) => panel.runner.handTimelines.download(projectId, runId),
       reviewCache: project => reviewWorkingCache({ core, workspace, project }),
       cleanupCache: (project, body) => panel.cleanupWorkingCache(project, body),
-      route: (method, project, rest, req, res) => panel.projectRoute(method, project, rest, req, res),
+      route: async (method, project, rest, req, res) => {
+        if (await runSettingsProjectRoute(settingsPort, method, project, rest, () => readJson(req), res)) return true;
+        if (await projectSettingsRoute(settingsPort, method, project, rest, () => readJson(req), res)) return true;
+        return panel.projectRoute(method, project, rest, req, res);
+      },
     },
-    settings: defaultSettingsPort(core, workspace, projects, {
-      componentSettingsScope: query => panel.componentSettingsScope(query),
-      runtimeSettings: projectId => panel.runtimeSettings(projectId),
-      appCursor: project => panel.appCursor(project),
-      appRendering: project => panel.appRendering(project),
-    }, id => findProject(id), {
-      runSettingsRoute: (method, project, rest, read) => panel.runSettings.projectRoute(method, project, rest, read),
-      readProjectRunSettings: project => readProjectRunSettings(core, workspace, project),
-      saveRunSettings: (project, overrides, revision) => panel.saveRunSettings(project, overrides, revision),
-      saveAppCursor: (project, body) => panel.saveAppCursor(project, body),
-      saveAppRendering: (project, body) => panel.saveAppRendering(project, body),
-      setRunSettings: (project, run, body) => panel.setRunSettings(project, run, body as Parameters<Panel['setRunSettings']>[2]),
-      validateComponentSettings: (project, values) => projectComponentErrors(core, workspace, projects, { ...project.manifest!, componentSettings: values as Manifest['componentSettings'] }, project.manifest),
-      assertCursorWritable: project => assertWritablePath(core, projectWritableRoot(projects, project), path.join(project.dir, projectManifest(project))),
-    }),
+    settings: settingsPort,
     update: panel.updateRoutePort,
   };
   if (opts.projectPorts) Object.assign(featurePorts.projects, opts.projectPorts);
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const received = performance.now(), receivedWall = Date.now();
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
     // Files under /rev/<revision>/ are the ordinary routes below with immutable caching. A path of another revision is gone:
@@ -839,7 +870,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!/^\/api\/jobs\/[1-9]\d*\/cancel$/.test(url.pathname)) await panel.yieldBackground();
     }
 
-    const backgroundThrough = performance.now();
     if (headsetReport) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
@@ -1155,136 +1185,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!choice || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, choice);
-    }
-    }
-    // /api/projects/[archive/]<project>/...
-    if (api[0] === 'projects' && api.length >= 2) {
-      const n = /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) ? 2 : 1;
-      const id = api.slice(1, 1 + n).join('/');
-      const rest = api.slice(1 + n);
-      const projectLookup = performance.now();
-      let p = await findProject(id, headsetPlay);
-      const trace = headsetPlay ? { received, wall: receivedWall, backgroundThrough, projectLookup, projectResolved: performance.now() } : undefined;
-      let writeRevision = p.manifestMtimeMs;
-      let writeManifestRevision = embeddedManifestRevision(p);
-      if (await runSettingsProjectRoute(featurePorts.settings, method, p, rest, () => readJson(req), res)) return;
-      if (p.origin === 'bundled' && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
-      if (p.origin === 'bundled' && (method === 'PUT' && rest[0] === 'icon' || method === 'DELETE' && rest[0] === 'icon'
-        || method === 'POST' && ['open-folder', 'open-manifest'].includes(rest[0]))) {
-        panel.assertProjectIdle(p);
-        p = await panel.prepareProject(p);
-        writeRevision = p.manifestMtimeMs;
-        writeManifestRevision = embeddedManifestRevision(p);
-      }
-      if (p.origin !== 'bundled' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) assertEditableProject(core, projects, p);
-      if (await projectSettingsRoute(featurePorts.settings, method, p, rest, () => readJson(req), res)) return;
-      let writable = projectWritableRoot(projects, p);
-      const checkWriteRevision = async () => {
-        if (p.origin === 'bundled') assertEditableProject(core, projects, p);
-        const current = p.origin === 'bundled' ? await readProject(p.dir, p.id, p.section) : null;
-        if (p.origin === 'bundled' && (!current || embeddedManifestRevision({ ...p, ...current }) !== writeManifestRevision)) throw new HttpError(409, 'Project settings changed; reload before saving', { stale: 'manifest' });
-        if ((await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs !== writeRevision) throw new ManifestConflictError('Project settings changed; reload before saving');
-      };
-      if (method === 'PUT' && rest[0] === 'manifest' && rest.length === 1) {
-        const body = await readJson<{ manifest?: Manifest; mtimeMs?: number; revision?: string; confirm?: string[] }>(req);
-        if (!body.manifest) throw new HttpError(400, 'manifest missing');
-        body.manifest = panel.withoutObsoleteContentChoices(body.manifest);
-        const appSettingsChanged = JSON.stringify(p.manifest?.appSettings) !== JSON.stringify(body.manifest.appSettings)
-          || JSON.stringify(p.manifest?.appSettingValues) !== JSON.stringify(body.manifest.appSettingValues);
-        if (appSettingsChanged) panel.assertProjectIdle(p);
-        const componentErrors = await projectComponentErrors(core, workspace, projects, body.manifest, p.manifest);
-        if (componentErrors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: componentErrors });
-        const publicationErrors = panel.publicationErrors(body.manifest);
-        if (publicationErrors.length) return sendJson(res, 400, { error: 'invalid publication settings', fields: publicationErrors });
-        const editTime = p.manifestMtimeMs;
-        if (p.origin === 'bundled') {
-          const legacy = p.readOnly && p.manifest ? await readProjectRunSettings(core, workspace, p) : null;
-          if (typeof body.revision !== 'string') throw new HttpError(400, 'The current project manifest revision is required');
-          if (body.revision !== embeddedManifestRevision(p, legacy?.revision)) throw new HttpError(409, 'Project settings changed; reload before saving', { stale: 'manifest' });
-          const wasRaw = p.readOnly, previousManifest = p.manifest;
-          panel.assertProjectIdle(p);
-          p = await panel.prepareProject(p);
-          // Apply this editor's changes to refreshed defaults, not its whole old manifest.
-          if (previousManifest && p.manifest) body.manifest = refreshManifest(previousManifest, body.manifest, p.manifest, p.dir)!;
-          if (wasRaw && legacy && p.importedRunRevision !== legacy.revision) throw new HttpError(409, 'Personal settings changed during preparation; reload before saving');
-          writeRevision = p.manifestMtimeMs;
-          writeManifestRevision = embeddedManifestRevision(p);
-          writable = projectWritableRoot(projects, p);
-        }
-        const before = p.manifest?.publication, after = body.manifest.publication;
-        const selectsAnotherPublisher = !!before && !!after && before.publisher !== after.publisher;
-        const changesSelectedRoute = !!before && (!after || (!selectsAnotherPublisher && before.slug !== after.slug));
-        if (changesSelectedRoute && !body.confirm?.includes('publication-route')) {
-          const state = await panel.publicationOf(p.manifest);
-          if (state.status?.state !== 'unpublished')
-            throw new HttpError(409, 'Changing an active publication route may strand installed packages.', { needsConfirm: 'publication-route', previousUrl: state.status?.selectedUrl });
-        }
-        try {
-          assertEditableProject(core, projects, p);
-          assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
-          if (body.mtimeMs !== undefined && body.mtimeMs !== editTime) throw new ManifestConflictError('Project settings changed; reload before saving');
-          const write = () => withEmbeddedProjectLock(core, projects, p, async () => {
-            await checkWriteRevision();
-            return saveManifest(p.dir, body.manifest!, writeRevision);
-          });
-          const r = await (appSettingsChanged ? panel.withAppSettingsWrite(p, write) : write());
-          if (r.errors.length) return sendJson(res, 400, { error: 'invalid settings', fields: r.errors });
-        } catch (e) {
-          if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
-          throw e;
-        }
-        log(`[projects] saved ${id}/${MANIFEST}`);
-        return sendJson(res, 200, await describeProject(projects, await findProject(id), panel));
-      }
-      if (rest[0] === 'icon' && rest.length === 1) {
-        if (method === 'GET') {
-          const file = p.manifest?.icon ? await projectFile(p, p.manifest.icon).catch((error: HttpError) => { if (error.status === 404) return null; throw error; }) : null;
-          const png = file ? await fs.readFile(file) : null;
-          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
-          res.end(png ?? defaultIcon(256, p.manifest?.iconColor, p.manifest?.iconShape));
-          return;
-        }
-        if (method === 'PUT') {
-          const m = usable(p);
-          const png = await readBody(req, ICON_LIMIT);
-          if (!isPng(png)) throw new HttpError(400, 'the icon must be a PNG');
-          const rel = m.icon ?? 'icon.png';
-          const file = path.resolve(p.dir, rel);
-          if (!isInside(p.dir, rel)) throw new HttpError(400, 'icon path outside the project');
-          assertWritablePath(core, writable, file);
-          assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
-          await withEmbeddedProjectLock(core, projects, p, async () => {
-            await checkWriteRevision();
-            await fs.writeFile(file, png);
-            if (!m.icon) await saveManifest(p.dir, { ...m, icon: rel }, writeRevision);
-          });
-          log(`[projects] icon of ${id} written (${png.length} bytes)`);
-          const d = await describeProject(projects, await findProject(id), panel);
-          events.emit('project', d);
-          return sendJson(res, 200, d);
-        }
-        if (method === 'DELETE') {
-          const m = usable(p);
-          if (m.icon) {
-            const file = path.resolve(p.dir, m.icon);
-            assertWritablePath(core, writable, file);
-            assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
-            const next = { ...m };
-            delete next.icon;
-            await withEmbeddedProjectLock(core, projects, p, async () => {
-              await checkWriteRevision();
-              await saveManifest(p.dir, next, writeRevision);
-              await fs.unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
-            });
-            log(`[projects] custom icon of ${id} removed`);
-          }
-          const d = await describeProject(projects, await findProject(id), panel);
-          events.emit('project', d);
-          return sendJson(res, 200, d);
-        }
-      }
-      const handled = await panel.projectRoute(method, p, rest, req, res, trace);
-      if (handled) return;
     }
     if (await panel.route(method, api, req, res)) return;
     throw new HttpError(404, `no route ${method} ${url.pathname}`);
