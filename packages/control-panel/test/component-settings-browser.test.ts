@@ -50,12 +50,33 @@ test('Runtime is its own card under Run on every tab, with shared dividers and n
     const runner = f.server.panel.runner as any, idle = runner.state();
     const runState = (state: object) => { runner.s = state; f.server.hub.send('run', state); };
     const theme = `document.querySelector('.app-settings-card [name="componentSettings.bundled:ui-kit.theme"]')`;
+    // The page reads the run's values when it starts, and that read redraws the card. Hold it so the edit comes after it,
+    // as a person's does; an edit made before it is redrawn by it and hides a card that keeps the old value.
+    await evaluate(`(() => {
+      const realFetch = window.fetch, gate = new Promise(resolve => { window.releaseRunRead = resolve; });
+      window.fetch = async (url, init) => {
+        const response = await realFetch(url, init);
+        if (url !== '/api/projects/launcher/runtime-settings' || init?.method !== 'GET') return response;
+        window.fetch = realFetch;
+        window.runReadWaiting = true;
+        await gate;
+        return response;
+      };
+    })()`);
     try {
       runState({ ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() });
-      await until(`!!document.querySelector('[data-locked-by-run]') && !!${theme}?.closest('.dropdown').querySelector('.dropdown-btn:not(:disabled)')`);
+      await until(`window.runReadWaiting && !!document.querySelector('[data-locked-by-run]') && !!${theme}?.closest('.dropdown').querySelector('.dropdown-btn:not(:disabled)')`);
+      await evaluate(`window.themeBeforeRunRead = ${theme}; window.releaseRunRead()`);
+      await until(`!!${theme} && ${theme} !== window.themeBeforeRunRead && !!${theme}.closest('.dropdown').querySelector('.dropdown-btn:not(:disabled)')`);
       await evaluate(`${theme}.value = 'default'; ${theme}.dispatchEvent(new Event('change', { bubbles: true }))`);
       await until(`fetch('/api/projects/launcher/runtime-settings').then(r=>r.json()).then(v=>v.componentSettings?.['bundled:ui-kit']?.theme==='default')`);
       assert.equal(await evaluate(`${theme}.value`), 'default');
+      // A redraw of the card's own, a fold here or an AI settings read arriving, keeps showing the run's value.
+      await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
+      await until(`document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`);
+      await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
+      await until(`!document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`);
+      assert.equal(await evaluate(`${theme}.value`), 'default', 'a live edit is not undone by the card\'s own redraw');
       assert.equal((await f.get()).manifest.componentSettings['bundled:ui-kit'].theme, 'accent');
     } finally { runState(idle); }
     await until(`${theme}?.value==='accent' && !document.querySelector('[data-locked-by-run]')`);
