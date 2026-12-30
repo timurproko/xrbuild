@@ -1,5 +1,6 @@
 import { defineFeature } from '../../platform/routes.ts';
-import { HttpError, sendJson } from '../../http.ts';
+import { HttpError, readJson, sendJson } from '../../http.ts';
+import { reviewedCommits } from './service.ts';
 import type { UpdateRoutePort } from './contracts.ts';
 
 export function developmentSnapshotRefusal(method: string, pathname: string, enabled: boolean): { status: number; body: unknown } | null {
@@ -19,8 +20,21 @@ export const update = defineFeature<UpdateRoutePort>('update', (service, route) 
     sendJson(res, 200, await service.status());
     return { handled: true };
   }),
-  route('POST', 'update', 'independent', false, async ({ res }) => {
-    const result = await service.start();
+  route('GET', 'update/incoming', 'independent', false, ({ res }) => {
+    sendJson(res, 200, service.incoming());
+    return { handled: true };
+  }),
+  route('POST', 'update/incoming', 'independent', false, async ({ res }) => {
+    let leave = () => {};
+    // The browser closing the dialog drops the request: that stops the read's Git processes.
+    res.once('close', () => { if (!res.writableFinished) leave(); });
+    const read = await service.readIncoming(stop => { leave = stop; });
+    sendJson(res, 200, read);
+    return { handled: true };
+  }),
+  route('POST', 'update', 'independent', false, async ({ req, res }) => {
+    const { reviewed } = await readJson<{ reviewed?: unknown }>(req);
+    const result = await service.start(reviewedCommits(reviewed));
     sendJson(res, result.status, result.body);
     return { handled: true };
   }),

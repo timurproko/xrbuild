@@ -1,10 +1,14 @@
 import type { UpdateStatus, UpdateDeps, UpdateResult, LoadedUpdateRevisions } from '../../update.ts';
 import type { Job, JobContext, JobRunner } from '../../jobs.ts';
+import type { IncomingRead } from '../../update-incoming.ts';
+import type { ReviewedCommits } from './service.ts';
 
 export interface UpdateRoutePort {
   available(): unknown;
   status(): Promise<Partial<UpdateStatus> & { updating: boolean; queued: boolean }>;
-  start(): Promise<{ status: number; body: unknown }>;
+  start(reviewed?: ReviewedCommits): Promise<{ status: number; body: unknown }>;
+  incoming(): IncomingRead | null;
+  readIncoming(leave: (stop: () => void) => void): Promise<IncomingRead>;
 }
 
 export interface UpdateFeaturePorts {

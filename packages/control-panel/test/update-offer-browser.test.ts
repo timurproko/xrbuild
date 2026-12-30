@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { PRESS_REVIEW_UPDATE } from './helpers/update-review.ts';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
@@ -73,7 +74,7 @@ test('Start does not bring back the applied Update offer when discovery is offli
     offline = true;
     const [[job]] = await Promise.all([
       once(panel.jobs, 'end', { signal: t.signal }),
-      evaluate(`${update}.click()`),
+      evaluate(`${update}.click()`).then(() => evaluate(PRESS_REVIEW_UPDATE)),
     ]);
     assert.equal(job.kind, 'update');
     assert.equal(job.state, 'done', job.lines.join('\n'));

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { PRESS_REVIEW_UPDATE } from './helpers/update-review.ts';
 import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -43,6 +44,8 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
   if (action === 'update') {
     await fs.mkdir(path.join(f.core.checkout, 'embedded'), { recursive: true });
     await fs.writeFile(path.join(f.core.checkout, 'embedded/package.json'), '{"private":true}');
+    // Update opens on its review, which offers Update only when origin has something new.
+    await f.workspace.publish('incoming.txt', 'new on origin\n');
   }
   await new Promise<void>(resolve => server!.server.listen(server!.port, '127.0.0.1', resolve));
   await withBrowser(async browser => {
@@ -59,6 +62,8 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     await browser.navigate(server!.url, `!!document.xrbStatusBar&&!!document.querySelector('${chip}')`);
     assert.equal(await browser.evaluate(press), true, `${action} must be visible before pressing its chip`);
     await until(() => browser.evaluate(`!!document.querySelector('[data-ds-rebuild-dialog]')?.open`));
+    if (action === 'update') await browser.evaluate(PRESS_REVIEW_UPDATE);
+    await until(() => browser.evaluate(`document.querySelector('[data-ds-rebuild-cancel]')?.checkVisibility() === true`));
     const pending = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-ds-rebuild-cancel]'),r=b.getBoundingClientRect();return {visible:b.checkVisibility(),disabled:b.disabled,label:b.textContent,y:r.y,x:r.x};})()`);
     assert.equal(pending.visible, true); assert.equal(pending.disabled, true); assert.equal(pending.label, 'Cancel');
     await browser.evaluate(press);

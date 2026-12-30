@@ -6,8 +6,9 @@ const frame = (state: string, height = 360) => ({ src: `/gallery/fixtures/dialog
 
 export default definePage({
   description: "What the panel shows while a job runs, when it ends, while a workspace prepares and after the session closes.",
-  usedIn: "Rebuild, Update, Setup, Dev server",
+  usedIn: "Rebuild, Update (its review before it runs), Setup, Dev server",
   variants: [
+    { label: 'Update review', frame: frame('update-review', 540) },
     { label: 'Running', frame: frame('progress') },
     { label: 'Done', frame: frame('success') },
     { label: 'Failed', frame: frame('failure') },

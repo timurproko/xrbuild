@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { PRESS_REVIEW_UPDATE } from './helpers/update-review.ts';
 import { on } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
@@ -61,7 +62,8 @@ test('a held Update opens the review, cancels safely, stays open on Escape while
     };
     const confirmUpdate = `[...${dialog}.querySelectorAll('.ds-dialog-actions button')].find(button => button.textContent === 'Update').click()`;
     await navigate(server.url, `${button}?.checkVisibility() && !${button}.disabled`);
-    const held = await clickUpdate(`${button}.click()`);
+    const press = `(() => { ${button}.click(); void ${PRESS_REVIEW_UPDATE}; return true; })()`;
+    const held = await clickUpdate(press);
     assert.equal(held.job.state, 'done', held.job.error);
     assert.deepEqual(held.workspace.held, ['shared.txt']);
     await until(`${dialog}?.textContent.includes('shared.txt')`, 'the completed held job opens the conflict review');
@@ -77,7 +79,7 @@ test('a held Update opens the review, cancels safely, stays open on Escape while
     assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Local shared work\n');
     assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
     await until(`${button}?.checkVisibility() && !${button}.disabled`, 'Update is available after Cancel');
-    await evaluate(`${button}.click()`);
+    await evaluate(press);
     await until(`${dialog}?.textContent.includes('shared.txt')`, 'Update reopens the held review');
     await evaluate(`${dialog}.querySelector('[role=tab][data-tab=log]').click()`);
     await until(`${dialog}.querySelector('[aria-label="Update log"]')?.textContent.includes('held diagnostic')`, 'the reopened review retains the full held log');

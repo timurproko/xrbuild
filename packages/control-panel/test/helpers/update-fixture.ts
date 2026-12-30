@@ -32,9 +32,9 @@ export async function fixture(t: TestContext, branch = 'main') {
     git(root, 'clone', '-q', remote, checkout);
     git(checkout, 'config', 'core.autocrlf', 'false');
     const head = () => git(checkout, 'rev-parse', 'HEAD');
-    const publish = async (file = 'shared.txt', text = 'two\n') => {
+    const publish = async (file = 'shared.txt', text = 'two\n', message = `change ${file}`) => {
       await fs.writeFile(path.join(publisher, file), text);
-      git(publisher, 'add', '.'); git(publisher, 'commit', '-qm', `change ${file}`); git(publisher, 'push', '-q', 'origin', `HEAD:${branch}`);
+      git(publisher, 'add', '.'); git(publisher, 'commit', '-qm', message); git(publisher, 'push', '-q', 'origin', `HEAD:${branch}`);
       return git(publisher, 'rev-parse', 'HEAD');
     };
     return { remote, publisher, checkout, head, publish };
