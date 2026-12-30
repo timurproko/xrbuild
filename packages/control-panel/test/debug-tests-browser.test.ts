@@ -40,10 +40,13 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
       const catalog = rect(document.querySelector('[aria-label="Test catalog"]'));
       const platform = rect(document.querySelector('[aria-label="Platform"]'));
       const part = rect(${button('Open with Wi-Fi off')});
+      const strip = document.querySelector('[role="tablist"][aria-label="Test results"]'), card = strip.closest('.card');
       return {viewport:innerWidth, page:document.scrollingElement.scrollWidth, catalogBottom:catalog.bottom,
-        platformTop:platform.top, partLeft:part.left, partRight:part.right};
+        platformTop:platform.top, partLeft:part.left, partRight:part.right,
+        resultsTop:rect(strip).top, cardInnerTop:rect(card).top + card.clientTop};
     })()`);
     assert.equal(layout.page,layout.viewport,'The narrow Debug Test workspace must not require sideways scrolling');
+    assert.equal(layout.resultsTop,layout.cardInnerTop,'The Test results strip must meet the card’s inner top edge');
     assert.ok(layout.catalogBottom <= layout.platformTop && layout.partLeft >= 0 && layout.partRight <= layout.viewport,
       'The approved narrow view stacks the catalog above setup and the selectable parts');
     await evaluate(`${button('Open with Wi-Fi off')}.click()`);

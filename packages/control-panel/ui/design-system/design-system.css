@@ -173,7 +173,7 @@
   /* The narrowest cell of .ds-compact-fields: an On/Off switch or a number stepper under its label (Ambient sound, Rate step, fps),
      and one holding a switch with words of its own beside the track (Camera's Orthographic). */
   --ds-compact-field-min: 96px; --ds-compact-field-sides-min: 120px;
-  --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --ds-sidebar-min: var(--sidebar-compact-w); --ds-tool-sidebar-w: 340px;
+  --action-button-w: 96px; --card-head-h: 28px; --card-block: var(--ds-space-16); --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --ds-sidebar-min: var(--sidebar-compact-w); --ds-tool-sidebar-w: 340px;
   --ds-workspace-inline: var(--ds-space-24); --ds-workspace-block-start: var(--ds-space-20); --ds-workspace-block-end: var(--ds-space-20); --ds-workspace-gap: var(--ds-space-20);
   --ds-workspace-max: 1760px; --ds-workspace-detail-min: 440px; --ds-card-gap: var(--ds-space-16); --ds-sidebar-head-h: 36px; --ds-sidebar-head-gap: var(--ds-space-16);
   /* An icon button at the end of a header or content row pulls out this far, so every trailing icon (gear, chevron, clear) shares one right edge. */
@@ -395,7 +395,7 @@ body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-r
 @media (max-width: 620px) {
   .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
   .ds-workspace-grid--stackable > .ds-workspace-sidebar,
-  .ds-workspace-grid--stackable > .ds-card-stack > :is(.card, .ds-card):not([data-flush]) { --card-inline: var(--ds-space-12); padding: var(--card-inline); }
+  .ds-workspace-grid--stackable > .ds-card-stack > :is(.card, .ds-card):not([data-flush]) { --card-block: var(--ds-space-12); --card-inline: var(--ds-space-12); padding: var(--card-block) var(--card-inline); }
   .ds-workspace-grid--stackable > .ds-workspace-sidebar { position: static; }
   .ds-workspace-grid--stackable > .ds-workspace-sidebar > .ds-sidebar-list { max-height: 138px; }
   .ds-workspace-grid--stackable > .ds-sidebar-splitter { display: none; }
@@ -814,21 +814,21 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-glyph-detail { --ds-glyph-filter: var(--ds-glyph-detail-filter); }
 
 /* Surfaces and navigation tabs */
-.ds-card, .card { background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: var(--ds-space-16) var(--card-inline); margin-bottom: var(--ds-card-gap); display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
+.ds-card, .card { background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: var(--card-block) var(--card-inline); margin-bottom: var(--ds-card-gap); display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
 .ds-card > p, .card > p { margin: 0; }
 .ds-card > :is(.row, .ds-flex):first-child, .card > :is(.row, .ds-flex):first-child { min-height: var(--card-head-h); }
 /* A non-tab card heading shares the tab row's top rhythm without implying navigation. */
-.ds-card-heading { height: 43px; min-height: 43px !important; margin: calc(-1 * var(--ds-space-16)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); }
+.ds-card-heading { height: 43px; min-height: 43px !important; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); }
 .ds-focus-inset:focus-visible { outline-offset: -3px; }
 /* One toolbar owns tab navigation, centered contextual filters, and trailing actions. */
-.ds-tab-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(28px, 1fr); align-items: center; gap: var(--ds-space-8); min-height: 43px; margin: calc(-1 * var(--ds-space-16)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
+.ds-tab-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(28px, 1fr); align-items: center; gap: var(--ds-space-8); min-height: 43px; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
 .ds-tab-toolbar > .activity-tabs { height: auto; align-self: stretch; margin: 0; padding: 0; border: 0; gap: var(--ds-space-12); }
 .ds-tab-toolbar-center { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .ds-tab-toolbar-center > .ds-filter-group { width: max-content; margin-inline: auto; flex-wrap: nowrap; }
 /* Compensate the 28px button / 16px SVG padding and close-path inset; keep the full hit area. */
 .ds-tab-toolbar-end { justify-self: end; }
 .ds-tab-toolbar-end, .ds-card-edge-actions { margin-inline-end: var(--ds-edge-icon-pull); }
-.ds-tabs, .activity-tabs { position: relative; display: flex; gap: var(--ds-space-20); align-items: stretch; height: 43px; margin: calc(-1 * var(--ds-space-16)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
+.ds-tabs, .activity-tabs { position: relative; display: flex; gap: var(--ds-space-20); align-items: stretch; height: 43px; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
 :where([role="tablist"]) { position: relative; }
 .ds-tab, .activity-tab, .ds-console-title { padding: 0 var(--ds-tab-label-inset); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); text-transform: uppercase; letter-spacing: .08em; }
 .ds-tab, .activity-tab { position: relative; border: 0; border-radius: 0; background: transparent; color: var(--ds-text-secondary); }
