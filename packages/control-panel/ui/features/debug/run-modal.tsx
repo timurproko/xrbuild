@@ -8,7 +8,7 @@ export function RunModal({ run, spec, pending, stop, answer }: { run: Pick<Check
   useEffect(()=>{setCustom(false);setText('');},[run.prompt?.id]);
   const parts = run.part === 'all' ? spec.parts : spec.parts.filter(p=>p.id === run.part), pos = parts.findIndex(p=>p.id === run.current);
   const prep = pos < 0 ? run.preparation : undefined, blocked = !!run.prompt?.recovery;
-  return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={d=>{if(d && !d.open)d.showModal();}}>
+  return <dialog className="ds-dialog ds-dialog-small" closedby="none" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={d=>{if(d && !d.open)d.showModal();}}>
     <div className="ds-dialog-frame"><DialogHeader close={null}>
       <h3 id="test-run-title"><span className="ds-help">{spec.title}</span><strong className="ds-dialog-title">{pos < 0 ? 'Prepare test' : parts[pos].name}</strong></h3>
       <DialogCornerActions><Button size="sm" disabled={pending} onClick={stop}>Stop test</Button></DialogCornerActions>
