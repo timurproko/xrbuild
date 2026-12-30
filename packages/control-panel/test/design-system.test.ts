@@ -88,9 +88,9 @@ test('Refresh is one clockwise arrow in the shared icon box, distinct from Reset
 
 test('shared Start/Stop controls retain idle chrome and distinct hover/focus without changing size',()=>{
   assert.match(system,/button\.ds-run-button \{[^}]*width: var\(--ds-header-control-h\); height: var\(--ds-header-control-h\);[^}]*border: 1px solid var\(--ds-border-default\)[^}]*background: var\(--ds-surface-subtle\)/);
-  assert.match(system,/button\.ds-run-button:hover:not\(:disabled\) \{ background: var\(--ds-interactive-subtle\); border-color: var\(--ds-hover-line\)/);
+  assert.match(system,/button\.ds-run-button:hover:not\(:disabled, \[aria-disabled="true"\]\) \{ background: var\(--ds-interactive-subtle\); border-color: var\(--ds-hover-line\)/);
   assert.match(system,/button\.ds-run-button:focus-visible \{ outline: 2px solid var\(--ds-interactive\)/);
-  assert.match(system,/button\.ds-run-button:disabled \{ color: var\(--ds-text-secondary\); opacity: var\(--ds-opacity-muted\)/);
+  assert.match(system,/button\.ds-run-button:is\(:disabled, \[aria-disabled="true"\]\) \{ color: var\(--ds-text-secondary\); opacity: var\(--ds-opacity-muted\)/);
 });
 
 test('icon buttons stay centred inside small toolbars',async()=>{
