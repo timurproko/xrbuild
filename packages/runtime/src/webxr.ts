@@ -181,6 +181,41 @@ export function sessionSources(session: XrSessionLike): XrSourceEntry[] {
   return out;
 }
 
+export type XrSide = 'left' | 'right';
+
+/** How long a side stays held after its controller stopped being an input source, before its hand comes back, ms. */
+export const HELD_CONTROLLER_RELEASE_MS = 250;
+
+/**
+ * The sides whose controller is held. With hands and controllers tracked together, the headset makes the controller in a
+ * hand that side's input source and keeps the hand around it in `trackedSources`; a controller lying down is only tracked
+ * and leaves its side's hand the input. A side is held from the first frame its controller is an input source, and stays
+ * held until that controller has not been one for HELD_CONTROLLER_RELEASE_MS, so the hand does not flicker while the headset
+ * settles at pick-up and put-down.
+ */
+export class HeldControllers {
+  private readonly lastHeldMs = new Map<XrSide, number>();
+  private readonly held = new Set<XrSide>();
+
+  /** `enabled` false (Hands or Controllers is not ticked): no side is held and the hold is forgotten. */
+  update(session: XrSessionLike, timeMs: number, enabled: boolean): ReadonlySet<XrSide> {
+    this.held.clear();
+    if (!enabled) { this.lastHeldMs.clear(); return this.held; }
+    for (const source of session.inputSources) {
+      if ((source.handedness === 'left' || source.handedness === 'right') && classifySource(source) === 'controller') this.lastHeldMs.set(source.handedness, timeMs);
+    }
+    for (const [side, at] of this.lastHeldMs) {
+      if (timeMs - at < HELD_CONTROLLER_RELEASE_MS) this.held.add(side);
+      else this.lastHeldMs.delete(side);
+    }
+    return this.held;
+  }
+
+  reset(): void { this.lastHeldMs.clear(); this.held.clear(); }
+}
+
+const NO_SIDES: ReadonlySet<XrSide> = new Set();
+
 /** The size of the virtual panel as the display the SDK renders for. */
 export function virtualDisplay(base: DisplayInfo, panel: XrPanelOptions = {}): DisplayInfo {
   return { ...base, widthM: panel.widthM ?? base.widthM, heightM: panel.heightM ?? base.heightM, tiltRad: 0 };
@@ -292,11 +327,14 @@ export class XrHands {
   private nextId = 1;
   private seq = 0;
 
-  /** `enabled` false (Hands is not ticked): the frame carries no hand, whatever the session reports. */
-  read(frame: XrFrameLike, space: unknown, panel: VirtualPanel, timeMs: number, enabled = true): HandsMessage {
+  /**
+   * `enabled` false (Hands is not ticked): the frame carries no hand, whatever the session reports. A hand of a `held`
+   * side holds a controller: it is left out, so it neither draws, touches nor pinches.
+   */
+  read(frame: XrFrameLike, space: unknown, panel: VirtualPanel, timeMs: number, enabled = true, held: ReadonlySet<XrSide> = NO_SIDES): HandsMessage {
     const hands: WireHand[] = [];
     for (const { source } of enabled ? sessionSources(frame.session) : []) {
-      if (classifySource(source) !== 'hand') continue;
+      if (classifySource(source) !== 'hand' || held.has(source.handedness as XrSide)) continue;
       const keypoints = handKeypoints(frame, source.hand!, space, panel);
       if (!keypoints) continue;
       let id = this.ids.get(source);
@@ -308,12 +346,12 @@ export class XrHands {
 
   /**
    * Each hand's target ray (the headset's system ray for that hand) in the panel frame, by the hand id `read` gave
-   * it; null without a pose this frame. Hands `read` has not seen are left out.
+   * it; null without a pose this frame. Hands `read` has not seen, and hands of a `held` side, are left out.
    */
-  readRays(frame: XrFrameLike, space: unknown, panel: VirtualPanel): XrHandRayState[] {
+  readRays(frame: XrFrameLike, space: unknown, panel: VirtualPanel, held: ReadonlySet<XrSide> = NO_SIDES): XrHandRayState[] {
     const out: XrHandRayState[] = [];
     for (const { source } of sessionSources(frame.session)) {
-      if (classifySource(source) !== 'hand') continue;
+      if (classifySource(source) !== 'hand' || held.has(source.handedness as XrSide)) continue;
       const handId = this.ids.get(source);
       if (handId === undefined) continue;
       const pose = source.targetRaySpace ? frame.getPose?.(source.targetRaySpace, space) ?? null : null;

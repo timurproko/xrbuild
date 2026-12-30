@@ -48,7 +48,7 @@ The runtime (`packages/runtime/src/xr-controller-models.ts`, no model files, no 
 WebXR profile list (device id first, then its fallbacks) and loads its glTF with three.js's `GLTFLoader`, imported only
 then. Each frame the model follows the grip pose and moves its nodes from the gamepad through the profile's visual
 responses. The upstream models have no nodes for the left controller's menu button, so that button does not move.
-Models take no UI input. A model hides only while a hand of its own side is tracked, so a hand on one side leaves the other controller drawn.
+Models take no UI input. With Hands and Controllers both on, picking up a controller hides the hand on that side, with its ray and touch, so the model shows with one ray; the other hand keeps working. A controller put down shows the hand again after 0.25 s, and a model hides only while a hand of its own side is drawn, so a hand on one side leaves the other controller drawn.
 
 ## Size
 
