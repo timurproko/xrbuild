@@ -9,7 +9,7 @@ test('approved app domain field persists on an app without declared settings', {
   const fixture = await componentSettingsFixture(t, { launcher: { name: 'Showroom', appSettings: [] } });
   fixture.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   fixture.server.panel.packagers = { found: [{ dir: fixture.core, packager }], problems: [] };
-  await withBrowser(async ({ navigate, evaluate, send }) => {
+  await withBrowser(async ({ navigate, evaluate, send, on }) => {
     await navigate(`${fixture.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]') && document.body.dataset.panelLoaded !== undefined`);
     await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
     await evaluate(`new Promise((resolve, reject) => {
@@ -19,6 +19,14 @@ test('approved app domain field persists on an app without declared settings', {
     })`);
     assert.equal(await evaluate(`document.querySelector('[name="domain"]').value`), '');
     assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\Apps\\Showroom/);
+    await send('Network.enable');
+    const saved = new Promise<number>((resolve, reject) => {
+      const stop = on<{ response: { url: string; status: number } }>('Network.responseReceived', ({ response }) => {
+        if (new URL(response.url).pathname !== '/api/projects/launcher/manifest') return;
+        clearTimeout(timer); stop(); resolve(response.status);
+      });
+      const timer = setTimeout(() => { stop(); reject(new Error('Domain save did not finish')); }, 10000);
+    });
     await evaluate(`document.querySelector('[name="domain"]').focus()`);
     await send('Input.insertText', { text: 'Example Company' });
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
@@ -28,6 +36,7 @@ test('approved app domain field persists on an app without declared settings', {
       const observer = new MutationObserver(finish); observer.observe(document.body, { childList: true, subtree: true, characterData: true });
       const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Domain save did not update the hint')); }, 10000); finish();
     })`);
+    assert.equal(await saved, 200);
     assert.equal((await fixture.get()).manifest.domain, 'Example Company');
     await navigate(`${fixture.server.url}?project=launcher`, `document.querySelector('[name="domain"]')?.value === 'Example Company'`);
     assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\\.\.\\LocalLow\\Example Company\\Showroom/);
