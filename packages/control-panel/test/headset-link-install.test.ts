@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { HeadsetStatus } from '../src/headset-adb.ts';
+import { HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING } from '../ui/shared/headset-notices.ts';
 
 const ready = (transport: 'usb' | 'wifi' = 'usb'): HeadsetStatus => ({ tools:true, quest:{name:'Quest',transport}, reason:null, problem:false });
 const toolsMissing: HeadsetStatus = { tools:false, quest:null, reason:'Install adb', problem:true, setup:{ label:'Android tools' } };
@@ -111,4 +112,13 @@ test('changing connection during PC setup ignores out-of-order results for the o
   await wait(()=>requests.length===1);
   requests.shift()!.answer(ready('wifi')); await finish;
   assert.deepEqual(link.headsetStatus(),ready('wifi'));
+});
+
+test('a remembered Wi-Fi Quest that is not answering leaves Play on; a Quest that was never reached does not', async t => {
+  const waiting: HeadsetStatus = { tools: true, quest: null, reason: HEADSET_WIFI_WAITING, problem: false, waiting: true };
+  const { link, requests } = await fixture(t, waiting);
+  assert.equal(link.headsetBlocker(), null);
+  const next = link.refreshHeadsetStatus();
+  requests.shift()!.answer({ tools: true, quest: null, reason: HEADSET_WIFI_FIRST, problem: false }); await next;
+  assert.equal(link.headsetBlocker(), HEADSET_WIFI_FIRST);
 });

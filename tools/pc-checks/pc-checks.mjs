@@ -13,6 +13,7 @@ import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
 import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
+import { isWakeEvidence, survivalLine, wakeAttempt, wakeResults } from './wake-evidence.mjs';
 
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +52,7 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
+  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
@@ -402,14 +404,22 @@ export class AppRun {
     return now;
   }
 
-  async runOnHeadset(connection, seconds, source, afterStart = () => {}) {
+  /**
+   * `options.beforeStart` runs once the Quest is read and before Play; `options.reload: false` skips the source edit and reload;
+   * `options.tolerateEnd` returns a run that ended instead of throwing. With `options.evidence` the result's `lines` are the wake
+   * evidence lines the run logged before the check stopped it and `afterStop` those that appeared only afterwards; `lane` is the
+   * way the panel saw the app draw. `options.evidence` receives the result even when the run fails.
+   */
+  async runOnHeadset(connection, seconds, source, afterStart = () => {}, options = {}) {
     await this.stopAny();
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
     const device = await api(this.port, 'GET', `/api/headset/device?connection=${connection}`);
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? `No Quest is ready over ${connection}`);
-    this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). Put on the headset before Dev server starts.`);
+    this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). ${options.beforeStart ? 'Leave the headset asleep: Play wakes it.' : 'Put on the headset before Dev server starts.'}`);
     this.started = true;
+    await options.beforeStart?.();
+    const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null };
     try {
       const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
       const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
@@ -441,8 +451,18 @@ export class AppRun {
       };
       const first = await waitForDraw(null, 600000);
       const lane = draw => draw.runtime ? 'XR Build Dev' : 'Meta Browser';
+      result.lane = lane(first);
       this.note(`Panel confirmed the first immersive draw over ${connection} (${lane(first)}). Check that the app is visible.`);
       await afterStart();
+      if (options.reload === false) {
+        await sleep(seconds * 1000);
+        const kept = await this.state();
+        if (kept.phase !== 'running' || kept.projectId !== this.project.id) {
+          if (!options.tolerateEnd) throw new Error(`The Quest run ended over ${connection} (${kept.phase}).`);
+          result.ended = kept.phase;
+        }
+        return result;
+      }
       // The reload must follow the test's own edit. A reload that began earlier (for example during the unplug wait) may
       // still be under way, so edit only once this Run shows a drawn document, and take that one as the baseline.
       let baseline;
@@ -460,11 +480,18 @@ export class AppRun {
       await sleep(seconds * 1000);
       const after = await this.state();
       if (after.phase !== 'running' || after.projectId !== this.project.id) throw new Error(`The Quest run ended over ${connection} (${after.phase}).`);
-      return { connection, quest: device.quest };
+      return result;
     } finally {
       const active = await this.state();
+      // A hand-back the check's own Stop causes is not the attempt's: only what the run logged before Stop qualifies it.
+      const beforeStop = options.evidence ? (await api(this.port, 'GET', '/api/run')).log : [];
       if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
       const { state, log } = await api(this.port, 'GET', '/api/run');
+      if (options.evidence) {
+        result.lines = beforeStop.filter(isWakeEvidence);
+        result.afterStop = log.filter(line => isWakeEvidence(line) && !beforeStop.includes(line));
+        options.evidence(result);
+      }
       for (const line of log.filter(line => line.startsWith('[panel]'))) this.log.record(`${connection}: ${line}`);
       if (state.phase !== 'idle') throw new Error(`The ${connection} check did not leave the panel idle.`);
       this.started = false;
@@ -1150,7 +1177,56 @@ const MOVE = 'Sit in front of the display and keep one hand moving in front of t
 
 // How long an unattended run waits for the cable to be unplugged, and a person at the window.
 const UNPLUG_WAIT_S = 120, UNPLUG_ASKED_S = 30;
+// How long the wake check lets the headset sleep before Play (and again with the app open) when nobody answers the window.
+export const WAKE_WAIT_S = { asleep: 120, again: 240 };
+const pressEnter = async text => {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try { return await rl.question(text); } finally { rl.close(); }
+};
 const RUNNERS = {
+  async wake(run, options, step) {
+    const seconds = secondsOf('wake', options), results = [];
+    const sleepFirst = async () => {
+      if (interactive()) await pressEnter('Press Enter once the headset is off your head and its screen is dark> ');
+      else { run.note(`Unattended run: waiting ${WAKE_WAIT_S.asleep} s for the headset to fall asleep.`); await sleep(WAKE_WAIT_S.asleep * 1000); }
+    };
+    // The wait is timed, not a confirmed sleep, and the panel's lease is not a wearer's view: the result keeps the wait, the
+    // run's state and lease and the wearer's answer apart, and a run that ends afterwards never replaces what was observed.
+    const survive = async () => {
+      const waitS = WAKE_WAIT_S.again, begun = Date.now();
+      step(`the panel confirmed a draw. Take the headset off again and leave it about ${Math.round(waitS / 60)} minutes, until its screen is dark, with the app still open.`);
+      let endedAtS = null;
+      while (endedAtS === null && Date.now() - begun < waitS * 1000) {
+        await sleep(Math.min(5000, waitS * 1000 - (Date.now() - begun)));
+        const now = await run.state();
+        if (now.phase !== 'running' || now.projectId !== run.project.id) endedAtS = Math.round((Date.now() - begun) / 1000);
+      }
+      const { state, log } = await api(run.port, 'GET', '/api/run');
+      const running = state.phase === 'running' && state.projectId === run.project.id, lease = running && state.headset?.frameReady === true;
+      const found = { waitS, endedAtS: running ? null : endedAtS ?? 0, phase: state.phase, lease, wearer: null, sensor: wakeAttempt(log).sensor };
+      run.note(`After the ${Math.round(waitS / 60)}-minute wait the panel shows the run ${state.phase}${running ? ` with its frame lease ${lease ? 'current' : 'lapsed'}` : ''}; the check does not know whether the headset slept.`);
+      if (running && interactive()) {
+        const answer = (await pressEnter('Put the headset on. Does the app still draw (y or n)?> ')).trim();
+        found.wearer = /^y/i.test(answer) ? 'yes' : /^n/i.test(answer) ? 'no' : 'unclear';
+      }
+      return found;
+    };
+    let survival = null, evidence = null;
+    try {
+      const cable = await run.runOnHeadset('cable', seconds, run.headsetSource, async () => { survival = await survive(); }, {
+        reload: false, tolerateEnd: true, evidence: drawn => { evidence = drawn; }, beforeStart: async () => {
+          step('take the headset off and let it fall asleep. Do not touch it again: Play must wake it.');
+          await sleepFirst();
+        } });
+      results.push(...wakeResults('Cable', cable), survivalLine(survival, cable.ended));
+    } catch (error) {
+      results.push(`Cable failed: ${error.message}`, ...(evidence ? wakeResults('Cable', evidence) : []), survivalLine(survival, null));
+      throw new Error(`${results[0]} Results so far: ${results.slice(1).join(' ')}`);
+    }
+    results.push('The log keeps the panel lines of the run, its power, put-on, awake, launch, page, frame and hand-back lines among them.');
+    return { phases: [], results };
+  },
+
   async 'headset-package'(run, options, step) { return headsetPackageCheck(run, step, api, sleep); },
   async headset(run, options, step) {
     const seconds = secondsOf('headset', options), results = [];
@@ -1976,7 +2052,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
+const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, wake: 5, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -2043,7 +2119,7 @@ export async function runCheck(options) {
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
       run.packageAdb = adb;
-    } else if (check.id === 'headset' || check.id === 'render' || check.id === 'mode' || check.id === 'inputs') {
+    } else if (check.id === 'headset' || check.id === 'render' || check.id === 'wake' || check.id === 'mode' || check.id === 'inputs') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
@@ -2061,7 +2137,7 @@ export async function runCheck(options) {
   try { await capture(); } catch (error) { failure = error; }
   if (!packageAbort) step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-  const putBack = check.id !== 'headset' && check.id !== 'render' && check.id !== 'mode' && check.id !== 'inputs' && run ? await run.restorePlatform() : null;
+  const putBack = !['headset', 'render', 'wake', 'mode', 'inputs'].includes(check.id) && run ? await run.restorePlatform() : null;
   try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
   for (const signal of INTERRUPTS) process.off(signal, interrupted);
   step('results');

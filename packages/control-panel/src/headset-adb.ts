@@ -2,13 +2,14 @@
 // panel's ports to it with `adb reverse`, and opens Meta Browser. The adb is one Headset setup
 // installed (its platform-tools step, else its Android SDK's platform-tools); no adb found on PATH or installed with another
 // tool is ever used.
+import { createHash } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { HEADSET_ANDROID_TOOLS_SETUP as NO_TOOLS, HEADSET_CABLE_FIRST as PLUG_IN, HEADSET_WIFI_FIRST as WIFI_FIRST,
-  HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, headsetDebugging } from '../ui/shared/headset-notices.ts';
+  HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, HEADSET_WIFI_WAITING, headsetDebugging } from '../ui/shared/headset-notices.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from './headset-runtime-gateway.ts';
 import { headsetStep, type HeadsetRunTiming } from './headset-run-timing.ts';
 
@@ -26,10 +27,12 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
 /**
  * What the Run tab shows: the Quest (or none) and, when Run cannot start, why. `problem` marks a reason to fix before any
  * Quest can be found or used (no adb, adb failing, USB debugging not allowed, several Quests), which the Run tab shows in
- * the open; a Quest that is simply not plugged in is not one.
+ * the open; a Quest that is simply not plugged in is not one. `waiting` marks a Quest this PC reached over Wi-Fi before that
+ * does not answer now: Play may still start, and waits for it.
  */
 export interface HeadsetStatus {
   tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
+  waiting?: true;
   runtime?: { installed: boolean; termsUrl: string; reason?: string; outdated?: boolean };
 }
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
@@ -113,12 +116,50 @@ const QUEST_SCREENSHOTS = '/sdcard/Oculus/Screenshots';
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const wifiUnreachable = () => 'Could not reach the Quest; check that the PC and the Quest are on the same network';
+const ALLOW_WIFI = 'Allow debugging on the Quest to connect over Wi-Fi';
 /** adb labels may contain the selected address or serial; retain only a bounded status. */
 const said = (result: AdbResult) => result.transportFailure === 'timeout' ? 'ADB timed out' : result.transportFailure ? 'ADB could not run'
   : /cannot rebind/i.test(result.stderr + result.stdout) ? 'cannot rebind an existing socket' : `adb exited with ${result.code}`;
 const withoutDaemonNotices = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(line => !/^\* daemon (?:not running; starting now(?: at tcp:\d+)?|started successfully)\s*\*?$/i.test(line)).join('\n').trim();
 const absentPackage = (result: AdbResult, output: string, diagnostics: string) => !result.transportFailure && (result.code === 1 || result.code === 0) && !output && !diagnostics;
+// adb's words for a transport that is gone, offline or still coming up. Authorization and "more than one device" are not among them.
+const TRANSPORT_LOST = /no devices?\/emulators? found|no devices? found|device[^\n]*\b(?:not found|offline|disconnected)\b|\btransport[^\n]*\b(?:offline|closed|not found|reset)\b/i;
+const TRANSPORT_RECONNECTING = /connection reset|broken pipe|protocol fault|device being connected|error:\s*closed|cannot connect to daemon|server (?:is )?(?:out of date|starting)/i;
+const linkLost = (result: AdbResult) => result.transportFailure === 'timeout'
+  || TRANSPORT_LOST.test(result.stdout + '\n' + result.stderr) || TRANSPORT_RECONNECTING.test(result.stdout + '\n' + result.stderr);
+const LINK_LOST_MESSAGE = 'The Quest disconnected or is offline. Reconnect it and try again.';
 export class HeadsetError extends Error {}
+/**
+ * The selected Quest did not answer: its transport is offline, dropped or not ready yet. Over Wi-Fi, Play waits for that same
+ * Quest; any other reply, an authorization or configuration one included, is a plain HeadsetError and ends Play.
+ */
+export class HeadsetUnreachable extends HeadsetError {
+  /** The adb serial that did not answer, when the failure names one. */
+  readonly serial?: string;
+  constructor(serial?: string, message = LINK_LOST_MESSAGE) { super(message); if (serial) this.serial = serial; }
+}
+/** Whether the headset can take an app now. `unknown` is any reading that does not settle it: Play then starts as before. */
+export type HeadsetPower = 'awake' | 'asleep' | 'unknown';
+export interface HeadsetPowerReading { state: HeadsetPower; /** Only words from the lists below, for the log: never other device text. */ words: string }
+const ANDROID_WAKEFULNESS = ['awake', 'asleep', 'dozing', 'dreaming'], META_POWER = ['sleep', 'standby', 'running'];
+/**
+ * Android's `mWakefulness` and Meta's power state words in one `dumpsys power` text. One known sleeping word wins: Meta's
+ * STANDBY showed in logs between SLEEP and RUNNING and is treated as not awake, so only RUNNING (or Android Awake with no
+ * Meta state) counts as awake. A word outside the known ones settles nothing.
+ */
+export function readHeadsetPower(text: string): HeadsetPowerReading {
+  const found = /\bmWakefulness=(\w+)/.exec(text)?.[1]?.toLowerCase();
+  const wakefulness = found && ANDROID_WAKEFULNESS.includes(found) ? found : undefined;
+  const meta = /(?:vr)?power[ _]?state\W+(sleep|standby|running)\b/i.exec(text)?.[1]?.toLowerCase();
+  const words = [wakefulness, meta].filter(Boolean).join('/') || 'unrecognized';
+  if (meta === 'sleep' || meta === 'standby' || wakefulness === 'asleep' || wakefulness === 'dozing') return { state: 'asleep', words };
+  if (meta === 'running' || wakefulness === 'awake') return { state: 'awake', words };
+  return { state: 'unknown', words };
+}
+export const parseHeadsetPower = (text: string): HeadsetPower => readHeadsetPower(text).state;
+/** Meta's documented commands for the proximity sensor. Both are broadcasts the headset's power service reads. */
+const PROXIMITY_CLOSE = 'com.oculus.vrpowermanager.prox_close';
+const PROXIMITY_AUTOMATIC = 'com.oculus.vrpowermanager.automation_disable';
 
 const META_BROWSER_PROCESS = 'com.oculus.browser';
 const XR_CUSTOM_TAB = `${META_BROWSER_PROCESS}/${META_BROWSER_PROCESS}.WebXRCustomTabActivity`;
@@ -137,7 +178,13 @@ export function isHeadsetLaunchCrash(log: string, since: number): boolean {
   return false;
 }
 /** Only fixed diagnostics. Safe to echo into the install job even if adb returned a serial or socket path. */
-export class RuntimePackageLookupError extends HeadsetError {}
+export class RuntimePackageLookupError extends HeadsetError {
+  /** Set when the lookup failed because the Quest did not answer, not because of what it said. */
+  readonly unreachable: boolean;
+  constructor(message: string, unreachable = false) { super(message); this.unreachable = unreachable; }
+}
+/** Whether a failure is the Quest not answering, which Play over Wi-Fi waits out, rather than an answer that ends Play. */
+export const headsetUnreachable = (error: unknown) => error instanceof HeadsetUnreachable || (error instanceof RuntimePackageLookupError && error.unreachable);
 
 export interface HeadsetLinkOptions {
   /** The adb Headset setup installed, or null while it has installed none. */
@@ -162,7 +209,7 @@ export class HeadsetLink {
   private async tryWifi(address: string, timeoutMs: number): Promise<boolean> {
     const result = await this.run(['connect', address], { timeoutMs });
     if (/failed to authenticate|authentication failed|\bunauthorized\b/i.test(result.stdout + '\n' + result.stderr))
-      throw new HeadsetError('Allow debugging on the Quest to connect over Wi-Fi');
+      throw new HeadsetError(ALLOW_WIFI);
     return result.code === 0 && /^(?:already )?connected to /im.test(result.stdout);
   }
 
@@ -172,15 +219,20 @@ export class HeadsetLink {
     return wifi[0];
   }
 
-  /** A successful adb connect can precede the device coming online. Never substitute the USB serial. */
-  private async confirmedWifi(target: string): Promise<AdbDevice> {
+  /**
+   * A successful adb connect can precede the device coming online. Never substitute the USB serial. A remembered Quest that
+   * stays offline is unreachable, which Play waits out; one set up through the cable just now is a plain failure. `bound`
+   * looks for `target` alone, so another Quest on Wi-Fi neither replaces it nor makes it ambiguous.
+   */
+  private async confirmedWifi(target: string, reached: 'setup' | 'remembered' | 'bound'): Promise<AdbDevice> {
     for (let attempt = 0; attempt < 4; attempt++) {
       if (attempt) await sleep(250);
-      const quests = await this.devices(), wanted = this.wifiDevice(quests);
+      const quests = await this.devices();
+      const wanted = reached === 'bound' ? quests.find(device => device.serial === target && device.state === 'device') : this.wifiDevice(quests);
       if (wanted?.serial === target) return wanted;
-      if (quests.some(device => device.serial === target && device.state === 'unauthorized'))
-        throw new HeadsetError('Allow debugging on the Quest to connect over Wi-Fi');
+      if (quests.some(device => device.serial === target && device.state === 'unauthorized')) throw new HeadsetError(ALLOW_WIFI);
     }
+    if (reached !== 'setup') throw new HeadsetUnreachable(target);
     throw new HeadsetError('ADB reached the Quest over Wi-Fi, but the connection did not become ready. Check debugging and try again.');
   }
 
@@ -207,9 +259,11 @@ export class HeadsetLink {
       const optional = await runtime?.(device.serial).catch(() => undefined);
       return { tools: true, quest, reason: null, problem: false, ...(optional ? { runtime: optional } : {}) };
     }
-    const blocked = quests.find(device => device.state !== 'device');
+    // The remembered Quest listed offline or still connecting is asleep or out of reach, not refusing: Play waits for it.
+    const blocked = quests.find(device => device.state !== 'device' && (device.serial !== remembered || device.state === 'unauthorized'));
     if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
-    return { tools: true, quest: null, reason: connection === 'wifi' ? (remembered ? wifiUnreachable() : WIFI_FIRST) : PLUG_IN, problem: false };
+    if (connection === 'wifi' && remembered) return { tools: true, quest: null, reason: HEADSET_WIFI_WAITING, problem: false, waiting: true };
+    return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
   }
 
   /** A warm hint may use only an already connected, unambiguous transport. Never enables ADB over Wi-Fi. */
@@ -224,9 +278,20 @@ export class HeadsetLink {
   }
 
   /**
-   * The serial to run on. Prefer the already active or listening Wi-Fi transport before restarting adbd through USB.
+   * The serial to run on. Prefer the already active or listening Wi-Fi transport before restarting adbd through USB. A
+   * remembered Wi-Fi Quest that does not answer, with no cable to set Wi-Fi up again, throws HeadsetUnreachable naming its
+   * address; `bound` then reaches only that address.
    */
-  async connect(connection: HeadsetConnection, log: (line: string) => void, timing?: HeadsetRunTiming): Promise<string> {
+  async connect(connection: HeadsetConnection, log: (line: string) => void, timing?: HeadsetRunTiming, bound?: string): Promise<string> {
+    if (connection === 'wifi' && bound) {
+      const listed = (await headsetStep(timing, 'Android device inventory', () => this.devices())).find(device => device.serial === bound);
+      if (listed?.state === 'unauthorized') throw new HeadsetError(ALLOW_WIFI);
+      const device = listed?.state === 'device' ? listed : await headsetStep(timing, 'reconnect remembered Wi-Fi', () => this.tryWifi(bound, 3_000))
+        ? await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(bound, 'bound')) : null;
+      if (!device) throw new HeadsetUnreachable(bound);
+      log(`Running on ${questName(device)} over Wi-Fi`);
+      return device.serial;
+    }
     const quests = await headsetStep(timing, 'Android device inventory', () => this.devices()), ready = quests.filter(device => device.state === 'device');
     if (connection === 'cable') {
       const usb = ready.filter(device => device.transport === 'usb');
@@ -243,10 +308,14 @@ export class HeadsetLink {
     };
     if (wifi) return finish(wifi);
     if (remembered && await headsetStep(timing, 'reconnect remembered Wi-Fi', () => this.tryWifi(remembered, 3_000)))
-      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(remembered)));
+      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(remembered, 'remembered')));
     const usb = ready.filter(device => device.transport === 'usb');
     if (usb.length > 1) throw new HeadsetError(HEADSET_MULTIPLE);
-    if (!usb.length) throw new HeadsetError(remembered ? wifiUnreachable() : WIFI_FIRST);
+    if (!usb.length) {
+      if (!remembered) throw new HeadsetError(WIFI_FIRST);
+      if (quests.some(device => device.serial === remembered && device.state === 'unauthorized')) throw new HeadsetError(ALLOW_WIFI);
+      throw new HeadsetUnreachable(remembered, wifiUnreachable());
+    }
     const serial = usb[0].serial;
     // Read wlan0 while USB is still available. tcpip restarts adbd and briefly removes the USB transport.
     const address = await headsetStep(timing, 'read wireless interface over USB', () => this.wifiAddress(serial));
@@ -254,7 +323,7 @@ export class HeadsetLink {
     const target = `${address}:${WIFI_PORT}`;
     // A saved address just failed above. Only try again before switching adbd if USB found a different target.
     if (target !== remembered && await headsetStep(timing, 'connect to USB-discovered Wi-Fi', () => this.tryWifi(target, 3_000)))
-      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(target)));
+      return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(target, 'setup')));
     log('Turning on ADB over Wi-Fi through the cable');
     const tcpip = await headsetStep(timing, 'enable Wi-Fi ADB over USB', () => this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]));
     if (tcpip.code !== 0) throw new HeadsetError(`The Quest did not switch to ADB over Wi-Fi: ${said(tcpip)}`);
@@ -263,7 +332,7 @@ export class HeadsetLink {
     return headsetStep(timing, 'connect after switching ADB', async () => {
       for (let attempt = 0; attempt < 5; attempt++) {
         if (attempt) await sleep(1_000);
-        if (await this.tryWifi(target, 8_000)) return finish(await this.confirmedWifi(target));
+        if (await this.tryWifi(target, 8_000)) return finish(await this.confirmedWifi(target, 'setup'));
       }
       throw new HeadsetError(wifiUnreachable());
     });
@@ -330,13 +399,34 @@ export class HeadsetLink {
     throw new HeadsetError('The Quest did not save a screenshot in time. Put the headset on and try again.');
   }
 
+  /** Read-only. Anything that does not read cleanly is `unknown`, never a reason to wait. */
+  async powerReading(serial: string): Promise<HeadsetPowerReading> {
+    const reply = await this.run(['-s', serial, 'shell', 'dumpsys', 'power'], { timeoutMs: 1_200 }).catch(() => null);
+    return reply && reply.code === 0 ? readHeadsetPower(reply.stdout) : { state: 'unknown', words: 'unreadable' };
+  }
+  async power(serial: string): Promise<HeadsetPower> { return (await this.powerReading(serial)).state; }
+  /** A private fingerprint of this headset that is the same over the cable and over Wi-Fi; null when it cannot be read. */
+  async identity(serial: string): Promise<string | null> {
+    const reply = await this.run(['-s', serial, 'shell', 'getprop', 'ro.serialno'], { timeoutMs: 1_500 }).catch(() => null);
+    const value = reply?.code === 0 ? withoutDaemonNotices(reply.stdout) : '';
+    return /^[\w-]{4,64}$/.test(value) ? createHash('sha256').update(value).digest('hex').slice(0, 24) : null;
+  }
+  private async broadcast(serial: string, action: string): Promise<boolean> {
+    const reply = await this.run(['-s', serial, 'shell', 'am', 'broadcast', '-a', action], { timeoutMs: 2_500 }).catch(() => null);
+    return !!reply && reply.code === 0 && /Broadcast completed/i.test(reply.stdout);
+  }
+  /** Tells the headset it is being worn, so it wakes. True once the headset accepted the broadcast. */
+  simulateWorn(serial: string): Promise<boolean> { return this.broadcast(serial, PROXIMITY_CLOSE); }
+  /** Gives the headset back to its proximity sensor. */
+  handBackProximity(serial: string): Promise<boolean> { return this.broadcast(serial, PROXIMITY_AUTOMATIC); }
+
   /** Makes the PC's ports the Quest's own `127.0.0.1` ports, so the page is a local, secure address there. */
   async reverse(serial: string, ports: readonly number[]): Promise<void> {
     const owned: number[] = [];
     try {
       for (const port of new Set(ports)) {
         const done = await this.run(['-s', serial, 'reverse', '--no-rebind', `tcp:${port}`, `tcp:${port}`]);
-        if (done.code !== 0) throw new HeadsetError(`adb reverse for port ${port} failed: ${said(done)}`);
+        if (done.code !== 0) throw linkLost(done) ? new HeadsetUnreachable(serial) : new HeadsetError(`adb reverse for port ${port} failed: ${said(done)}`);
         owned.push(port);
       }
     } catch (error) { await this.unreverse(serial, owned); throw error; }
@@ -363,12 +453,12 @@ export class HeadsetLink {
         throw new RuntimePackageLookupError('Quest debugging is not allowed. Put on the headset and allow USB debugging.');
       if (/more than one (?:device|emulator|transport)|ambiguous transport/i.test(evidence))
         throw new RuntimePackageLookupError('ADB found more than one device or transport. Disconnect the extra link and try again.');
-      const disconnected = /no devices?\/emulators? found|no devices? found|device[^\n]*\b(?:not found|offline|disconnected)\b|\btransport[^\n]*\b(?:offline|closed|not found|reset)\b/i.test(evidence);
+      const disconnected = TRANSPORT_LOST.test(evidence);
       const timeout = reply.transportFailure === 'timeout' || /\b(?:timed out|timeout)\b/i.test(evidence);
-      const reconnecting = /connection reset|broken pipe|protocol fault|device being connected|error:\s*closed|cannot connect to daemon|server (?:is )?(?:out of date|starting)/i.test(evidence);
+      const reconnecting = TRANSPORT_RECONNECTING.test(evidence);
       if (disconnected || timeout || reconnecting) {
         if (attempt < 2) { await sleep(120 * (attempt + 1)); continue; }
-        throw new RuntimePackageLookupError(disconnected || reconnecting ? 'The Quest disconnected or is offline. Reconnect it and try again.' : 'ADB timed out checking XR Build Dev. Check the Quest connection and try again.');
+        throw new RuntimePackageLookupError(disconnected || reconnecting ? LINK_LOST_MESSAGE : 'ADB timed out checking XR Build Dev. Check the Quest connection and try again.', true);
       }
       if (reply.transportFailure) throw new RuntimePackageLookupError('The configured Android platform-tools could not start. Check Headset setup.');
       if (reply.code === 0 && !diagnostics && /^package:\/data\/app\/[\w./=~+-]+\/base\.apk$/.test(output) && !output.includes('/../')) return output.slice('package:'.length);
@@ -476,7 +566,8 @@ export class HeadsetLink {
       const result = await this.run(['-s', serial, 'shell', 'pm', 'path', lane.packageId]);
       const output = withoutDaemonNotices(result.stdout), diagnostics = withoutDaemonNotices(result.stderr);
       if (result.code === 0 && /^package:\/[^\r\n]+/m.test(output)) return lane;
-      if (!absentPackage(result, output, diagnostics)) throw new HeadsetError(`Could not check for ${lane.label} on the selected headset`);
+      if (absentPackage(result, output, diagnostics)) continue;
+      throw linkLost(result) ? new HeadsetUnreachable(serial) : new HeadsetError(`Could not check for ${lane.label} on the selected headset`);
     }
     throw new HeadsetError(HEADSET_BROWSER_UNAVAILABLE);
   }

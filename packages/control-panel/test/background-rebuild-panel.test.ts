@@ -87,7 +87,7 @@ test('nothing starts while an app starts or runs, an Update waits for it, a pers
     ['an app runs', () => hold(runner, 'busy', true)],
     ['an app starts', () => { internals.preparingNativeRun = true; closers.push(() => { internals.preparingNativeRun = false; }); }],
     ['a Hands session runs', () => hold(hands, 'busy', true)],
-    ['an Update waits for the app to stop', () => { internals.updateQueued = true; closers.push(() => { internals.updateQueued = false; }); }],
+    ['an Update waits for the app to stop', () => { panel.updateFeature.setUpdateQueued(true); closers.push(() => { panel.updateFeature.setUpdateQueued(false); }); }],
   ];
   for (const [state, enter] of states) {
     enter();

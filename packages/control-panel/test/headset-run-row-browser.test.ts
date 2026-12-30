@@ -9,6 +9,7 @@ import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { StandInAdb } from './fixtures/stand-in-adb.ts';
 import { FOREIGN_RUNTIME, HeadsetLink } from '../src/headset-adb.ts';
+import { HEADSET_WIFI_WAITING } from '../ui/shared/headset-notices.ts';
 
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone: false,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in this fixture'); } });
@@ -229,5 +230,48 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-installed]').textContent`), `XR Build Dev from another PC is installed on this Quest.Remove`);
     assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime-install], [data-headset-runtime-offer]')`), false);
     await save('runtime-foreign');
+  });
+});
+
+// A Quest this PC reached over Wi-Fi before, now asleep or briefly off the network: Play waits for it, so Run stays on
+// while the badge reads Disconnected, and with no Quest to install on the page offers no runtime.
+test('Headset Run keeps Play on for a remembered Wi-Fi Quest that is not answering', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
+  const f = await componentSettingsFixture(t), panel = f.server.panel as any;
+  const headset = { ...packager('headset', 'Headset', true), developmentRuntime: { termsUrl: 'https://developer.oculus.com/licenses/oculussdk/', identity: async () => null } };
+  panel.packagers = { found: [{ dir: f.core, packager: headset as any, run: HEADSET_DECLARATION }], problems: [] };
+  panel.publishers = { found: [], problems: [] };
+  panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  const p = await f.get();
+  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', scripts: { dev: 'dev' } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
+  await runSettingsClient(f.server.url).platform('launcher', 'headset');
+  const adb = new StandInAdb(), wifiAddress = { value: '192.168.1.42:5555' as string | null };
+  Object.assign(adb.quest, { cable: null, listening: true });
+  adb.wifiUnreachable = true;
+  panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, hold: adb.hold, settleMs: 0, wifi: { read: async () => wifiAddress.value, write: async address => { wifiAddress.value = address; } } });
+
+  await withBrowser(async ({ evaluate, navigate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    const until = async (expr: string, message = expr) => { for (let i = 0; i < 240; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${message}\n${JSON.stringify(await evaluate(STATUS))}`); };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('body[data-panel-loaded] [data-id="launcher"]')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    await until(`document.querySelector('.platform-options [data-choice="webxr:headset"]')?.getAttribute('aria-pressed') === 'true'`, 'Run is on Headset');
+    await until(`${STATUS}?.text === 'Disconnected'`, 'the cable status is read');
+    await evaluate(`document.querySelector('#act-wifi').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+    await evaluate(`document.querySelector('.dropdown-list [role="option"]:last-child').click()`);
+    await until(`localStorage.getItem('xrb.headset.connection') === 'wifi' && ${STATUS}?.text === 'Disconnected' && /same network/.test(${STATUS}.hint)`, 'the Wi-Fi status is read');
+    // Point at the badge so the picture shows what it says.
+    const badge = await evaluate(`(() => { const r = document.querySelector('[data-headset-status]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...badge });
+    await until(`[...document.querySelectorAll('.ds-tooltip')].some(tip => tip.checkVisibility() && /same network/.test(tip.textContent))`, 'the badge explains itself on hover');
+    if (process.env.XRB_HEADSET_PROOF) {
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(path.join(process.env.XRB_HEADSET_PROOF, 'headset-wifi-waiting.png'), Buffer.from(image.data, 'base64'));
+    }
+
+    assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: HEADSET_WIFI_WAITING });
+    assert.deepEqual(await evaluate(`[document.querySelector('#run-dock button').disabled, document.querySelector('#run-dock button').title]`), [false, ''], 'Play is on');
+    assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime], [data-headset-runtime-offer], [data-headset-problem]')`), false, 'no Runtime badge, Install offer or problem');
+    const device = (await f.request('GET', '/api/headset/device?connection=wifi')).json;
+    assert.deepEqual(device, { tools: true, quest: null, reason: HEADSET_WIFI_WAITING, problem: false, waiting: true }, 'the panel reports no runtime without a Quest');
   });
 });
