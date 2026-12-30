@@ -106,16 +106,19 @@ test('real built Desktop and station packages provision once, activate and recov
   assert.equal(await fs.stat(domainRoot).then(() => true, () => false), false, 'never adopt an existing Domain folder');
   assert.equal(await fs.stat(store).then(() => true, () => false), false, 'never adopt an existing personal store');
   assert.equal(await fs.stat(journal).then(() => true, () => false), false, 'never adopt an existing transaction');
-  const owned = new Set<() => Promise<void>>(), fixtureRoots = new Set<string>(), storageRoots: Array<{ folder: string; group: string; id: string }> = [];
+  const owned = new Set<() => Promise<void>>();
+  const fixtureRoots = new Map<string, { dev: bigint; ino: bigint }>();
+  const storageRoots: Array<{ folder: string; group: string; id: string }> = [];
   onTeardown(t, async () => {
     for (const stop of owned) await stop().catch(error => t.diagnostic(`Cleanup: ${error}`));
     for (const { folder, group, id } of storageRoots) {
       const marker = await fs.readFile(path.join(folder, '.app-storage-owner'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      const created = fixtureRoots.get(folder);
       if (marker === `app-storage-v1\n${group}\n${id}\n`) await fs.rm(folder, { recursive: true });
-      else if (marker === null && fixtureRoots.has(folder)) {
-        const entries = await fs.readdir(folder);
-        if (entries.length === 0 || (entries.length === 1 && entries[0] === 'Player.log' &&
-            await fs.readFile(path.join(folder, 'Player.log'), 'utf8') === 'Earlier player log\n')) await fs.rm(folder, { recursive: true });
+      else if (marker === null && created) {
+        const current = await fs.lstat(folder, { bigint: true });
+        // Failed startup may leave partial backup contents and no marker, so use the identity recorded at creation.
+        if (current.isDirectory() && current.dev === created.dev && current.ino === created.ino) await fs.rm(folder, { recursive: true });
         else throw Error(`Refusing to remove unowned test storage: ${folder}`);
       }
       else if (marker !== null || await fs.stat(folder).then(() => true, () => false)) throw Error(`Refusing to remove unowned test storage: ${folder}`);
@@ -227,17 +230,34 @@ test('real built Desktop and station packages provision once, activate and recov
     } finally { await panelRun.stop(); }
     const panelLog = await fs.readFile(path.join(override.logs, 'host.log'), 'utf8');
     assert.ok(panelLog.includes(override.data), 'panel data override takes precedence over frozen package storage');
+    const earlierLog = 'Initialize engine version: 2022.3.62f1\n';
+    const earlierSave = '{"level":3}\n';
+    const datedBackups = async () => (await fs.readdir(folder, { withFileTypes: true }))
+      .filter(entry => entry.isDirectory() && /^backup-\d{8}-\d{6}$/.test(entry.name)).map(entry => entry.name);
     if (embed) {
       await fs.mkdir(path.dirname(folder), { recursive: true });
       await fs.mkdir(folder);
-      fixtureRoots.add(folder);
-      await fs.writeFile(path.join(folder, 'Player.log'), 'Earlier player log\n', { flag: 'wx' });
+      const created = await fs.lstat(folder, { bigint: true });
+      fixtureRoots.set(folder, { dev: created.dev, ino: created.ino });
+      await fs.mkdir(path.join(folder, 'Saves'));
+      await fs.writeFile(path.join(folder, 'Player.log'), earlierLog, { flag: 'wx' });
+      await fs.writeFile(path.join(folder, 'Saves', 'profile.json'), earlierSave, { flag: 'wx' });
     }
     if (previousPackage) { const reuse=await launch();try{await until(()=>reuse.page.evaluate('fixture.vertices===3'),'second app silent reuse');assert.equal((await reuse.targets()).some(x=>x.url.includes('prerequisite.local')),false);}finally{await reuse.stop();} }
     await fs.rm(store,{recursive:true,force:true});
+    let appBackup: string[] = [];
     const first = await launch();let firstFailure=false;try {
       assert.equal(await fs.readFile(path.join(folder, '.app-storage-owner'), 'utf8'), `app-storage-v1\n${group}\n${id}\n`);
-      if (embed) assert.equal(await fs.readFile(path.join(folder, 'Player.log'), 'utf8'), 'Earlier player log\n', 'assigned host preserves the existing player log');
+      if (embed) {
+        appBackup = await datedBackups();
+        assert.equal(appBackup.length, 1, 'same-root backup request: one dated backup on real package startup');
+        const backup = path.join(folder, appBackup[0]);
+        assert.equal(await fs.readFile(path.join(backup, 'Player.log'), 'utf8'), earlierLog);
+        assert.equal(await fs.readFile(path.join(backup, 'Saves', 'profile.json'), 'utf8'), earlierSave);
+        for (const oldEntry of ['Player.log', 'Saves', '.backup-in-progress']) {
+          await assert.rejects(fs.stat(path.join(folder, oldEntry)), { code: 'ENOENT' });
+        }
+      }
       const view=await first.dialog();assert.equal(await view.evaluate('document.body.innerText.includes("XR Build")'),false);
       // Native child bounds plus actual raster pixels: no app can show around or through the host surface.
       for(const [size,args] of [['normal',['resize','1100','800']],['wide',['resize','1450','900']],['maximised',['maximise']]] as const){
@@ -275,6 +295,7 @@ test('real built Desktop and station packages provision once, activate and recov
     assert.ok((await fs.readFile(path.join(folder, 'logs', 'host.log'), 'utf8')).includes(folder), 'real host uses its frozen known-folder root');
     t.diagnostic(`${id}: first install and acknowledged geometry passed`);
     const restarted=await launch();try{await until(()=>restarted.page.evaluate('fixture.vertices===3'),'restart silent reuse');assert.equal((await restarted.targets()).some(x=>x.url.includes('prerequisite.local')),false);}finally{await restarted.stop();}
+    assert.deepEqual(await datedBackups(), appBackup, 'restart keeps the existing backup without creating another');
     t.diagnostic(`${id}: silent restart passed`);
     await fs.writeFile(path.join(store,'surface.dat'),'tampered');
     const interrupted=await launch();try{

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <vector>
 
 static bool makeJunction(const std::filesystem::path& junction, const std::filesystem::path& target) {
@@ -75,100 +76,178 @@ int main() {
     check(logx::logDir(overrideData.wstring()) == overrideLogs.wstring(), "panel log override retained");
     SetEnvironmentVariableW(L"APP_HOST_DATA_DIR", nullptr);
     SetEnvironmentVariableW(L"APP_HOST_LOG_DIR", nullptr);
-    std::filesystem::create_directories(local / L"Showroom" / L"cef_cache");
-    std::ofstream(local / L"Showroom" / L"cef_cache" / L"settings") << "old settings";
-    std::filesystem::create_directories(local / L"Apps" / L"Existing");
-    std::ofstream(local / L"Apps" / L"Existing" / L"foreign") << "foreign data";
+    namespace fs = std::filesystem;
+    const auto write = [](const fs::path& file, const char* contents) {
+      std::ofstream(file, std::ios::binary) << contents;
+    };
+    const auto readFile = [](const fs::path& file) {
+      std::ifstream input(file, std::ios::binary);
+      return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    };
+    const auto owner = L".app-storage-owner";
+    const auto progress = L".backup-in-progress";
+    const auto low = root / L"LocalLow";
+    const auto localRoot = local / L"Apps";
+    const auto assignedRoot = low / L"Example Company";
+    const auto backups = [](const fs::path& folder) {
+      std::vector<fs::path> result;
+      for (const auto& entry : fs::directory_iterator(folder)) {
+        if (entry.is_directory() && entry.path().filename().wstring().starts_with(L"backup-")) result.push_back(entry.path());
+      }
+      return result;
+    };
+    const auto onlyBackup = [&](const fs::path& folder) {
+      const auto found = backups(folder);
+      check(found.size() == 1, "first start produces one dated backup");
+      return found.size() == 1 ? found.front() : folder / L"missing-backup";
+    };
     std::wstring chosen;
     std::string error;
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Showroom", &chosen, &error), "new storage created");
-    check(chosen == (local / L"Apps" / L"Showroom").wstring(), "unassigned path");
-    check(std::filesystem::is_regular_file(local / L"Apps" / L"Showroom" / L".app-storage-owner"), "new root marked");
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Showroom", &chosen, &error), "marked storage reused");
-    check(logx::ownedStorageDir(local.wstring(), L"apps", L"showroom", &chosen, &error), "Windows case variants reuse owned storage");
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Host", &chosen, &error), "standalone host storage created");
-    check(chosen == (local / L"Apps" / L"Host").wstring(), "standalone host path");
-    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Existing", &chosen, &error), "unmarked existing storage refused");
-    check(!std::filesystem::exists(local / L"Apps" / L"Existing" / L".app-storage-owner"), "foreign root not marked");
-    std::filesystem::create_directories(local / L"Apps" / L"Empty");
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Empty", &chosen, &error), "approved recovery claims an empty folder");
-    check(std::filesystem::is_regular_file(local / L"Apps" / L"Empty" / L".app-storage-owner"), "recovered empty root marked");
-    std::filesystem::create_directories(local / L"Apps" / L"Interrupted");
-    std::ofstream(local / L"Apps" / L"Interrupted" / L".app-storage-owner", std::ios::binary) << "app-storage-v1\nApps\nInter";
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Interrupted", &chosen, &error), "approved recovery repairs a truncated marker");
-    std::filesystem::create_directories(local / L"Apps" / L"InterruptedEmpty");
-    std::ofstream(local / L"Apps" / L"InterruptedEmpty" / L".app-storage-owner");
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"InterruptedEmpty", &chosen, &error), "approved recovery repairs an empty marker");
-    std::filesystem::create_directories(local / L"Apps" / L"Legacy" / L"cef_cache");
-    std::ofstream(local / L"Apps" / L"Legacy" / L"cef_cache" / L"settings") << "earlier settings";
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Legacy", &chosen, &error, true), "approved upgrade reuses an existing app cache");
-    std::ifstream legacy(local / L"Apps" / L"Legacy" / L"cef_cache" / L"settings");
-    std::string legacyValue; std::getline(legacy, legacyValue);
-    check(legacyValue == "earlier settings", "upgrade leaves earlier settings intact");
-    std::filesystem::create_directories(local / L"Apps" / L"InterruptedLegacy" / L"cef_cache");
-    std::ofstream(local / L"Apps" / L"InterruptedLegacy" / L"cef_cache" / L"settings") << "earlier settings";
-    std::ofstream(local / L"Apps" / L"InterruptedLegacy" / L".app-storage-owner");
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"InterruptedLegacy", &chosen, &error, true), "approved recovery repairs marker beside legacy cache");
-    std::ifstream recoveredLegacy(local / L"Apps" / L"InterruptedLegacy" / L"cef_cache" / L"settings");
-    std::string recoveredLegacyValue; std::getline(recoveredLegacy, recoveredLegacyValue);
-    check(recoveredLegacyValue == "earlier settings", "marker recovery preserves legacy cache");
-    std::filesystem::create_directories(local / L"Apps" / L"Logged" / L"logs");
-    check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Logged", &chosen, &error, true), "approved upgrade reuses an existing app log folder");
-    std::filesystem::create_directories(local / L"Apps" / L"PartialForeign");
-    std::ofstream(local / L"Apps" / L"PartialForeign" / L".app-storage-owner", std::ios::binary) << "app-storage-v1\nApps\nPartial";
-    std::ofstream(local / L"Apps" / L"PartialForeign" / L"foreign") << "keep";
-    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"PartialForeign", &chosen, &error), "partial marker with other data refused");
+    const auto select = [&](const fs::path& base, const wchar_t* group, const wchar_t* id, bool package = true) {
+      return logx::ownedStorageDir(base.wstring(), group, id, &chosen, &error, package);
+    };
+
+    fs::create_directories(local / L"Showroom" / L"cef_cache");
+    write(local / L"Showroom" / L"cef_cache" / L"settings", "old settings");
+    check(select(local, L"Apps", L"Showroom"), "new package storage created");
+    check(chosen == (localRoot / L"Showroom").wstring(), "unassigned path");
+    check(readFile(localRoot / L"Showroom" / owner) == "app-storage-v1\nApps\nShowroom\n", "new root marked");
+    check(select(local, L"apps", L"showroom"), "Windows case variants reuse owned storage");
+    check(readFile(local / L"Showroom" / L"cef_cache" / L"settings") == "old settings", "other root unchanged");
+    check(select(local, L"Apps", L"Host", false), "standalone host storage created");
+    check(chosen == (localRoot / L"Host").wstring(), "standalone path");
     const auto otherLocal = root / L"OtherLocal";
-    std::filesystem::create_directories(otherLocal / L"Apps" / L"Host" / L"logs");
-    check(!logx::ownedStorageDir(otherLocal.wstring(), L"Apps", L"Host", &chosen, &error, true), "reserved host never adopts a legacy log folder");
-    std::ofstream(otherLocal / L"Apps" / L"Host" / L".app-storage-owner");
-    check(!logx::ownedStorageDir(otherLocal.wstring(), L"Apps", L"Host", &chosen, &error, true), "reserved host refuses a broken marker beside logs");
-    std::filesystem::create_directories(local / L"Apps" / L"Intruder" / L"cef_cache");
-    std::ofstream(local / L"Apps" / L"Intruder" / L".app-storage-owner", std::ios::binary) << "app-storage-v1\nApps\nAnotherApp\n";
-    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Intruder", &chosen, &error, true), "mismatched owner refused even beside cache");
-    std::filesystem::create_directories(local / L"Apps" / L"Linked");
-    const auto sourceMarker = root / L"linked-marker";
-    std::ofstream(sourceMarker, std::ios::binary) << "app-storage-v1\nApps\nLinked\n";
-    const auto linkedMarker = local / L"Apps" / L"Linked" / L".app-storage-owner";
-    check(CreateHardLinkW(linkedMarker.c_str(), sourceMarker.c_str(), nullptr), "hard-linked marker fixture");
-    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Linked", &chosen, &error), "hard-linked marker refused");
-    std::ofstream(local / L"NotDirectory") << "file";
-    check(!logx::ownedStorageDir(local.wstring(), L"NotDirectory", L"Showroom", &chosen, &error), "non-directory group refused");
-    check(!logx::ownedStorageDir(local.wstring(), L"..", L"Showroom", &chosen, &error), "unsafe group refused");
+    fs::create_directories(otherLocal / L"Apps" / L"Host" / L"logs");
+    check(!select(otherLocal, L"Apps", L"Host", false), "standalone host refuses an unmarked log folder");
+    write(otherLocal / L"Apps" / L"Host" / owner, "");
+    check(!select(otherLocal, L"Apps", L"Host", false), "standalone host refuses a broken marker beside logs");
+    check(backups(otherLocal / L"Apps" / L"Host").empty(), "standalone host does not back up this data");
+    fs::create_directories(localRoot / L"Empty");
+    check(select(local, L"Apps", L"Empty"), "empty existing folder is claimed");
+    check(readFile(localRoot / L"Empty" / owner) == "app-storage-v1\nApps\nEmpty\n" && backups(localRoot / L"Empty").empty(), "empty existing folder does not need a backup");
+
+    const auto unity = assignedRoot / L"Showroom";
+    fs::create_directories(unity / L"Saves");
+    write(unity / L"Player.log", "Initialize engine version: 2022.3.62f1\n");
+    write(unity / L"Saves" / L"profile.json", R"({"level":3})");
+    write(unity / owner, "app-storage-v1\nExample Company\nShow");
+    check(select(low, L"Example Company", L"Showroom"), "backup request: select the Unity folder and claim it after its contents move");
+    check(chosen == unity.wstring(), "assigned path");
+    const auto unityBackup = onlyBackup(unity);
+    check(unityBackup.filename().wstring().size() == 22 && unityBackup.filename().wstring()[15] == L'-', "dated backup uses yyyyMMdd-HHmmss");
+    check(readFile(unityBackup / L"Player.log") == "Initialize engine version: 2022.3.62f1\n", "Unity log bytes preserved");
+    check(readFile(unityBackup / L"Saves" / L"profile.json") == R"({"level":3})", "Unity save bytes preserved");
+    check(readFile(unityBackup / owner) == "app-storage-v1\nExample Company\nShow", "incomplete prior marker preserved with old files");
+    check(!fs::exists(unity / L"Player.log") && !fs::exists(unity / L"Saves") && !fs::exists(unity / progress), "old entries and the transaction note do not remain in the active root");
+    check(readFile(unity / owner) == "app-storage-v1\nExample Company\nShowroom\n", "Unity backup root has the complete marker");
+    fs::create_directories(unity / L"cef_cache");
+    write(unity / L"cef_cache" / L"Preferences", R"({"profile":{"exit_type":"Normal"}})");
+    check(select(low, L"Example Company", L"Showroom") && onlyBackup(unity) == unityBackup &&
+        readFile(unity / L"cef_cache" / L"Preferences") == R"({"profile":{"exit_type":"Normal"}})", "second start leaves the matching package's new data in place");
+
+    const auto earlier = localRoot / L"EarlierBuild";
+    fs::create_directories(earlier / L"cef_cache");
+    fs::create_directories(earlier / L"logs");
+    write(earlier / L"cef_cache" / L"Preferences", R"({"profile":{"exit_type":"Crashed"}})");
+    write(earlier / L"logs" / L"host.log", "    0.000 [host] app-host start\n");
+    write(earlier / owner, "");
+    check(select(local, L"Apps", L"EarlierBuild"), "backup request: earlier cache and log folders are not reused in place");
+    const auto earlierBackup = onlyBackup(earlier);
+    check(readFile(earlierBackup / L"cef_cache" / L"Preferences") == R"({"profile":{"exit_type":"Crashed"}})" &&
+        readFile(earlierBackup / L"logs" / L"host.log") == "    0.000 [host] app-host start\n" &&
+        fs::is_regular_file(earlierBackup / owner) && fs::file_size(earlierBackup / owner) == 0,
+        "earlier host data and empty marker backed up unchanged");
+    check(!fs::exists(earlier / L"cef_cache") && !fs::exists(earlier / L"logs"), "earlier host data no longer at active paths");
+
+    const auto locked = assignedRoot / L"Locked";
+    fs::create_directories(locked);
+    write(locked / L"GameSettings.json", R"({"quality":"High"})");
+    write(locked / L"Player.log", "Application started\n");
+    const HANDLE held = CreateFileW((locked / L"Player.log").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    check(held != INVALID_HANDLE_VALUE, "hold the Unity log without delete sharing");
+    check(!select(low, L"Example Company", L"Locked") && error.find("Could not back up Player.log") != std::string::npos,
+          "backup request: real locked log stops startup after the earlier-sorted settings file");
+    if (held != INVALID_HANDLE_VALUE) CloseHandle(held);
+    check(readFile(locked / L"GameSettings.json") == R"({"quality":"High"})" && readFile(locked / L"Player.log") == "Application started\n" &&
+        backups(locked).empty() && !fs::exists(locked / progress) && !fs::exists(locked / owner), "rollback restores original entries without claiming the folder");
+    check(select(low, L"Example Company", L"Locked"), "startup can back up the folder once the log is closed");
+
     const auto foreignTarget = root / L"junction-target";
-    std::filesystem::create_directories(foreignTarget);
+    fs::create_directories(foreignTarget);
     check(makeJunction(local / L"RedirectedGroup", foreignTarget), "group junction fixture created");
-    check(!logx::ownedStorageDir(local.wstring(), L"RedirectedGroup", L"Showroom", &chosen, &error), "group junction refused");
-    check(makeJunction(local / L"Apps" / L"RedirectedPackage", foreignTarget), "package junction fixture created");
-    check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"RedirectedPackage", &chosen, &error), "package junction refused");
-    check(std::filesystem::is_empty(foreignTarget), "junction target unchanged");
-    const auto low = root / L"LocalLow";
-    std::filesystem::create_directories(low / L"Apps" / L"OtherApp" / L"logs");
-    check(!logx::ownedStorageDir(low.wstring(), L"Apps", L"OtherApp", &chosen, &error, false, true), "assigned Apps domain does not adopt an unmarked host log folder");
-    std::filesystem::create_directories(low / L"Example Company" / L"InterruptedApp");
-    std::ofstream(low / L"Example Company" / L"InterruptedApp" / L"Player.log") << "earlier player log";
-    std::ofstream(low / L"Example Company" / L"InterruptedApp" / L".app-storage-owner");
-    check(logx::ownedStorageDir(low.wstring(), L"Example Company", L"InterruptedApp", &chosen, &error, false, true), "approved recovery repairs marker beside player log");
-    std::ifstream recoveredPlayer(low / L"Example Company" / L"InterruptedApp" / L"Player.log");
-    std::string recoveredPlayerValue; std::getline(recoveredPlayer, recoveredPlayerValue);
-    check(recoveredPlayerValue == "earlier player log", "marker recovery preserves player log");
-    std::filesystem::create_directories(low / L"Example Company" / L"ExistingApp");
-    std::ofstream(low / L"Example Company" / L"ExistingApp" / L"Player.log") << "Unity player log";
-    std::ofstream(low / L"Example Company" / L"ExistingApp" / L"saved-data") << "Unity settings";
-    check(logx::ownedStorageDir(low.wstring(), L"Example Company", L"ExistingApp", &chosen, &error, false, true), "approved Unity same-root upgrade");
-    std::ifstream unity(low / L"Example Company" / L"ExistingApp" / L"saved-data");
-    std::string unityValue; std::getline(unity, unityValue);
-    check(unityValue == "Unity settings", "Unity saved data left unchanged");
-    check(std::filesystem::is_regular_file(low / L"Example Company" / L"ExistingApp" / L".app-storage-owner"), "Unity root marked");
-    check(logx::ownedStorageDir(low.wstring(), L"Example Company", L"Showroom", &chosen, &error), "assigned storage created");
-    check(chosen == (low / L"Example Company" / L"Showroom").wstring(), "assigned path");
-    std::ifstream foreign(local / L"Apps" / L"Existing" / L"foreign");
-    std::string value;
-    std::getline(foreign, value);
-    check(value == "foreign data", "foreign data unchanged");
-    std::ifstream old(local / L"Showroom" / L"cef_cache" / L"settings");
-    std::getline(old, value);
-    check(value == "old settings", "old root unchanged");
+    check(!select(local, L"RedirectedGroup", L"Showroom"), "group junction refused");
+    check(makeJunction(localRoot / L"RedirectedPackage", foreignTarget), "package junction fixture created");
+    check(!select(local, L"Apps", L"RedirectedPackage"), "package junction refused");
+    const auto junction = assignedRoot / L"Junction";
+    fs::create_directories(junction / L"Saves");
+    write(junction / L"Player.log", "Application started\n");
+    check(makeJunction(junction / L"Saves" / L"Redirected", foreignTarget), "nested saves junction fixture created");
+    check(!select(low, L"Example Company", L"Junction") && error.find("link") != std::string::npos &&
+        readFile(junction / L"Player.log") == "Application started\n" && backups(junction).empty() && !fs::exists(junction / owner),
+        "backup request: reject the junction before moving neighboring files");
+    check(fs::is_empty(foreignTarget), "junction target unchanged");
+
+    const auto resume = assignedRoot / L"Resume";
+    const auto existingBackup = resume / L"backup-20260410-110305";
+    fs::create_directories(existingBackup);
+    write(existingBackup / L"GameSettings.json", R"({"quality":"High"})");
+    write(resume / L"Player.log", "Application started\n");
+    write(resume / progress, "M\nbackup-20260410-110305\nGameSettings.json\nPlayer.log\n");
+    check(select(low, L"Example Company", L"Resume") && onlyBackup(resume) == existingBackup,
+        "backup request: interrupted move completes in its original dated folder");
+    check(readFile(existingBackup / L"GameSettings.json") == R"({"quality":"High"})" &&
+        readFile(existingBackup / L"Player.log") == "Application started\n" && !fs::exists(resume / L"Player.log") &&
+        !fs::exists(resume / progress) && readFile(resume / owner) == "app-storage-v1\nExample Company\nResume\n",
+        "restart preserves both entries and completes the marker");
+
+    const auto restoring = localRoot / L"Restoring";
+    const auto abortedBackup = restoring / L"backup-20260410-110305";
+    fs::create_directories(abortedBackup);
+    write(abortedBackup / L"GameSettings.json", R"({"quality":"High"})");
+    write(restoring / L"Player.log", "Application started\n");
+    write(restoring / progress, "R\nbackup-20260410-110305\nGameSettings.json\nPlayer.log\n");
+    check(select(local, L"Apps", L"Restoring") && !fs::exists(abortedBackup) &&
+        readFile(onlyBackup(restoring) / L"GameSettings.json") == R"({"quality":"High"})",
+        "restart finishes a recorded rollback before making a fresh backup");
+
+    const auto finalizing = localRoot / L"Finalizing";
+    const auto finishedBackup = finalizing / L"backup-20260410-110305";
+    fs::create_directories(finishedBackup);
+    write(finishedBackup / owner, "");
+    write(finishedBackup / L"Player.log", "Application started\n");
+    write(finalizing / owner, "app-storage-v1\nApps\nFin");
+    write(finalizing / progress, "F\nbackup-20260410-110305\n.app-storage-owner\nPlayer.log\n");
+    check(select(local, L"Apps", L"Finalizing") && onlyBackup(finalizing) == finishedBackup &&
+        readFile(finalizing / owner) == "app-storage-v1\nApps\nFinalizing\n" && !fs::exists(finalizing / progress),
+        "restart between moves and marker publication finishes without backing up the backup");
+
+    const auto conflict = localRoot / L"Conflict";
+    fs::create_directories(conflict);
+    write(conflict / L"Player.log", "Application started\n");
+    write(conflict / progress, "M\nbackup-20260410-110305\nPlayer.log\n");
+    check(!select(local, L"Apps", L"Conflict") && !fs::exists(conflict / owner) &&
+        readFile(conflict / L"Player.log") == "Application started\n", "recovery refuses a missing recorded backup folder");
+    fs::create_directories(conflict / L"backup-20260410-110305");
+    write(conflict / L"backup-20260410-110305" / L"Player.log", "Application stopped\n");
+    check(!select(local, L"Apps", L"Conflict") && readFile(conflict / L"Player.log") == "Application started\n" &&
+        readFile(conflict / L"backup-20260410-110305" / L"Player.log") == "Application stopped\n", "recovery never overwrites an entry in either location");
+
+    const auto foreign = localRoot / L"Foreign";
+    fs::create_directories(foreign);
+    write(foreign / owner, "app-storage-v1\nApps\nAnotherApp\n");
+    write(foreign / L"Player.log", "Application started\n");
+    check(!select(local, L"Apps", L"Foreign") && backups(foreign).empty() &&
+        readFile(foreign / L"Player.log") == "Application started\n", "foreign marker blocks package backup without changing files");
+    const auto linked = localRoot / L"Linked";
+    fs::create_directories(linked);
+    const auto sourceMarker = root / L"linked-marker";
+    write(sourceMarker, "app-storage-v1\nApps\nLinked\n");
+    check(CreateHardLinkW((linked / owner).c_str(), sourceMarker.c_str(), nullptr), "hard-linked marker fixture");
+    check(!select(local, L"Apps", L"Linked"), "hard-linked marker refused");
+    write(local / L"NotDirectory", "file");
+    check(!select(local, L"NotDirectory", L"Showroom"), "non-directory group refused");
+    check(!select(local, L"..", L"Showroom"), "unsafe group refused");
   }
   std::printf("package storage: %s\n", failures ? "FAILED" : "passed");
   return failures ? 1 : 0;

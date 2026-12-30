@@ -999,6 +999,9 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `<exe>\app.json` (packages have one), else desktop + none, standalone. The panel runs a project with
 `--config=` holding its manifest's `{ input, display, platform, plugins }`. Built-in provider keys:
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
+
+### Windows package storage
+
 Logs: when the panel runs the host it passes `APP_HOST_DATA_DIR` (`%LOCALAPPDATA%\XRBuild`, where the browser cache stays) and
 `APP_HOST_LOG_DIR`, the workspace's `logs\apps\<app id>`, so each app keeps its own `host.log` and `cef.log`; the panel's own
 log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain of its admitted Desktop Run values (the Main tab, saved in Desktop Run presets, shared by
@@ -1008,13 +1011,21 @@ only a convenient way to show their relationship on a standard profile. A bare s
 `%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles
 and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build reports the title when it rejects one.
 
-No other root is copied, moved, deleted or used as a fallback. For an unassigned app, an existing unmarked destination
-with a host cache or logs is reused in place; the reserved standalone Host is not adopted this way. An assigned app can
-also use an existing Unity folder containing `Player.log`, adding its own files beside Unity's. An empty destination,
-or an interrupted ownership marker in an otherwise claimable destination, can be recovered on the next start. The host refuses
-mismatched ownership markers, other unmarked data, inaccessible destinations and unsafe paths. Existing packages retain
-their frozen `dataFolder` behavior, including its legacy migration; the old workspace setting remains saved but no longer
-controls new Windows packages. Domain names must not contain Cyrillic letters.
+No other root is copied, moved, deleted or used as a fallback. If the selected Windows package folder has files but no
+complete ownership marker for that package, the host renames the existing entries into a `backup-<yyyyMMdd-HHmmss>`
+folder inside it. Unity saves and logs, or an earlier host's cache, stay in the backup while the package starts with a
+fresh cache and logs. A folder with a complete matching marker keeps its data; an empty folder needs no backup.
+
+The host records the move before moving anything and finishes an interrupted move on the next start. If a move fails,
+for example because Unity is still holding `Player.log`, the host puts back the entries it already moved and shows
+**App storage** instead of starting. Close programs using those files and launch again. If a move back is blocked,
+the host keeps the recovery note and the remaining files. Leave the backup and `.backup-in-progress` together for the
+next launch. The host refuses reparse points (including junctions), a mismatched ownership marker and inaccessible or
+conflicting recovery paths. It does not merge or replace existing files.
+
+The standalone Host and panel overrides do not use this backup. Existing packages retain their frozen `dataFolder`
+behavior, including its legacy migration; the old workspace setting remains saved but no longer controls new Windows
+packages. Domain names must not contain Cyrillic letters.
 
 The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
 After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads and Stop do

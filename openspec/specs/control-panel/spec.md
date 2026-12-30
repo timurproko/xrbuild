@@ -807,6 +807,10 @@ Selected tab text/icons and sidebar choices SHALL use the theme foreground, whit
 - **WHEN** tabs switch rapidly, reduced motion is enabled or an animated block is disposed
 - **THEN** motion retargets from its current height or skips interpolation, and completion or disposal restores natural sizing and scrolling
 
+#### Scenario: App card tab change
+- **WHEN** the person switches an app's Run, Build or Publish tab by pointer or keyboard
+- **THEN** the app card eases to the new tab's height with the same transition as the Runtime card's tabs, and ends at that tab's natural height
+
 ### Requirement: Immediate shared preset menus
 
 Preset icons SHALL open their menu synchronously with cached choices or an initial loading row, without disabling the trigger for read requests. Background reads SHALL be deduplicated, preserve revision-protected mutations and never reopen dismissed menus. Hands legacy import SHALL be deduplicated and retryable.
@@ -1628,12 +1632,12 @@ An unselected, enabled segmented choice SHALL show on hover the same fill and bo
 
 ### Requirement: Embed stays usable during a platform save
 
-The Build Embed toggle, labelled Embedded, SHALL stay enabled while a platform choice for the same app is being saved. A choice made during that save SHALL be shown immediately and SHALL be written only after the platform save completes, onto the saved manifest, so neither write undoes the other.
+The Build package mode dropdown (Embedded or Published) SHALL stay enabled while a platform choice for the same app is being saved. A choice made during that save SHALL be shown immediately and SHALL be written only after the platform save completes, onto the saved manifest, so neither write undoes the other.
 
 #### Scenario: Toggling during the save
 
-- **WHEN** a platform save is pending and the person changes Embedded
-- **THEN** the toggle shows the new value, no second manifest write starts until the platform save completes, and both the platform and the Embed value are then saved
+- **WHEN** a platform save is pending and the person changes the package mode
+- **THEN** the dropdown shows the new mode, no second manifest write starts until the platform save completes, and both the platform and the package mode are then saved
 
 ### Requirement: Hands tabs make room for a late tab action
 
@@ -1796,7 +1800,7 @@ The app menu's Rebuild SHALL load changed plugin services without a Restart need
 - **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Restarting` label when they cannot be swapped
 
 ### Requirement: The chosen platform answers hover
-The chosen platform segment and a checked toggle pill such as Embedded SHALL answer hover with the same lighter fill as the selected app in the list, with an accent edge.
+The chosen platform segment, a checked toggle pill such as Dev server and a pill dropdown showing its choice such as Embedded SHALL answer hover with the same lighter fill as the selected app in the list, with an accent edge.
 
 #### Scenario: Hovering the chosen platform
 - **GIVEN** Desktop is the chosen platform
@@ -1804,7 +1808,12 @@ The chosen platform segment and a checked toggle pill such as Embedded SHALL ans
 - **THEN** it takes the selected app's hover fill
 
 #### Scenario: Hovering a checked toggle pill
-- **GIVEN** Embedded is checked
+- **GIVEN** Dev server is checked
+- **WHEN** the pointer moves over it
+- **THEN** it takes the selected app's hover fill
+
+#### Scenario: Hovering a chosen pill dropdown
+- **GIVEN** Build shows Embedded as the package mode
 - **WHEN** the pointer moves over it
 - **THEN** it takes the selected app's hover fill
 
@@ -1828,13 +1837,13 @@ Every log in a copy block (progress and setup dialogs, the console's Jobs) SHALL
 
 ### Requirement: Embedded answers one press at a time
 
-While its own choice is being saved, the Embedded toggle SHALL show a spinner in place of its box and SHALL take no further press, so each press saves exactly once and a quick second press never flips the choice back.
+While its own choice is being saved, the Build package mode dropdown SHALL show a spinner and SHALL take no further press, so each choice saves exactly once and a quick second press never changes it back.
 
 #### Scenario: Pressing again during the save
 
-- **GIVEN** the person unchecked Embedded and its save is still in progress
-- **WHEN** they press it again
-- **THEN** the toggle keeps spinning and shows unchecked, and after the save it stays unchecked with one manifest write made
+- **GIVEN** the person chose Published and its save is still in progress
+- **WHEN** they press the dropdown again
+- **THEN** it keeps spinning, shows Published and opens no list, and after the save it stays Published with one manifest write made
 
 ### Requirement: Build offers Fullscreen per platform
 
@@ -6371,3 +6380,23 @@ With WiFi chosen, Play SHALL wait for the Quest this PC last reached over Wi-Fi 
 
 - **WHEN** the link drops after the run holds the Quest
 - **THEN** the run ends as before
+
+### Requirement: Headset Render changes the running app
+
+While a Headset app runs, its Render tab SHALL keep Anti-aliasing, Render scale and Foveation enabled, and each change SHALL apply to that run only and SHALL NOT be saved. Foveation SHALL change at once. A changed Anti-aliasing or Render scale SHALL disable only that control and show Refreshing until the headset reports a layer drawn with the new value, the run ends, or 10 seconds pass.
+
+#### Scenario: The controls during a run
+- **WHEN** a Headset app runs
+- **THEN** Anti-aliasing and Render scale are enabled and their tooltips say they change the running app
+
+#### Scenario: A Render scale picked during a run
+- **WHEN** the person picks Render scale 150% while a Headset app runs
+- **THEN** the running app reads 150%, Render scale shows Refreshing and is disabled, Anti-aliasing stays enabled, and nothing is saved
+
+#### Scenario: The headset reports the new layer
+- **WHEN** the headset reports a layer drawn with the picked value
+- **THEN** the control shows that value and is enabled again
+
+#### Scenario: No report arrives
+- **WHEN** no report with the picked value arrives within 10 seconds, as with an app built with an older runtime
+- **THEN** the control shows the picked value and is enabled again

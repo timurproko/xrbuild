@@ -13,6 +13,10 @@ interface HeadsetRenderPage {
   saved(expected: object | undefined): Promise<void>;
   pick(field: string, value: string): Promise<string[]>;
   type(field: string, value: string): Promise<unknown>;
+  /** The panel server behind the page, and a fresh load of the page on the app's Render tab. */
+  panel: any;
+  url: string;
+  reopen(): Promise<void>;
 }
 
 /** The launcher app as a Headset app with `extra` in its manifest, its Render tab open in a browser. */
@@ -48,12 +52,15 @@ async function withHeadsetRender(t: TestContext, extra: object, run: (page: Head
       return options;
     };
     const type = (field: string, value: string) => evaluate(`{const n=document.querySelector('input[type="number"][name="rendering.${field}"]'); n.value=${JSON.stringify(value)}; n.dispatchEvent(new Event('change',{bubbles:true}))}`);
-    await navigate(f.server.url, `!!document.querySelector('[data-id="launcher"]')`);
-    await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
-    await until(`!!document.querySelector('.settings-section-tabs [data-tab="render"]')`);
-    await evaluate(`document.querySelector('.settings-section-tabs [data-tab="render"]').click()`);
-    await until(`document.querySelector('#detail [name="rendering.antialias"]')?.closest('.dropdown')?.querySelector('button')?.disabled === false`);
-    await run({ evaluate, until, saved, pick, type });
+    const open = async () => {
+      await navigate(f.server.url, `!!document.querySelector('[data-id="launcher"]')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+      await until(`!!document.querySelector('.settings-section-tabs [data-tab="render"]')`);
+      await evaluate(`document.querySelector('.settings-section-tabs [data-tab="render"]').click()`);
+      await until(`document.querySelector('#detail [name="rendering.antialias"]')?.closest('.dropdown')?.querySelector('button')?.disabled === false`);
+    };
+    await open();
+    await run({ evaluate, until, saved, pick, type, panel: f.server.panel, url: f.server.url, reopen: open });
   });
 }
 
@@ -129,6 +136,48 @@ test('the Headset preview coarsens only the edges during a live Foveation edit a
     const half = await evaluate(frame);
     assert.ok(half.inset > 5 * half.outer, `at 50% the dashed frame is a quarter of the width inward (${half.inset} vs ${half.outer} accent pixels)`);
     assert.equal(half.centre, full.centre, 'Render scale never changes the centre of the picture');
+  });
+});
+
+// The captain's ask: Anti-aliasing and Render scale stay enabled while a headset app runs and change that run, as Foveation
+// does. The changed one alone shows Refreshing until the headset reports a layer made with it; the run's values are not saved.
+test('while a Headset app runs, Anti-aliasing and Render scale change the run and show Refreshing until the headset reports its new layer', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
+  await withHeadsetRender(t, {}, async ({ evaluate, until, saved, pick, panel, url, reopen }) => {
+    const idle = panel.runner.state();
+    panel.runner.s = { ...idle, projectId: 'launcher', phase: 'running', platform: 'headset', startedMs: Date.now() };
+    panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher' };
+    const endpoint = new URL('/api/app-rendering?project=launcher&route=/preview/launcher/&token=token&session=session', url);
+    // What the headset page sends once a layer made with these values has drawn: a Quest 3 projection layer, both eyes.
+    const drawn = async (antialias: string, renderScale: number) => {
+      const readback = { contextAntialias: true, layer: 'projection', width: Math.round(3360 * renderScale), height: Math.round(1760 * renderScale), foveation: 0.5,
+        foveationSupported: true, framebufferScale: renderScale, layerAntialias: antialias !== 'off', chosen: { antialias, renderScale, foveation: 0.5 } };
+      const response = await fetch(endpoint, { method: 'POST', headers: { origin: 'https://app.local' }, body: JSON.stringify({ authored: {}, foveation: { supported: true, readback } }) });
+      assert.ok(response.ok, `the panel takes the headset's report (${response.status})`);
+    };
+    const button = (field: string) => `document.querySelector('[name="rendering.${field}"]').closest('.dropdown').querySelector('button')`;
+    const shows = (field: string) => evaluate(`[${button(field)}.disabled, ${button(field)}.textContent.trim()]`);
+    const runValue = async (key: string, value: unknown) => {
+      for (let i = 0; i < 50 && (await fetch(endpoint).then(r => r.json()))[key] !== value; i++) await sleep(100);
+      assert.equal((await fetch(endpoint).then(r => r.json()))[key], value, `the running app reads ${key} ${value}`);
+    };
+    try {
+      await reopen();
+      await drawn('auto', 1);
+      assert.deepEqual([await shows('antialias'), await shows('renderScale')], [[false, 'Auto'], [false, '100%']], 'both stay enabled while the app runs');
+      await pick('renderScale', '150%');
+      await until(`${button('renderScale')}.disabled && ${button('renderScale')}.textContent.trim() === 'Refreshing'`);
+      assert.deepEqual(await shows('antialias'), [false, 'Auto'], 'only the changed control waits');
+      await runValue('renderScale', 1.5);
+      await drawn('auto', 1.5);
+      await until(`!${button('renderScale')}.disabled && ${button('renderScale')}.textContent.trim() === '150%'`);
+      await pick('antialias', 'Off');
+      await until(`${button('antialias')}.disabled && ${button('antialias')}.textContent.trim() === 'Refreshing'`);
+      assert.deepEqual(await shows('renderScale'), [false, '150%'], 'only the changed control waits');
+      await runValue('antialias', 'off');
+      await drawn('off', 1.5);
+      await until(`!${button('antialias')}.disabled && ${button('antialias')}.textContent.trim() === 'Off'`);
+      await saved(undefined);
+    } finally { panel.previewProjection = null; panel.runner.s = idle; }
   });
 });
 

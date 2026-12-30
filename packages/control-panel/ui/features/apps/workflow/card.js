@@ -78,10 +78,7 @@ export function buildWorkflowModel(p, rp, surface) {
   }
   if (displaySurface) model.toggles = runRowToggles(rp);
   else if (buildSurface && p.packaging?.available && !p.packaging.publishedOnly) {
-    const embedded = shownPackageEmbed(p, m), busy = !!embedSaving(p);
-    if (model.platform?.selected === 'webxr:headset') model.packageMode = { embedded, busy };
-    else model.toggles = [{ id: 'act-embed', label: 'Embedded', checked: embedded, busy,
-      tooltip: 'Include the built app for offline use. Uncheck to open its published address.' }];
+    model.packageMode = { embedded: shownPackageEmbed(p, m), busy: !!embedSaving(p) };
   }
   let packageForm = null;
   if (packageFields && !model.buildPublicationText) {

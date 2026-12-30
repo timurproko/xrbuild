@@ -200,7 +200,7 @@ int main() {
     const std::wstring group = low ? widen(storage.domain) : L"Apps";
     const std::wstring id = storage.present ? widen(storage.packageId) : L"Host";
     std::string error;
-    if (!logx::knownStorageDir(low, group, id, &dataDir, &error)) return failStorage(error);
+    if (!logx::knownStorageDir(low, group, id, &dataDir, &error, storage.present)) return failStorage(error);
   }
   const std::wstring logDir = logx::logDir(dataDir);
   logx::open(logDir);

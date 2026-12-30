@@ -1,5 +1,5 @@
-import { projectRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected } from '../detail.js';
-import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, headsetUnsavedRender, headsetRender, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
+import { projectRunning, headsetRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected } from '../detail.js';
+import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, headsetUnsavedRender, headsetRender, holdLayerRefresh, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
 import { shownSettings, api, settingsWriter, busyFields, renderSettingsStatus, ask, action } from '../api.js';
 import { patchSavedRender } from '../../../shared/models/render-settings.ts';
 import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.ts';
@@ -119,6 +119,8 @@ export async function saveSettings(p, form, changedName, field = null) {
     // it (MSAA 4x runs as Off), else Auto, 100% and the default Foveation. Any other pick is saved, so Auto over an app's MSAA 4x holds.
     const headset = headsetRender(p), number = key === 'renderScale' || key === 'foveation';
     const value = raw === FOLLOW_RENDERING || headset && String(headsetUnsavedRender(p)[key]) === raw ? null : number ? Number(raw) : raw;
+    // A running headset makes its layer again for these two.
+    if (headset && headsetRunning(p) && (key === 'antialias' || key === 'renderScale')) holdLayerRefresh(p, key);
     return saveRenderEdit(p, key === 'quality' ? { preset: raw } : { [key]: value });
   }
   if (changedName?.startsWith('appSettings.')) {
