@@ -53,19 +53,21 @@ async function workspaceLab(t: import('node:test').TestContext) {
   };
   panel.startBackgroundRebuilds();
   t.after(() => panel.beginDisposal());
+  // The keeper calls these through the rebuild feature, so the stand-ins are set on the feature, not on the panel.
+  const rebuild = panel.rebuild as unknown as Internals;
   const keeper = () => internals.keeper!;
   const jobs = () => panel.jobs.list();
-  return { panel, internals, dir, lab: state, keeper, jobs, check: () => keeper().check() };
+  return { panel, internals, rebuild, dir, lab: state, keeper, jobs, check: () => keeper().check() };
 }
 
 test('while idle, a stale app is rebuilt by a background job that shows in Jobs and in the log, with no action from a person', { timeout: 120000 }, async t => {
-  const { panel, internals, lab, jobs, check } = await workspaceLab(t);
+  const { rebuild, panel, internals, lab, jobs, check } = await workspaceLab(t);
   assert.deepEqual(await internals.appsNeedingRebuild(), ['Demo'], 'the app has never been built');
   await check();
   assert.equal(lab.builds, 1);
   const [job] = jobs();
   assert.deepEqual([job!.kind, job!.background, job!.state, job!.title], ['web-build', true, 'done', 'Background: build Demo']);
-  assert.deepEqual(await internals.backgroundStale(), [], 'the build is current afterwards');
+  assert.deepEqual(await rebuild.backgroundStale(), [], 'the build is current afterwards');
   const log = JSON.stringify((panel as unknown as { activity: { list(): unknown[] } }).activity.list());
   assert.match(log, /Background rebuild started: Demo\./);
   assert.match(log, /Background rebuild finished: Demo\./);
@@ -186,8 +188,8 @@ test('each stale preparation entry is prepared by its own background job in list
 });
 
 test('a components fingerprint change ends silently and the panel rebuilds the quiet inputs automatically', { timeout: 120000 }, async t => {
-  const { panel, internals, jobs, check, keeper } = await workspaceLab(t);
-  internals.workspaceApps = async () => [];
+  const { rebuild, panel, internals, jobs, check, keeper } = await workspaceLab(t);
+  rebuild.workspaceApps = async () => [];
   let attempts = 0;
   const list = entries([], { during: () => {
     if (++attempts === 1) throw new JobIssue('Embedded inputs changed during operation; retry', 'inputs-changed');
@@ -253,19 +255,19 @@ test('a restart a background job needs while the panel is busy stays owed and st
 });
 
 test('a person\'s request under way is not idle, and a request that starts while the staleness check runs stops the job before it is admitted', { timeout: 120000 }, async t => {
-  const { panel, internals, lab, jobs, check } = await workspaceLab(t);
+  const { rebuild, panel, internals, lab, jobs, check } = await workspaceLab(t);
   const finished = panel.personRequestStarted();
   await check();
   assert.equal(lab.builds, 0, 'a request whose own busy flag is not set yet still counts');
   finished(); finished();
-  const stale = internals.backgroundStale.bind(internals);
+  const stale = rebuild.backgroundStale.bind(rebuild);
   let late: (() => void) | null = null;
-  internals.backgroundStale = async () => { const pieces = await stale(); late = panel.personRequestStarted(); return pieces; };
+  rebuild.backgroundStale = async () => { const pieces = await stale(); late = panel.personRequestStarted(); return pieces; };
   await check();
   assert.equal(lab.builds, 0, 'idle was read before the check; a request began during it, so no job is admitted');
   assert.equal(jobs().length, 0);
   late!();
-  internals.backgroundStale = stale;
+  rebuild.backgroundStale = stale;
   await check();
   assert.equal(lab.builds, 1, 'it starts once the request has ended');
 });
@@ -304,13 +306,13 @@ test('over HTTP: Cancel on a background job in Jobs cancels it without the "not 
 const busyFile = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
 
 test('a read error during the staleness check keeps a failed build held and the app comes back without an edit', { timeout: 120000 }, async t => {
-  const { internals, lab, check, jobs } = await workspaceLab(t);
+  const { rebuild, internals, lab, check, jobs } = await workspaceLab(t);
   lab.behavior = 'fail';
   await check();
   assert.equal(lab.builds, 1);
-  const real = internals.appRebuildReasons.bind(internals);
+  const real = rebuild.appRebuildReasons.bind(rebuild);
   let unreadable = true;
-  internals.appRebuildReasons = async p => { if (unreadable) { unreadable = false; throw busyFile(); } return real(p); };
+  rebuild.appRebuildReasons = async p => { if (unreadable) { unreadable = false; throw busyFile(); } return real(p); };
   await check();
   assert.equal(unreadable, false, 'the unreadable read happened inside the check');
   await check();
@@ -319,10 +321,10 @@ test('a read error during the staleness check keeps a failed build held and the 
 });
 
 test('a read error during a background job\'s own recheck is no failure: nothing is held and the next check builds', { timeout: 120000 }, async t => {
-  const { internals, lab, check, jobs, panel } = await workspaceLab(t);
-  const real = internals.appRebuildReasons.bind(internals);
+  const { rebuild, internals, lab, check, jobs, panel } = await workspaceLab(t);
+  const real = rebuild.appRebuildReasons.bind(rebuild);
   let calls = 0;
-  internals.appRebuildReasons = async p => { if (++calls === 2) throw busyFile(); return real(p); };
+  rebuild.appRebuildReasons = async p => { if (++calls === 2) throw busyFile(); return real(p); };
   await check();
   assert.equal(calls >= 2, true, 'the second read, inside the job, failed');
   assert.equal(lab.builds, 0, 'no build ran');
@@ -342,13 +344,13 @@ test('a file error after the build began is a failure like any other: it is held
 });
 
 test('a status read that could not read an app keeps its last reasons for seconds, not for the cached minute (XR2-704 review)', { timeout: 120000 }, async t => {
-  const { internals, check } = await workspaceLab(t);
+  const { rebuild, internals, check } = await workspaceLab(t);
   const status = (internals as unknown as { appStatus: { at: number; stale: boolean; reading: Promise<void> | null } }).appStatus;
   assert.deepEqual(await internals.appsNeedingRebuild(), ['Demo']);
   await check();
-  const real = internals.appRebuildReasons.bind(internals);
+  const real = rebuild.appRebuildReasons.bind(rebuild);
   let unreadable = true;
-  internals.appRebuildReasons = async p => { if (unreadable) throw busyFile(); return real(p); };
+  rebuild.appRebuildReasons = async p => { if (unreadable) throw busyFile(); return real(p); };
   status.stale = true;
   assert.deepEqual(await internals.appsNeedingRebuild(), ['Demo'], 'the last reasons stay while the read fails');
   unreadable = false;
