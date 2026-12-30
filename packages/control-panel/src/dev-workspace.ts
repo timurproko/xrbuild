@@ -578,7 +578,12 @@ export async function containingGitCheckout(dir: string): Promise<string | null>
 export function devSnapshotEnv(snapshot: Pick<DevSnapshot, 'root' | 'workspace' | 'home'>, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const inherited = { ...env };
   for (const key of Object.keys(inherited)) if (['npm_config_store_dir', 'npm_config_cache', 'npm_config_virtual_store_dir'].includes(key.toLowerCase())) delete inherited[key];
-  return { ...pluginEnvironment(undefined, inherited), HOME: snapshot.home, USERPROFILE: snapshot.home, LOCALAPPDATA: path.join(snapshot.home, 'AppData', 'Local'),
+  // A spread of process.env keeps each name's own case, and Windows names are case-insensitive.
+  const original = (name: string) => inherited[Object.keys(inherited).find(key => key.toUpperCase() === name) ?? name] ?? null;
+  // XRB_DEV_PROFILE keeps the launcher's own profile (null when unset). Windows resolves Local AppData from USERPROFILE,
+  // so the installed-package check (tools/pc-checks/installed-package.mjs) gives these back to the installed app.
+  const profile = JSON.stringify({ HOME: original('HOME'), USERPROFILE: original('USERPROFILE'), LOCALAPPDATA: original('LOCALAPPDATA') });
+  return { ...pluginEnvironment(undefined, inherited), XRB_DEV_PROFILE: profile, HOME: snapshot.home, USERPROFILE: snapshot.home, LOCALAPPDATA: path.join(snapshot.home, 'AppData', 'Local'),
     XRB_HOME: snapshot.workspace, XRB_PROJECTS_HOME: snapshot.workspace,
     XRB_DEV_SNAPSHOT: snapshot.root, COREPACK_HOME: path.join(snapshot.home, '.cache', 'corepack'),
     PNPM_HOME: path.join(snapshot.home, '.local', 'pnpm'), npm_config_store_dir: path.join(snapshot.home, '.pnpm-store'),

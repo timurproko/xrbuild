@@ -11,7 +11,17 @@ if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API')
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
 type BrowserTarget = { type: string; url: string; webSocketDebuggerUrl?: string };
-type Browser = { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any> };
+type Browser = {
+  send(method: string, params?: object): Promise<any>;
+  evaluate(expression: string): Promise<any>;
+  waitFor(expression: string): Promise<any>;
+  waitForEvent(method: string, match: (params: any) => boolean, action: () => Promise<unknown>): Promise<any>;
+};
+type BrowserEvent = { method: string; params: any };
+
+// Allowance for one step after startup: a reply, a page state or a browser event. A loaded hosted runner has taken
+// over 800 ms to finish one small download, so a page state or event gets the same allowance as a reply.
+const BROWSER_STEP_MS = 10000;
 
 /** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
 export async function withBrowser(t: TestContext, url: string, ready: string, run: (browser: Browser) => Promise<void>) {
@@ -51,8 +61,11 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
     });
     let id = 0, closing = false, started = false;
     const pending = new Map<number, { resolve: (value: any) => void; reject: (error: unknown) => void }>();
+    const listeners = new Set<(event: BrowserEvent) => void>();
     socket.addEventListener('message', event => {
-      const message = JSON.parse(String(event.data)), entry = pending.get(message.id);
+      const message = JSON.parse(String(event.data));
+      if (message.method) { for (const listener of listeners) listener(message); return; }
+      const entry = pending.get(message.id);
       if (!entry) return;
       pending.delete(message.id);
       if (message.error) entry.reject(message.error); else entry.resolve(message.result);
@@ -65,7 +78,7 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
       pending.clear();
     });
     const send = (method: string, params: object = {}) => new Promise<any>((resolve, reject) => {
-      const timeoutMs = started ? 10000 : startup.remaining(method);
+      const timeoutMs = started ? BROWSER_STEP_MS : startup.remaining(method);
       const key = ++id, timeout = setTimeout(() => { pending.delete(key); reject(new Error(`Timed out: ${method}`)); }, timeoutMs);
       pending.set(key, { resolve: value => { clearTimeout(timeout); resolve(value); }, reject: error => { clearTimeout(timeout); reject(error); } });
       socket!.send(JSON.stringify({ id: key, method, params }));
@@ -75,13 +88,36 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
       assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
       return result.result.value;
     };
+    /** Polls until the page's own state makes the expression truthy, and returns its value. */
+    const waitFor = async (expression: string) => {
+      const deadline = performance.now() + BROWSER_STEP_MS;
+      for (;;) {
+        const value = await evaluate(expression);
+        if (value) return value;
+        if (performance.now() >= deadline) throw new Error(`Page state not reached within ${BROWSER_STEP_MS} ms: ${expression}`);
+        await delay(20);
+      }
+    };
+    /** Resolves with the first matching event; listening starts before the action, so an event it causes at once is kept. */
+    const waitForEvent = async (method: string, match: (params: any) => boolean, action: () => Promise<unknown>) => {
+      let listener!: (event: BrowserEvent) => void, timer: ReturnType<typeof setTimeout> | undefined;
+      const received = new Promise<any>((resolve, reject) => {
+        listener = event => { if (event.method === method && match(event.params)) resolve(event.params); };
+        timer = setTimeout(() => reject(new Error(`${method} not received within ${BROWSER_STEP_MS} ms`)), BROWSER_STEP_MS);
+      });
+      // A timeout while the action is still running is reported by the await below, not as an unhandled rejection.
+      received.catch(() => {});
+      listeners.add(listener);
+      try { await action(); return await received; }
+      finally { clearTimeout(timer); listeners.delete(listener); }
+    };
     const pagePhase = `page readiness for ${url}`;
     while (!await evaluate(`location.href === ${JSON.stringify(url)} && !document.body?.classList.contains('workspace-pending') && !document.querySelector('[data-page-pending]') && (${ready})`)) {
       await delay(Math.min(100, startup.remaining(pagePhase)));
     }
     startup.remaining(pagePhase);
     started = true;
-    await run({ send, evaluate });
+    await run({ send, evaluate, waitFor, waitForEvent });
     closing = true;
     await send('Browser.close');
   } finally {

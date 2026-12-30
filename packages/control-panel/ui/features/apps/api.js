@@ -11,6 +11,7 @@ import { askIn } from './ask-dialog-controller.js';
 import { mountRunDock } from './run-dock.tsx';
 import { rebuildHost, restartPanel, updateBoth } from './header.js';
 import { $, projectUrl, state } from './core.js';
+import { APP_ICON_FALLBACK, appIconSrc } from './app-icon.ts';
 import { allProjects, loadProjects, reloadProjectsInBackground } from './loading.js';
 import { loadManagedPlugins } from '../plugins/plugin-manager.js';
 import { adoptServedProject, platformFlow, projectRunning, representProject, selected } from './detail.js';
@@ -242,7 +243,7 @@ export function keepProjectIcons(nav) {
   for (const p of [...state.projects, ...state.archived]) projectIcon(iconSrc(p));
 }
 
-export const iconSrc = (p) => `${projectUrl(p.id)}/icon?t=${p.icon?.mtimeMs ?? 0}${p.icon?.custom ? '' : `-${p.manifest?.iconColor ?? 'blue'}-${p.manifest?.iconShape ?? 'sphere'}`}`;
+export const iconSrc = appIconSrc;
 
 export let statusBar;
 export let activity;
@@ -314,7 +315,7 @@ discardRetiredRunChoices(globalThis.localStorage);
 
 const settingsChanged = (id) => {
   if (selected()?.id === id) runSettings.prefetch(id);
-  const key = JSON.stringify([runSettings.view(id), runSettings.previewViews(id), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
+  const key = JSON.stringify([runSettings.view(id, allProjects().find(p => p.id === id)?.runSettingsPlatform), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
   representProject(id);
@@ -380,8 +381,8 @@ updateRunDock({ running: false, hidden: false, disabled: true, title: 'Start', p
  * one loads, the card shows a soft round placeholder of the same size; one that fails shows the plain default sphere,
  * never the browser's broken-image box.
  */
-// The plain default sphere, a static file of the panel (the design system keeps inline SVG out of app code).
-ICON_FALLBACK = new URL('/shared/app-icon-fallback.svg', location.href).href;
+// Absolute, as an image's src reads back.
+ICON_FALLBACK = new URL(APP_ICON_FALLBACK, location.href).href;
 
 projectIcons = new Map();
 }

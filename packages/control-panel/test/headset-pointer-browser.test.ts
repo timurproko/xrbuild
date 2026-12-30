@@ -39,11 +39,29 @@ test('Headset Pointer shares its look across sources, preserves other inputs dur
       await evaluate(`document.querySelector('#settings-tab-pointer').click()`);
       await until(`!!${field('[name="pointerDotStyle"]')}`);
       assert.deepEqual(await evaluate(`${field('[data-run-param="controllerModels"]')}.closest('.dropdown').dataset.options.split('|')`), ['off', 'simple', 'realistic']);
-      assert.deepEqual(await evaluate(`[${field('[data-run-param="handRay"]')},${field('[name="pointerRayDot"]')}].map(input => {
-        const label = document.getElementById(input.getAttribute('aria-labelledby'));
-        return [label.textContent, input.closest('.ds-switch').textContent, label.getBoundingClientRect().bottom <= input.getBoundingClientRect().top];
-      })`), [['Hand ray', 'OnOff', true], ['Dot', 'OnOff', true]]);
-      assert.equal(await evaluate(`${field('[data-component-color="pointerDotColor"]')}.getAttribute('aria-label')`), 'Choose dot colour');
+      // Asked for: CONTROLLER holds Controller models, named Style; RAY POINTER and DOT carry their switch (Hand ray, Dot)
+      // at the right end of their heading row, and each names its colour Color. Hand ray turns on the hand's ray only, so
+      // its tooltip says so.
+      const groups = () => evaluate(`[...document.querySelectorAll('#component-settings .pointer-layout section')].map(section => {
+        const heading = section.querySelector('h3'), toggle = section.querySelector('input[role="switch"]');
+        const h = heading.getBoundingClientRect(), s = toggle?.closest('.ds-switch').getBoundingClientRect(), r = section.getBoundingClientRect();
+        return [heading.textContent, [...section.querySelectorAll('.ds-field-label')].map(f => f.firstChild.textContent),
+          toggle ? [toggle.getAttribute('aria-label'), s.left > h.right && s.top < h.bottom && s.bottom > h.top, Math.round(r.right - s.right)] : null];
+      })`);
+      assert.deepEqual(await groups(), [['Controller', ['Style'], null], ['Ray pointer', ['Color'], ['Ray pointer', true, 0]], ['Dot', ['Color', 'Style', 'Scale'], ['Dot', true, 0]]]);
+      assert.equal(await evaluate(`${field('[data-run-param="handRay"]')}.closest('.ds-switch').dataset.dsTooltipTitle`), 'Hand ray: tracked hands point at controls out of reach. Controllers always point.');
+      assert.deepEqual(await evaluate(`['pointerRayColor', 'pointerDotColor'].map(n => document.querySelector('#component-settings [data-component-color="' + n + '"]').getAttribute('aria-label'))`), ['Choose ray color', 'Choose dot color']);
+      // Asked for: the preview draws the hand at the controller's scale, never smaller. Each one's height in preview units:
+      // the hand's skin-coloured pixels, and the controller's opaque grey ones below and right of the app panel.
+      const [hand, controller] = await evaluate(`(() => {
+        const c = document.querySelector('#component-settings .pointer-illustration'), k = c.width / 720, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        const height = (alpha, test) => { let top = Infinity, bottom = -Infinity;
+          for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) { const i = (y * c.width + x) * 4;
+            if (d[i + 3] > alpha && test(d[i], d[i + 1], d[i + 2], x / k, y / k)) { top = Math.min(top, y); bottom = Math.max(bottom, y); } }
+          return (bottom - top) / k; };
+        return [height(150, (r, g, b) => r > 150 && r - b > 30), height(240, (r, g, b, x, y) => x > 560 && y > 225 && r < 120 && Math.abs(r - b) < 25)];
+      })()`) as number[];
+      assert.ok(hand >= controller * 0.9, `the hand (${hand}) is drawn at least about as tall as the controller (${controller})`);
       assert.deepEqual(await evaluate(`['pointerRayColor','pointerDotStyle','pointerDotScale','pointerDotColor'].map(n => document.querySelector('#component-settings [name="'+n+'"]')?.value)`),
         ['#ffffff', 'dot', '1', '#7cc4ff'], 'the starting values keep today\'s look');
       await evaluate(`(() => {
@@ -84,6 +102,21 @@ test('Headset Pointer shares its look across sources, preserves other inputs dur
       await evaluate(`${field('[name="pointerRayDot"]')}.click()`);
       await until(`!!${field('[name="pointerDotStyle"]')} && !${field('[name="pointerRayDot"]')}.disabled`);
       assert.equal(await evaluate(`${field('[name="pointerDotStyle"]')}.value`), 'ring-dot', 'Dot Off hides its adjustments without losing them');
+      // Ray pointer off shows no Color as Dot off does, but only while nothing draws a ray: a controller's Simple ray or
+      // Realistic style draws one whatever Hand ray says.
+      const saved = (check: string) => until(`fetch('/api/projects/headset-proof/portable-run').then(r => r.json()).then(v => { const g = v.values.general ?? {}; return ${check}; })`);
+      await change('[data-run-param="controllerModels"]', 'off');
+      await saved(`g.controllerModels === 'off'`);
+      await until(`!${field('[name="pointerRayColor"]')}`);
+      assert.deepEqual((await groups() as unknown[][]).map(group => group.slice(0, 2)), [['Controller', ['Style']], ['Ray pointer', []], ['Dot', ['Color', 'Style', 'Scale']]]);
+      await evaluate(`${field('[data-run-param="handRay"]')}.click()`);
+      await saved(`g.handRay === true`);
+      await until(`!!${field('[name="pointerRayColor"]')} && !${field('[data-run-param="handRay"]')}.disabled`);
+      await evaluate(`${field('[data-run-param="handRay"]')}.click()`);
+      await saved(`g.handRay !== true`);
+      await until(`!${field('[data-run-param="handRay"]')}.disabled`);
+      await change('[data-run-param="controllerModels"]', 'realistic');
+      await saved(`g.handRay !== true && (g.controllerModels ?? 'realistic') === 'realistic'`);
       // While a Headset Run plays, the same controls change that run only and are never saved.
       const panel = server.panel as any, idle = panel.runner.state();
       panel.runner.s = { ...idle, projectId: 'headset-proof', phase: 'running', platform: 'headset', startedMs: Date.now() };

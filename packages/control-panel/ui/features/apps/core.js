@@ -12,7 +12,7 @@ export const $ = (sel) => document.querySelector(sel);
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
+export { projectUrl } from './app-icon.ts';
 
 export let initialNavigationRequest;
 export let state;

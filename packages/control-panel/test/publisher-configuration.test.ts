@@ -3,8 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
+import type { Manifest } from '../src/projects.ts';
 import { EventHub } from '../src/http.ts';
 import { Panel } from '../src/panel.ts';
+import { PublishingService, type PublishingPort } from '../src/features/publishing/index.ts';
 import { discoverPublishers, publisherUnconfigured, type Publisher } from '../src/publishers.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -18,6 +20,26 @@ const publisher = (name: string, extra: Partial<Publisher> = {}): Publisher => (
   validate: () => [], status: async () => ({ state: 'unpublished', selectedUrl: '' }) as never, publish: async () => ({}) as never, unpublish: async () => ({}) as never, ...extra,
 });
 const manifest = (name: string) => ({ name: 'App', kind: 'app', target: 'webxr', publication: { enabled: true, publisher: name, id: '00000000-0000-4000-8000-000000000000', slug: 'app' } }) as never;
+/** The publishing feature on fake ports: it reads the panel's publishers and the app's manifest, and counts the settings it admits. */
+function publishingOn(panel: Panel, app: Manifest, onAdmit: () => void): PublishingService {
+  const unused = (): never => { throw new Error('not used by this test'); };
+  const port: PublishingPort = {
+    instanceId: 'test', repo: REPO, workspace: REPO, events: { emit: () => {} },
+    seams: { awaitPublicationStatus: true, publicationStatusMaxAgeMs: 15_000 },
+    registry: { publishers: () => panel.publishers, replacePublishers: () => {}, packagers: () => ({ found: [], problems: [] }) },
+    pluginsBusy: () => false,
+    pluginServices: work => work(),
+    jobs: { start: unused },
+    projects: { prepare: async p => p, editable: () => app, checkEffective: async () => {}, entryOf: () => REPO },
+    delivery: {
+      admit: async () => { onAdmit(); return unused(); },
+      selection: async () => unused(), withInputs: async () => unused(), ensureBrowserBuild: async () => {},
+      recheck: async () => {}, lines: () => [],
+    },
+    retained: async (_ctx, result) => result,
+  };
+  return new PublishingService(port);
+}
 
 test('configured state defaults to configured and carries a bounded reason', () => {
   assert.equal(publisherUnconfigured(publisher('live')), null);
@@ -54,13 +76,12 @@ test('an unconfigured publisher is listed without its placeholder origin and is 
   assert.equal(info.publishers.find(item => item.name === 'live')!.configured, true);
   assert.deepEqual(Object.keys(await panel.publicationDestinationsOf(manifest('prod'))), ['live']);
   assert.equal(statusCalls, 0, 'a placeholder destination is never asked for status');
-  (panel as unknown as { editableManifest(): unknown }).editableManifest = () => manifest('prod');
-  await assert.rejects((panel as unknown as { preparePublish(p: unknown, body: unknown): Promise<unknown> }).preparePublish({ id: 'app', manifest: manifest('prod'), dir: REPO }, {}), /Configure production in Settings/);
-  // The real Publish route says so before it checks the Run settings the request came with, even outdated ones.
   let admitted = 0;
-  const capture = panel.runSettings.capture.bind(panel.runSettings);
-  panel.runSettings.capture = async (...args) => { admitted++; return capture(...args); };
-  await assert.rejects(panel.publish({ id: 'app', manifest: manifest('prod'), dir: REPO } as never, { receipt: { platform: 'desktop', revision: 'outdated' } } as never),
+  const app = { id: 'app', manifest: manifest('prod'), dir: REPO } as never;
+  const publishing = publishingOn(panel, manifest('prod'), () => { admitted++; });
+  await assert.rejects(publishing.preparePublish(app, {}, { settings: {} as never, controllers: null }), /Configure production in Settings/);
+  // The Publish route says so before it checks the Run settings the request came with, even outdated ones.
+  await assert.rejects(publishing.publish(app, { receipt: { platform: 'desktop', revision: 'outdated' } } as never),
     (error: { message: string; status: number; details?: { configuration?: boolean } }) => /Configure production in Settings/.test(error.message) && error.status === 409 && error.details?.configuration === true);
   assert.equal(admitted, 0, 'no settings were admitted for a destination that is not set up');
 });

@@ -250,7 +250,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned after the tooltip redraw fix: the tooltip code is tree-shaken from setup. Only minified local names
   // change; the bundle has the same length and no marker, visible text, import or URL changes.
   // Shared copy feedback now positions pills outside copy blocks; setup's log stays inside its copy block. No new markers.
-  'setup.mjs': ['57cf87b5fdeaeff6aa33b75b516488593679be852425225cdccdd2677a1a2e43', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (dropdown option pictures and one-line options): the dropdown code is tree-shaken from setup. Only one
+  // minified local name changes (J to U, six times); same 32,602-byte length, no marker, visible text, import or URL changes.
+  'setup.mjs': ['ce3370a3215fb2ced4e02ab3f796f88ea6d9fb631356db66dc0ea4d60475cb6f', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -342,9 +344,11 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Large answer buttons, dialog instructions and folded chevrons add shared rules without visible text, URLs or branded markers.
   // Setup has no stackable workspace; the responsive layout changes no setup controls or audited markers.
   // Action badges add button.state hover, focus and spinner rules; the setup view has no action badge. No markers, text, imports or URLs change.
+  // Folding sidebar headings, card headers, output lists, revealed row actions, floating dialogs, option pictures and
+  // one-line options add ds-prefixed and shared rules; setup draws none of them. No content, URL or marker changes.
   // Re-pinned (Update review): design-system.css adds the .ds-update-changes list area and its note and title rules. Only those
   // rules change: no markers (still none), visible text, imports or URLs. Setup draws no Update review.
-  'design-system.css': ['d71517590dd7ba1ed4b0896ac0e1a18b83e732fb138518bcd3b3a63b25f55104', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'design-system.css': ['82d1a7f131e868d973532268337c81ecd367c039f038904af8426ccfb7563a76', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -410,7 +414,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Workflow, Hands and plugin groups use the chip gap; Run options wrap at the right edge. No marker changes.
   // Headset Render tab preview layout: five internal layout rules (.render-columns, .render-settings, .render-preview, canvas) and one container query. No marker or visible text changes.
   // The shared stylesheet now owns the folded chevron; removing its page rule changes no setup text or branded markers.
-  'style.css': ['6d70b9fdc731fc6c166088c8de691cdc40dd48c840134ed0db0d28728640a930', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // The card header and the revealed delete move to the shared stylesheet; only those page rules are removed. No marker changes.
+  'style.css': ['0e0e9b9bebd76e2943a6624f811b595cd183f743e39d508cc89455bf818c8482', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

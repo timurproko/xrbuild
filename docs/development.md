@@ -243,7 +243,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
-  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). It publishes no `CI required` check; the pull request's own CI stays the merge gate.
+  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). The files lane sets `XRB_CORE` and `XRB_PLUGIN_API` to the checkout and runs each round through `pnpm test:focus`, so embedded plugin owner tests run there too. It publishes no `CI required` check; the pull request's own CI stays the merge gate.
   A ready pull request that adds an unarchived OpenSpec change plans no test job until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
   The hosted control-panel groups set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. The planner (see [CI build gates](ci-build-gates.md)) gives each group the control-panel test files its change reaches, its previous run's failed files and the smoke list. Two guard files also run in the public build job, and the Host build and tests job names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive, as is that of the
@@ -472,7 +472,11 @@ prerequisite) is mirrored into the snapshot home, without download/build caches,
 rebound to the copied plugin. Nothing is verified or repaired while copying: Run and Build verify a copy exactly as
 they verify the original, so a stale or incomplete generation fails the same way in both. A separate local
 home under the snapshot's `home` folder isolates runtime/setup state and logs, including plugin code that uses
-`os.homedir()`. Use `--source-user-root=<path>` only when the installed runtime home differs from `~/.xrbuild`.
+`os.homedir()`. The panel and every program it starts get that home as `HOME`, `USERPROFILE` and `LOCALAPPDATA`, so
+Windows' Local AppData known folder points into the snapshot too. The one exception is Debug Tests' Installed Windows
+package check: it starts the package with the profile the launcher had (kept in `XRB_DEV_PROFILE`), so the package uses
+the data folders of a normal launch. Use `--source-user-root=<path>` only when the installed runtime home differs from
+`~/.xrbuild`.
 Missing, stale or invalid runtimes are reported by their consumer rather than installed/downloaded or silently
 accepted. Every launch, also an ordinary relaunch, copies generations prepared or re-prepared in `~/.xrbuild` since
 the last one; unchanged generations are not copied again.
@@ -999,6 +1003,9 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `<exe>\app.json` (packages have one), else desktop + none, standalone. The panel runs a project with
 `--config=` holding its manifest's `{ input, display, platform, plugins }`. Built-in provider keys:
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
+
+### Windows package storage
+
 Logs: when the panel runs the host it passes `APP_HOST_DATA_DIR` (`%LOCALAPPDATA%\XRBuild`, where the browser cache stays) and
 `APP_HOST_LOG_DIR`, the workspace's `logs\apps\<app id>`, so each app keeps its own `host.log` and `cef.log`; the panel's own
 log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain from App General and its
@@ -1008,13 +1015,21 @@ only a convenient way to show their relationship on a standard profile. A bare s
 `%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles
 and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build reports the title when it rejects one.
 
-No other root is copied, moved, deleted or used as a fallback. For an unassigned app, an existing unmarked destination
-with a host cache or logs is reused in place; the reserved standalone Host is not adopted this way. An assigned app can
-also use an existing Unity folder containing `Player.log`, adding its own files beside Unity's. An empty destination,
-or an interrupted ownership marker in an otherwise claimable destination, can be recovered on the next start. The host refuses
-mismatched ownership markers, other unmarked data, inaccessible destinations and unsafe paths. Existing packages retain
-their frozen `dataFolder` behavior, including its legacy migration; the old workspace setting remains saved but no longer
-controls new Windows packages. Domain names must not contain Cyrillic letters.
+No other root is copied, moved, deleted or used as a fallback. If the selected Windows package folder has files but no
+complete ownership marker for that package, the host renames the existing entries into a `backup-<yyyyMMdd-HHmmss>`
+folder inside it. Unity saves and logs, or an earlier host's cache, stay in the backup while the package starts with a
+fresh cache and logs. A folder with a complete matching marker keeps its data; an empty folder needs no backup.
+
+The host records the move before moving anything and finishes an interrupted move on the next start. If a move fails,
+for example because Unity is still holding `Player.log`, the host puts back the entries it already moved and shows
+**App storage** instead of starting. Close programs using those files and launch again. If a move back is blocked,
+the host keeps the recovery note and the remaining files. Leave the backup and `.backup-in-progress` together for the
+next launch. The host refuses reparse points (including junctions), a mismatched ownership marker and inaccessible or
+conflicting recovery paths. It does not merge or replace existing files.
+
+The standalone Host and panel overrides do not use this backup. Existing packages retain their frozen `dataFolder`
+behavior, including its legacy migration; the old workspace setting remains saved but no longer controls new Windows
+packages. Domain names must not contain Cyrillic letters.
 
 The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
 After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads and Stop do

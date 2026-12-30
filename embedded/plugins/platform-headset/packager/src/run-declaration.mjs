@@ -8,17 +8,18 @@ export const RUN_DECLARATION = Object.freeze({
   presets: { kind: 'headset', legacy: { marker: 'headset', constants: { display: 'desktop', monitor: 0, fullscreen: false, flat: false } } },
   capabilities: {},
   parameters: [
+    // Output, then Input, as Desktop and Station order them. VR or MR: what the session shows behind the app. MR is the
+    // default and is never stored; the id and the stored path stay `mode`, so saved apps and presets keep their value.
+    { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr', disabledWhen: RUNNING,
+      tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
+      options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
+      binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
     // Hands and Controllers both on by default (a headset uses both); each stored only when turned off. They change while the
     // app runs: a Run always asks for hand tracking and attaches controllers, and the page gates each from the live value.
     { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'],
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
-    // VR or MR: what the session shows behind the app. MR is the default and is never stored.
-    { id: 'mode', label: 'Mode', control: 'dropdown', default: 'mr', disabledWhen: RUNNING,
-      tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
-      options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
-      binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
     // Far pointing with a tracked hand; off by default, only while Hands is selected. It turns rays on, so it sits in the
     // Pointer tab with Controller models, and changes while the app runs.
     { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, placement: 'pointer',
