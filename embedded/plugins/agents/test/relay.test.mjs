@@ -113,7 +113,7 @@ test('provisioning: a published page and, with the setting on wait, every device
   await admin('POST', `/devices/${page.id}/allow`);
   assert.equal((await page.call(relay.address, chat())).status, 200);
 
-  await admin('PUT', '/settings', { newDevices: 'wait' });
+  await admin('PUT', '/settings', { window: 'stop' });
   const station = await standInDevice({ platform: 'station' });
   assert.equal((await (await station.register(relay.address)).json()).state, 'waiting');
   await admin('POST', `/devices/${station.id}/deny`);
@@ -122,15 +122,15 @@ test('provisioning: a published page and, with the setting on wait, every device
   assert.equal((await denied.json()).state, 'denied');
 });
 
-test('provisioning: a device cannot register for an app with no AI, and a bad newDevices value is refused', async t => {
+test('provisioning: a device cannot register for an app with no AI, and a bad window value is refused', async t => {
   const { relay, admin } = await setup(t, { appConfig: null }), device = await standInDevice();
   assert.equal((await device.register(relay.address)).status, 403);
-  assert.equal((await admin('PUT', '/settings', { newDevices: 'sometimes' })).status, 400);
+  assert.equal((await admin('PUT', '/settings', { window: 'sometimes' })).status, 400);
 });
 
 test('provisioning: waiting devices of one app are capped so a copied package cannot fill the list', async t => {
   const { relay, admin } = await setup(t);
-  await admin('PUT', '/settings', { newDevices: 'wait' });
+  await admin('PUT', '/settings', { window: 'stop' });
   let last;
   for (let i = 0; i < 21; i++) last = await (await standInDevice()).register(relay.address);
   assert.equal(last.status, 429);
@@ -213,4 +213,64 @@ test('keys: key ids that are not ids, an unknown provider and a bad app key are 
   assert.equal((await admin('PUT', '/keys', { providers: { nobody: ['default'] } })).status, 400);
   assert.equal((await admin('PUT', '/keys', { providers: ['default'] })).status, 400);
   assert.equal((await admin('PUT', '/apps/planet', { ...config, key: 'Showroom AI' })).status, 400);
+});
+
+// Intent: the captain's ask for XR2-719 - new devices are approved for 24 hours after each AI-enabled build, an app is capped
+// at 10 devices, and monthly device and app budgets are enforced.
+const HOUR = 60 * 60_000;
+const stateOf = async register => (await (await register).json()).state;
+
+test('window: a build opens 24 hours of automatic approval, and the window then closes by itself', async t => {
+  const { relay, admin, clock } = await setup(t);
+  assert.equal((await admin('GET', '/state')).body.settings.windowMs, 24 * HOUR);
+  assert.equal(await stateOf((await standInDevice()).register(relay.address)), 'approved');
+  clock.now += 24 * HOUR + 1000;
+  assert.equal((await admin('GET', '/state')).body.settings.windowMs, 0);
+  assert.equal(await stateOf((await standInDevice()).register(relay.address, { time: clock.now })), 'waiting');
+  await admin('PUT', '/apps/planet', config);
+  assert.equal(await stateOf((await standInDevice()).register(relay.address, { time: clock.now })), 'approved');
+});
+
+test('window: Stop now closes it at once and Accept for 24 h opens it again', async t => {
+  const { relay, admin } = await setup(t);
+  assert.equal((await admin('PUT', '/settings', { window: 'stop' })).body.settings.windowMs, 0);
+  assert.equal(await stateOf((await standInDevice()).register(relay.address)), 'waiting');
+  assert.equal((await admin('PUT', '/settings', { window: 'accept' })).body.settings.windowMs, 24 * HOUR);
+  assert.equal(await stateOf((await standInDevice()).register(relay.address)), 'approved');
+});
+
+test('cap: an app past its device cap waits, and Allow is refused until a device is revoked or the cap is raised', async t => {
+  const { relay, admin } = await setup(t);
+  assert.equal((await admin('GET', '/state')).body.settings.deviceCap, 10);
+  await admin('PUT', '/settings', { deviceCap: 2 });
+  const first = await standInDevice(), second = await standInDevice(), third = await standInDevice();
+  for (const device of [first, second]) assert.equal(await stateOf(device.register(relay.address)), 'approved');
+  assert.equal(await stateOf(third.register(relay.address)), 'waiting');
+  const refused = await admin('POST', `/devices/${third.id}/allow`);
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /already has 2 allowed devices/);
+  await admin('POST', `/devices/${first.id}/revoke`);
+  assert.equal((await admin('POST', `/devices/${third.id}/allow`)).status, 200);
+  assert.equal((await admin('PUT', '/settings', { deviceCap: 0 })).status, 400);
+  assert.equal((await admin('PUT', '/settings', { deviceCap: 2.5 })).status, 400);
+});
+
+test('budgets: a device and an app stop at their monthly tokens, and a new month starts again', async t => {
+  const { relay, admin, clock } = await setup(t, { appConfig: { ...config, callsPerMinute: 600 } });
+  const first = await standInDevice(), second = await standInDevice();
+  await first.register(relay.address); await second.register(relay.address);
+  // The stand-in gateway answers with 13 tokens, so 26 is two calls for a device and 39 is three for the app.
+  await admin('PUT', '/settings', { deviceTokenBudget: 26, appTokenBudget: 39 });
+  assert.equal((await first.call(relay.address, chat())).status, 200);
+  assert.equal((await first.call(relay.address, chat())).status, 200);
+  const device = await first.call(relay.address, chat());
+  assert.equal(device.status, 429);
+  assert.equal((await device.json()).code, 'device-budget');
+  assert.equal((await second.call(relay.address, chat())).status, 200);
+  const app = await second.call(relay.address, chat());
+  assert.equal(app.status, 429);
+  assert.equal((await app.json()).code, 'app-budget');
+  clock.now += 32 * 24 * HOUR;
+  assert.equal((await first.call(relay.address, chat(), { time: clock.now })).status, 200);
+  assert.equal((await admin('PUT', '/settings', { appTokenBudget: 0 })).status, 400);
 });

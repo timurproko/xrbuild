@@ -144,7 +144,7 @@ export class ManualHeadsetStartup {
       this.publish();
       return 204;
     }
-    if (typeof input.stage === 'string' && /^diagnostic:\d{1,12}:[atx]{4}:(off|simple|realistic):(off|loaded|failed|pending|none):[01]:(-1|\d{1,8})$/.test(input.stage)) {
+    if (typeof input.stage === 'string' && /^diagnostic:\d{1,12}:[atx]{4}:(off|simple|realistic):(off|loaded|failed|pending|none):[01]:(-1|\d{1,8})(:(-1|\d{1,8}))?$/.test(input.stage)) {
       if (this.phase === 'immersive') { this.diagnostic = input.stage; this.publish(); }
       return 204;
     }
