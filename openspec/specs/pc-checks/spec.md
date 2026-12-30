@@ -8,7 +8,7 @@ Defines the one script used for every check that needs the PC with the 3D displa
 
 ### Requirement: One script offers every PC check
 
-`tools/pc-checks/pc-checks.cmd` SHALL run `pc-checks.mjs` with a local Node.js and offer each check from a numbered menu. A check SHALL also be selectable by its name or menu number as an argument, with its options after it. An unknown check or option SHALL be refused with a message naming the valid choices.
+`tools/pc-checks/pc-checks.cmd` SHALL run `pc-checks.mjs` with a local Node.js and offer each check from a numbered menu. A check SHALL also be selectable by its name or menu number as an argument, with its options after it. An unknown check or option SHALL be refused with a message naming the valid choices. A check marked Debug-only SHALL keep its number but SHALL NOT be offered or accepted by the script.
 
 #### Scenario: Check picked by number with an option
 
@@ -24,6 +24,11 @@ Defines the one script used for every check that needs the PC with the 3D displa
 
 - **WHEN** a person runs `pc-checks.cmd hands --render 60 --tracking 30 --step 10`
 - **THEN** the script refuses, saying those options belong to the sync check
+
+#### Scenario: Debug-only check
+
+- **WHEN** a person runs `pc-checks.cmd connection` or types its number
+- **THEN** the script refuses it as an unknown check and its message names only the checks it offers
 
 ### Requirement: A check runs the app through the control panel
 
@@ -364,7 +369,7 @@ Every hand timeline summary SHALL give, above its wrist steps line, the root mea
 
 ### Requirement: The installed-package check captures the installed Windows host
 
-The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the script to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch.
+The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the script to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch, in either supported storage layout.
 
 #### Scenario: An installed package runs with its existing cache
 
@@ -383,6 +388,11 @@ The installed-package check SHALL launch the selected packaged executable direct
 
 - **WHEN** the selected executable writes its startup log but the tracker fails before reporting hand frames
 - **THEN** the report includes the tracker failure and the current host log, without claiming hand tracking ran
+
+#### Scenario: Assigned domain
+
+- **WHEN** an installed package has a frozen assigned domain
+- **THEN** the report captures only the attributable log under its LocalLow domain and package ID
 
 ### Requirement: The wake check reports only what the run log shows
 
@@ -451,3 +461,52 @@ The panel and CLI SHALL dispatch real checks through one registry. A check SHALL
 #### Scenario: A stopped or stalled run
 - **WHEN** preparation fails, the user stops, or a fresh frame fails to arrive
 - **THEN** the engine records the stage, retires only owned work, and preserves unrelated settings and applications
+
+### Requirement: The hand appearance check uses the app's Headset Hands preset
+
+Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Each SHALL launch the disposable copy with Hands as its only input and the part's mode, naming no preset, so the run uses the preset the app's Headset Hands tab shows. It SHALL log that preset's name locally, ask the wearer to compare the app's fingers and wrist edge with the Quest's own hands, and ask for a touch with each hand.
+
+#### Scenario: Workspace without Hands presets
+
+- **WHEN** the workspace lists no Hands presets and the app has none chosen
+- **THEN** both parts run with the base default hands and the log names Default, without stopping for a missing preset
+
+#### Scenario: No preset chosen for the app
+
+- **WHEN** the workspace lists Hands presets and the app's Headset Hands tab has no saved choice
+- **THEN** the run uses the first listed preset and the log names it
+
+#### Scenario: Preset chosen for the app
+
+- **WHEN** the app's Headset Hands tab has a saved preset
+- **THEN** the run keeps that preset and the log names it, and no other preset is substituted
+
+#### Scenario: Reference and observations
+
+- **WHEN** a part runs
+- **THEN** the wearer is first asked to look at the Quest's own hands in the system menu, then how the app's fingers and wrist edge look next to them, then whether a touch with the left and the right hand responded
+
+#### Scenario: Shareable reading
+
+- **WHEN** the run's readings enter the shareable report
+- **THEN** the preset appears only as a hashed identity and its name stays in the local log
+
+### Requirement: The Quest connection check records the headset link in one Debug log
+
+Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery steps run in any order into one log. Each step SHALL read the Run badge's status, the adb device list and the Quest's power every 3 s, with serials and addresses replaced by labels. The check SHALL only read adb and Windows: it SHALL NOT restart the adb server, reconnect a device beyond the badge's own refresh, or change a Windows device.
+
+#### Scenario: Cable through idle, sleep, wake, Play and unplug
+- **WHEN** the Cable step runs on a plugged-in Quest that is worn, set down until dark, worn again, run by Play, unplugged and plugged back in
+- **THEN** the log tags every read with its leg, and the results say whether the badge left Connected while plugged in, read Asleep while worn and awake, and whether Play over the cable was refused only after the unplug
+
+#### Scenario: Wi-Fi Play on a sleeping Quest
+- **WHEN** the Wi-Fi step presses Play over Wi-Fi on an unplugged Quest whose screen is dark
+- **THEN** the log records whether Play waited for the Quest, woke it and opened the app, and keeps the wearer's answer apart
+
+#### Scenario: A Cable miss after Wi-Fi with the cable in
+- **WHEN** Cable reads Disconnected after a Wi-Fi Play in the Recovery step while the cable stays in
+- **THEN** the log places the miss as the panel's, USB debugging, the adb and driver path, below adb or unknown from that moment's adb list and Windows device list before the Disconnected press, then records whether the press brought Cable back, whether Play then reaches the Quest and what Wi-Fi reads
+
+#### Scenario: The miss does not recur
+- **WHEN** Cable reads Connected after the Recovery step's Wi-Fi Play
+- **THEN** the results say the miss did not recur and its cause and recovery are unverified, and say when that Play found ADB over Wi-Fi already on so the leg that can cause the miss did not run

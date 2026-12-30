@@ -22,5 +22,5 @@ export async function renderIcon(o: RenderIconOptions): Promise<void> {
     p.on('error', reject);
     p.on('exit', (c) => resolve(c ?? 1));
   });
-  if (code !== 0) throw new Error(`icon render failed (exit ${code}); see %LOCALAPPDATA%\\app-host\\logs\\host.log`);
+  if (code !== 0) throw new Error(`icon render failed (exit ${code}); see %LOCALAPPDATA%\\Apps\\Host\\logs\\host.log`);
 }

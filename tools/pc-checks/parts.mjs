@@ -1,6 +1,6 @@
 const specs = {
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
-  handlook: ['vr', 'mr'].flatMap(mode => ['Meta OS', 'Skeleton', 'Off'].map(style => [`${mode}-${style.toLowerCase().replace(' ', '-')}`, `${style} · ${mode.toUpperCase()}`])),
+  handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
   mode: [['vr','VR'], ['mr','MR']],
   render: [['auto','Defaults'], ['aa-on','Anti-aliasing On'], ['aa-off','Anti-aliasing Off'], ['scale-150','Render scale 150%'], ['foveation-live','Foveation 0 at startup, then 1 and 0 while running'], ['foveation-one','Foveation 1']],
   wake: [['cable','Wake on Play and check after a timed wait']],
@@ -16,8 +16,9 @@ const specs = {
   shake: [['no-layer','No correction layer, Sync off'], ['sync-on','No correction layer, Sync on'], ...[0,50,100].map(n => [`smoothing-${n}`,`Smoothing, Prediction ${n}%`])],
   handpresets: [['first','First Hands preset'], ['second','Second Hands preset']],
   'installed-package': [['installed','Capture installed package']], launch: [['open','Open app'], ['reopen','Relaunch app']],
+  connection: [['cable','Cable: idle, sleep, wake, Play and unplug'], ['wifi','Wi-Fi: Play on a sleeping Quest'], ['recovery','Recovery: Cable after Wi-Fi, cable left in']],
 };
-const headset = new Set(['inputs','handlook','mode','render','headset','wake','headset-package']);
+const headset = new Set(['inputs','handlook','mode','render','headset','wake','headset-package','connection']);
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
 export function partsFor(id) { return specs[id].map(([id, name]) => ({ id, name })); }
 export const prep = {

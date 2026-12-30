@@ -146,23 +146,12 @@ function rememberInventory(inventory, workspace) {
   else localStorage.removeItem('panel.managedPlugin');
 }
 
-/** The workspace's shared data folder name for packaged apps, as the panel last answered. */
-let appDataFolder = 'Apps';
-
 export async function loadManagedPlugins(afterDiscovery = false) {
   const read = ++inventoryRevision;
   refreshingInventory = true;
   try {
     const [inventory, workspace] = await Promise.all([api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage'), readAgentsWorkspace()]);
     if (read !== inventoryRevision) return;
-    // Not part of the inventory read: a held plugin scan must not hold this setting, nor the setting the inventory.
-    void api('GET', '/api/app-data-folder').then(saved => {
-      if (saved.folder === appDataFolder) return;
-      appDataFolder = saved.folder;
-      // The field is filled in place: a Settings re-render here would drop open tooltips and focus other tests and people rely on.
-      const field = document.querySelector('#panel-app-data [name="appDataFolder"]');
-      if (field && document.activeElement !== field) field.value = appDataFolder;
-    }, () => {});
     const previous = state.managedPlugins.find(p => p.id === state.managedId);
     // A real reload of values may follow a sign-in or a saved destination; readiness updates alone don't reset the form.
     configChoiceCache.clear();
@@ -342,7 +331,7 @@ function renderGlobalSettings() {
   showSettingsFilters({ rows, selected: state.settingsFilter, onSelect: selectSettingsFilter });
   const shownPlugins = state.settingsFilter === 'all' ? plugins : plugins.filter((plugin) => plugin.id === state.settingsFilter);
   prepareChoices(shownPlugins);
-  showSettingsContent({ filter: state.settingsFilter, plugins: shownPlugins, theme: window.xrbTheme.get(), appDataFolder, ctx: pluginContext, onConfigSubmit: submitPluginConfig });
+  showSettingsContent({ filter: state.settingsFilter, plugins: shownPlugins, theme: window.xrbTheme.get(), ctx: pluginContext, onConfigSubmit: submitPluginConfig });
   const redrawnModule = focused && content.querySelector(`[data-settings-module="${CSS.escape(focusedModule.dataset.settingsModule)}"]`);
   if (redrawnModule) giveFocusBack(redrawnModule, focused);
 }
@@ -560,17 +549,6 @@ function syncPanelIdentity() {
 }
 
 
-/** Saves the shared data folder name; a name the panel refuses is named in a toast and the field goes back to the saved one. */
-async function saveAppDataFolder(input) {
-  try {
-    appDataFolder = (await api('PUT', '/api/app-data-folder', { folder: input.value })).folder;
-    input.value = appDataFolder;
-  } catch (error) {
-    toast({ title: 'Shared data folder', message: error.message, tone: 'err' });
-    input.value = appDataFolder;
-  }
-}
-
 /** Plugin settings changed on the Plugins or the Settings page: switches and dropdowns save at once, and Theme applies. */
 async function onSettingsChange(event) {
   const form = event.target.closest?.('form[data-plugin-settings]');
@@ -578,7 +556,6 @@ async function onSettingsChange(event) {
   // A committed configuration field saves at once through its group's form, so the spinner and errors match a Save.
   const config = event.target.form?.dataset?.configGroup !== undefined ? event.target.form : null;
   if (config) return config.requestSubmit();
-  if (event.target.closest?.('#panel-app-data')) return saveAppDataFolder(event.target);
   if (event.target.closest?.('#panel-appearance')) window.xrbTheme.set(event.target.closest('form').elements.namedItem('theme').value);
 }
 
