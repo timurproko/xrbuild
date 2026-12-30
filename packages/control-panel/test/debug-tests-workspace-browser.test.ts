@@ -201,7 +201,7 @@ test('the Cases header matches the Apps sidebar header at 390 and 1440 px, openi
   const cases = `document.querySelector('[aria-label="Case catalog"]')`;
   // An open search's line against its strip: drawn once it spans the whole strip, as the strip's enhancement places it.
   const line = (strip: string) => `(()=>{const s=${strip},i=s?.querySelector('.ds-tab-indicator');if(!i)return null;const r=i.getBoundingClientRect(),b=s.getBoundingClientRect(),c=getComputedStyle(i);
-    return {height:r.height,left:Math.round(r.left-b.left-s.clientLeft),width:Math.round(r.width),strip:s.clientWidth,color:c.backgroundColor,shown:c.visibility==='visible'&&c.opacity==='1'};})()`;
+    return {height:r.height,left:Math.round(r.left-b.left-s.clientLeft),width:Math.round(r.width),strip:s.clientWidth,color:c.borderBottomColor,shown:c.visibility==='visible'&&c.opacity==='1'};})()`;
   const spanned = (strip: string) => `(()=>{const l=${line(strip)};return !!l&&l.width===l.strip;})()`;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');` });
@@ -223,7 +223,9 @@ test('the Cases header matches the Apps sidebar header at 390 and 1440 px, openi
       await until(evaluate, `!!${cases}.querySelector('input[type=search]')`);
       assert.equal(await evaluate(`${cases}.querySelector('input[type=search]').getAttribute('aria-label')`), 'Search cases');
       await until(evaluate, spanned(`${cases}.querySelector('.ds-search-bar')`));
-      assert.deepEqual(await evaluate(line(`${cases}.querySelector('.ds-search-bar')`)), appsLine, `${width} px: Cases' open search draws the line Apps' does`);
+      // The two sidebars differ in width, so the lines compare by everything but their length; each spans its strip.
+      const look = ({ width: _width, strip: _strip, ...rest }: Record<string, number | string | boolean>) => rest;
+      assert.deepEqual(look(await evaluate(line(`${cases}.querySelector('.ds-search-bar')`)) as Record<string, number | string | boolean>), look(appsLine), `${width} px: Cases' open search draws the line Apps' does`);
       const open = await evaluate(head(cases)) as Record<string, number | string>;
       const { list: _apps, ...appsRow } = apps, { list: closedList, ...closedRow } = closed, { list: openList, ...openRow } = open;
       assert.deepEqual(closedRow, appsRow, `${width} px: with search closed the header is the Apps one`);

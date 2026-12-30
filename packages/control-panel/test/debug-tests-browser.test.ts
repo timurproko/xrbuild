@@ -103,7 +103,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.ok(Math.abs(scrim.top-bar.bottom)<1 && scrim.bottom==='0px',`The dimming starts at the header's bottom edge: ${JSON.stringify(scrim)}`);
     assert.equal(scrim.color,scrim.token,'The dimming is the app\'s dialog scrim');
     const search = await rect(`document.querySelector('[aria-label="Search cases"]')`);
-    assert.deepEqual(await evaluate(`[!!${header}.closest('[inert]'),!!document.querySelector('#debug-test-workspace').closest('[inert]'),!!document.elementFromPoint(${search.x},${search.y})?.closest('[aria-label="Search cases"]')]`),[false,true,false],'The page below the header is inert while the test runs');
+    assert.deepEqual(await evaluate(`[!!${header}.closest('[inert]'),!!document.querySelector('[aria-label="Case catalog"]').closest('[inert]'),!!document.elementFromPoint(${search.x},${search.y})?.closest('[aria-label="Search cases"]')]`),[false,true,false],'The page below the header is inert while the test runs');
     await send('Input.dispatchMouseEvent',{type:'mousePressed',x:search.x,y:search.y,button:'left',clickCount:1});
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:search.x,y:search.y,button:'left',clickCount:1});
     assert.equal(await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(!!document.querySelector('[aria-label="Case catalog"] input[type=search]'))))`),false,'A click on the dimmed page does nothing');
