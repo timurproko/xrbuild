@@ -13,6 +13,16 @@ export interface PlatformChoices { options: string[]; labels: Record<string, str
 const labelOf = (name: string): string => name.length <= 2 ? name.toUpperCase() : name[0]!.toUpperCase() + name.slice(1);
 const valueOf = (target: string, name = ''): string => `${target}:${name}`;
 
+/**
+ * A packager's name as its platform button shows it, for every text that names one: also before /api/plugins answers,
+ * when there is no plugin label yet. The core desktop packager is the default host target, whose button reads Desktop.
+ */
+export function packagerLabel(name: string, plugins: PlatformPluginFacts | null | undefined): string {
+  if (name === 'desktop-package') return 'Desktop';
+  return plugins?.packagerLabels?.[name] || labelOf(name);
+}
+
+
 /** The platform tab a manifest selects ("host:", "host:<platform>", "webxr:", "webxr:<platform>"). */
 export function platformChoiceOf(manifest: Pick<PlatformManifest, 'target' | 'platform'> | null | undefined): string {
   return valueOf(manifest?.target === 'webxr' ? 'webxr' : 'host', manifest?.platform ?? '');
@@ -28,7 +38,7 @@ export function platformChoices(manifest: PlatformManifest, plugins: PlatformPlu
   const host = surface === 'display' ? new Set<string>() : surface === 'build' ? hostPackagers : new Set([...runtime, ...hostPackagers]);
   // Headset is configurable on Run even though transport launch remains unavailable.
   const webxr = webxrPackagers;
-  const label = (name: string): string => plugins.packagerLabels?.[name] || labelOf(name);
+  const label = (name: string): string => packagerLabel(name, plugins);
   const standaloneTargets = new Set(plugins.standaloneTargets ?? []);
   // The core desktop packager makes the default host target distributable as well as runnable.
   const options = [valueOf('host')];

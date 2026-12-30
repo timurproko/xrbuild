@@ -41,6 +41,11 @@ test('Build preserves package mode across platform writes and offers Embedded th
               await new Promise(resolve => window.__releaseManifest = resolve);
             }
           }
+          // Set before a reload, so the page's first plugins read is held on the page that reads it.
+          if (String(args[0]).endsWith('/api/plugins') && sessionStorage.getItem('holdPlugins')) {
+            sessionStorage.removeItem('holdPlugins');
+            await new Promise(resolve => window.__releasePlugins = resolve);
+          }
           return originalFetch(...args);
         };
       ` });
@@ -90,10 +95,13 @@ test('Build preserves package mode across platform writes and offers Embedded th
       await evaluate(`document.querySelector('[data-choice="host:station"]').click()`);
       await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]') && !!${PACKAGE_MODE}`);
       await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof').manifest.platform === 'station')`);
-      await navigate(server.url, `!!${PACKAGE_MODE}`);
+      // The notice is read while the reloaded page's /api/plugins is held: plugin labels have not arrived, which is when
+      // it once named the packager by its raw id ('station') beside the Station platform button.
+      await evaluate(`sessionStorage.setItem('holdPlugins', '1')`);
+      await navigate(server.url, `!!${PACKAGE_MODE} && !!window.__releasePlugins && !!document.querySelector('[data-package-publication-text] .item-message')`);
       assert.equal(await evaluate(PACKAGE_MODE_LABEL), 'Published', 'Station shows its saved choice after reload');
-      await until(`document.querySelector('[data-package-publication-text] .item-message')?.textContent === 'Publish this app before building for Station.'`);
-      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text] .item-message').textContent`), 'Publish this app before building for Station.');
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text] .item-message').textContent`), 'Publish this app before building for Station.', 'the notice names Station as its platform button does before plugin labels load');
+      await evaluate(`window.__releasePlugins()`);
       assert.equal(await evaluate(`!!document.querySelector('#detail .field-error:not(:empty)')`), false);
       const response: any = await evaluate(`fetch('/api/projects/embed-proof/portable-run/build').then(r=>r.json()).then(({receipt})=>fetch('/api/projects/embed-proof/package',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt})})).then(async r=>({status:r.status,text:await r.text()}))`);
       assert.equal(response.status, 409); assert.match(response.text, /Publish the app first/);
