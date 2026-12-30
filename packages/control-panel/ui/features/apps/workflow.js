@@ -110,14 +110,14 @@ workflowActions = {
       await saveSettings(p, new FormData(event.currentTarget), input.name);
     }));
   },
-  embed: action(async (embedded, undo) => {
+  embed: action(async (embedded) => {
     const p = workflowCtx.p, platform = p.packaging.platform;
     // One save at a time: if the control changed while a save was already in flight, show its previous value.
-    if (state.embedSaving) { if (undo) undo(); else renderDetail(true); return; }
+    if (state.embedSaving) { renderDetail(true); return; }
     const busy = state.embedSaving = { projectId: p.id, platform, key: 'embed' };
     try {
       const saving = saveEmbed(p, platform, embedded);
-      if (state.queuedEmbed && !undo) refreshWorkflow();
+      if (state.queuedEmbed) refreshWorkflow();
       await saving;
     } finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }),
