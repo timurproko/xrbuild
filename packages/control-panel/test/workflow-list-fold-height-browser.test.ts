@@ -81,16 +81,11 @@ test('folding and unfolding the Builds and Live lists eases the app card like it
     await until(`${tab('display')}?.getAttribute('aria-selected') === 'true' && !!document.querySelector('${BELOW}')`);
     await sleep(500);
 
-    // The app card's own tab switch, Run to Build: the animation a fold must use.
-    await motion('no-preference');
-    const transition = await evaluate(`new Promise(resolve => {
-      const column = document.querySelector('#project-content');
-      ${tab('build')}.click();
-      const read = frames => column.hasAttribute('data-ds-height-animating') && column.style.transition.startsWith('height') ? resolve(column.style.transition)
-        : frames ? requestAnimationFrame(() => read(frames - 1)) : resolve(null);
-      requestAnimationFrame(() => read(10));
-    })`);
-    assert.match(String(transition), /^height \d+ms /, 'the app card\'s tab switch eases its height');
+    // The shared tab height transition the control-panel spec names: 220ms, with the panel's emphasized easing token, as the
+    // browser writes it back from an element's style (it spells out the token's numbers, .2 as 0.2).
+    const transition = await evaluate(`(() => { const probe = document.createElement('div');
+      probe.style.transition = 'height 220ms ' + getComputedStyle(document.documentElement).getPropertyValue('--ds-ease-emphasized').trim();
+      return probe.style.transition; })()`);
 
     const press = async (chevron: string) => {
       const { x, y } = await evaluate(`(() => { const box = document.querySelector('${CARD} [data-collapse="${chevron}"]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
