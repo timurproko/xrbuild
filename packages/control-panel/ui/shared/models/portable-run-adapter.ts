@@ -85,21 +85,22 @@ export function manifestOn<M extends PortableManifest>(manifest: M, choice: stri
 
 const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable((value as Record<string, unknown>)[key])])) : value;
-/**
- * Values as they act, for comparing: without layouts that no longer exist (`known` null: the library is not available, so
- * every id is kept), and with an empty Domain read as none, since Save preset stores the Domain shown even when it is empty.
- */
+/** Values without layouts that no longer exist. `known` null: the library is not available, so every id is kept. */
 export function effectivePortableValues<T extends PortableRunValues | undefined>(values: T, known: readonly string[] | null = null): T {
-  const desktop = values as PortableRunValues<'desktop'> | undefined;
-  let next: PortableRunValues<'desktop'> | undefined = desktop;
-  if (next?.main?.domain === '') { const { main, ...rest } = next, { domain, ...kept } = main!; next = Object.keys(kept).length ? { ...rest, main: kept } : rest; }
-  const ids = next?.debug?.layoutIds;
-  if (known && ids && !ids.every(id => known.includes(id))) next = { ...next, debug: { layoutIds: ids.filter(id => known.includes(id)) } };
-  return next as T;
+  const ids = (values as PortableRunValues<'desktop'> | undefined)?.debug?.layoutIds;
+  if (!known || !ids || ids.every(id => known.includes(id))) return values;
+  return { ...values, debug: { layoutIds: ids.filter(id => known.includes(id)) } } as T;
+}
+/** Save preset stores the Domain shown even when empty, so for matching an empty Domain is none. */
+function withoutEmptyDomain<T extends PortableRunValues>(values: T): T {
+  const main = (values as PortableRunValues<'desktop'>).main;
+  if (main?.domain !== '') return values;
+  const { main: _main, ...rest } = values as PortableRunValues<'desktop'>, { domain: _domain, ...kept } = main;
+  return (Object.keys(kept).length ? { ...rest, main: kept } : rest) as T;
 }
 /** Whether two stored values mean the same choice. An explicit choice differs from an unset one even at the same result. */
 export const samePortableValues = (a: PortableRunValues | undefined, b: PortableRunValues | undefined, known: readonly string[] | null = null): boolean =>
-  JSON.stringify(stable(effectivePortableValues(a ?? {}, known))) === JSON.stringify(stable(effectivePortableValues(b ?? {}, known)));
+  JSON.stringify(stable(withoutEmptyDomain(effectivePortableValues(a ?? {}, known)))) === JSON.stringify(stable(withoutEmptyDomain(effectivePortableValues(b ?? {}, known))));
 /** Among equal presets prefer the last chosen one, then the original match order (independent of menu order). */
 export function matchingPortablePreset<T extends { id: string; values: PortableRunValues }>(list: readonly T[] | undefined, values: PortableRunValues, previousId?: string, known: readonly string[] | null = null, matchOrder: readonly string[] = []): T | null {
   const matches = new Map((list ?? []).filter(preset => samePortableValues(preset.values, values, known)).map(preset => [preset.id, preset]));

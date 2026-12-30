@@ -120,7 +120,10 @@ test('a tab waiting for a rebuild shows the same Settings sections as otherwise'
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await show('display', false);
-    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'general'`, 'Runtime is open');
+    // Display and Publish have no Main tab, Build does: the section is chosen, so it is the one that stays open.
+    await until(`!!document.querySelector('.component-settings-card .settings-section-tabs [data-tab="general"]')`, 'Runtime is open');
+    await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="general"]').click()`);
+    await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'general'`, 'General is chosen');
     for (const surface of ['publish', 'build', 'display'] as const) {
       await show(surface, false);
       assert.equal(await openTab(), 'general', `Runtime stays open on ${surface}`);

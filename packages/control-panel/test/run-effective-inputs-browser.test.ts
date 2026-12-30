@@ -35,7 +35,7 @@ test('Desktop Input hides an unavailable Hands and keeps it saved through edits 
     await until(`!document.querySelector('.run-presets [data-presets-button]').disabled`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.choice?.kind==='preset')`);
     const stored = (await client.presets('launcher')).find(preset => preset.name === 'Desk')!;
-    assert.deepEqual(stored.values, {});
+    assert.deepEqual(stored.values, { main: { domain: '' } });
 
     // Unchecking Keyboard changes this app's Run values and keeps the hidden Hands in them.
     await evaluate(`(()=>{${input}.value='["mouse"]';${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -48,7 +48,7 @@ test('Desktop Input hides an unavailable Hands and keeps it saved through edits 
     await evaluate(`document.querySelector('.run-presets [data-preset-id="${stored.id}"]').click()`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.choice.id==='${stored.id}')`);
     await until(`${drop}.dataset.options==='mouse|keyboard' && JSON.parse(${input}.value).join()==='mouse,keyboard'`);
-    assert.deepEqual((await client.presets('launcher')).find(preset => preset.id === stored.id)!.values, {});
+    assert.deepEqual((await client.presets('launcher')).find(preset => preset.id === stored.id)!.values, { main: { domain: '' } });
   });
 });
 
