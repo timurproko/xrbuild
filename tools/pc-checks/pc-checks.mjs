@@ -6,11 +6,13 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { CHECKS, SCRIPT_FOLDER, numberOf, executeCheck, analyseTimeline, timelineReport } from './engine.mjs';
 export * from './engine.mjs';
-const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
+// The checks this script offers, each with its menu number. A Debug-only check keeps its number but is not offered here.
+const LISTED = CHECKS.map((c, i) => ({ ...c, number: numberOf(c, i) })).filter(c => !c.debugOnly);
+const ID_WIDTH = Math.max(...LISTED.map(c => c.id.length));
 
 export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
-  `Checks: ${CHECKS.map((c, i) => `${numberOf(c, i)} ${c.id}`).join(', ')}`,
+  `Checks: ${LISTED.map(c => `${c.number} ${c.id}`).join(', ')}`,
   '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last; the scene check runs Ascendis)',
   '  --part <id>        run one part (default: all steps)',
   '  --platform <id>    desktop, browser or headset for launch',
@@ -52,9 +54,9 @@ export function parseCommand(words) {
       continue;
     }
     if (options.check) throw new Error(`Choose one check; got ${options.check} and ${word}.`);
-    const byNumber = /^\d+$/.test(word) ? CHECKS.find((c, i) => numberOf(c, i) === Number(word)) : undefined;
-    const check = byNumber ?? CHECKS.find(c => c.id === word.toLowerCase());
-    if (!check) throw new Error(`There is no check ${word}. Choose ${CHECKS.map((c, i) => `${numberOf(c, i)} (${c.id})`).join(', ')}.`);
+    const byNumber = /^\d+$/.test(word) ? LISTED.find(c => c.number === Number(word)) : undefined;
+    const check = byNumber ?? LISTED.find(c => c.id === word.toLowerCase());
+    if (!check) throw new Error(`There is no check ${word}. Choose ${LISTED.map(c => `${c.number} (${c.id})`).join(', ')}.`);
     options.check = check.id;
   }
   const tuning = [options.render, options.tracking, options.step];
@@ -99,7 +101,7 @@ async function chooseFromMenu(argv) {
   try {
     console.log('XR Build PC checks. Each check asks you to move a hand and writes its log beside this script. A check');
     console.log('that runs a panel app uses the one XR Build is running or ran last, unless you add --app <name>.\n');
-    CHECKS.forEach((c, i) => console.log(`  ${numberOf(c, i)}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
+    LISTED.forEach(c => console.log(`  ${c.number}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
     console.log('');
     for (;;) {
       const answer = await rl.question('Type the number an agent gave you (and any options it gave) and press Enter: ');
@@ -148,7 +150,7 @@ async function main(argv) {
   try { options = parseCommand(argv); }
   catch (error) { console.error(`${error.message}\n\n${USAGE}`); return 2; }
   if (options.help) { console.log(USAGE); return 0; }
-  if (options.list) { CHECKS.forEach((c, i) => console.log(`${numberOf(c, i)} ${c.id}: ${c.title}, ${c.about(c.seconds)}`)); return 0; }
+  if (options.list) { LISTED.forEach(c => console.log(`${c.number} ${c.id}: ${c.title}, ${c.about(c.seconds)}`)); return 0; }
   if (options.file) {
     const trace = JSON.parse(fs.readFileSync(options.file, 'utf8'));
     console.log(timelineReport(analyseTimeline(trace), trace.meta?.app ?? path.basename(options.file)));
