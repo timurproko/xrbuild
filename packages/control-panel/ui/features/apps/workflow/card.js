@@ -265,7 +265,7 @@ export function renderDetail(force = false, { animate = false, preserveSettings 
   if (!force && animating > 0) {
     if (!p?.manifest) syncRunDock(p);
     clearTimeout(state.detailRenderTimer);
-    state.detailRenderTimer = setTimeout(() => renderDetail(), animating);
+    state.detailRenderTimer = setTimeout(() => renderDetail(false, { preserveSettings }), animating);
     return;
   }
   ensureRunSettings(p);
