@@ -293,12 +293,13 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document) throw new Error('The headset run or document changed during the Mode comparison.');
     return state.headset;
   };
-  const waitFor = async (read, description) => {
-    for (let i = 0; i < 40; i++) {
-      await current();
-      const value = await read();
+  const waitFor = async (read, description, interval = 500) => {
+    const deadline = performance.now() + 20000;
+    while (performance.now() < deadline) {
+      const headset = await current();
+      const value = await read(headset);
       if (value) return value;
-      await sleep(500);
+      await sleep(Math.min(interval, Math.max(0, deadline - performance.now())));
     }
     throw new Error(`Could not confirm ${description} in the running headset.`);
   };
@@ -311,10 +312,8 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     const requestId = randomUUID();
     const started = Date.now();
     await api(run.port, 'PUT', settingsUrl, { run: run.startedMs, headset: { mode: { mode: target, requestId, document, generation } } });
-    await waitFor(async () => {
-      const headset = await current();
-      return headset.mode?.requestId === requestId && headset.mode.mode === target;
-    }, `the switch to ${target.toUpperCase()}`);
+    await waitFor(headset => headset.mode?.requestId === requestId && headset.mode.mode === target,
+      `the switch to ${target.toUpperCase()}`, 50);
     const elapsedMs = Date.now() - started;
     switches.push({ mode: target, elapsedMs });
     context().reading?.({ label: 'Live Mode', lane, mode: target, document, elapsedMs });
@@ -1153,6 +1152,10 @@ export function renderResults(variants) {
 /** The Modes the mode check starts, each by itself. */
 export const MODE_VARIANTS = [{ mode: 'vr', name: 'VR' }, { mode: 'mr', name: 'MR' }];
 
+export function liveSwitchUnavailableReason(reason) {
+  return ({ 'no-ar': 'Mixed reality is not available in this browser.', 'opt-out': 'This app does not allow passthrough background switching.', recovery: 'Mode cannot be changed in this VR session. Stop and start again to use MR.' })[reason] ?? 'No reason was reported.';
+}
+
 /**
  * One line per Mode of what the run really used, then what the lane means. The panel reports a fallback only for MR, so an MR run
  * with no fallback was accepted as mixed reality and a VR run was always VR.
@@ -1165,7 +1168,7 @@ export function modeResults(variants) {
     const used = !r.drawn ? 'no immersive frame was drawn' : v.mode === 'vr' ? 'VR' : r.fellBack ? 'VR (MR was not available, the blue notice shows)' : 'MR';
     lines.push(`  ${v.name} saved: ${used}, started through ${r.lane}${r.stillRunning ? '' : ', but the run had ended when it was read'}`);
     if (r.switches?.length) for (const change of r.switches) lines.push(`    Live switch to ${change.mode.toUpperCase()}: confirmed in ${change.elapsedMs} ms`);
-    else lines.push(`    Live switches not tested: ${r.unavailableReason ?? (r.fellBack ? 'MR fell back to VR' : 'no confirmation')}`);
+    else lines.push(`    Live switches not tested: ${r.unavailableReason ? liveSwitchUnavailableReason(r.unavailableReason) : r.fellBack ? 'MR fell back to VR.' : 'No confirmation.'}`);
   }
   const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
   lines.push('', lanes.length ? `Lane covered by this run: ${lanes.join(', ')}. Run the check again with XR Build Dev ${lanes[0] === 'XR Build Dev' ? 'removed (Remove under Headset in the panel)' : 'installed (Install under Headset in the panel)'} to cover the other lane.` : 'No lane was read.');
@@ -2187,7 +2190,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5 };
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8 + MODE_VARIANTS.length * 2, inputs: 8, handlook: 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */

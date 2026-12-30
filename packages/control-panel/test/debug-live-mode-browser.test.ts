@@ -35,12 +35,11 @@ test('Debug Tests live Mode step switches both ways on one runtime and times out
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       const params = new URLSearchParams({ 'app-immersive-run': startup.token, 'app-headset-entry': 'manual', 'app-preview-panel': origin, 'app-panel': origin, 'app-project': 'launcher', 'app-preview-token': 'token', 'app-preview-session': 'session', 'app-preview-route': '/preview/launcher/' });
-      await navigate(`${origin}/?${params}`, 'document.readyState === "complete"');
+      await navigate(`${origin}/?${params}`, `document.body.hasAttribute('data-panel-loaded')`);
       await evaluate(`(async () => { ${chunk.code}\n window.__connectedMode = await connectedFixture.connectedMode(); return true; })()`);
       await until(async () => !!panel.runner.state().headset?.frameReady);
-      const document = panel.runner.state().headset.frameDocument, probe = randomUUID();
-      assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run: runId, headset: { modeProbe: { requestId: probe, document } } })).status, 200);
-      await until(async () => (await settings())?.confirmedMode?.requestId === probe);
+      const document = panel.runner.state().headset.frameDocument;
+      await until(async () => (await settings())?.confirmedMode?.document === document);
       const first = await switchHeadsetModes(runner, document, 'vr', 0, () => {}, 'Meta Browser');
       assert.deepEqual(first.map((value: {mode: string}) => value.mode), ['mr', 'vr']);
       const bridge = randomUUID(), generation = (await settings()).modeGeneration;
