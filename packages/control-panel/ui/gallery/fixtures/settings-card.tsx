@@ -26,7 +26,8 @@ const actions = {
 };
 const full = state !== 'minimal';
 const model = {
-  ownerId: 'sample/app', scope: 'sample/app:desktop', features: full ? ['mouse', 'hands', 'debug', 'controller-left', 'controller-right'] : [], recovery: null, presetsMenu: false,
+  ownerId: 'sample/app', scope: 'sample/app:desktop', features: full ? [...(state === 'main' ? ['main'] : []), 'mouse', 'hands', 'debug', 'controller-left', 'controller-right'] : [], recovery: null, presetsMenu: false,
+  main: state === 'main' ? { kind: 'text', label: 'Domain', name: 'domain', value: 'Example Company', hint: '%LOCALAPPDATA%\\..\\LocalLow\\Example Company\\Showroom', hintAsWritten: true, error: null, maxLength: 64, url: false } : null,
   general: {
     dropdowns: [
       { label: 'Display', ...select('display', 'desktop', ['desktop', 'browser'], { desktop: 'Desktop', browser: 'Browser' }) },

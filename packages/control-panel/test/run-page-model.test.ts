@@ -158,12 +158,12 @@ test('what follows an edit: redraws, the live view channel, and how a manifest v
 
 test('feature sections follow the declarations: Mouse, Hands, Debug, Left/Right controllers', () => {
   const features = (manifest: object, facts: object, capabilities: any = null) => runSettingsFeatures(runView(registry, { manifest, facts }), { capabilities });
-  assert.deepEqual(features(DESKTOP, { debugAvailable: true, handsRun: true }), ['mouse', 'debug']);
-  assert.deepEqual(features({ ...DESKTOP, inputs: ['hand'] }, { debugAvailable: true, handsRun: true, handsAvailable: false }), ['hands', 'debug']);
+  assert.deepEqual(features(DESKTOP, { debugAvailable: true, handsRun: true }), ['main', 'mouse', 'debug']);
+  assert.deepEqual(features({ ...DESKTOP, inputs: ['hand'] }, { debugAvailable: true, handsRun: true, handsAvailable: false }), ['main', 'hands', 'debug']);
   // A test project keeps its Hands section but has no cursor or Debug overlay settings.
   assert.deepEqual(features({ kind: 'test', inputs: ['mouse', 'hand'] }, { debugAvailable: true, handsRun: true, testProject: true }), ['hands']);
   // A host platform's served capabilities answer for it (Station declaring no Debug overlay).
-  assert.deepEqual(features({ ...DESKTOP, platform: 'station' }, { debugAvailable: true }, {}), ['mouse']);
+  assert.deepEqual(features({ ...DESKTOP, platform: 'station' }, { debugAvailable: true }, {}), ['main', 'mouse']);
   assert.deepEqual(features(BROWSER, { debugAvailable: true }), ['mouse']);
   assert.deepEqual(features(HEADSET, { debugAvailable: true, handsRun: true }), ['pointer', 'hands', 'controller-left', 'controller-right']);
   assert.deepEqual(features({ ...HEADSET, headset: { controllers: false } }, {}), ['pointer', 'hands']);

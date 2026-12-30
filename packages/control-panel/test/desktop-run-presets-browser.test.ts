@@ -39,7 +39,7 @@ test('Desktop Run fields and saved preset survive reload and a Build surface swi
     await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Desktop wall';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desktop wall'))`);
     const preset = (await client.presets('launcher')).find(p => p.name === 'Desktop wall');
-    assert.deepEqual(preset, { id: preset!.id, name: 'Desktop wall', values: { general: { fullscreen: true } } });
+    assert.deepEqual(preset, { id: preset!.id, name: 'Desktop wall', values: { main: { domain: '' }, general: { fullscreen: true } } });
     for (let i = 0; i < 60 && await shown() !== preset!.id; i++) await sleep(50);
     assert.equal(await shown(), preset!.id, 'the saved preset is checked');
     assert.equal(await evaluate(`${dot}.content`), 'none', 'a saved preset still has no dot');

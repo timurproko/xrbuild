@@ -47,8 +47,8 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     await choose(undefined, 'station');
     await open('build');
     // Station packages Desktop's values, so Build shows Desktop's sections.
-    const host = ['display', 'mouse', 'hands', 'render'];
-    assert.deepEqual(await sections(), { tabs: host, stacked: ['general', 'mouse', 'hands', 'render'] }, 'Station keeps MOUSE');
+    const host = ['main', 'display', 'mouse', 'hands', 'render'];
+    assert.deepEqual(await sections(), { tabs: host, stacked: ['main', 'general', 'mouse', 'hands', 'render'] }, 'Station keeps MOUSE');
     await choose(undefined, undefined);
     await open('build');
     assert.deepEqual((await sections()).tabs, host, 'Desktop keeps MOUSE');
@@ -88,7 +88,7 @@ test('BUILD shows the sections of its own platform; RUN and PUBLISH keep the Run
       assert.deepEqual(await view(), { tabs, gear: tabs.includes('hands') }, message);
       assert.ok(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card')?.getClientRects().length`), message);
     };
-    const full = ['display', 'mouse', 'hands', 'render'];
+    const full = ['main', 'display', 'mouse', 'hands', 'render'];
     await tab('display'); await settled(full, 'RUN');
     // A Run platform nobody has chosen follows the app's saved platform, which Build changes; choosing it pins Run.
     const pinned = await evaluate(`fetch('/api/projects/launcher/active-run-slot').then(r => r.json()).then(slot => fetch('/api/projects/launcher/active-run-slot', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ platform: 'desktop', revision: slot.revision }) })).then(r => r.status)`);
