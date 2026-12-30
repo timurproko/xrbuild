@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
-import {withBrowser,sleep} from './browser-fixture.ts';
+import {withBrowser,sleep,EVENTS_OPEN} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
@@ -18,7 +18,7 @@ test('saved settings lock while the app runs, unlock when it stops, never save w
   const run=(phase:string)=>({...panel.panel.runner.state(),projectId:phase==='idle'?null:'sample',phase,startedMs:phase==='idle'?null:1,pid:phase==='idle'?null:1});
   await withBrowser(async({navigate,evaluate})=>{
     const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
-    await navigate(panel.url,`!!document.querySelector('#component-settings [name="display"]')`);
+    await navigate(panel.url,`!!document.querySelector('#component-settings [name="display"]')&&${EVENTS_OPEN}`);
     await evaluate(`window.puts=[];const original=fetch;window.fetch=(url,init)=>{if(init?.method==='PUT'&&String(url).endsWith('/portable-run')){puts.push(JSON.parse(init.body));if(window.reject)return Promise.resolve(new Response(JSON.stringify({error:'The screen was not found. Refresh displays and choose it again.'}),{status:400,headers:{'content-type':'application/json'}}));}return original(url,init);}`);
     const locked=`[document.querySelector('#component-settings [name="display"]').disabled,document.querySelector('#component-settings [name="display"]').closest('.dropdown').querySelector('.dropdown-btn').disabled]`;
     const presets=`document.querySelector('.component-settings-card [data-presets-button]')`;

@@ -10,6 +10,11 @@ import { BrowserShutdowns } from './browser-shutdown.ts';
 // A panel server the test starts as a child process inherits this, so the nightly's served-module record names the test.
 process.env.XRB_SERVED_TEST ||= process.argv[1];
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/**
+ * A ready expression: the page's event stream (the one its console listens to) is open. The Apps page opens it only
+ * after its first reads, and an event the panel sends before then never reaches the page.
+ */
+export const EVENTS_OPEN = 'document.xrbConsole?.events?.readyState === EventSource.OPEN';
 
 interface BrowserSession {
   send(method: string, params?: object): Promise<any>;
