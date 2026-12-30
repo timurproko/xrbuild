@@ -1,6 +1,6 @@
 # Debug
 
-Select **Test** in the header to [run a PC or Quest check](pc-checks.md), select one part, or inspect its saved reports. **Overlay** keeps the existing widgets, settings and background diagnostics.
+Select **Tests** in the header to [run a PC or Quest check](pc-checks.md), select one part, or inspect its saved reports. **Overlay**, the first choice and the one Debug opens with, keeps the existing widgets, settings and background diagnostics.
 
 The **Overlay** workspace (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
 and save as a **preset**. Each supported app keeps a **Debug** card across Develop, Publish, Build and Settings.

@@ -40,6 +40,14 @@ export class TestArchive {
   readonly local: string;
   constructor(root: string, privateCopy?: {projects: string; recycle(id: string, directory: string): Promise<void>}) { this.privateCopy = privateCopy; this.publicRoot = path.join(root, 'test-runs'); this.local = path.join(root, 'test-captures'); }
   private readonly privateCopy?: {projects: string; recycle(id: string, directory: string): Promise<void>};
+  // A run finishing and a result being deleted both rewrite the index from what they read: one at a time, neither loses
+  // the other's change.
+  private indexWrites: Promise<unknown> = Promise.resolve();
+  private serial<T>(write: () => Promise<T>): Promise<T> {
+    const next = this.indexWrites.then(write, write);
+    this.indexWrites = next.catch(() => undefined);
+    return next;
+  }
   async reserveCopy(run: string, directory: string) {
     if (!this.privateCopy) throw new Error('No workspace for disposable copies.');
     const projects = await fs.realpath(this.privateCopy.projects), id=path.basename(directory);
@@ -95,8 +103,10 @@ export class TestArchive {
   async recover() {
     const admission = await readJson<CheckRun | string | null>(path.join(this.local, 'active.json'), null);
     if (!admission) {
-      const rows=await this.index();
-      if (rows.length>100 || rows.some(row=>row.finalized < Date.now()-keepMs)) await this.retain(rows);
+      await this.serial(async () => {
+        const rows=await this.index();
+        if (rows.length>100 || rows.some(row=>row.finalized < Date.now()-keepMs)) await this.retain(rows);
+      });
       return;
     }
     const active = typeof admission === 'string' ? admission : admission.id;
@@ -117,7 +127,10 @@ export class TestArchive {
   async index() { return readJson<PublishedRun[]>(path.join(this.publicRoot, 'index.json'), []); }
   async history() {
     const index = await this.index();
-    return (await Promise.all(index.filter(row => row.finalized >= Date.now() - keepMs).slice(0, 100).map(row => readJson<CheckRun | null>(path.join(this.folder(row.run), 'journal.json'), null)))).filter((run): run is CheckRun => !!run && run.status === 'Done');
+    return (await Promise.all(index.filter(row => row.finalized >= Date.now() - keepMs).slice(0, 100).map(async row => {
+      const run = await readJson<CheckRun | null>(path.join(this.folder(row.run), 'journal.json'), null);
+      return run && { ...run, finalized: row.finalized };
+    }))).filter((run): run is CheckRun & { finalized: number } => !!run && run.status === 'Done');
   }
   async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[]) {
     const source = await this.source(), root = this.folder(run.id), now = Date.now();
@@ -132,9 +145,24 @@ export class TestArchive {
     await atomic(path.join(this.publicRoot, run.id, 'report.json'), payload);
     report.manifest = [{id:'report',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}];
     run.files = files; await this.save(run);
-    const prior = (await this.index()).filter(row => row.run !== run.id);
-    await this.retain([report,...prior]);
+    await this.serial(async () => {
+      const prior = (await this.index()).filter(row => row.run !== run.id);
+      await this.retain([report,...prior]);
+    });
     await atomic(path.join(this.local, 'active.json'), null);
+  }
+  /** Deletes a finished run's report and its local captures, then its entry, as retention does. */
+  remove(runId: string) {
+    if (!uuid.test(runId)) throw new HttpError(400, 'Invalid run identity.');
+    return this.serial(async () => {
+      const rows = await this.index();
+      if (!rows.some(row => row.run === runId)) throw new HttpError(404, 'This result was already deleted.');
+      for (const parent of [this.publicRoot, this.local]) {
+        const folder = path.join(parent, runId); await plainDirectoryParents(folder);
+        await fs.rm(folder, { recursive: true, force: true });
+      }
+      await atomic(path.join(this.publicRoot, 'index.json'), rows.filter(row => row.run !== runId));
+    });
   }
   private async retain(rows: PublishedRun[]) {
     const retained = rows.filter(row=>row.finalized >= Date.now()-keepMs).slice(0,100);

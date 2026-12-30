@@ -111,7 +111,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
     {model.extensions.map(extension => <div key={extension.id} className="ds-extension-strip" data-console-strip={extension.id} data-react-island="" hidden={tab !== extension.id}></div>)}
     <div className="ds-console-body">
       <div id="activity-jobs" role="tabpanel" aria-labelledby="activity-jobs-tab" hidden={tab !== 'jobs'}>
-        <div id="jobs" className="list">
+        <div id="jobs" className="list ds-output-list">
           {jobs.cards.length ? jobs.cards.map(job => <JobCard key={job.id} job={job} handlers={handlers} />) : <EmptyState>{jobs.emptyText}</EmptyState>}
         </div>
       </div>
