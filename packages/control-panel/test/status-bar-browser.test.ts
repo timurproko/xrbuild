@@ -353,7 +353,7 @@ test('a Debug test blocks Restart and Rebuild and queues Update as a running app
       if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
       if(route==='/api/update'&&init?.method==='POST'){__updatePosted=true;return new Promise(()=>{});}
       return realFetch(url,init);};
-      void import('/features/console/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin));`);
+      void import('/features/console/rebuild-dialog.ts').then(({updateInPlace})=>updateInPlace(location.origin));`);
     for(let i=0;i<100&&!await evaluate('window.__updatePosted');i++)await sleep(30);
     assert.equal(await evaluate('window.__updatePosted'),true,'Update reached the panel');
     assert.equal(await evaluate(`document.querySelector('dialog[open]')?.className ?? ''`),'','Update opens no dialog while the test holds the host');
