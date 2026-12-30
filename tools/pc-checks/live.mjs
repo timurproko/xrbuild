@@ -12,6 +12,8 @@ export const LIVE_START = {
 };
 const WHEN = ['Within a second','Took longer','Did not change','Could not tell'];
 const change = (label, headset, look) => ({ label, headset, question: `${label}: ${look}. When did it change?`, choices: WHEN });
+// Leaning back moves the head away from where the session started, where a dot drawn through a wrong view would be hidden.
+const onTip = ray => ({ label: `${ray[0].toUpperCase()}${ray.slice(1)} ray dot on tip`, question: `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`, choices: ['On the tip','Away from the tip','No dot','Could not tell'] });
 const aim = height => ({ label: `${height[0].toUpperCase()}${height.slice(1)} aim`, question: `Hold a controller at ${height} height and point at a button on the panel. Is the dot round and drawn on top of the panel?`, choices: ['Round, on top','Not round','Hidden by the panel','No dot','Could not tell'] });
 /** What each step asks, in order. A step with `headset` first makes that change in the running app, then asks. */
 export const LIVE_STEPS = {
@@ -26,9 +28,11 @@ export const LIVE_STEPS = {
     change('Controller models Simple ray', { controllerModels: 'simple' }, 'a ray should show without a controller model'),
     change('Controller models Realistic', { controllerModels: 'realistic' }, 'the controller models should come back with their rays'),
     { label: 'Hand rays', question: 'Put the controllers down and raise your hands. Is there a ray from each hand?', choices: ['Ray from each hand','No hand ray','Could not tell'] },
+    onTip('hand'),
     change('Hand ray Off', { handRay: false }, 'the rays from your hands should go'),
     change('Hand ray On', { handRay: true }, 'the rays from your hands should come back'),
     { label: 'Pointing', question: 'Pick up the controllers and point at a button on the panel.', choices: ['Pointing','Could not tell'] },
+    onTip('controller'),
     change('Ray Colour red', { pointer: { rayColor: '#ff3b30' } }, 'the rays should turn red'),
     change('Ray Dot Off', { pointer: { rayDot: false } }, 'the dot at the end of each ray should go'),
     change('Ray Dot On', { pointer: { rayDot: true } }, 'the dot should come back'),
@@ -70,7 +74,10 @@ export async function collectLive(run, part, io) {
   return rows;
 }
 
-const DIAGNOSTIC = /^diagnostic:\d+:[atx]{4}:(\w+):(\w+):([01]):(-?\d+)$/;
+const DIAGNOSTIC = /^diagnostic:\d+:[atx]{4}:(\w+):(\w+):([01]):(-?\d+)(?::(-?\d+))?$/;
+// A healthy dot is drawn 1 mm in front of the hit its beam ends at; past 5 mm, the default dot's radius, it leaves the tip.
+const DOT_TIP_LIMIT_MM = 5;
+const tipGap = mm => mm === undefined || mm === '-1' ? '' : `, drawn ${mm} mm from the ray's tip${Number(mm) > DOT_TIP_LIMIT_MM ? ' (WRONG: away from the tip)' : ''}`;
 /** One line per answer with the page's counts and controller diagnostic, and whether the saved values held after Stop. */
 export function liveResults(rows) {
   const lines = ['Live Pointer and Input (the answers are in the report; these are the page\'s readings after each answer):'];
@@ -81,7 +88,7 @@ export function liveResults(rows) {
       continue;
     }
     const d = DIAGNOSTIC.exec(row.diagnostic ?? ''), counts = row.hands === null ? 'no input counts' : `${row.hands}:${row.controllers}:${row.tracked} (hands:controllers:tracked)`;
-    lines.push(`  ${row.label}: ${counts}, ${d ? `page models ${d[1]}, model ${d[2]}, dot ${d[3] === '1' ? 'on a control' : 'on no control'}${d[4] === '-1' ? '' : ` ${d[4]} mm from aim`}` : 'no fresh controller diagnostic'}`);
+    lines.push(`  ${row.label}: ${counts}, ${d ? `page models ${d[1]}, model ${d[2]}, dot ${d[3] === '1' ? 'on a control' : 'on no control'}${d[4] === '-1' ? '' : ` ${d[4]} mm from aim`}${tipGap(d[5])}` : 'no fresh controller diagnostic'}`);
   }
   return lines;
 }

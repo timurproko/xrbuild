@@ -44,9 +44,9 @@ test('controller rays: without a hit the beam has a fixed length and no cursor; 
 test('Debug Test distinguishes an actual dot offset in millimetres from a missing dot', () => {
   const {ix,rays}=setup(), input={id:ID,ray:ray(0)};
   ix.rayMove(ID,input.ray); ix.update([],1); rays.update([input],ix,1);
-  assert.deepEqual(rays.diagnostic(input,1),{hit:true,offsetMm:0});
-  assert.deepEqual(rays.diagnostic({id:ID,ray:ray(0.012)},2),{hit:true,offsetMm:6});
-  rays.clearRays(); assert.deepEqual(rays.diagnostic(input,1),{hit:false,offsetMm:null});
+  assert.deepEqual(rays.diagnostic(input,1),{hit:true,offsetMm:0,tipGapMm:null});
+  assert.deepEqual(rays.diagnostic({id:ID,ray:ray(0.012)},2),{hit:true,offsetMm:6,tipGapMm:null});
+  rays.clearRays(); assert.deepEqual(rays.diagnostic(input,1),{hit:false,offsetMm:null,tipGapMm:null});
 });
 
 test('controller rays: hidden without a pose, removed when the controller is gone', () => {
@@ -103,6 +103,44 @@ test('headset dot faces the eye where the rig puts it and keeps the view three d
   const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(cursor.quaternion);
   const eyeInScene = new THREE.Vector3(-0.032, 0.15, 0.7);  // 15 cm above the panel centre, 0.45 + 0.25 m in front
   assert.ok(normal.distanceTo(eyeInScene.sub(cursor.position).normalize()) < 1e-9, 'the dot faces the rigged eye');
+});
+
+// The ask: the live Pointer and Input test logs how far the dot is drawn from its ray's tip, so a headset run catches
+// a dot drawn away from the tip although its scene position is right, as it was when the dot turned to the eye with
+// camera.getWorldPosition.
+test('the drawn dot-to-tip gap reads the dot on the tip, and about 480 mm with the dot drawn through a view without the rig', () => {
+  const { ix, rays } = setup(), input = { id: ID, ray: ray(0) };
+  ix.rayMove(ID, input.ray); ix.update([], 1);
+  rays.update([input], ix, 1);
+  rays.updateMatrixWorld(true);
+  const [beam, cursor] = rays.children as THREE.Mesh[];
+  // A headset session in the 'local' space starts with the head at its origin; UI Kit's panel is anchored in front of it.
+  const panel = new VirtualPanel();
+  panel.anchor(new THREE.Vector3(), new THREE.Quaternion());
+  const rig = rigMatrix(new THREE.Matrix4(), panel);
+  const renderer = { state: { buffers: { depth: { setMask: () => {} } } }, clearDepth: () => {} }, scene = new THREE.Scene();
+  // What three does for each eye: WebXRManager sets the eye camera's matrixWorld to the rig times the eye pose, then
+  // renderObject runs onBeforeRender, builds modelViewMatrix and runs onAfterRender, the beam before the dot.
+  const draw = () => {
+    const eyeCamera = new THREE.PerspectiveCamera();
+    eyeCamera.position.set(-0.032, 0, 0.25); eyeCamera.updateMatrix();
+    eyeCamera.matrixWorld.multiplyMatrices(rig, eyeCamera.matrix);
+    eyeCamera.matrixWorldInverse.copy(eyeCamera.matrixWorld).invert();
+    for (const mesh of [beam, cursor]) {
+      mesh.onBeforeRender(renderer as unknown as THREE.WebGLRenderer, scene, eyeCamera, mesh.geometry, mesh.material as THREE.Material, null);
+      mesh.modelViewMatrix.multiplyMatrices(eyeCamera.matrixWorldInverse, mesh.matrixWorld);
+      mesh.onAfterRender(renderer as unknown as THREE.WebGLRenderer, scene, eyeCamera, mesh.geometry, mesh.material as THREE.Material, null);
+    }
+  };
+  assert.equal(rays.diagnostic(input, 1).tipGapMm, null, 'nothing drawn yet');
+  draw();
+  assert.deepEqual(rays.diagnostic(input, 1), { hit: true, offsetMm: 0, tipGapMm: 1 }, 'the dot sits 1 mm in front of the hit its beam ends at');
+  // The old fault: getWorldPosition rebuilds the eye camera's matrices from its pose alone, dropping the rig.
+  cursor.onBeforeRender = (_renderer, _scene, camera) => { cursor.lookAt(camera.getWorldPosition(new THREE.Vector3())); cursor.updateMatrixWorld(true); };
+  draw();
+  // The rig puts the panel 0.45 m ahead of and 0.15 m below the head's start; dropping it moves the dot by that much,
+  // and the dot is 1 mm nearer than the tip.
+  assert.deepEqual(rays.diagnostic(input, 1), { hit: true, offsetMm: 0, tipGapMm: Math.round(Math.hypot(0.15, 0.451) * 1000) }, 'the scene offset still reads 0 mm');
 });
 
 // XR2-806: the Pointer tab's ray and dot settings reach every pointer drawn in the headset.
