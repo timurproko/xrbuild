@@ -104,7 +104,7 @@ async function fixture(t: TestContext, withPackager: boolean, withPluginBuild = 
   // Stopped before the fixture folders are removed, on success, failure and cancellation alike.
   onTeardown(t, () => panel.dispose());
   // The host would report the plugin's name and DLL (`--list-plugins`); the fixture has no real host.
-  panel.pluginDirs = async () => (withPluginBuild ? { fake: path.join(repo, 'plugins', 'platform-fake', 'bin') } : {});
+  panel.plugins.pluginDirs = async () => (withPluginBuild ? { fake: path.join(repo, 'plugins', 'platform-fake', 'bin') } : {});
   panel.awaitPublicationStatus = true;
   // The fixture's Headset packager stands for the bundled one, the only owner of the Headset settings.
   const loadPackagers = panel.loadPackagers.bind(panel);
@@ -480,7 +480,7 @@ test('a package resolves old multiple input names to only the global Hand source
   projects.demo.manifest!.plugins = { ...projects.demo.manifest!.plugins, 'tracker-a': { gain: 1 }, 'tracker-b': { gain: 7 } };
   panel.nativeProviders = async () => ({ providers: ['tracker-a', 'tracker-b'].map(name => ({ name, role: 'input' as const, builtin: false, path: path.join(repo, 'plugins', name, 'bin', `${name}.dll`), description: '', version: '1' })), error: null, rejected: [] });
   await saveHandsState(panel.repo, repo, { owner: 'workspace:tracker-b', id: 'tracker-b' }, (await readHandsState(panel.repo, repo)).revision);
-  panel.pluginDirs = async () => ({
+  panel.plugins.pluginDirs = async () => ({
     fake: path.join(repo, 'plugins', 'platform-fake', 'bin'),
     'tracker-a': path.join(repo, 'plugins', 'tracker-a', 'bin'),
     'tracker-b': path.join(repo, 'plugins', 'tracker-b', 'bin'),
@@ -716,7 +716,7 @@ test('a Build during a running or queued host Rebuild waits for it and packages 
   const { repo, core } = await fixture(t, true);
   const { createServer } = await import('../src/server.ts'), { freePort } = await import('../src/host-runner.ts'), { once } = await import('node:events');
   const port = await freePort(), server = createServer({ repo: core, workspace: repo, port }), panel = server.panel as any;
-  panel.pluginDirs = async t => ({ fake: path.join(repo, 'plugins', 'platform-fake', 'bin') });
+  panel.plugins.pluginDirs = async t => ({ fake: path.join(repo, 'plugins', 'platform-fake', 'bin') });
   panel.awaitPublicationStatus = true;
   await panel.loadPackagers(); await panel.loadPublishers();
   server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening'); t.after(() => server.close());

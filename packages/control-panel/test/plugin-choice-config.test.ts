@@ -83,8 +83,7 @@ export async function configChoices(context, key, values) {
   assert.deepEqual(await panel.pluginConfigChoices(key, fields, 'account', { subscription: 's2', unrelated: 'ignored' }), { options: [], problem: 'No storage accounts in this subscription.' });
   await assert.rejects(panel.pluginConfigChoices(key, fields, 'nope', {}), /key must name a choice field/);
   await assert.rejects(panel.pluginConfigChoices(key, fields, 'account', { subscription: 'a\nb' }), /valid configuration values/);
-  const check = (changes: Record<string, unknown>) => (panel as unknown as { checkChoiceValues(p: unknown, f: unknown, c: unknown, r: unknown): Promise<void> })
-    .checkChoiceValues({ key, id: 'chooser' }, fields, changes, 'absent');
+  const check = (changes: Record<string, unknown>) => panel.plugins.checkChoiceValues({ key, id: 'chooser' }, fields, changes, 'absent');
   await check({ subscription: 's1', account: 'xrdemoapps' });
   await check({ subscription: '', account: '' });
   await assert.rejects(check({ subscription: 's1', account: 'someone-else' }), /Storage account: choose one of the offered options/);
@@ -92,5 +91,5 @@ export async function configChoices(context, key, values) {
   // A saved value the plugin no longer offers is kept when it is not changed.
   await writeUserPluginConfig(root, 'chooser', fields, { subscription: 's1', account: 'gone' }, 'absent');
   const saved = await (await import('../src/plugin-config.ts')).readUserPluginConfigState(root, 'chooser', fields);
-  await (panel as unknown as { checkChoiceValues(p: unknown, f: unknown, c: unknown, r: unknown): Promise<void> }).checkChoiceValues({ key, id: 'chooser' }, fields, { subscription: 's1', account: 'gone' }, saved.revision);
+  await panel.plugins.checkChoiceValues({ key, id: 'chooser' }, fields, { subscription: 's1', account: 'gone' }, saved.revision);
 });

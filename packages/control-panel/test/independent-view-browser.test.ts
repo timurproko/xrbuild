@@ -26,7 +26,7 @@ test('unavailable independent view retains shared header and inline explicit set
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   let setups = 0;
-  panel.panel.setupBundledServices = () => { setups++;return panel.panel.jobs.start('tool-setup', null, 'Mocked public setup', async ctx => ctx.line('Checked public setup fixture complete')); };
+  panel.panel.plugins.setupBundledServices = () => { setups++;return panel.panel.jobs.start('tool-setup', null, 'Mocked public setup', async ctx => ctx.line('Checked public setup fixture complete')); };
   const mutations: string[] = [];
   panel.server.on('request', req => { if (!['GET', 'HEAD'].includes(req.method!)) mutations.push(req.method + ' ' + req.url); });
   await withBrowser(async ({ navigate, evaluate }) => {
