@@ -3,7 +3,7 @@ import { Badge, Button, Flex, Input, Stack } from '../../design-system/component
 import { DialogCornerActions, DialogHeader } from '../../design-system/composites/index.ts';
 import type { CheckItem, CheckRun } from '../../shared/models/debug-tests.ts';
 
-export function RunModal({ run, spec, pending, stop, answer }: { run: Pick<CheckRun,'part'|'current'|'preparation'|'instruction'|'prompt'>; spec: Pick<CheckItem,'title'|'parts'>; pending:boolean; stop():void; answer(text:string):void }) {
+export function RunModal({ run, spec, pending, stop, next, answer }: { run: Pick<CheckRun,'part'|'current'|'preparation'|'instruction'|'prompt'|'canAdvance'>; spec: Pick<CheckItem,'title'|'parts'>; pending:boolean; stop():void; next():void; answer(text:string):void }) {
   const [custom, setCustom] = useState(false), [text, setText] = useState('');
   useEffect(()=>{setCustom(false);setText('');},[run.prompt?.id]);
   const parts = run.part === 'all' ? spec.parts : spec.parts.filter(p=>p.id === run.part), pos = parts.findIndex(p=>p.id === run.current);
@@ -11,7 +11,7 @@ export function RunModal({ run, spec, pending, stop, answer }: { run: Pick<Check
   return <dialog className="ds-dialog ds-dialog-small" closedby="none" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={d=>{if(d && !d.open)d.showModal();}}>
     <div className="ds-dialog-frame"><DialogHeader close={null}>
       <h3 id="test-run-title"><span className="ds-help">{spec.title}</span><strong className="ds-dialog-title">{pos < 0 ? 'Prepare test' : parts[pos].name}</strong></h3>
-      <DialogCornerActions><Button size="sm" disabled={pending} onClick={stop}>Stop test</Button></DialogCornerActions>
+      <DialogCornerActions>{run.canAdvance && !run.prompt && <Button size="sm" disabled={pending} onClick={next}>Next</Button>}<Button size="sm" disabled={pending} onClick={stop}>Stop test</Button></DialogCornerActions>
     </DialogHeader>
       <Flex gap={8} align="center"><Badge tone={blocked?"warn":"run"}>Running</Badge><span className="muted">{pos < 0 ? (run.part === 'all' ? 'All steps' : parts[0].name) : `Step ${pos+1} of ${parts.length}`}</span></Flex>
       {prep && <div><span className="ds-help">Preparation · {prep.current+1} of {prep.steps.length}</span><strong>{prep.steps[prep.current]}</strong></div>}
