@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { JobRefused, JobRunner, LineSplitter, MAX_LINES } from '../src/jobs.ts';
 
 const node = process.execPath;
@@ -67,6 +70,26 @@ test('a non-zero exit fails the job with the exit code', async () => {
   assert.equal(done.exitCode, 3);
   assert.match(done.error!, /exit code 3/);
   assert.match(done.lines.at(-1)!, /FAILED/);
+});
+
+// Bug: a dev panel under a deep folder lost its preparation to an unhandled 'read ENOTCONN' that named no folder.
+test('a command whose working folder is missing fails its job naming the command and the folder', async (t) => {
+  const folder = path.join(await temporaryDirectory(t, { prefix: 'job-cwd' }), 'removed-snapshot');
+  const jobs = new JobRunner();
+  const done = await jobs.wait(jobs.start('web-build', 'apps/a', 'web build: A', (ctx) => ctx.run(node, ['-e', ''], { cwd: folder })));
+  assert.equal(done.state, 'failed');
+  assert.equal(done.error, `Could not start ${node} in ${folder}: the folder does not exist`);
+  assert.equal(done.lines.at(-1), `FAILED: ${done.error}`);
+});
+
+test('a command in a folder longer than Windows starts programs in fails its job instead of ending the process', { skip: process.platform !== 'win32' }, async (t) => {
+  let folder = await temporaryDirectory(t, { prefix: 'job-cwd' });
+  while (folder.length < 270) folder = path.join(folder, 'dev-snapshot-of-the-workspace');
+  await fs.mkdir(folder, { recursive: true });
+  const jobs = new JobRunner();
+  const done = await jobs.wait(jobs.start('web-build', 'apps/a', 'web build: A', (ctx) => ctx.run(node, ['-e', ''], { cwd: folder })));
+  assert.equal(done.state, 'failed');
+  assert.equal(done.error, `Could not start ${node} in ${folder}: the folder is ${folder.length} characters long, and Windows starts programs only in folders of up to 258 characters; use a shorter folder`);
 });
 
 test('concurrency: one job per kind; publication, package and web build never overlap: the later one queues', async () => {

@@ -22,8 +22,8 @@ export interface FoldingTabsOptions {
   renamed?(stored: string | null): string | undefined;
   /** The element the card is drawn in; reorder events bubble to it. */
   host: HTMLElement;
-  /** Runs `render` between measuring the card's height and animating to its new one. */
-  animateHeights(render: () => void): void;
+  /** Runs `render` between measuring `card`'s height and easing it to its new one. */
+  animateHeights(render: () => void, card?: HTMLElement): void;
 }
 
 function revealTabs(strip: HTMLElement): Animation | undefined {
@@ -81,7 +81,10 @@ export function useFoldingTabs(o: FoldingTabsOptions) {
     select: selectStored,
     toggle() {
       reveal.current?.cancel();
-      o.animateHeights(() => flushSync(() => setCollapsed(!collapsed)));
+      // The card itself eases and the cards below follow its edge, as on a tab switch; easing only the column around it
+      // would leave the card snapping inside.
+      const card = o.host.querySelector(`.${o.stripClass}`)?.closest<HTMLElement>('.card') ?? undefined;
+      o.animateHeights(() => flushSync(() => setCollapsed(!collapsed)), card);
       const strip = !collapsed && o.host.querySelector<HTMLElement>(`.${o.stripClass}`);
       reveal.current = strip ? revealTabs(strip) : undefined;
     },

@@ -52,7 +52,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
   const { collapsed, ordered: keys, active, select, toggle } = useFoldingTabs({
     tabKey: 'panel.appSettingsTab', collapsedKey: 'panel.appSettingsCollapsed', stripLabel: 'Settings sections', stripClass: 'settings-section-tabs',
     shown: shown.map(entry => entry.key), order: saved => settingsOrder(saved, sectionKeys()), renamed: migrated, host,
-    animateHeights: render => model ? model.actions.animateHeights(render) : render(),
+    animateHeights: (render, card) => model ? model.actions.animateHeights(render, card) : render(),
   });
   const ordered = keys.map(key => shown.find(entry => entry.key === key)!);
   const tabs: TabModel[] = ordered.map(entry => ({ key: entry.key, label: entry.tabLabel ?? entry.title, panelId: `settings-section-${entry.key}`, dot: attention[entry.key] ? 'warning' : null, dotLabel: 'Needs attention' }));

@@ -318,11 +318,12 @@ export function platformChoiceManifest(p, previous, choice) {
 
 /**
  * Runs a re-render of the project view and eases each card from its old height to its new one, so fields that a
- * platform switch adds or removes (Display, Input, Publish) open and collapse instead of jumping.
+ * platform switch adds or removes (Display, Input, Publish) open and collapse instead of jumping. Given `card`, only
+ * that card eases, for a change no other card shares, such as its fold.
  */
-export function animateDetailHeights(render) {
+export function animateDetailHeights(render, card = $('#project-content')) {
   // Keep the card in normal layout while it extends or shrinks; surrounding cards follow its height.
-  const duration = transitionPanelHeight($('#project-content'), render, { selector: ':scope' });
+  const duration = transitionPanelHeight(card, render, { selector: ':scope' });
   if (duration) state.detailAnimationUntil = performance.now() + duration;
 }
 

@@ -22,10 +22,12 @@ interface Drawn {
   hit: boolean;
   beam: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
   cursor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  /** metres from the beam's tip to the dot's centre as three last drew them; null before the dot is drawn */
+  tipGap: number | null;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
-const eye = new THREE.Vector3();
+const eye = new THREE.Vector3(), tip = new THREE.Vector3(), centre = new THREE.Vector3();
 
 const circle = (radius: number) => { const s = new THREE.Shape(); s.absarc(0, 0, radius, 0, Math.PI * 2, false); return s; };
 /** A circle with a hole: one flat shape, so a ring turns toward the eye like the dot does. */
@@ -90,10 +92,12 @@ export class ControllerRays extends THREE.Group {
     for (const [id, d] of [...this.drawn]) if (!present.has(id)) this.drop(id, d);
   }
 
+  /** offsetMm: the dot's scene position from its ray; tipGapMm: the dot from its beam's tip as drawn in the headset. */
   diagnostic(input: ControllerRayInput, unitsPerMetre: number) {
     const drawn = this.drawn.get(input.id);
     return { hit: !!drawn?.hit, offsetMm: drawn?.cursor.visible && input.ray && unitsPerMetre > 0
-      ? Math.round(input.ray.distanceToPoint(drawn.cursor.position) / unitsPerMetre * 1000) : null };
+      ? Math.round(input.ray.distanceToPoint(drawn.cursor.position) / unitsPerMetre * 1000) : null,
+      tipGapMm: drawn?.cursor.visible && drawn.beam.visible && drawn.tipGap !== null ? Math.round(drawn.tipGap * 1000) : null };
   }
 
   /** Removes every ray. */
@@ -111,7 +115,7 @@ export class ControllerRays extends THREE.Group {
     let d = this.drawn.get(id);
     if (!d) {
       const look = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
-      d = { hit: false, beam: new THREE.Mesh(this.beamGeometry, look(this.look.rayColor, BEAM_OPACITY)), cursor: new THREE.Mesh(this.dotGeometries[this.look.dotStyle], look(this.look.dotColor, DOT_OPACITY)) };
+      d = { hit: false, tipGap: null, beam: new THREE.Mesh(this.beamGeometry, look(this.look.rayColor, BEAM_OPACITY)), cursor: new THREE.Mesh(this.dotGeometries[this.look.dotStyle], look(this.look.dotColor, DOT_OPACITY)) };
       for (const m of [d.beam, d.cursor]) { m.raycast = () => {}; m.renderOrder = 1001; m.visible = false; m.name = `controller-${id}`; }
       d.cursor.material.depthTest = false;
       d.cursor.renderOrder = 1002;
@@ -122,6 +126,12 @@ export class ControllerRays extends THREE.Group {
         d!.cursor.lookAt(eye.setFromMatrixPosition(camera.matrixWorld));
         d!.cursor.updateMatrixWorld(true);
         clearOverlayDepth(renderer);
+      };
+      // Read from the matrices three drew with, so a wrong view in the draw shows here although the scene positions
+      // are right. The beam (renderOrder 1001) was drawn just before with the same eye camera, so both are in that
+      // eye's view space, which is in metres in a headset.
+      d.cursor.onAfterRender = () => {
+        d!.tipGap = d!.beam.visible ? tip.set(0, 0.5, 0).applyMatrix4(d!.beam.modelViewMatrix).distanceTo(centre.setFromMatrixPosition(d!.cursor.modelViewMatrix)) : null;
       };
       this.add(d.beam, d.cursor);
       this.drawn.set(id, d);

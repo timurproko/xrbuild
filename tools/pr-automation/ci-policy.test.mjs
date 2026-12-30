@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -505,6 +505,40 @@ test('the files lane gives embedded plugin tests the checkout as core and its pl
   assert.equal(api, path.join(owner, exports['.']));
   // The resolution each owner test makes at load.
   assert.equal(createRequire(api).resolve('@xr-build/plugin-api/testing-temp'), path.join(owner, exports['./testing-temp']));
+});
+
+// The hand-tracking sample's test files stopped at load on ws, three and @mediapipe/tasks-vision in the files lane, which
+// installed only the root workspace. The lane installs the sample's own locked dependencies when one of its files is named,
+// and nothing more for any other file.
+test('the files lane installs the hand-tracking sample\'s dependencies only when one of its files is named', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const start = lanes.indexOf("      - name: Install the hand-tracking sample's dependencies\n");
+  assert.ok(start >= 0, 'the files lane has the sample install step');
+  assert.ok(start < lanes.indexOf('      - name: Run the named test files back to back\n'), 'the install runs before the rounds');
+  const step = lanes.slice(start, lanes.indexOf('\n      - ', start));
+  const named = step.match(/^ {8}if: inputs\.lane == 'files' && contains\(inputs\.files, '([^']+)'\)$/m)?.[1];
+  const workspace = step.match(/^ {8}working-directory: (\S+)$/m)?.[1];
+  // The embedded runner's install: its copied files pass the sample's single-link check, where pnpm's hard links fail it.
+  const runner = readFileSync(path.join(root, 'packages/control-panel/src/embedded-inputs.ts'), 'utf8').match(/const install = \[([^\]]+)\];/)[1];
+  const args = [...runner.matchAll(/'([^']+)'/g)].map(match => match[1]).join(' ');
+  assert.match(args, /--frozen-lockfile/);
+  const filter = step.match(new RegExp(`^ {8}run: pnpm ${args.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} --filter (\\S+)$`, 'm'))?.[1];
+  assert.ok(named && workspace && filter, 'the step has its condition, workspace and the embedded runner\'s install filtered to one package');
+  // pnpm exits 0 and installs nothing when a filter names no package, so the folder must be one of the lock's importers.
+  const folder = path.resolve(root, workspace, filter);
+  const lock = readFileSync(path.join(root, workspace, 'pnpm-lock.yaml'), 'utf8').replace(/\r\n/g, '\n');
+  const importers = lock.slice(lock.indexOf('\nimporters:\n'), lock.indexOf('\npackages:\n'));
+  assert.ok(importers.includes(`\n  ${path.relative(path.join(root, workspace), folder).split(path.sep).join('/')}:\n`), 'the filter names a package of the workspace lock');
+  const sample = path.relative(root, folder).split(path.sep).join('/') + '/';
+  // GitHub's contains() on strings is a case-insensitive substring test.
+  const installs = files => files.toLowerCase().includes(named.toLowerCase());
+  const tests = readdirSync(path.join(root, 'embedded/plugins'), { recursive: true })
+    .map(file => 'embedded/plugins/' + file.split(path.sep).join('/'))
+    .filter(file => /\.test\.[cm]?[jt]s$/.test(file) && !file.split('/').includes('node_modules'));
+  const inside = tests.filter(file => file.startsWith(sample));
+  assert.ok(inside.length > 0 && inside.length < tests.length, 'embedded plugin test files lie on both sides of the sample folder');
+  for (const file of tests) assert.equal(installs(file), file.startsWith(sample), file);
+  assert.ok(installs(`packages/control-panel/test/hand-session.test.ts ${inside[0]}`), 'one sample file among others installs');
 });
 
 // The control-panel job loads the packages the node job tests, so a change that reaches node tests reaches control-panel tests too.

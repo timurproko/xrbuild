@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
+import path from 'node:path';
 import { test } from 'node:test';
 import { BrowserShutdowns } from './browser-shutdown.ts';
 
@@ -23,7 +24,12 @@ test('browser teardown releases an inherited diagnostic pipe at its limit', { ti
   assert.equal(code, 0);
   assert.equal(child.stderr.destroyed, false, 'the helper still holds the ended browser’s pipe');
   const shutdowns = new BrowserShutdowns();
-  shutdowns.track(child, closed, async () => { assert.fail('the helper has not released the profile'); });
+  const end = shutdowns.launched(child, closed, {
+    profile: path.join(import.meta.dirname, 'no-such-profile'),
+    release() {},
+    removeProfile: async () => { assert.fail('the helper has not released the profile'); },
+  });
+  end();
   await assert.rejects(shutdowns.drain(30), /1 ended browser\(s\) still held their profile/);
   assert.equal(child.stderr.destroyed, true, 'the deadline releases the worker’s diagnostic pipe');
   await closed;
