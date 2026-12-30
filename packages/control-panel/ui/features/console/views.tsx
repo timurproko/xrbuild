@@ -3,6 +3,7 @@ export { drawStatusBar } from './status-bar.tsx';
 export { drawConsole } from './drawer.tsx';
 export { drawRebuildDialog } from './rebuild-dialog-view.tsx';
 export { drawUpdateConflict } from './update-conflict-view.tsx';
+export { drawUpdateChanges } from './update-review-view.tsx';
 export type { StatusBarModel, StatusBarView, StatusItemView, MoreItemView, ConsoleTabView, StatusBarHandlers } from './status-bar.tsx';
 export type { ConsoleModel, ConsoleView, ConsoleHandlers, ChipView, LogRowView, JobCardView } from './drawer.tsx';
 export { createElement } from 'react';
