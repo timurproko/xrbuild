@@ -5,6 +5,9 @@ import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { duplicateManifest } from '../src/embedded-projects.ts';
+import type { ProjectRoutePort } from '../src/features/projects/contracts.ts';
+import { HttpError } from '../src/http.ts';
+import type { IdentityField, PackagerDiscovery } from '../src/packagers.ts';
 import type { Manifest } from '../src/projects.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -16,7 +19,8 @@ async function fixture(t: TestContext) {
     const file = path.join(base, relative); await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, typeof data === 'string' ? data : JSON.stringify(data)); return file;
   };
-  const port = await freePort(), server = createServer({ repo: core, workspace, projects, port });
+  const projectPorts: Partial<ProjectRoutePort> = {};
+  const port = await freePort(), server = createServer({ repo: core, workspace, projects, port, projectPorts });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
   t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const request = async (method: string, url: string, data?: unknown) => {
@@ -25,7 +29,16 @@ async function fixture(t: TestContext) {
     try { json = JSON.parse(text); } catch { /* not JSON */ }
     return { status: response.status, json };
   };
-  return { root, core, projects, embedded: path.join(core, 'embedded'), write, request, panel: server.panel };
+  return { root, core, projects, embedded: path.join(core, 'embedded'), write, request, projectPorts };
+}
+
+function stationPackagers(projects: string, identityFields: IdentityField[]): PackagerDiscovery {
+  return {
+    found: [{ dir: path.join(projects, 'plugins', 'station'), packager: {
+      name: 'station', identityFields, validate: () => [], build: async () => { throw new Error('not built in tests'); },
+    } }],
+    problems: [],
+  };
 }
 
 const exists = (file: string) => fs.lstat(file).then(() => true, () => false);
@@ -105,8 +118,9 @@ test('an embedded app duplicates into the workspace section of the same name; bu
   assert.equal((await f.request('POST', '/api/projects/archive/old/duplicate', { folder: 'old-copy', name: 'Old copy' })).status, 409);
   assert.equal((await f.request('POST', '/api/projects/my-demo/duplicate', { folder: 'bad folder', name: 'x' })).status, 400);
 
-  const runner = f.panel.runner as unknown as { projectId: string | null };
-  Object.defineProperty(runner, 'projectId', { value: 'my-demo', configurable: true });
+  f.projectPorts.assertProjectIdle = project => {
+    if (project.id === 'my-demo') throw new HttpError(409, 'Project is running');
+  };
   const busy = await f.request('POST', '/api/projects/my-demo/duplicate', { folder: 'busy-copy', name: 'Busy copy' });
   assert.equal(busy.status, 409);
   assert.match(busy.json.error, /running/);
@@ -152,8 +166,8 @@ test('review: without packager metadata the selected platform identity is still 
 
 test('review: a re-derived package ID that another app already uses is made unique', async (t) => {
   const f = await fixture(t), source = path.join(f.projects, 'projects', 'unsorted', '123');
-  const fields = [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'id', label: 'ID', kind: 'text', required: true, fixed: true, deriveStyle: 'package', prefix: 'com.example.' }];
-  (f.panel as unknown as { packagers: unknown }).packagers = { found: [{ packager: { name: 'station', identityFields: fields, validate: () => [], build: async () => { throw new Error('not built in tests'); } } }], problems: [] };
+  const fields: IdentityField[] = [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'id', label: 'ID', kind: 'text', required: true, fixed: true, deriveStyle: 'package', prefix: 'com.example.' }];
+  f.projectPorts.getPackagers = () => stationPackagers(f.projects, fields);
   await f.write(source, 'app.json', { name: '123', kind: 'app', entry: 'www', platform: 'station', plugins: { station: { title: '123', id: 'com.example.app_123' } } });
   await f.write(source, 'www/index.html', '<p>123</p>');
   const response = await f.request('POST', '/api/projects/123/duplicate', { folder: 'app-123', name: 'App 123' });
@@ -190,8 +204,8 @@ test('review: authored config, third-party and archive files are kept; a build-b
 
 test('review 9: an ID a build derives from the title, with none stored, is reserved like a stored one', async (t) => {
   const f = await fixture(t), source = path.join(f.projects, 'projects', 'unsorted', '123');
-  const fields = [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'id', label: 'ID', kind: 'text', required: true, fixed: true, deriveStyle: 'package', prefix: 'com.example.' }];
-  (f.panel as unknown as { packagers: unknown }).packagers = { found: [{ packager: { name: 'station', identityFields: fields, validate: () => [], build: async () => { throw new Error('not built in tests'); } } }], problems: [] };
+  const fields: IdentityField[] = [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'id', label: 'ID', kind: 'text', required: true, fixed: true, deriveStyle: 'package', prefix: 'com.example.' }];
+  f.projectPorts.getPackagers = () => stationPackagers(f.projects, fields);
   // No stored ID: the source's build would use com.example.app_123.
   await f.write(source, 'app.json', { name: '123', kind: 'app', entry: 'www', platform: 'station', plugins: { station: { title: '123' } } });
   await f.write(source, 'www/index.html', '<p>123</p>');
