@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Card, Field, Glyph, Input, Sidebar } from '/design-system/components/index.ts';
+import { Card, Field, Flex, Glyph, Input, Sidebar } from '/design-system/components/index.ts';
 import { SidebarAdd, SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection, SidebarStatusDot } from '/design-system/composites/sidebar-list.tsx';
 import { definePage } from '../library.ts';
 import { PluginContent } from '../../features/plugins/plugins-page.tsx';
@@ -42,6 +42,24 @@ function Sections() {
   );
 }
 
+const foldGroups: Array<[string, Array<[string, number]>]> = [['Headset', [['Hands and Controllers', 3], ['Cable and Wi-Fi', 2]]], ['Desktop', [['Hand delay', 1]]]];
+
+function Folding() {
+  const [folded, setFolded] = useState<string[]>(['Desktop']);
+  const toggle = (name: string) => setFolded(names => names.includes(name) ? names.filter(n => n !== name) : [...names, name]);
+  return (
+    <Sidebar as="nav" style={box} aria-label="Folding example">
+      <SidebarList compact>
+        {foldGroups.map(([name, rows]) => (
+          <SidebarSection key={name} heading={name} fold={{ collapsed: folded.includes(name), onToggle: () => toggle(name), bodyId: `fold-example-${name.toLowerCase()}` }}>
+            {rows.map(([row, count], index) => <SidebarItem key={row} aria-current={name === 'Headset' && index === 0 ? 'true' : undefined}><Flex as="span" wrap={false} justify="between"><span>{row}</span><small className="muted">{count}</small></Flex></SidebarItem>)}
+          </SidebarSection>
+        ))}
+      </SidebarList>
+    </Sidebar>
+  );
+}
+
 function Empty() {
   return (
     <Sidebar as="nav" style={box} aria-label="Empty example">
@@ -74,11 +92,12 @@ function Scrolling() {
 
 export default definePage({
   description: 'The list column beside a page: grouped rows, one selected, with an optional add action.',
-  usedIn: 'Apps, Plugins, Settings, Hands Display (status dot), Design',
+  usedIn: 'Apps, Debug Tests Cases, Plugins, Settings, Hands Display (status dot), Design',
   variants: [
     { label: 'Sections', node: <Sections /> },
     { label: 'Items', node: <Items heading={false} /> },
     { label: 'Compact rows', node: <Items compact /> },
+    { label: 'Folding groups', node: <Folding /> },
     { label: 'Empty', node: <Empty /> },
     { label: 'Add action', node: <AddAction /> },
     { label: 'Reconnecting', node: <PluginGap long={false} /> },
@@ -87,7 +106,7 @@ export default definePage({
   ],
   usage: {
     import: "import { Sidebar } from '/design-system/components/index.ts';\nimport { SidebarList, SidebarSection, SidebarItem, SidebarStatusDot } from '/design-system/composites/sidebar-list.tsx';",
-    code: '<SidebarList compact><SidebarSection heading="Group"><SidebarItem aria-current="true">Name</SidebarItem></SidebarSection></SidebarList>\n// The corner status dot can also sit inline after a label:\n<SidebarStatusDot inline plugin phase="warn" label="Prerequisite" />',
+    code: '<SidebarList compact><SidebarSection heading="Group"><SidebarItem aria-current="true">Name</SidebarItem></SidebarSection></SidebarList>\n// A group the person can fold; the owner keeps which are folded:\n<SidebarSection heading="Group" fold={{ collapsed, onToggle, bodyId: "group-rows" }}>…</SidebarSection>\n// The corner status dot can also sit inline after a label:\n<SidebarStatusDot inline plugin phase="warn" label="Prerequisite" />',
     live: <Items compact />,
   },
 });

@@ -6,6 +6,8 @@ interface Common {
   label: string;
   name: string;
   hint?: string;
+  /** The hint is a value, such as a folder path, shown exactly as given rather than as a sentence. */
+  hintAsWritten?: boolean;
   /** The hover hint of the control; a disabled one says why. */
   title?: string;
   error?: string | null;
@@ -53,7 +55,7 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
     return <SelectField label={label} hint={hint} after={after} {...select} />;
   }
   if (property.kind === 'color') return <ColorField label={property.label} name={property.name} value={property.value} error={property.error} disabled={property.disabled} />;
-  const { label, name, hint, title, error, disabled, attributes } = property;
+  const { label, name, hint, hintAsWritten, title, error, disabled, attributes } = property;
   const link = (attributes ?? {}) as object;
   if (property.kind === 'boolean') {
     return <FormField label={label} hint={hint} error={error} className={property.className}>
@@ -64,7 +66,7 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
   }
   if (property.kind === 'text') {
     const shortcut = property.shortcut ? { 'data-shortcut': '', autoComplete: 'off', placeholder: 'Press shortcut keys' } : {};
-    return <FormField label={label} hint={hint} error={error}>
+    return <FormField label={label} hint={hint} hintAsWritten={hintAsWritten} error={error}>
       <input type="text" {...shortcut} name={name} aria-label={label} {...tip(title)} defaultValue={property.value} maxLength={property.maxLength}
         inputMode={property.url ? 'url' : property.shortcut ? 'none' : undefined} aria-invalid={error ? true : undefined} disabled={disabled} {...link} />
     </FormField>;

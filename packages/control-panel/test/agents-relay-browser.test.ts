@@ -118,8 +118,8 @@ test('AI Devices lists stand-in registrations, puts waiting first and lets the p
     await evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === 'Cancel').click()`);
     assert.deepEqual(await evaluate(header), ['Ready', true, false]);
     assert.match(text, /New devices/, 'the setting is labelled');
-    assert.match(text, /Choose Wait if you share the app: each new device shows a code until you allow it\. Published pages always wait\./);
-    assert.doesNotMatch(text, /24 hours|monthly budget/i, 'nothing is shown that the relay does not enforce');
+    for (const label of ['Accepting for 24 h more', 'Devices per app', 'Tokens per device a month', 'Tokens per app a month']) assert.match(text, new RegExp(label), `${label} is shown`);
+    assert.match(text, /Published pages always wait\./);
     assert.equal(await evaluate(`!!${devicesTab}`), false);
     await proof('zero');
 
@@ -222,8 +222,8 @@ async function redrawDuringPolicyWrite(browser: Parameters<Parameters<typeof wit
   await selectCloudflare(evaluate, wait);
   await wait(`!!document.querySelector('[data-agents-relay="ready"]') && !!document.querySelector('[aria-label="Key storage"]:not(:disabled)')`);
   await evaluate(`${newDevices}.click()`);
-  await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Wait for my approval'))`);
-  await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
+  await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Stop now'))`);
+  await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Stop now')).click()`);
   await wait(`typeof window.releaseRelaySettings === 'function'`);
   await evaluate(`(() => {
     window.previousRelaySection = document.querySelector('[data-agents-relay]');
@@ -234,17 +234,17 @@ async function redrawDuringPolicyWrite(browser: Parameters<Parameters<typeof wit
 }
 
 // Intent: the follow-up to the CI remount failure asks to disable only the pending setting, and keep its last saved value visible.
-test('a New devices change survives a Settings redraw and the relay follows it', options, async t => {
+test('a New devices change (Stop now) survives a Settings redraw and the relay follows it', options, async t => {
   const { server, relay } = await fixture(t);
   await withBrowser(async browser => {
     const { evaluate } = browser, { wait, release } = await redrawDuringPolicyWrite(browser, server.url);
     const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), relayDisabled: document.querySelector('[aria-label="Packaged apps relay"]').disabled, storageDisabled: document.querySelector('[aria-label="Key storage"]').disabled })`);
-    assert.deepEqual(controls, { policyDisabled: true, policy: 'Approve automatically', relayDisabled: false, storageDisabled: false });
+    assert.deepEqual(controls, { policyDisabled: true, policy: 'Accepting for 24 h more', relayDisabled: false, storageDisabled: false });
     t.diagnostic(JSON.stringify(controls));
     await release();
-    await wait(`!${newDevices}.disabled && /Wait for my approval/.test(${newDevices}.textContent)`);
+    await wait(`!${newDevices}.disabled && /Not accepting/.test(${newDevices}.textContent)`);
     const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
-    assert.equal((await station.register()).state, 'waiting', 'an installed app now waits too');
+    assert.equal((await station.register()).state, 'waiting', 'an installed app waits once new devices are stopped');
   });
 });
 
@@ -257,7 +257,7 @@ test('a refused New devices change reports the failure after a Settings redraw',
     const alert = `document.querySelector('[data-agents-relay] [role="alert"]')`;
     await wait(`${alert}?.textContent.includes('Cloudflare refused access to the relay.')`);
     const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), alert: ${alert}.textContent })`);
-    assert.deepEqual(controls, { policyDisabled: false, policy: 'Approve automatically', alert: 'Could not save relay settings: Cloudflare refused access to the relay. Check its permissions.' });
+    assert.deepEqual(controls, { policyDisabled: false, policy: 'Accepting for 24 h more', alert: 'Could not save relay settings: Cloudflare refused access to the relay. Check its permissions.' });
     t.diagnostic(JSON.stringify(controls));
     const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
     assert.equal((await station.register()).state, 'approved', 'the failed change did not change relay policy');

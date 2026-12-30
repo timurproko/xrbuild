@@ -1,3 +1,5 @@
+import { movable } from './next.mjs';
+
 // What the person should do, or what the panel waits for, from the panel's own run state. Every headset test that waits for the
 // first immersive frame says it through this one function, so the dialog never repeats one sentence across different stages.
 // `queued`: the panel answered the launch with a job that has not started the run yet.
@@ -15,6 +17,34 @@ export function headsetWaitText(state, run, queued = false) {
   return `${warning}The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.`;
 }
 
+const STAGES = ['preparing the copy', 'starting the Dev server', 'opening the app', 'first drawn frame'];
+// Which start stage the panel's run state is in; the order of the checks is headsetWaitText's, so the two never disagree.
+function startStage(state, run, queued) {
+  const head = state.projectId === run.project.id && state.phase !== 'idle' ? state.headset : undefined;
+  if (!head) return !queued && state.projectId === run.project.id && state.phase === 'starting' ? 1 : 0;
+  return head.pageLoaded || (head.stage === 'enter' && !head.automatic) ? 3 : 2;
+}
+
+/**
+ * How long each start stage of a headset launch took, from the panel's own run state read every half second, so each is
+ * good to that. The cold prepared copy is the first stage; a stage the launch never showed reads "not seen".
+ */
+export class StartTimer {
+  constructor(begun = Date.now()) { this.begun = begun; this.marks = []; }
+  see(state, run, queued, at = Date.now()) {
+    const stage = startStage(state, run, queued);
+    if (stage > (this.marks.at(-1)?.stage ?? -1)) this.marks.push({ stage, at });
+  }
+  line(over, outcome, at = Date.now()) {
+    const parts = STAGES.map((name, stage) => {
+      const index = this.marks.findIndex(mark => mark.stage === stage);
+      if (index < 0) return `${name} not seen`;
+      return `${name} ${(((this.marks[index + 1]?.at ?? at) - this.marks[index].at) / 1000).toFixed(1)} s`;
+    });
+    return `Start stages${over ? ` over ${over}` : ''} (${outcome}): ${parts.join(', ')}; ${((at - this.begun) / 1000).toFixed(1)} s in all.`;
+  }
+}
+
 // The panel's own reason for a launch that ended, kept as the message so the recovery question shows it.
 export class LaunchEnded extends Error {}
 
@@ -24,36 +54,44 @@ export class LaunchEnded extends Error {}
 // which ends the wait and resolves to null.
 export async function freshImmersion(run, job, api, sleep, instruction, previous, wait = {}) {
   const jobOf = typeof job === 'function' ? job : () => job;
-  let deadline = Date.now() + 240000, enteredAt = 0, admitted = false, shown = '', inEnter = false;
-  for (;;) {
-    if (wait.moved?.()) return null;
-    const failure = wait.failure?.();
-    if (failure) throw failure;
-    // Read before the state: a launch that answered while the read was in flight may not be in what the read saw.
-    const answered = !wait.pending?.(), launch = jobOf();
-    const { state } = await api(run.port, 'GET', '/api/run');
-    const now = Date.now();
-    if (!answered) deadline = now + 240000;
-    const text = headsetWaitText(state, run, launch?.id !== undefined && state.phase === 'idle' && answered);
-    if (text !== shown) instruction(shown = text);
-    if (state.projectId === run.project.id && state.phase !== 'idle') {
-      admitted = true;
-      const head = state.headset;
-      const entering = head?.stage === 'enter' && !head.automatic;
-      if (entering && !inEnter) enteredAt = now;
-      inEnter = entering;
-      if (state.phase === 'running' && head?.frameReady && head.frameDocument && head.frameDocument !== previous) {
-        run.startedMs = state.startedMs;
-        return head;
+  const timer = new StartTimer();
+  let outcome = 'ended before the first drawn frame';
+  try { return await watchForFrame(); } finally { run.log?.record?.(timer.line(wait.over, outcome)); }
+  async function watchForFrame() {
+    let deadline = Date.now() + 240000, enteredAt = 0, admitted = false, shown = '', inEnter = false;
+    for (;;) {
+      if (wait.moved?.()) { outcome = 'moved on before the first drawn frame'; return null; }
+      const failure = wait.failure?.();
+      if (failure) throw failure;
+      // Read before the state: a launch that answered while the read was in flight may not be in what the read saw.
+      const answered = !wait.pending?.(), launch = jobOf();
+      const { state } = await api(run.port, 'GET', '/api/run');
+      const now = Date.now();
+      if (!answered) deadline = now + 240000;
+      const queued = launch?.id !== undefined && state.phase === 'idle' && answered;
+      const text = headsetWaitText(state, run, queued);
+      timer.see(state, run, queued, now);
+      if (text !== shown) instruction(shown = text);
+      if (state.projectId === run.project.id && state.phase !== 'idle') {
+        admitted = true;
+        const head = state.headset;
+        const entering = head?.stage === 'enter' && !head.automatic;
+        if (entering && !inEnter) enteredAt = now;
+        inEnter = entering;
+        if (state.phase === 'running' && head?.frameReady && head.frameDocument && head.frameDocument !== previous) {
+          run.startedMs = state.startedMs;
+          outcome = 'drawn';
+          return head;
+        }
       }
+      if (state.phase === 'idle' && (admitted || !launch?.id) && answered) throw new LaunchEnded(state.warning || 'The launch ended without an immersive frame.');
+      if (state.phase === 'idle' && launch?.id) {
+        const status = await api(run.port, 'GET', `/api/jobs/${launch.id}`);
+        if (['failed','cancelled','done'].includes(status.state)) throw new LaunchEnded(status.error || state.warning || 'The launch ended without an immersive frame.');
+      }
+      if (now > (inEnter ? enteredAt + 120000 : deadline)) throw new Error(inEnter ? 'Manual entry did not produce an immersive frame.' : 'The headset did not report a fresh immersive frame.');
+      await sleep(500);
     }
-    if (state.phase === 'idle' && (admitted || !launch?.id) && answered) throw new LaunchEnded(state.warning || 'The launch ended without an immersive frame.');
-    if (state.phase === 'idle' && launch?.id) {
-      const status = await api(run.port, 'GET', `/api/jobs/${launch.id}`);
-      if (['failed','cancelled','done'].includes(status.state)) throw new LaunchEnded(status.error || state.warning || 'The launch ended without an immersive frame.');
-    }
-    if (now > (inEnter ? enteredAt + 120000 : deadline)) throw new Error(inEnter ? 'Manual entry did not produce an immersive frame.' : 'The headset did not report a fresh immersive frame.');
-    await sleep(500);
   }
 }
 
@@ -66,7 +104,7 @@ export async function launchHeadset(run, body, api, sleep, instruction, previous
   let launch = null, failure = null, pending = true;
   api(run.port, 'POST', `/api/projects/${run.id}/headset-run`, body, 600000).then(job => { launch = job; }, error => { failure = error; }).finally(() => { pending = false; });
   // A request still open when the wait ends is cancelled by the caller's Stop; its rejection is already handled above.
-  const head = await freshImmersion(run, () => launch, api, sleep, instruction, previous, { ...wait, pending: () => pending, failure: () => failure });
+  const head = await freshImmersion(run, () => launch, api, sleep, instruction, previous, { over: body.connection, ...wait, pending: () => pending, failure: () => failure });
   return { head, job: launch };
 }
 
@@ -82,8 +120,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
   const previous = (await run.state()).headset?.frameDocument;
   run.started = true; run.startedMs = null;
   // Next stays offered through the wait and the measuring that follows, and once pressed it stays pressed for this step.
-  const hold = advance?.();
-  const moved = () => !!hold?.signal.aborted;
+  const next = movable(advance), moved = next.moved;
   try {
     const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step, previous, { moved });
     const read = async () => {
@@ -100,7 +137,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
     if (drawn && !moved()) await read();
     return evidence;
   } finally {
-    hold?.end();
+    next.end();
     step('Stopping the app on the headset.');
     const state = await run.state();
     if (state.phase !== 'idle' && state.projectId === run.project.id) await run.stopRun();

@@ -62,7 +62,7 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       await until(`!![...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === 'Off')`);
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === 'Off').click()`);
       await until(`fetch('/api/projects/headset-proof/portable-run').then(r=>r.json()).then(v=>JSON.stringify(v.values).includes('"controllerModels":"off"'))`);
-      // Mode: MR by default and never saved; VR is saved, and picking MR again removes it.
+      // Output: MR by default and never saved; VR is saved, and picking MR again removes it.
       const mode = `document.querySelector('#component-settings [name="headsetMode"]')?.closest('.dropdown').querySelector('.dropdown-btn')`;
       const choose = async (label: string) => {
         await until(`!!${mode} && !${mode}.closest('.dropdown').hasAttribute('aria-busy') && !${mode}.disabled`);
@@ -111,8 +111,8 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       const restored = await general();
       assert.deepEqual(restored, { inputs: ['hand', 'controller'], ray: true, models: 'Off', top: [] }, 'the choices survive a reload');
       t.diagnostic(`After Build's saved view: ${JSON.stringify(restored)}`);
-      assert.equal(await evaluate(`${mode}.textContent.trim()`), 'VR', 'the Mode survives a reload');
-      // A running app locks Mode; a Mode of MR that runs in VR says so in a blue notice, not an error, and MR working or Stop removes it.
+      assert.equal(await evaluate(`${mode}.textContent.trim()`), 'VR', 'the Output survives a reload');
+      // A running app locks Output; an Output of MR that runs in VR says so in a blue notice, not an error, and MR working or Stop removes it.
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true' && ${idle('#component-settings [name="headsetMode"]')}`);
       const notice = `document.querySelector('[data-headset-mode-fallback]')`;
@@ -123,7 +123,7 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       const entered = { stage: 'enter', pageLoaded: true, frameReady: false };
       show({ ...entered, mrFallback: true });
       await until(`${notice}?.textContent.trim() === "Mixed reality isn't available in this browser. Running in VR."`);
-      assert.equal(await evaluate(`${mode}.disabled`), true, 'Mode is locked while the app runs');
+      assert.equal(await evaluate(`${mode}.disabled`), true, 'Output is locked while the app runs');
       assert.equal(await evaluate(`${notice}.classList.contains('tone-info')`), true, 'the notice is blue information, not a warning or an error');
       show(entered);
       await until(`!${notice}`);

@@ -49,7 +49,7 @@ import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedC
 import { BackgroundKeeper, backgroundRebuildEnabled, readBackgroundRebuildSetting, writeBackgroundRebuildSetting, type KeeperHost, type Piece, type PieceOutcome, type WatchRoot } from './background-rebuild.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
-import { controllerMappingsPayload, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
+import { resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 
@@ -71,8 +71,7 @@ import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
 import { closeServices, pluginReloadMode, STATUS_DRAIN_MS, within, type LoadedFrom, type LoadedService } from './plugin-reload.ts';
 import { openSetupHelp } from './setup-help.ts';
-import { setupHelpLink, type SetupHelpLink } from '../ui/shared/models/setup-help.ts';
-import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
+import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
@@ -108,28 +107,28 @@ import { resolveRun } from '../ui/shared/models/run-resolver.ts';
 import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
 import { selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.ts';
 import { PackageList, packageOutput } from './packages.ts';
-import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, webxrHandProvider, type HandProviderKey } from './hand-providers.ts';
+import { discoverHandProviders, handRegistry, handProviderKey, webxrHandProvider, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
-import { correctionChoice, correctionKey, liveCorrectionRegistry, saveCorrectionChoice } from './hand-correction-state.ts';
+import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
-import { HAND_APPEARANCE_DEFAULTS, handProfile, resolvePointerLook, type HandProfile, type PointerLook } from '@app/runtime/core';
+import { handProfile, resolvePointerLook, type HandProfile, type PointerLook } from '@app/runtime/core';
 import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plugins.ts';
-import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
+import { meshKey } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
+import { HandsService } from './features/hands/service.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
-import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
+import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readHandPresetsState } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.ts';
-import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
+import { selectedHandProvider, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
 import { collectBuildInputs, localDependencyFingerprint, unreadableNow, type BuildInputs } from './build-inputs.ts';
 import { projectManifest, manifestFile, buildTargetOf, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, nextVersion, PROJECTS, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
-import { discoverPublishers, discoverPublishersWithCatalog, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
-import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
+import { discoverPublishers, discoverPublishersWithCatalog, publisherUnconfigured, type PublisherDiscovery } from './publishers.ts';
+import { appVersionDocument, receiptMatchesOutput, verifyBuildReceipt, writeBuildReceipt } from './publication.ts';
 import { listMonitors } from './monitors.ts';
 import { RunSettings } from './run-settings-api.ts';
 import { AppAi } from './app-ai.ts';
@@ -138,13 +137,15 @@ import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/h
 import { launchPreviewBrowser } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
-import { parseRunReceipt, projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
+import { projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 import { assertProjectIdle as projectAssertIdle, deleteProject as projectDelete, editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, migrateRuntime as projectMigrateRuntime, moveProject as projectMove, openInShell as projectOpenInShell, prepareProject as projectPrepare, ProjectWorkingCopyRefresh, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { recordReleaseRetention } from './release-retention.ts';
+import { actionBody } from './action-body.ts';
+import { PublishingService, publishingProjectRoute, type DeliveryAdmission, type PublicationSelection, type PublishingPort } from './features/publishing/index.ts';
 
 /** Providers compiled into app-host: never shipped as plugin folders. */
 /** How long Run and Preview wait for a plugin services update already in flight before refusing. */
@@ -164,15 +165,6 @@ export interface RunOptions extends RunAdmission {
   /** The Build platform whose version this run shows (a run started from Build). */
   versionFrom?: string;
 }
-/** An action's body: its receipt and its own named options. The values it uses are never sent. */
-export function actionBody<T extends object>(raw: unknown, options: readonly (keyof T & string)[]): T & { receipt: RunSettingsReceipt } {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'The request must be an object');
-  const unknown = Object.keys(raw).find(key => key !== 'receipt' && !(options as readonly string[]).includes(key));
-  if (unknown) throw new HttpError(400, `Unsupported field ${unknown.slice(0, 40)}; the app's saved Run settings are used`);
-  return { ...raw as T, receipt: parseRunReceipt((raw as { receipt?: unknown }).receipt) };
-}
-/** What Publish, Build and Export make, taken once when the action is started: its Run settings and the app's controller bindings. */
-interface DeliveryAdmission { settings: AdmittedRunSettings; controllers: ResolvedControllerMapping | null }
 /** The Run settings a delivery uses, for its log. */
 function deliveryLines({ settings, controllers }: DeliveryAdmission): string[] {
   const { choice, platform, selection, flat, fullscreen } = settings, name = platform[0].toUpperCase() + platform.slice(1);
@@ -184,22 +176,7 @@ const jobSummary = (j: Job) => ({ ...j, lines: undefined });
 /** Headset setup's checklist step that installs the adb a Headset Run uses. */
 const HEADSET_TOOLS_STEP = 'platform-tools';
 
-/** Release support of the selected publisher as the UI sees it (`publication.releases`). */
-export interface PublicationReleases {
-  supported: true;
-  /** last known catalog from the publisher; null before the first read or while unavailable */
-  catalog: PublisherReleaseCatalog | null;
-  error: string | null;
-  /** the draft to show: the saved draft while it still exceeds retained history, else the suggestion */
-  nextVersion: string;
-  suggestedVersion: string;
-}
 
-/** Publication belongs to the standalone WebXR choice; headset platforms only consume its saved route. */
-/** Deploying app output is independent of the chosen package target/platform. */
-function publicationTargetOf(m: Manifest): boolean {
-  return m.kind === 'app';
-}
 
 
 
@@ -278,7 +255,6 @@ export interface HeadsetLive { hands?: boolean; controllers?: boolean; controlle
 interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner }
 /** An app's cursor style and scale as runs and packages start it (Runtime > Mouse). */
 /** What a publication stages: the browser hand policy, its profile and the Headset inputs. */
-interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handProfile?: HandProfile; headsetInputs?: XrInputs }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const PLUGIN_SETUP_JOBS = new Set<Job['kind']>(['packager-setup', 'publisher-setup']);
@@ -302,17 +278,6 @@ function jobPreparation(kind: string, all = false): PanelPreparationRequest | nu
   }
 }
 
-/**
- * A selected setting value as the Hands section shows it before a run. A select stores a lower-case identifier
- * ("tensorrt") while its option label spells the name for people ("TensorRT (experimental)"), so when the label,
- * less its trailing note in parentheses, differs from the value only in case, the label's spelling shows. Only case is
- * taken, so a label that words the value otherwise ("Version 2" for "v2") leaves the value.
- */
-function selectedInUseValue(field: PluginSetting, value: SettingValue): string {
-  const text = String(value), label = field.options?.find(option => option.value === value)?.label.replace(/\s*\([^()]*\)$/, '');
-  return label !== undefined && label.toLowerCase() === text.toLowerCase() ? label : text;
-}
-
 type WarmHeadsetTransport = {
   device: { serial: string; id: string }; browser: HeadsetLaunch;
   runtime: { remote: string; identity: HeadsetRuntimeIdentity };
@@ -333,26 +298,10 @@ export class Panel {
   private meshRun: HandMeshRun | null = null;
   private meshStatus = 'None';
   private readonly meshRetirement = new HandMeshRetirement();
-  private get activeMeshRun(): HandMeshRun | null { return this.handSessions?.meshRun ?? this.meshRun; }
-  private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean {
-    if (!run) return false;
-    try {
-      const choice = meshChoice(state.raw.postprocessing);
-      // A layer switched off runs nothing, exactly like no layer.
-      const selected = choice.enabled === false ? null : choice.selected;
-      const plugin = selected ? registry.plugins.find(p => meshKey(p) === meshKey(selected)) : null;
-      const saved = selected ? choice.settings[meshKey(selected)] : null;
-      if (selected && (!plugin?.available || !saved || saved.version !== plugin.declaration.settingsVersion)) {
-        run.unavailable(state.revision); return false;
-      }
-      run.configure(plugin ?? null, saved?.values ?? {}, state.revision); return true;
-    } catch { run.unavailable(state.revision); return false; }
-  }
-  private async stopMesh(): Promise<void> {
-    const run = this.meshRun; this.meshRun = null;
-    const drained = await (run ? this.meshRetirement.retire(run) : this.meshRetirement.drain());
-    if (!drained) this.meshStatus = 'Skeleton fallback: mesh child cleanup failed; retry cleanup before using mesh';
-  }
+  private handsFeature!: HandsService;
+  private get activeMeshRun(): HandMeshRun | null { return this.handsFeature.activeMeshRun(); }
+  private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean { return this.handsFeature.applyMeshChoice(state, registry, run); }
+  private stopMesh(): Promise<void> { return this.handsFeature.stopMesh(); }
   private handRuntimeStates = new Map<string, string>();
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
@@ -399,40 +348,9 @@ export class Panel {
     if (!run || run.id !== id) throw new HttpError(409, 'Running app changed or stopped; reload Hands');
     return run;
   }
-  private async handsPreset(id?: unknown) {
-    if (isRunHandsId(id)) return this.requireRunHands(id).read();
-    return id === undefined ? readSelectedHandPreset(this.repo, this.workspace) : readHandPreset(this.repo, this.workspace, id);
-  }
-  /**
-   * The Hands page marks its edits as custom: an edit to the selected preset first copies it into the base settings
-   * (Custom) and selects those, so the stored preset only changes through Save preset. Other editors are unaffected.
-   */
-  private async customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> {
-    if (req.headers['x-ds-preset-edit'] !== 'custom' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
-    // An app's Hands dialog: the edit lands in that app's own Custom preset (made from the values in use on its first
-    // edit). No saved preset, no other app's values and not the workspace's Custom values or choice change.
-    const app = req.headers['x-ds-preset-app'];
-    if (typeof app === 'string' && app) {
-      const owner = decodeURIComponent(app);
-      if (await presetOwner(this.repo, this.workspace, preset.id) === owner) return preset;
-      const id = await copyIntoAppPreset(this.repo, this.workspace, preset.id, owner, body.revision);
-      const own = await this.handsPreset(id) as unknown as P & { state: { revision: string } };
-      body.revision = own.state.revision;
-      return own;
-    }
-    if (preset.id === 'default') return preset;
-    const base = await detachHandPreset(this.repo, this.workspace, preset.id, body.revision);
-    if (this.sessionHandPresetId === preset.id) this.sessionHandPresetId = 'default';
-    body.revision = base.revision;
-    return await this.handsPreset('default') as unknown as P;
-  }
-  private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState {
-    return async (core, workspace, revision, update) => {
-      if (isRunHandsId(id)) return this.requireRunHands(id).write(revision, update);
-      if (this.currentRunHands()) throw new HttpError(409, 'Hands is controlling the running app; reload before editing');
-      return writeHandPresetState(core, workspace, id, revision, update);
-    };
-  }
+  private handsPreset(id?: unknown) { return this.handsFeature.handsPreset(id); }
+  private customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> { return this.handsFeature.customHandsEdit(req, preset, body); }
+  private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState { return this.handsFeature.presetWriter(id); }
   /** Aborts the running post-processing install; its downloads are kept for the next Install. */
   private meshSetupAbort: AbortController | null = null;
   /** Chosen setup files by id: a private copy each, removed once its install ends. */
@@ -573,15 +491,12 @@ export class Panel {
       if (runtimeRoot) this.serviceLoadedMs.set(item.entry, now);
     }
   }
-  /** last status and release catalog per publisher and publication (publisher \n id \n slug); see cachedStatus */
-  // `generation` counts publication jobs that ended: a status read begun before one ended is never kept as fresh.
-  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null; generation: number }>();
   /** a cached status older than this is refreshed in the background */
   publicationStatusMaxAgeMs = 15_000;
   /** tests: wait for a refresh instead of answering from the cache */
   awaitPublicationStatus = false;
-  /** how many `publication-status` events this panel has sent; see publicationStatusRevision */
-  private publicationStatusChanges = 0;
+  /** The publication feature: statuses, publish, releases and publisher accounts. */
+  readonly publishing: PublishingService;
   /**
    * Per-job staging (publication, source and package inputs): the cleanup ledger that records stages a job could not
    * remove, the removal and owner probe (fixtures inject failures), and the explicit debug keep (`XRB_KEEP_STAGING=1`).
@@ -693,6 +608,7 @@ export class Panel {
       agents: () => this.extensions.agents(), pluginServicesAvailability: () => this.pluginServicesAvailability() });
     this.appAi = new AppAi({ agents: () => this.extensions.agents(), settings: id => this.runSettings.appAiSettings(id, true) });
     this.activity = new ActivityLog(entry => events.emit('activity', entry));
+    this.publishing = new PublishingService(this.publishingPort());
     this.platformContext = {
       jobs: { active: () => this.jobs.active() },
       activity: { log: this.activity },
@@ -732,6 +648,20 @@ export class Panel {
           throw new HttpError(409, 'Wait for app, settings or provider preparation before Hands Start');
         return () => {};
       } });
+    this.handsFeature = new HandsService({ repo: this.repo, workspace: this.workspace, handSessions: this.handSessions, runner: this.runner,
+      activeHandPresetId: () => this.activeHandPresetId, sessionHandPresetId: () => this.sessionHandPresetId, setSessionHandPresetId: value => { this.sessionHandPresetId = value; },
+      currentRunHands: () => this.currentRunHands(), requireRunHands: id => this.requireRunHands(id), settingsInUse: this.settingsInUse,
+      meshRun: () => this.meshRun, setMeshRun: run => { this.meshRun = run; }, meshStatus: value => { this.meshStatus = value; }, meshRetirement: this.meshRetirement,
+      events: this.events, jobs: this.jobs, nativeProviders: (...args) => this.nativeProviders(...args),
+      preparingNativeRun: () => this.preparingNativeRun, preparingPreview: () => this.preparingPreview,
+      pluginConsumers: () => this.pluginConsumers, changingPlugins: () => this.changingPlugins,
+      savingHands: () => this.savingHands, setSavingHands: value => { this.savingHands = value; },
+      liveHands: () => this.liveHands, handRuntimeStates: this.handRuntimeStates, correctionArtifacts: this.correctionArtifacts,
+      correctionDelivery: id => this.correctionDelivery(id), deliverCorrection: (id, state) => this.deliverCorrection(id, state),
+      handsDelivery: id => this.handsDelivery(id), deliverRunHands: live => this.deliverRunHands(live),
+      runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
+      meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
+      designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
     this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
@@ -781,7 +711,7 @@ export class Panel {
         this.remoteUpdates.recordApplied(tips);
       }
       events.emit('job', jobSummary(j));
-      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) { entry.checkedMs = 0; entry.generation++; }
+      if (finished && j.kind === 'publication') this.publishing.publicationJobEnded();
       if (finished) events.emit('projects-changed', { projectId: j.projectId });
     });
     this.jobs.on('line', (j: Job, text: string) => events.emit('job-line', { id: j.id, instance: j.instance, text }));
@@ -817,16 +747,9 @@ export class Panel {
    * Per enabled plugin setting that declares `inUse`: while a run reports it, what it actually uses (`running`);
    * otherwise the selected value, so the Hands section shows the version before anything runs.
    */
-  private handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> {
-    const prefs = catalog.prefs;
-    return catalog.selected.filter(plugin => pluginEnabled(plugin, prefs)).flatMap(plugin => {
-      const fields = plugin.meta?.settings ?? [], values = effectiveSettings(fields, pluginPreferenceValues(plugin, prefs));
-      return fields.filter(field => field.inUse && values[field.key] !== undefined && values[field.key] !== '').map(field => {
-        const reported = this.settingsInUse.get(`${plugin.key}\u0000${field.key}`);
-        return reported ? { text: reported, running: true } : { text: field.inUse!.text.replace('{1}', selectedInUseValue(field, values[field.key])), running: false };
-      });
-    });
-  }
+  get handsRouteService(): HandsService { return this.handsFeature; }
+
+  private handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> { return this.handsFeature.handsInUse(catalog); }
 
   private async noteSettingsInUse(status: string) {
     try {
@@ -871,10 +794,7 @@ export class Panel {
     }
   }
 
-  private meshRunForPreset(id: string): HandMeshRun | null {
-    if (isRunHandsId(id)) { this.requireRunHands(id); return this.meshRun; }
-    return this.handSessions.busy && this.sessionHandPresetId === id ? this.handSessions.meshRun : this.runner.busy && this.activeHandPresetId === id ? this.meshRun : null;
-  }
+  private meshRunForPreset(id: string): HandMeshRun | null { return this.handsFeature.meshRunForPreset(id); }
   private setLiveHands(live: LiveHands | null, postprocessing?: unknown, context?: HandsRunContext, correction?: unknown): void {
     if (this.liveHands === live) return;
     if (this.liveHands) this.correctionArtifacts.retire(this.liveHands.envelope.runId);
@@ -1394,7 +1314,7 @@ export class Panel {
           this.servicesNeedRestart = !snapshot.problem && restartRequired;
           this.servicesProblem = snapshot.problem ?? 'Plugin module code or dependencies changed; restart the panel before using plugins';
           this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
-          this.publicationStatuses.clear(); clearProviderCache(); return;
+          this.publishing.clearStatuses(); clearProviderCache(); return;
         }
         if (this.restartPreparing || this.restartPending || this.pluginConsumers || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.jobs.active().length || this.settingsWritesBusy()) return;
         markStage('service refresh');
@@ -1407,7 +1327,7 @@ export class Panel {
         if (this.disposing) return;
         this.servicesPending = true; this.servicesProblem = `Plugin discovery unavailable: ${(error as Error).message}`;
         this.packagers = { found: [], problems: [this.servicesProblem] }; this.publishers = { found: [], problems: [this.servicesProblem] };
-        this.publicationStatuses.clear(); clearProviderCache();
+        this.publishing.clearStatuses(); clearProviderCache();
       }
     }).finally(() => {
       clearTimeout(slow);
@@ -1462,11 +1382,11 @@ export class Panel {
       const undeclared = [...new Set(retiring.filter(entry => !entry.inPlace).map(entry => entry.owner))].sort();
       if (undeclared.length) throw this.swapFallback(`${undeclared.join(', ')} ${undeclared.length === 1 ? 'does' : 'do'} not declare xrBuild.reload "in-place"`);
     }
-    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
+    const statusReads = this.publishing.statusReads();
     // Never retain the previous source as fallback after a committed selection change.
     this.packagers = { found: [], problems: ['Plugin services are refreshing'] };
     this.publishers = { found: [], problems: ['Plugin services are refreshing'] };
-    this.publicationStatuses.clear(); this.freshness = null; clearProviderCache();
+    this.publishing.clearStatuses(); this.freshness = null; clearProviderCache();
     if (swap) {
       // A status read already started still runs on an old publisher: let it end before that publisher closes.
       try { await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read'); }
@@ -2596,71 +2516,12 @@ export class Panel {
     return value;
   }
 
-  publicationErrors(m: Manifest): FieldError[] {
-    const publication = m.publication;
-    if (!publication || !publicationTargetOf(m)) return [];
-    const found = publisherFor(this.publishers, publication.publisher);
-    if (!found) return [];
-    return found.publisher.validate(publicationIdentity(publication)).map((error) => ({ field: `publication.${error.field}`, message: error.message }));
-  }
-
-  async publicationOf(m: Manifest | null, cachedOnly = false): Promise<{ available: boolean; publishers: Array<{ name: string; label?: string; origin: string; routePrefix?: string; releases: boolean; configured: boolean; configurationProblem?: string; settingsModule?: string }>; status: PublisherStatus | null; releases: PublicationReleases | null; reason: string | null }> {
-    const list = this.publishers.found.map(({ publisher, plugin }) => {
-      const unconfigured = publisherUnconfigured(publisher);
-      // An unconfigured destination's origin is a placeholder: never present it as a destination.
-      return { name: publisher.name, label: publisher.label, origin: unconfigured ? '' : publisher.origin, routePrefix: publisher.routePrefix, releases: !!publisher.releases && !unconfigured,
-        configured: !unconfigured, ...(unconfigured ? { configurationProblem: unconfigured } : {}), ...(plugin ? { settingsModule: plugin.key } : {}) };
-    });
-    if (m && !publicationTargetOf(m)) return { available: false, publishers: list, status: null, releases: null, reason: 'publication is available only for app projects' };
-    if (!m?.publication) return { available: false, publishers: list, status: null, releases: null, reason: 'publication is not configured' };
-    const found = publisherFor(this.publishers, m.publication.publisher);
-    if (!found) return { available: false, publishers: list, status: null, releases: null, reason: `publisher "${m.publication.publisher}" is unavailable` };
-    const unconfigured = publisherUnconfigured(found.publisher);
-    if (unconfigured) return { available: false, publishers: list, status: null, releases: null, reason: unconfigured };
-    const identity = publicationIdentity(m.publication);
-    const status = await this.cachedStatus(found.publisher, identity, cachedOnly);
-    return { available: true, publishers: list, status, releases: this.releasesOf(found.publisher, identity, m.publication), reason: null };
-  }
-
-  /** Release support of the selected publisher: the last known catalog and the suggested or drafted next version. */
-  private releasesOf(publisher: Publisher, identity: PublicationIdentity, publication: PublicationConfig): PublicationReleases | null {
-    if (!publisher.releases) return null;
-    const entry = this.publicationStatuses.get(`${publisher.name}\n${identity.id}\n${identity.slug}`);
-    const catalog = entry?.catalog ?? null;
-    const suggested = suggestedVersion(catalog?.releases.map((r) => r.version) ?? []);
-    const draft = publication.versions?.[publisher.name];
-    const top = catalog ? highestVersion(catalog.releases.map((r) => r.version)) : null;
-    // A draft at or below the highest retained version was published (or superseded): suggest the next patch instead.
-    const nextVersion = draft && !versionProblem(draft) && (!top || compareReleaseVersions(draft, top) > 0) ? draft : suggested;
-    return { supported: true, catalog, error: entry?.catalogError ?? null, nextVersion, suggestedVersion: suggested };
-  }
-
-  async publicationDestinationsOf(m: Manifest | null, cachedOnly = false): Promise<Record<string, { slug: string; status: PublisherStatus; liveVersion: string | null }>> {
-    if (!m?.publication || !publicationTargetOf(m)) return {};
-    const publication = m.publication;
-    // An unconfigured destination has no real route to check or show.
-    return Object.fromEntries(await Promise.all(this.publishers.found.filter(({ publisher }) => !publisherUnconfigured(publisher)).map(async ({ publisher }) => {
-      const slug = publication.routes?.[publisher.name] ?? publication.slug;
-      const status = await this.cachedStatus(publisher, { id: publication.id, slug }, cachedOnly);
-      // The version live there, from the release list read with that status; null when the publisher keeps no versions,
-      // the live deployment is a legacy one, or the list has not been read: never a guess.
-      const catalog = this.publicationStatuses.get(`${publisher.name}
-${publication.id}
-${slug}`)?.catalog ?? null;
-      const liveVersion = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId)?.version ?? null : null;
-      return [publisher.name, { slug, status, liveVersion }];
-    })));
-  }
-
-  /**
-   * Names the publication statuses served now; it changes with every `publication-status` event, and with the panel
-   * instance. A page opens its event stream only after its first reads, so a status refresh can end and be announced
-   * before it connects: the page hands back the revision its project list was read at, and a different one means it
-   * missed an announcement (see the `events` route).
-   */
-  get publicationStatusRevision(): string {
-    return `${this.instanceId}:${this.publicationStatusChanges}`;
-  }
+  /** Publication (publishing feature): the panel's seams for the members moved there. */
+  publicationErrors(m: Manifest): FieldError[] { return this.publishing.publicationErrors(m); }
+  publicationOf(m: Manifest | null, cachedOnly = false): ReturnType<PublishingService['publicationOf']> { return this.publishing.publicationOf(m, cachedOnly); }
+  publicationDestinationsOf(m: Manifest | null, cachedOnly = false): ReturnType<PublishingService['publicationDestinationsOf']> { return this.publishing.publicationDestinationsOf(m, cachedOnly); }
+  /** Names the publication statuses served now; see the publishing feature. */
+  get publicationStatusRevision(): string { return this.publishing.publicationStatusRevision; }
 
   /**
    * Names the job list served now; it moves with every job change and line, and with the panel instance. A page can
@@ -2682,230 +2543,19 @@ ${slug}`)?.catalog ?? null;
     return Number.isSafeInteger(revision) ? this.jobs.changedSince(revision) : this.jobs.list();
   }
 
-  /**
-   * A publication's status without waiting for its publisher: a status may read remote state (seconds per
-   * project), which held the whole project list. Returns the last known status, or `checking` before the first
-   * one; a missing or stale entry is read in the background and announced with `publication-status`.
-   */
-  private async cachedStatus(publisher: Publisher, identity: PublicationIdentity, cachedOnly = false): Promise<PublisherStatus> {
-    const selectedUrl = publicationUrl(publisher, identity.slug);
-    const key = `${publisher.name}\n${identity.id}\n${identity.slug}`;
-    let entry = this.publicationStatuses.get(key);
-    // A stale project view may show previously collected status, but may not start work in a stale publisher.
-    if (cachedOnly) return entry?.status ?? { state: 'checking', selectedUrl };
-    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null, generation: 0 });
-    if (!entry.refresh && Date.now() - entry.checkedMs >= this.publicationStatusMaxAgeMs) {
-      const current = entry, generation = entry.generation;
-      const status = publisher.status(identity).then((status) => {
-        const deployedUrl = status.deployedUrl && secureAppAddress(status.deployedUrl) ? status.deployedUrl : undefined;
-        return { ...status, selectedUrl, deployedUrl };
-      }, (error: Error) => {
-        log(`[panel] publisher ${publisher.name} status unavailable: ${error.message}`);
-        return { state: 'unavailable' as const, selectedUrl, error: 'publisher status unavailable' };
-      });
-      // The catalog is read-only remote truth too; a malformed or failing catalog is reported, never invented.
-      const catalog: Promise<{ catalog: PublisherReleaseCatalog | null; error: string | null }> = publisher.releases
-        ? publisher.releases.catalog(identity).then((value) => ({ catalog: normalizeReleaseCatalog(value), error: null }), (error: Error) => {
-          log(`[panel] publisher ${publisher.name} release catalog unavailable: ${error.message}`);
-          return { catalog: null, error: `release history unavailable: ${error.message}` };
-        })
-        : Promise.resolve({ catalog: null, error: null });
-      current.refresh = Promise.all([status, catalog]).then(([status, releases]) => {
-        if (this.publicationStatuses.get(key) !== current) return;
-        // A publication job ended while this read ran: what it read may be from before, so the next read starts afresh.
-        if (current.generation !== generation) { Object.assign(current, { checkedMs: 0, refresh: null }); return; }
-        const changed = JSON.stringify([status, releases]) !== JSON.stringify([current.status, { catalog: current.catalog, error: current.catalogError }]);
-        Object.assign(current, { status, catalog: releases.catalog, catalogError: releases.error, checkedMs: Date.now(), refresh: null });
-        if (changed) { this.publicationStatusChanges++; this.events.emit('publication-status', { publisher: publisher.name, id: identity.id }); }
-      });
-    }
-    if (this.awaitPublicationStatus && entry.refresh) await entry.refresh;
-    return entry.status ?? { state: 'checking', selectedUrl };
-  }
-
-  /**
-   * Reads the project's publication status and release list afresh (Publish asks this before it shows its question), so a
-   * decision is made on what is retained now, not on what the page last saw.
-   */
-  async refreshPublication(p: Project): Promise<void> {
-    let target: ReturnType<Panel['publicationTarget']>;
-    try { target = this.publicationTarget(p); } catch { return; }
-    const key = `${target.publisher.name}
-${target.identity.id}
-${target.identity.slug}`;
-    await this.publicationStatuses.get(key)?.refresh;
-    const entry = this.publicationStatuses.get(key);
-    if (entry) entry.checkedMs = 0;
-    await this.cachedStatus(target.publisher, target.identity);
-    await this.publicationStatuses.get(key)?.refresh;
-  }
-
-  /** A fresh catalog for a release decision: validation never trusts the cache or local intent. */
-  private async freshCatalog(publisher: Publisher, identity: PublicationIdentity): Promise<PublisherReleaseCatalog> {
-    if (!publisher.releases) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
-    let catalog: PublisherReleaseCatalog;
-    try { catalog = normalizeReleaseCatalog(await publisher.releases.catalog(identity)); }
-    catch (error) { throw new HttpError(409, `release history unavailable: ${(error as Error).message}`); }
-    const entry = this.publicationStatuses.get(`${publisher.name}\n${identity.id}\n${identity.slug}`);
-    if (entry && !entry.refresh) Object.assign(entry, { catalog, catalogError: null });
-    return catalog;
-  }
-
-  private publicationTarget(p: Project): { m: Manifest; publication: PublicationConfig; publisher: Publisher; identity: PublicationIdentity; snapshot: PublicationConfig } {
-    const m = this.editableManifest(p), publication = m.publication;
-    if (!publicationTargetOf(m) || !publication) throw new HttpError(409, 'publication is available only for configured app projects');
-    const found = publisherFor(this.publishers, publication.publisher);
-    if (!found) throw new HttpError(409, `publisher "${publication.publisher}" is unavailable`);
-    const snapshot = { ...publication, routes: publication.routes ? { ...publication.routes } : undefined, versions: publication.versions ? { ...publication.versions } : undefined };
-    return { m, publication, publisher: found.publisher, identity: publicationIdentity(publication), snapshot };
-  }
-
-  /** The launcher card the publisher records with this deployment: the manifest's presentation plus whether the build ships a 3D icon. */
-  private async cardOf(p: Project, m: Manifest): Promise<PublicationCard> {
-    const hasModel = await fs.access(path.join(this.entryOf(p, m), 'icon.js')).then(() => true, () => false);
-    return publicationCard(m, hasModel);
-  }
-
-  /**
-   * Publish (no deployment) or update (an owned route exists) the current source. A release-capable publisher needs a
-   * stable version above its highest retained one; the decision (version, catalog revision) is captured now and
-   * rechecked by the publisher before it mutates anything. Legacy publishers keep their unversioned publish.
-   */
-  async publish(p: Project, body: { version?: unknown; expectedRevision?: unknown } & RunAdmission = {}): Promise<Job> {
-    return this.withPluginServices(async () => {
-      // A destination that is not set up is the first thing to say, before the settings the request was made with are checked.
-      const unconfigured = publisherUnconfigured(this.publicationTarget(p).publisher);
-      if (unconfigured) throw new HttpError(409, unconfigured, { configuration: true });
-      const admission = await this.admitDelivery(p, 'publish', body);
-      return this.preparePublish(await this.prepareProject(p), body, admission);
-    });
-  }
-  private async preparePublish(p: Project, body: { version?: unknown; expectedRevision?: unknown }, admission: DeliveryAdmission): Promise<Job> {
-    const { m: own, publisher, identity, snapshot } = this.publicationTarget(p);
-    // A destination that is not set up is refused whatever settings come with the request.
-    const unconfigured = publisherUnconfigured(publisher);
-    if (unconfigured) throw new HttpError(409, unconfigured, { configuration: true });
-    const { settings, controllers } = admission;
-    // Publish follows the Run platform, on a copy: the app's Build platform, route and saved choices stay as they are.
-    const published = projectRunOperation(own, settings), headset = settings.platform === 'headset';
-    const packager = headset ? packagerFor(this.packagers, published.platform ?? '')?.packager : undefined;
-    if (headset && (!packager || targetOf(packager) !== 'webxr')) throw new HttpError(409, 'Headset (not available): its platform plugin cannot use a published app', { reason: 'platform-unavailable' });
-    const m = headset ? published : own;
-    const errors = publisher.validate(identity);
-    if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });
-    const selection = await this.deliverySelection(published, settings);
-    const build = async (ctx: JobContext) => {
-      await this.runSettings.recheck(settings);
-      for (const line of deliveryLines(admission)) ctx.line(line);
-      await this.ensureBrowserBuild(p, m, ctx, true);
-    };
-    if (!publisher.releases) {
-      if (body.version !== undefined) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
-      return this.startJob('publication', p.id, `Build and publish (${publisher.name}): ${m.name}`, async (ctx) => {
-        await build(ctx);
-        return this.withPublicationInputs(ctx, p, published, selection, controllers, undefined, async app => publisher.publish({ app, publication: identity, card: await this.cardOf(p, m), log: ctx.line }));
-      }, 'publish', snapshot);
-    }
-    const version = body.version;
-    const problem = versionProblem(version);
-    if (problem) throw new HttpError(400, `publication ${problem}`, { errors: [{ field: 'publication.version', message: problem }] });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== null && typeof body.expectedRevision !== 'string') throw new HttpError(400, 'expectedRevision must be a string');
-    const catalog = await this.freshCatalog(publisher, identity);
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
-    const top = highestVersion(catalog.releases.map((r) => r.version));
-    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `Version ${version} is not above ${top}, the highest published version`, { errors: [{ field: 'publication.version', message: `Choose a version above ${top}, the highest published one.` }], revision: catalog.revision });
-    const deployed = catalog.liveReleaseId !== null || catalog.legacyLive || catalog.requestedReleaseId !== null;
-    const operation = deployed ? 'update' : 'publish';
-    const releases = publisher.releases;
-    const release = { version: version as string, expectedRevision: catalog.revision };
-    return this.startJob('publication', p.id, `Build and ${operation} ${version} (${publisher.name}): ${m.name}`, async (ctx) => {
-      await build(ctx);
-      return this.withPublicationInputs(ctx, p, published, selection, controllers, release.version, async app => this.retained(ctx, await releases.publish({ app, publication: identity, version: release.version, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line })));
-    }, operation, snapshot, release);
-  }
-
-  /** Make a retained release live: exact retained bytes at the canonical route, no rebuild, after confirmation. */
-  async activate(p: Project, body: { releaseId?: unknown; expectedRevision?: unknown; confirm?: unknown }): Promise<Job> {
-    return this.withPluginServices(async () => this.prepareActivate(await this.prepareProject(p), body));
-  }
-  private async prepareActivate(p: Project, body: { releaseId?: unknown; expectedRevision?: unknown; confirm?: unknown }): Promise<Job> {
-    const { m, publisher, identity, snapshot } = this.publicationTarget(p);
-    if (!publisher.releases) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
-    const idProblem = releaseIdProblem(body.releaseId);
-    if (idProblem) throw new HttpError(400, idProblem);
-    if (body.expectedRevision !== undefined && body.expectedRevision !== null && typeof body.expectedRevision !== 'string') throw new HttpError(400, 'expectedRevision must be a string');
-    const errors = publisher.validate(identity);
-    if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });
-    const catalog = await this.freshCatalog(publisher, identity);
-    const releaseId = body.releaseId as string;
-    const target = catalog.releases.find((r) => r.releaseId === releaseId);
-    if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
-    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ? `Version ${target.version}` : 'The legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
-    if (body.confirm !== true) throw new HttpError(409, 'making a release live requires confirmation', { needsConfirm: 'activate', revision: catalog.revision });
-    const releases = publisher.releases;
-    const release = { releaseId, expectedRevision: catalog.revision };
-    return this.startJob('publication', p.id, `Make ${target.version ?? 'legacy release'} live (${publisher.name}): ${m.name}`, async (ctx) => {
-      await this.checkEffectiveManifest(p);
-      ctx.line(`Activating retained release ${target.version ?? 'legacy'} without rebuilding current source.`);
-      return this.retained(ctx, await releases.activate({ publication: identity, releaseId: release.releaseId, expectedRevision: release.expectedRevision, card: await this.cardOf(p, m), log: ctx.line }));
-    }, 'activate', snapshot, release);
-  }
-
-  /** Remove a retained release that is not live or requested, after confirmation: history shrinks, the live route is untouched. */
-  async deleteRelease(p: Project, body: { releaseId?: unknown; expectedRevision?: unknown; confirm?: unknown }): Promise<Job> {
-    return this.withPluginServices(async () => this.prepareDeleteRelease(await this.prepareProject(p), body));
-  }
-  private async prepareDeleteRelease(p: Project, body: { releaseId?: unknown; expectedRevision?: unknown; confirm?: unknown }): Promise<Job> {
-    const { m, publisher, identity, snapshot } = this.publicationTarget(p);
-    if (!publisher.releases) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
-    const idProblem = releaseIdProblem(body.releaseId);
-    if (idProblem) throw new HttpError(400, idProblem);
-    if (body.expectedRevision !== undefined && body.expectedRevision !== null && typeof body.expectedRevision !== 'string') throw new HttpError(400, 'expectedRevision must be a string');
-    const errors = publisher.validate(identity);
-    if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });
-    const catalog = await this.freshCatalog(publisher, identity);
-    const releaseId = body.releaseId as string;
-    const target = catalog.releases.find((r) => r.releaseId === releaseId);
-    if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
-    const label = target.version ?? 'the legacy release';
-    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${label} is live; activate another version or unpublish before deleting it`, { live: true, revision: catalog.revision });
-    if (catalog.requestedReleaseId === releaseId) throw new HttpError(409, `${label} is the requested deployment; activate another version or unpublish before deleting it`, { requested: true, revision: catalog.revision });
-    if (body.confirm !== true) throw new HttpError(409, 'deleting a release requires confirmation', { needsConfirm: 'delete-release', revision: catalog.revision });
-    const releases = publisher.releases;
-    const release = { releaseId, expectedRevision: catalog.revision };
-    return this.startJob('publication', p.id, `Delete ${label} (${publisher.name}): ${m.name}`, async (ctx) => {
-      await this.checkEffectiveManifest(p);
-      ctx.line(`Deleting retained release ${label}; the live route is not changed.`);
-      return releases.delete({ publication: identity, releaseId: release.releaseId, expectedRevision: release.expectedRevision, log: ctx.line });
-    }, 'delete-release', snapshot, release);
-  }
-
-  async unpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
-    return this.withPluginServices(async () => this.prepareUnpublish(await this.prepareProject(p), body));
-  }
-  private async prepareUnpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
-    if (!body.confirm) throw new HttpError(409, 'unpublish requires confirmation', { needsConfirm: 'unpublish' });
-    if (body.publisher !== undefined && typeof body.publisher !== 'string') throw new HttpError(400, 'publisher must be a publisher name');
-    const target = this.publicationTarget(p);
-    const { m } = target;
-    let { publisher, identity, snapshot } = target;
-    // The Publish tab's Live list unpublishes from any publisher where the app is live, not only the selected one:
-    // that publisher, at its own route for this app, as the Live list shows it.
-    if (typeof body.publisher === 'string' && body.publisher !== target.publication.publisher) {
-      const found = publisherFor(this.publishers, body.publisher);
-      if (!found || publisherUnconfigured(found.publisher)) throw new HttpError(409, `publisher "${body.publisher}" is unavailable`);
-      const slug = target.publication.routes?.[found.publisher.name] ?? target.publication.slug;
-      publisher = found.publisher;
-      identity = { id: target.publication.id, slug };
-      snapshot = { ...snapshot, publisher: found.publisher.name, slug };
-    }
-    return this.startJob('publication', p.id, `Unpublish (${publisher.name}): ${m.name}`, async (ctx) => {
-      await this.checkEffectiveManifest(p);
-      return this.retained(ctx, await publisher.unpublish({ publication: identity, log: ctx.line }));
-    }, 'unpublish', snapshot);
-  }
+  refreshPublication(p: Project): Promise<void> { return this.publishing.refreshPublication(p); }
+  /** Publish (no deployment) or update the current source; see the publishing feature. */
+  publish(p: Project, body: { version?: unknown; expectedRevision?: unknown } & RunAdmission = {}): Promise<Job> { return this.publishing.publish(p, body); }
+  /** Make a retained release live; see the publishing feature. */
+  activate(p: Project, body: { releaseId?: unknown; expectedRevision?: unknown; confirm?: unknown }): Promise<Job> { return this.publishing.activate(p, body); }
+  deleteRelease(p: Project, body: { releaseId?: unknown; expectedRevision?: unknown; confirm?: unknown }): Promise<Job> { return this.publishing.deleteRelease(p, body); }
+  unpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> { return this.publishing.unpublish(p, body); }
+  /** Discovers publishers again after an account or prerequisite job; see the publishing feature. */
+  rediscoverPublishers(): Promise<void> { return this.publishing.rediscoverPublishers(); }
+  /** Sign in or Sign out as a job; see the publishing feature. */
+  publisherAccountAction(pluginKey: string, name: string, action: 'sign-in' | 'sign-out'): Promise<Job> { return this.publishing.publisherAccountAction(pluginKey, name, action); }
+  /** Install a publisher's prerequisite as a job; see the publishing feature. */
+  publisherSetup(pluginKey: string, name: string): Promise<Job> { return this.publishing.publisherSetup(pluginKey, name); }
 
   packagingOf(m: Manifest | null, metadataOnly = false): Packaging { return getPackaging(m, this.packagers, packageIdentityOf, metadataOnly); }
 
@@ -4308,72 +3958,6 @@ ${target.identity.slug}`;
     if (blocked) throw new HttpError(409, blocked.message, { reason: blocked.reason, restart: blocked.restart });
   }
 
-  /**
-   * Discovers publishers again after an account or prerequisite job, so the Publish tab and Settings follow a sign-in
-   * without a restart. Only publishers are read again: their code and declarations did not change, and a full
-   * service refresh would wait for every other job. A refresh already under way reads them anyway.
-   */
-  async rediscoverPublishers(): Promise<void> {
-    if (this.changingPlugins || this.servicesPending || this.servicesSync) return;
-    try { this.publishers = await discoverPublishers(this.workspace, this.repo); }
-    catch (error) { log(`[panel] publishers not refreshed: ${(error as Error).message}`); return; }
-    this.publicationStatuses.clear();
-    this.events.emit('plugins-changed', {}); this.events.emit('projects-changed', {});
-  }
-
-  /** The publisher of plugin `pluginKey` named `name`, for its Settings actions. */
-  private pluginPublisher(pluginKey: string, name: string) {
-    const found = this.publishers.found.find(item => item.plugin?.key === pluginKey && item.publisher.name === name);
-    if (!found) throw new HttpError(404, `plugin has no available publisher ${name}`);
-    return found;
-  }
-
-  /** Sign in or Sign out as a job with the shared progress dialog; the panel never sees a credential. */
-  async publisherAccountAction(pluginKey: string, name: string, action: 'sign-in' | 'sign-out'): Promise<Job> {
-    return this.withPluginServices(async () => {
-      const found = this.pluginPublisher(pluginKey, name), account = found.publisher.account;
-      if (!account) throw new HttpError(409, `publisher ${name} has no account`);
-      // Signing in needs the prerequisite; signing out is always possible, also while a later setup step is pending.
-      if (action === 'sign-in' && found.setup && found.setup.state !== 'ready') throw new HttpError(409, found.setup.reason ?? 'Install the prerequisite first');
-      if (action === 'sign-in' && found.account?.state === 'unavailable') throw new HttpError(409, found.account.problem ?? 'Sign-in is unavailable');
-      const label = found.publisher.label ?? name;
-      return this.startJob('publisher-account', null, `${action === 'sign-in' ? 'Sign in to' : 'Sign out of'} ${label}`, async ctx => {
-        if (action === 'sign-in') {
-          try { await account.signIn({ log: ctx.line, signal: ctx.signal ?? new AbortController().signal }); }
-          catch (error) { throwIfJobCancelled(ctx); throw error; }
-          throwIfJobCancelled(ctx);
-          const after = await account.status();
-          if (after?.state !== 'signedIn') throw new Error('The sign-in did not finish. Try again.');
-          ctx.line(`Signed in to ${label}.`);
-        } else {
-          await account.signOut({ log: ctx.line });
-          ctx.line(`Signed out of ${label}.`);
-        }
-        return { publisher: name, action };
-      }, null, null, null, { key: `publisher-account\0${name}` });
-    });
-  }
-
-  /** Install: the publisher's own setup as a job, successful only when its status then reports ready. */
-  async publisherSetup(pluginKey: string, name: string): Promise<Job> {
-    return this.withPluginServices(async () => {
-      const found = this.pluginPublisher(pluginKey, name), publisher = found.publisher;
-      if (!publisher.setup || !publisher.setupStatus) throw new HttpError(409, `publisher ${name} has no prerequisite to install`);
-      const status = await readSetupStatus(publisher);
-      if (status?.state !== 'setup-required') throw new HttpError(409, status?.state === 'ready' ? 'The prerequisite is already installed' : status?.reason ?? 'The prerequisite cannot be installed');
-      const label = publisher.label ?? name;
-      return this.startJob('publisher-setup', null, `Install the prerequisite of ${label}`, async ctx => {
-        try { await publisher.setup!({ log: ctx.line, signal: ctx.signal ?? new AbortController().signal }); }
-        catch (error) { throwIfJobCancelled(ctx); throw error; }
-        throwIfJobCancelled(ctx);
-        // Confirmed by asking again, never by the installer's exit code.
-        const after = await readSetupStatus(publisher);
-        if (after?.state !== 'ready') throw new Error(after?.reason ?? `The prerequisite of ${label} is not ready after installing`);
-        ctx.line(`The prerequisite of ${label} is ready.`);
-        return { publisher: name };
-      }, null, null, null, { key: `publisher-setup\0${name}` });
-    });
-  }
 
   /** Options of a plugin's `choice` config field for the given values of the fields it depends on. */
   async pluginConfigChoices(pluginKey: string, fields: PluginSetting[], key: unknown, values: unknown): Promise<{ options: Array<{ value: string; label: string; detail?: string }>; problem?: string }> {
@@ -4459,6 +4043,37 @@ ${target.identity.slug}`;
     });
   }
 
+  /** What the publishing feature takes from the panel: its registry, jobs, events, projects and delivery steps. */
+  private publishingPort(): PublishingPort {
+    const panel = this;
+    return {
+      get instanceId() { return panel.instanceId; },
+      get repo() { return panel.repo; },
+      get workspace() { return panel.workspace; },
+      get events() { return panel.events; },
+      get seams() { return { get awaitPublicationStatus() { return panel.awaitPublicationStatus; }, get publicationStatusMaxAgeMs() { return panel.publicationStatusMaxAgeMs; } }; },
+      registry: { publishers: () => this.publishers, replacePublishers: value => { this.publishers = value; }, packagers: () => this.packagers },
+      pluginsBusy: () => this.changingPlugins || this.servicesPending || this.servicesSync !== null,
+      pluginServices: work => this.withPluginServices(work),
+      jobs: { start: (...args) => this.startJob(...args) },
+      projects: {
+        prepare: p => this.prepareProject(p),
+        editable: p => this.editableManifest(p),
+        checkEffective: p => this.checkEffectiveManifest(p),
+        entryOf: (p, m) => this.entryOf(p, m),
+      },
+      delivery: {
+        admit: (p, operation, input) => this.admitDelivery(p, operation, input),
+        selection: async (m, settings) => this.deliverySelection(m, settings),
+        withInputs: (ctx, p, m, selection, controllers, version, use) => this.withPublicationInputs(ctx, p, m, selection, controllers, version, use),
+        ensureBrowserBuild: (p, m, ctx, requireScriptOnStale) => this.ensureBrowserBuild(p, m, ctx, requireScriptOnStale),
+        recheck: settings => this.runSettings.recheck(settings),
+        lines: admission => deliveryLines(admission),
+      },
+      retained: (ctx, result) => this.retained(ctx, result),
+    };
+  }
+
   private packagingProjectPort(): import('./features/packaging/contracts.ts').PackagingProjectPort {
     return {
       packageBuild: (project, body) => this.packageBuild(project, body),
@@ -4472,6 +4087,7 @@ ${target.identity.slug}`;
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
     if (await packagingProjectRoute(this.packagingProjectPort(), method, p, rest, req, res)) return true;
+    if (await publishingProjectRoute(this.publishing, method, p, rest, req, res)) return true;
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
       case 'build-web':
@@ -4479,22 +4095,6 @@ ${target.identity.slug}`;
         return true;
       case 'rebuild-app':
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
-        return true;
-      case 'publish':
-        sendJson(res, 202, jobSummary(await this.publish(p, actionBody<{ version?: unknown; expectedRevision?: unknown }>(await readJson(req), ['version', 'expectedRevision']))));
-        return true;
-      case 'activate':
-        sendJson(res, 202, jobSummary(await this.activate(p, await readJson(req))));
-        return true;
-      case 'delete-release':
-        sendJson(res, 202, jobSummary(await this.deleteRelease(p, await readJson(req))));
-        return true;
-      case 'unpublish':
-        sendJson(res, 202, jobSummary(await this.unpublish(p, await readJson(req))));
-        return true;
-      case 'publication-refresh':
-        await this.refreshPublication(p);
-        sendJson(res, 200, {});
         return true;
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
@@ -4745,261 +4345,7 @@ ${target.identity.slug}`;
       }
       return false;
     }
-    if (api[0] === 'controllers' && api[1] === 'mappings') {
-      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace)); return true; }
-      return false;
-    }
-    if (api[0] === 'hands' && api[1] === 'presets') {
-      if (method === 'GET' && api.length === 2) { sendJson(res, 200, handPresetsList(await readHandPresetsState(this.repo, this.workspace))); return true; }
-      const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'selected' && method === 'PUT' ? 'select'
-        : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
-        : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 4 && api[3] === 'values' && method === 'PUT' ? 'overwrite' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
-      if (!action) return false;
-      if (this.currentRunHands()) throw new HttpError(409, 'Stop the app before editing workspace presets');
-      if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview) throw new HttpError(409, 'Wait for Hands preparation before saving presets');
-      this.savingHands = true;
-      try {
-        const previous = await readHandPresetsState(this.repo, this.workspace);
-        const saved = await mutateHandPresets(this.repo, this.workspace, action, action === 'rename' || action === 'delete' || action === 'overwrite' ? api[2] : undefined, await readJson<Record<string, unknown>>(req));
-        if (previous.selected !== saved.selected && this.handSessions.live) {
-          const selected = await readHandPreset(this.repo, this.workspace, saved.selected);
-          this.sessionHandPresetId = selected.id;
-          await this.deliverCorrection(selected.id, selected.state);
-          this.applyMeshChoice(selected.state, await discoverHandMeshPlugins(this.repo, this.workspace), this.handSessions.meshRun);
-        }
-        this.events.emit('hands-changed', {}); this.events.emit('projects-changed', {});
-        sendJson(res, 200, { ...handPresetsList(saved), ...(saved.created ? { created: saved.created } : {}), ...(saved.kept ? { kept: saved.kept } : {}) });
-      } finally { this.savingHands = false; }
-      return true;
-    }
-    if (method === 'GET' && api[0] === 'hands' && api[1] === 'correction' && api[2] === 'module' && api.length === 5) {
-      const runs = [this.liveHands?.envelope.runId, this.handSessions.live?.envelope.runId].filter((v): v is string => !!v);
-      const bytes = this.correctionArtifacts.read(api[3], api[4].replace(/\.js$/, ''), runs);
-      if (!bytes) throw new HttpError(404, 'Correction artifact retired or unavailable');
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); res.end(bytes); return true;
-    }
     switch (key) {
-      case 'GET hands/correction': {
-        const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined), registry = await liveCorrectionRegistry(this.repo, this.workspace);
-        const delivery = this.correctionDelivery(preset.id);
-        sendJson(res, 200, { presetId: preset.id, revision: preset.state.revision, registryRevision: registry.revision,
-          plugins: registry.plugins.map(({ closure: _closure, ...p }) => ({ ...p, declaration: { ...p.declaration, module: undefined } })),
-          choice: correctionChoice(preset.state.raw.correction), delivery, running: !!delivery, problem: null }); return true;
-      }
-      case 'PUT hands/correction':
-      case 'POST hands/correction/retry': {
-        if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview || this.changingPlugins || this.jobs.active().length) throw new HttpError(409, 'Wait for Hands preparation before saving');
-        this.savingHands = true;
-        try {
-          const body = await readJson<{ presetId?: unknown; selected?: unknown; layer?: unknown; order?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown; runId?: unknown }>(req);
-          let preset = await this.handsPreset(body.presetId); if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-          if (method === 'PUT') preset = await this.customHandsEdit(req, preset, body);
-          const registry = await liveCorrectionRegistry(this.repo, this.workspace);
-          let saved = preset.state;
-          if (method === 'PUT') {
-            const initial = saved.exists ? saved.provider : selectedHandProvider(saved, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native').key;
-            saved = await saveCorrectionChoice(this.repo, this.workspace, registry, body, initial, this.presetWriter(preset.id));
-          }
-          else if (body.revision !== saved.revision || body.runId !== this.correctionDelivery(preset.id)?.runId) throw new HttpError(409, 'Correction run or saved settings changed');
-          await this.deliverCorrection(preset.id, saved);
-          this.events.emit('hands-changed', { revision: saved.revision });
-          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, choice: correctionChoice(saved.raw.correction), delivery: this.correctionDelivery(preset.id) });
-        } finally { this.savingHands = false; }
-        return true;
-      }
-      case 'GET hands/runtime': {
-        const run = this.currentRunHands();
-        sendJson(res, 200, { presetId: run?.id ?? null }); return true;
-      }
-      case 'POST hands/drawing': {
-        const body = await readJson<{ presetId?: unknown; drawing?: unknown }>(req);
-        const run = this.requireRunHands(body.presetId), saved = run.setDrawing(body.drawing);
-        const drawing = structuredClone(run.drawing);
-        run.live.update(saved.profile, saved.revision, undefined, drawing);
-        this.meshRun?.bindRevision(saved.revision);
-        await this.deliverRunHands(run.live);
-        sendJson(res, 200, { presetId: run.id, revision: saved.revision, drawing, ...this.handsDelivery(run.id) }); return true;
-      }
-      case 'GET hands/postprocessing': {
-        const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined);
-        const [registry, state] = await Promise.all([discoverHandMeshPlugins(this.repo, this.workspace), Promise.resolve(preset.state)]);
-        let choice; let problem: string | null = null;
-        try { choice = meshChoice(state.raw.postprocessing); } catch (e) { problem = (e as Error).message; }
-        const run = this.meshRunForPreset(preset.id), delivery = run?.state() ?? null;
-        const active = delivery?.owner && delivery.id ? { owner: delivery.owner, id: delivery.id,
-          label: registry.plugins.find(p => p.owner === delivery.owner && p.id === delivery.id)?.label ?? delivery.id } : null;
-        let packageSupport;
-        try {
-          // A run: editor is volatile; packageability always belongs to its persisted launch preset.
-          const savedId = isRunHandsId(preset.id) ? this.requireRunHands(preset.id).context.presetId : preset.id;
-          const savedPreset = await readHandPreset(this.repo, this.workspace, savedId);
-          packageSupport = handPackageSupport(savedPreset.state.raw.postprocessing, registry.plugins);
-        } catch { packageSupport = { reason: 'Hand preset package support could not be checked. Reload the preset before building.', meshEnabled: false }; }
-        const setups = await meshSetupOwners(this.repo, this.workspace);
-        // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
-        const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));
-        // Apps reads the saved launch preset, but its badge needs the running app's volatile choice and delivery together.
-        const managed = this.runHandsForDiagnostics(), app = this.runner.state(), runEpoch = app.capture?.epoch;
-        const liveMesh = managed && preset.id === app.handPresetId && preset.id === managed.context.presetId &&
-          managed.context.projectId === app.projectId && managed.live.envelope.runId === runEpoch
-          ? { runEpoch, choice: managed.read().postprocessing, running: !!this.meshRun, delivery: this.meshRun?.state() ?? null } : null;
-        sendJson(res, 200, { plugins: registry.plugins.map(({ program, launch, ...p }) => ({ ...p, setup: setups.has(p.owner), setupNeeded: needed.get(p.owner) ?? null, declaration: { ...p.declaration, program: undefined, args: undefined } })),
-          presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, packageSupport, status: run?.status ?? 'Saved for next launch',
-          running: !!run, active, delivery, liveMesh });
-        return true;
-      }
-      case 'POST hands/postprocessing/setup-plan': {
-        const body = await readJson<{ owner?: unknown }>(req);
-        if (typeof body.owner !== 'string') throw new HttpError(400, 'Choose a post-processing plugin');
-        try { sendJson(res, 200, await meshSetupPlan(this.repo, this.workspace, body.owner)); }
-        catch (e) { if (e instanceof MeshSetupUnavailable) throw new HttpError(404, e.message); throw e; }
-        return true;
-      }
-      case 'POST hands/postprocessing/setup-help': {
-        const body = await readJson<{ owner?: unknown }>(req);
-        if (!body || Array.isArray(body) || Object.keys(body).some(key => key !== 'owner')
-          || typeof body.owner !== 'string' || !body.owner || body.owner.length > 256) throw new HttpError(400, 'Choose a post-processing plugin');
-        const declared = body.owner === 'design:prerequisite-setup' && this.designSetupHelp ? await this.designSetupHelp()
-          : (await meshSetupPlan(this.repo, this.workspace, body.owner).catch(e => { throw e instanceof MeshSetupUnavailable ? new HttpError(404, e.message) : e; })).input?.helpLink;
-        const link = setupHelpLink(declared);
-        if (!link) throw new HttpError(404, 'This setup has no help link');
-        await this.openSetupHelp(link.url);
-        sendJson(res, 200, { opened: true }); return true;
-      }
-      case 'POST hands/postprocessing/setup-input': {
-        const owner = String(req.headers['x-ds-setup-owner'] ?? ''), name = String(req.headers['x-ds-setup-name'] ?? '');
-        const plan = await meshSetupPlan(this.repo, this.workspace, owner).catch(e => { throw e instanceof MeshSetupUnavailable ? new HttpError(404, e.message) : e; });
-        const extension = path.extname(name).toLowerCase();
-        if (!plan.input || !plan.input.accept.split(',').includes(extension)) throw new HttpError(400, plan.input ? `Choose a ${plan.input.accept} file` : 'This install needs no file');
-        for (const [id, entry] of this.meshSetupInputs) if (entry.owner === owner) { this.meshSetupInputs.delete(id); await fs.rm(entry.file, { force: true }); }
-        const received = await receiveMeshSetupInput(req, extension).catch(e => { throw new HttpError(400, (e as Error).message); });
-        this.meshSetupInputs.set(received.id, { owner, file: received.file });
-        sendJson(res, 200, { input: received.id }); return true;
-      }
-      case 'POST hands/postprocessing/setup': {
-        const body = await readJson<{ owner?: unknown; consent?: unknown; input?: unknown }>(req);
-        if (typeof body.owner !== 'string' || typeof body.consent !== 'string') throw new HttpError(400, 'Setup needs a plugin and its consent code');
-        if (this.jobs.active().some(job => job.kind === 'mesh-setup')) throw new HttpError(409, 'A post-processing install is already running');
-        const owner = body.owner, consent = body.consent;
-        const plan = await meshSetupPlan(this.repo, this.workspace, owner).catch(e => { throw e instanceof MeshSetupUnavailable ? new HttpError(404, e.message) : e; });
-        if (plan.consent !== consent) throw new HttpError(409, 'The setup plan changed; review it again');
-        const input = typeof body.input === 'string' ? this.meshSetupInputs.get(body.input) : undefined;
-        if (plan.input && (!input || input.owner !== owner)) throw new HttpError(400, `Choose ${plan.input.label} first`);
-        if (input) this.meshSetupInputs.delete(body.input as string);
-        const kind = plan.kind;
-        const abort = new AbortController(); this.meshSetupAbort = abort;
-        const job = this.startJob('mesh-setup', null, `Install prerequisites for ${plan.pluginName}`, async ctx => {
-          try { await installMeshSetup(this.repo, this.workspace, owner, consent, ctx, abort.signal, kind, plan.refresh, input?.file ?? null, plan.python, plan.steps); }
-          catch (error) {
-            if (abort.signal.aborted) { ctx.line('Install cancelled. Downloaded files are kept, so Install continues where it stopped.'); throw new Error('Install cancelled'); }
-            throw error;
-          } finally {
-            if (this.meshSetupAbort === abort) this.meshSetupAbort = null;
-            if (input) await fs.rm(input.file, { force: true }); // The private copy of the chosen file never outlives its install.
-          }
-          this.events.emit('hands-changed', {});
-        });
-        sendJson(res, 200, job); return true;
-      }
-      case 'POST hands/postprocessing/setup/cancel': {
-        if (!this.meshSetupAbort) throw new HttpError(409, 'No post-processing install is running');
-        this.meshSetupAbort.abort(); sendJson(res, 200, { cancelled: true }); return true;
-      }
-      case 'POST hands/postprocessing/retry': {
-        const body = await readJson<{ presetId?: unknown; runId?: unknown; revision?: unknown }>(req);
-        const preset = await this.handsPreset(body.presetId), state = preset.state, run = this.meshRunForPreset(preset.id);
-        if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-        if (!run || !run.descriptor || body.runId !== run.state().runId || body.revision !== state.revision) throw new HttpError(409, 'Mesh run or saved configuration changed');
-        const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
-        if (run !== this.meshRunForPreset(preset.id) || !run.descriptor || (await this.handsPreset(preset.id)).state.revision !== body.revision) throw new HttpError(409, 'Mesh run or saved configuration changed');
-        const available = this.applyMeshChoice(state, registry, run);
-        if (available && run === this.meshRunForPreset(preset.id) && run.state().phase === 'Failed'
-          && (run.state().owner || run.state().reason === 'mesh view disconnected')) run.retry();
-        sendJson(res, 200, { delivery: run.state() }); return true;
-      }
-      case 'PUT hands/postprocessing': {
-        if (this.handSessions.preparing || this.savingHands || this.preparingNativeRun || this.preparingPreview || this.changingPlugins || this.pluginConsumers || this.jobs.active().length) throw new HttpError(409, 'Wait for Hands preparation before saving');
-        this.savingHands = true;
-        try {
-          const body = await readJson<{ presetId?: unknown; selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }>(req);
-          let preset = await this.handsPreset(body.presetId);
-          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-          preset = await this.customHandsEdit(req, preset, body);
-          const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
-          const state = preset.state;
-          const initial = state.exists ? state.provider : selectedHandProvider(state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native').key;
-          const saved = await saveMeshChoice(this.repo, this.workspace, registry, body, initial, this.presetWriter(preset.id));
-          this.events.emit('hands-changed', { revision: saved.revision });
-          if (this.handSessions.busy && this.sessionHandPresetId === preset.id) this.applyMeshChoice(saved, registry, this.handSessions.meshRun);
-          if (this.runner.busy && (this.activeHandPresetId === preset.id || isRunHandsId(preset.id))) this.applyMeshChoice(saved, registry, this.meshRun);
-          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, choice: meshChoice(saved.raw.postprocessing), delivery: this.meshRunForPreset(preset.id)?.state() ?? null });
-        } finally { this.savingHands = false; }
-        return true;
-      }
-      case 'GET hands': {
-        const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-        const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined), state = preset.state;
-        const selected = selectedHandProvider(state, registry, 'native');
-        const runningHands = isRunHandsId(preset.id) ? this.requireRunHands(preset.id) : null;
-        const run = this.runner.state();
-        const handState = runningHands && run.projectId === runningHands.context.projectId && run.handPresetId === runningHands.context.presetId
-          ? run.status?.handState ?? null : null;
-        sendJson(res, 200, { ...registry, providers: registry.providers.map(p => ({ ...p, runtimeState: this.handRuntimeStates.get(handProviderKey(p)) ?? null })), registryRevision: registry.revision, selected: selected.key, initial: selected.initial, revision: state.revision,
-          presetId: preset.id, presetProblem: 'problem' in preset ? preset.problem ?? null : null, choiceRequired: !selected.key, applies: runningHands ? 'runtime' : 'next-launch',
-          runtime: !!runningHands, runningApp: runningHands?.context ?? null, handState,
-          drawing: runningHands?.drawing ?? null,
-          profile: state.profile, appearanceDefaults: HAND_APPEARANCE_DEFAULTS, ...this.handsDelivery(preset.id) });
-        return true;
-      }
-      case 'POST hands/apply': {
-        if (this.handSessions.preparing || this.savingHands || this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.changingPlugins || this.jobs.active().length)
-          throw new HttpError(409, 'Wait for launch, package or provider preparation before applying Hands');
-        this.savingHands = true;
-        try {
-          const body = await readJson<{ presetId?: unknown; profile?: unknown; revision?: string; registryRevision?: string }>(req);
-          let preset = await this.handsPreset(body.presetId);
-          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-          preset = await this.customHandsEdit(req, preset, body);
-          const state = preset.state;
-          let initial = null;
-          if (!state.exists) {
-            const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-            if (body.registryRevision !== registry.revision) throw new HttpError(409, 'Hand providers changed; reload before applying');
-            initial = selectedHandProvider(state, registry, 'native').key;
-          }
-          if (!body.profile) throw new HttpError(400, 'Hands adjustment profile required');
-          const saved = await saveHandAdjustments(this.repo, this.workspace, body.profile, body.revision, initial, this.presetWriter(preset.id));
-          if (this.sessionHandPresetId === preset.id) this.handSessions.live?.update(saved.profile, saved.revision);
-          const live = isRunHandsId(preset.id) ? this.requireRunHands(preset.id).live : this.activeHandPresetId === preset.id ? this.liveHands : null;
-          if (live && this.runner.busy) {
-            live.update(saved.profile, saved.revision);
-            if (isRunHandsId(preset.id)) this.meshRun?.bindRevision(saved.revision);
-          }
-          this.events.emit('hands-changed', { revision: saved.revision });
-          if (live && this.runner.busy) await this.deliverRunHands(live);
-          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, profile: saved.profile, ...this.handsDelivery(preset.id) });
-        } finally { this.savingHands = false; }
-        return true;
-      }
-      case 'PUT hands': {
-        if (this.handSessions.preparing || this.savingHands || this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.changingPlugins || this.jobs.active().length)
-          throw new HttpError(409, 'Wait for launch, package or provider preparation before saving Hands');
-        this.savingHands = true;
-        try {
-          const body = await readJson<{ presetId?: unknown; provider?: unknown; revision?: string; registryRevision?: string }>(req);
-          let preset = await this.handsPreset(body.presetId);
-          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-          preset = await this.customHandsEdit(req, preset, body);
-          const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-          if (body.registryRevision !== registry.revision) throw new HttpError(409, 'Hand providers changed; reload before saving');
-          if (body.provider !== null && (!validHandProviderKey(body.provider) || !registry.providers.some(p => p.available && sameHandProvider(p, body.provider as import('./hand-providers.ts').HandProviderKey))))
-            throw new HttpError(400, 'Choose an installed enabled hand provider');
-          const saved = await saveHandsState(this.repo, this.workspace, body.provider, body.revision, this.presetWriter(preset.id));
-          this.events.emit('hands-changed', { revision: saved.revision });
-          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, selected: saved.provider });
-        } finally { this.savingHands = false; }
-        return true;
-      }
       case 'GET host': {
         // The Rebuild needed notice: every entry of the preparation list that is not ready, by its short label.
         const pending = await this.preparations.pending({ action: 'notice' });
@@ -5053,7 +4399,7 @@ ${target.identity.slug}`;
           return preset ? [[id, handAvailabilityByPlatform({ exists: preset.provider !== null, provider: preset.provider }, handProviders)]] : [];
         }))).flat());
         // What the last run reported its enabled plugins actually use (`inUse`), shown in the app's Hands section.
-        const handsInUse = this.handsInUse(catalog);
+        const handsInUse = this.handsFeature.handsInUse(catalog);
         sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse, servicesAbsent: this.pluginServicesAbsent(),
           agentsEnabled: activePlugins.some(plugin => plugin.key === 'bundled:agents' && !!plugin.meta.exports?.['panel-extension']),
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
@@ -5386,7 +4732,7 @@ ${target.identity.slug}`;
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
     await Promise.all([hands, mesh, extensions, recorded, this.updateFeature.waitForReads()]);
-    const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
+    const statusReads = this.publishing.statusReads();
     await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
     if (closeFailure) throw new Error(closeFailure);

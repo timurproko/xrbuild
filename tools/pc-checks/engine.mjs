@@ -6,7 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { collectAppearance, collectInputs } from './observations.mjs';
 import { collectLive, liveResults } from './live.mjs';
-import { headsetWaitText, LaunchEnded, launchHeadset } from './immersive.mjs';
+import { headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
+import { movable } from './next.mjs';
+import { liveRenderLabel, MODE_VARIANTS, modeResults, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
+export { MODE_VARIANTS, modeResults, renderResults };
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -412,7 +415,9 @@ export class AppRun {
       && !(previous?.projectId === state.projectId && previous.startedMs === state.startedMs)
       && (runStartedMs === undefined || state.startedMs === runStartedMs);
     this.started = true;
-    const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null };
+    // A caller that waits around this launch (Wake) passes its own, so one Next press cuts short every wait of the step.
+    const next = options.next ?? movable(context().advance, context().signal);
+    const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null, movedOn: false };
     try {
       // XR Build Dev answers this request only at the first frame, so the waits below read the run while it is open.
       let started = null, startFailure = null;
@@ -420,42 +425,51 @@ export class AppRun {
       let jobId = null;
       // A reload of an earlier Run, or of this Run before the edit, must never count as the draw that followed the edit.
       const waitForDraw = async (previousDocument, duration) => {
-        const deadline = Date.now() + duration;
-        let shown = '', prompted = false;
-        do {
-          if (startFailure) throw startFailure;
-          if (started) jobId = typeof started.id === 'number' && started.kind ? started.id : null;
-          // Answered before the read: a launch that answered while the read was in flight may not be in what the read saw.
-          const answered = !!started;
-          const { state } = await api(this.port, 'GET', '/api/run');
-          const text = headsetWaitText(state, this, !!jobId && state.phase === 'idle');
-          const manual = state.projectId === this.project.id && state.phase !== 'idle' && state.headset?.stage === 'enter' && !state.headset.automatic;
-          if ((previousDocument === null || manual) && text !== shown) { shown = text; context().instruction?.(text); }
-          if (manual && !prompted) { prompted = true; this.note('Press Enter in Meta Browser on the headset to continue the check.'); }
-          if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
-            if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
-            const { frameReady, frameDocument, automatic } = state.headset ?? {};
-            if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument && (previousDocument === null || state.startedMs === runStartedMs)) {
-              if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
-              return { document: frameDocument, runtime: automatic === true };
+        const timer = previousDocument === null ? new StartTimer() : null;
+        let outcome = 'ended before the first drawn frame';
+        try { return await watch.call(this); } finally { if (timer) this.log.record(timer.line(connection, outcome)); }
+        async function watch() {
+          const deadline = Date.now() + duration;
+          let shown = '', prompted = false;
+          do {
+            if (next.moved()) { outcome = 'moved on before the first drawn frame'; return null; }
+            if (startFailure) throw startFailure;
+            if (started) jobId = typeof started.id === 'number' && started.kind ? started.id : null;
+            // Answered before the read: a launch that answered while the read was in flight may not be in what the read saw.
+            const answered = !!started;
+            const { state } = await api(this.port, 'GET', '/api/run');
+            const queued = !!jobId && state.phase === 'idle', text = headsetWaitText(state, this, queued);
+            timer?.see(state, this, queued);
+            const manual = state.projectId === this.project.id && state.phase !== 'idle' && state.headset?.stage === 'enter' && !state.headset.automatic;
+            if ((previousDocument === null || manual) && text !== shown) { shown = text; context().instruction?.(text); }
+            if (manual && !prompted) { prompted = true; this.note('Press Enter in Meta Browser on the headset to continue the check.'); }
+            if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
+              if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
+              const { frameReady, frameDocument, automatic } = state.headset ?? {};
+              if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument && (previousDocument === null || state.startedMs === runStartedMs)) {
+                if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
+                outcome = 'drawn';
+                return { document: frameDocument, runtime: automatic === true };
+              }
             }
-          }
-          if (state.phase === 'idle' && jobId) {
-            const job = await api(this.port, 'GET', `/api/jobs/${jobId}`);
-            if (['failed', 'cancelled'].includes(job.state)) throw new LaunchEnded(job.error ?? state.warning ?? job.state);
-          } else if (state.phase === 'idle' && answered) throw new LaunchEnded(state.warning || `Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
-          await sleep(250);
-        } while (Date.now() < deadline || !started && !startFailure);
-        throw new Error(`Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
+            if (state.phase === 'idle' && jobId) {
+              const job = await api(this.port, 'GET', `/api/jobs/${jobId}`);
+              if (['failed', 'cancelled'].includes(job.state)) throw new LaunchEnded(job.error ?? state.warning ?? job.state);
+            } else if (state.phase === 'idle' && answered) throw new LaunchEnded(state.warning || `Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
+            await sleep(250);
+          } while (Date.now() < deadline || !started && !startFailure);
+          throw new Error(`Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
+        }
       };
       const first = await waitForDraw(null, 600000);
+      if (!first) { result.movedOn = true; return result; }
       const lane = draw => draw.runtime ? 'XR Build Dev' : 'Meta Browser';
       result.lane = lane(first);
       this.note(`Panel confirmed the first immersive draw over ${connection} (${lane(first)}). Check that the app is visible.`);
       context().reading?.({label:'Initial draw',lane:lane(first),document:first.document});
-      await afterStart();
+      await afterStart(next);
       if (options.reload === false) {
-        await sleep(seconds * 1000);
+        result.movedOn = await next.pause(seconds * 1000);
         const kept = await this.state();
         if (kept.phase !== 'running' || kept.projectId !== this.project.id || kept.startedMs !== runStartedMs) {
           if (!options.tolerateEnd) throw new Error(`The Quest run ended over ${connection} (${kept.phase}).`);
@@ -465,6 +479,7 @@ export class AppRun {
       }
       // The reload must follow the test's own edit. A reload that began earlier (for example during the unplug wait) may
       // still be under way, so edit only once this Run shows a drawn document, and take that one as the baseline.
+      if (next.moved()) { result.movedOn = true; return result; }
       let baseline;
       for (const settled = Date.now() + 20000; ; await sleep(250)) {
         const { state } = await api(this.port, 'GET', '/api/run');
@@ -476,13 +491,16 @@ export class AppRun {
 <!-- PC check ${connection} full reload -->
 `);
       const reload = await waitForDraw(baseline, 45000);
+      if (!reload) { result.movedOn = true; return result; }
       context().reading?.({label:'Reload',lane:lane(reload),document:reload.document});
       this.note(`Panel confirmed a fresh immersive draw after the source edit over ${connection} (${lane(reload)}). Check that the app is visible again.`);
-      await sleep(seconds * 1000);
+      result.movedOn = await next.pause(seconds * 1000);
       const after = await this.state();
       if (after.phase !== 'running' || after.projectId !== this.project.id) throw new Error(`The Quest run ended over ${connection} (${after.phase}).`);
       return result;
     } finally {
+      if (result.movedOn) context().reading?.({ label: result.lane ? 'Reload' : 'Initial draw', lane: result.lane, movedOn: true });
+      if (!options.next) next.end();
       // Stop can itself hand back the sensor. Only this launch's snapshot taken before Stop can qualify the wake.
       const snapshot = options.evidence ? await api(this.port, 'GET', '/api/run') : null;
       const active = snapshot?.state ?? await this.state();
@@ -514,24 +532,28 @@ export class AppRun {
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
+    const next = movable(context().advance, context().signal);
     const readback = async () => {
       const reading = (await api(this.port, 'GET', `/api/projects/${this.id}/runtime-settings`))?.renderingBaseline?.foveation?.readback;
       return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
     };
     try {
-      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step);
+      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step, undefined, { moved: next.moved });
+      if (!head) { context().reading?.({ label: 'Rendering', movedOn: true }); return { before: null, after: [], movedOn: true }; }
       const read = async () => {
         const {state} = await api(this.port,'GET','/api/run');
         if (state.startedMs !== this.startedMs || state.projectId !== this.project.id || state.headset?.frameDocument !== head.frameDocument || !state.headset.frameReady) throw new Error('The rendered document changed before readback.');
         return readback();
       };
-      await sleep(seconds * 1000);
+      await next.pause(seconds * 1000);
       let before;
-      for (let i=0;i<20 && !(before=await read());i++) await sleep(500);
-      if (!before) throw new Error('No active-layer readback from the fresh immersive session.');
+      for (let i=0;i<20 && !(before=await read()) && !next.moved();i++) await next.pause(500);
+      if (!before && !next.moved()) throw new Error('No active-layer readback from the fresh immersive session.');
       const after = [];
       let previous = before;
       for (const change of live) {
+        // A change is judged against the readback before it; once moved on without one, the rest is missing, not measured.
+        if (next.moved() || !before) { after.push(null); continue; }
         const patch = renderPatch(change);
         step(`changing ${liveRenderLabel(patch)} while the app runs.`);
         await this.setRendering(patch);
@@ -544,16 +566,17 @@ export class AppRun {
               observed = reading;
               if (renderDrawn(reading, patch)) break;
             }
-            await sleep(500);
+            if (await next.pause(500)) break;
           }
         }
-        await sleep(seconds * 1000);
+        await next.pause(seconds * 1000);
         after.push(observed);
         previous = observed;
       }
-      context().reading?.({label:'Rendering',document:head.frameDocument,lane:head.automatic ? 'XR Build Dev':'Meta Browser',before,after});
-      return { before, after };
+      context().reading?.({label:'Rendering',document:head.frameDocument,lane:head.automatic ? 'XR Build Dev':'Meta Browser',before,after,...(next.moved() ? { movedOn: true } : {})});
+      return { before, after, ...(next.moved() ? { movedOn: true } : {}) };
     } finally {
+      next.end();
       const active = await this.state();
       if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
       this.started = false;
@@ -576,14 +599,17 @@ export class AppRun {
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
+    const next = movable(context().advance, context().signal);
     try {
-      const { head: drawn } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step);
-      await sleep(seconds * 1000);
+      const { head: drawn } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step, undefined, { moved: next.moved });
+      if (!drawn) { context().reading?.({ label: 'Mode', movedOn: true }); return { lane: null, runtimeInstalled: device.runtime?.installed ?? null, drawn: false, fellBack: false, stillRunning: false, movedOn: true }; }
+      await next.pause(seconds * 1000);
       const state = await this.state(), now = state.headset;
       if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
-      context().reading?.({label:'Mode',lane:drawn.automatic?'XR Build Dev':'Meta Browser',mode:now.mrFallback?'vr':mode,document:drawn.frameDocument});
-      return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: state.phase === 'running' };
+      context().reading?.({label:'Mode',lane:drawn.automatic?'XR Build Dev':'Meta Browser',mode:now.mrFallback?'vr':mode,document:drawn.frameDocument,...(next.moved() ? { movedOn: true } : {})});
+      return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: state.phase === 'running', ...(next.moved() ? { movedOn: true } : {}) };
     } finally {
+      next.end();
       const active = await this.state();
       if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
       this.started = false;
@@ -1097,72 +1123,6 @@ export const RENDER_VARIANTS = [
   { name: 'Anti-aliasing and Render scale while running', render: {}, live: [{ antialias: 'off' }, { renderScale: 1.5 }, { antialias: 'on' }, { renderScale: 1 }] },
 ];
 
-const renderPatch = change => typeof change === 'number' ? { foveation: change } : change;
-const ANTIALIAS_WORDS = { auto: 'Auto', on: 'On', off: 'Off' };
-const liveRenderLabel = patch => Object.entries(patch).map(([key, value]) => key === 'foveation' ? `Foveation to ${value}`
-  : key === 'antialias' ? `Anti-aliasing to ${ANTIALIAS_WORDS[value] ?? value}` : `Render scale to ${Math.round(value * 100)}%`).join(' and ');
-// The page reports a choice only with a layer drawn for it; Foveation can still differ from the choice on that layer.
-const renderChosen = (reading, patch) => !!reading && Object.entries(patch).every(([key, value]) => reading.chosen?.[key] === value);
-const renderDrawn = (reading, patch) => ('foveation' in patch ? !reading.foveationSupported || reading.foveation === patch.foveation : true)
-  && (!('renderScale' in patch) || reading.framebufferScale === patch.renderScale);
-
-export function renderResults(variants) {
-  const read = (r, expected) => {
-    if (!r?.layer) return 'the page sent no active-layer readback for this step';
-    const result = `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer} layer ${r.width}x${r.height}, fixedFoveation ${r.foveation ?? 'not readable'}`;
-    const status = !r.foveationSupported ? ' (unsupported on this layer)'
-      : expected !== undefined && r.foveation !== expected ? ` (does not match requested ${expected})` : '';
-    const layerAntialias = typeof r.layerAntialias === 'boolean' ? `, layer antialias ${r.layerAntialias ? 'on' : 'off'}` : '';
-    return `${result}${status}, scale ${r.framebufferScale}${layerAntialias}`;
-  };
-  const lines = ['Headset Render variants (active-layer readback after an XR frame):'];
-  for (const v of variants) {
-    lines.push(`  ${v.name}: ${read(v.before, v.render.foveation)}`);
-    // A layer made again for Anti-aliasing or Render scale keeps the Foveation the run started with.
-    v.live?.forEach((change, i) => lines.push(`    after ${liveRenderLabel(renderPatch(change)).replaceAll(' to ', ' ')} while running: ${read(v.after[i], typeof change === 'number' ? change : v.before?.foveation ?? undefined)}`));
-  }
-  const auto = variants.find(v => Object.keys(v.render).length === 0)?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
-  lines.push('');
-  if (!auto) lines.push('Auto gave no readback, so nothing can be said about the jagged edges.');
-  else if (auto.contextAntialias) lines.push(`Auto already creates the context with anti-aliasing${off && !off.contextAntialias ? ' and Off turns it off' : ''}: the jagged edges are not from the Auto choice. Compare the Foveation and Render scale lines above.`);
-  else lines.push('Auto creates the context without anti-aliasing in this headset: that is a cause of jagged edges. On should fix it.');
-  const layered = variants.find(v => v.live?.some(change => typeof change !== 'number'));
-  if (layered) lines.push(liveLayerVerdict(layered));
-  return lines;
-}
-
-/** Whether each Anti-aliasing and Render scale change while running reached the session's layer, and Foveation stayed. */
-function liveLayerVerdict(v) {
-  const steps = v.live.map((change, i) => ({ patch: renderPatch(change), reading: v.after[i], previous: i ? v.after[i - 1] : v.before }));
-  const scales = steps.filter(s => 'renderScale' in s.patch), aas = steps.filter(s => 'antialias' in s.patch);
-  const resized = scales.filter(s => s.reading?.layer && s.previous?.layer && s.reading.framebufferScale === s.patch.renderScale
-    && (s.reading.width !== s.previous.width || s.reading.height !== s.previous.height)).length;
-  const sampled = aas.filter(s => s.reading?.layer && s.reading.layerAntialias === (s.patch.antialias !== 'off')).length;
-  const read = steps.map(s => s.reading).filter(r => r?.layer), held = v.before?.layer && read.length && read.every(r => r.foveation === v.before.foveation);
-  return `${v.name}: Render scale gave the session a new layer size ${resized} of ${scales.length} times, Anti-aliasing reached the layer ${sampled} of ${aas.length} times, `
-    + (held ? `Foveation stayed ${v.before.foveation}.` : v.before?.layer && read.length ? 'Foveation did not stay at its startup value.' : 'Foveation could not be compared.');
-}
-
-/** The Modes the mode check starts, each by itself. */
-export const MODE_VARIANTS = [{ mode: 'vr', name: 'VR' }, { mode: 'mr', name: 'MR' }];
-
-/**
- * One line per Mode of what the run really used, then what the lane means. The panel reports a fallback only for MR, so an MR run
- * with no fallback was accepted as mixed reality and a VR run was always VR.
- */
-export function modeResults(variants) {
-  const lines = ['Headset Mode (what the run used, not what was saved):'];
-  for (const v of variants) {
-    const r = v.reading;
-    if (!r) { lines.push(`  ${v.name}: no reading`); continue; }
-    const used = !r.drawn ? 'no immersive frame was drawn' : v.mode === 'vr' ? 'VR' : r.fellBack ? 'VR (MR was not available, the blue notice shows)' : 'MR';
-    lines.push(`  ${v.name} saved: ${used}, started through ${r.lane}${r.stillRunning ? '' : ', but the run had ended when it was read'}`);
-  }
-  const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
-  lines.push('', lanes.length ? `Lane covered by this run: ${lanes.join(', ')}. Run the check again with XR Build Dev ${lanes[0] === 'XR Build Dev' ? 'removed (Remove under Headset in the panel)' : 'installed (Install under Headset in the panel)'} to cover the other lane.` : 'No lane was read.');
-  return lines;
-}
-
 /** The Input ticks the inputs check starts, each by itself: what is saved (`null`: nothing, so both are ticked) and what to do. */
 export const INPUT_VARIANTS = [
   { name: 'Hands only', inputs: ['hand'], hands: true, controllers: false, cue: 'raise your hands in front of you, then pick up a controller and press its trigger: only the hands should work.' },
@@ -1218,14 +1178,14 @@ async function withRelaunch(run, launch) {
     return launch();
   }
 }
-const observationIO = (run, step) => ({ step, api, sleep, ask, advance: () => context().advance?.(), relaunch: action=>withRelaunch(run, action), reading: value => {
+const observationIO = (run, step) => ({ step, api, sleep, ask, signal: context().signal, advance: () => context().advance?.(), relaunch: action=>withRelaunch(run, action), reading: value => {
   run.log.record(JSON.stringify(value)); context().reading?.(value);
 } });
 const RUNNERS = {
   wake: (run, options, step) => wakeCheck(run, secondsOf('wake', options), { ...observationIO(run, step), answer: context().answer ? ask : null }),
   connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: text => context().instruction?.(text), signal: context().signal }),
   async 'headset-package'(run, options, step) {
-    return headsetPackageCheck(run, step, api, sleep, { reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
+    return headsetPackageCheck(run, step, api, sleep, { advance: () => context().advance?.(), signal: context().signal, reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
   },
   async 'pointer-input'(run, options, step) {
     const rows = [];
@@ -1248,7 +1208,12 @@ const RUNNERS = {
   async launch(run, options, step) {
     const platform = options.platform ?? 'desktop';
     let previous = null;
+    // Next ends this launch's wait for the app, so the step goes on with what the app had shown by then.
     const launch = async () => {
+      const next = movable(context().advance, context().signal);
+      try { return await open(next); } finally { next.end(); }
+    };
+    const open = async next => {
       await run.stopAny();
       let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
       if (view.platform !== platform) view = await run.runOnDesktop(view, platform);
@@ -1256,7 +1221,8 @@ const RUNNERS = {
       const request = { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) };
       if (platform === 'headset') {
         run.started = true; run.startedMs = null;
-        previous = (await launchHeadset(run, request, api, sleep, step, previous)).head.frameDocument;
+        const { head } = await launchHeadset(run, request, api, sleep, step, previous, { moved: next.moved });
+        if (head) previous = head.frameDocument;
       } else {
         const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, request, 600000);
         run.started = true; run.startedMs = null;
@@ -1271,10 +1237,11 @@ const RUNNERS = {
             if (['failed','cancelled'].includes(status.state)) throw new Error(status.error || status.state);
           }
           if (Date.now() > deadline) throw new Error('The selected app did not become ready.');
-          await sleep(500);
+          if (await next.pause(500)) break;
         }
         if (platform === 'browser' && await ask('Is the newly opened app visible and drawing?', ['Visible','Not visible','Could not tell']) !== 'Visible') throw new Error('The new browser view was not confirmed.');
       }
+      return next.moved();
     };
     const results = [];
     for (const part of selectedParts('launch', options.part)) {
@@ -1282,9 +1249,10 @@ const RUNNERS = {
         if (!run.started) { step('Preparing an owned launch to relaunch.'); await launch(); }
         await run.stopRun(); run.started = false;
       }
-      begin(options, part.id); step(`${part.name} on ${platform}.`); await withRelaunch(run, launch);
-      context().reading?.({label:part.id === 'open'?'Open':'Relaunch',document:String(previous)});
-      results.push(`${part.name}: confirmed a new ${platform} run.`);
+      begin(options, part.id); step(`${part.name} on ${platform}.`);
+      const moved = await withRelaunch(run, launch);
+      context().reading?.({label:part.id === 'open'?'Open':'Relaunch',document:String(previous),...(moved ? { movedOn: true } : {})});
+      results.push(moved ? `${part.name}: moved on by the person before the new ${platform} run was confirmed.` : `${part.name}: confirmed a new ${platform} run.`);
     }
     return { results };
   },
@@ -1292,11 +1260,11 @@ const RUNNERS = {
     const seconds = secondsOf('headset', options), results = [];
     if (begin(options, 'cable')) {
     const cable = await withRelaunch(run, () => run.runOnHeadset('cable', seconds, run.headsetSource, () => step('checking immersive entry and a full reload over the cable.')));
-    results.push(`Cable: ${cable.quest.name} confirmed startup, reload and Stop.`);
+    results.push(cable.movedOn ? `Cable: ${cable.quest.name} moved on by the person before startup, reload and Stop were all confirmed.` : `Cable: ${cable.quest.name} confirmed startup, reload and Stop.`);
     }
     if (!begin(options, 'wifi')) return { results };
     step('starting Dev server on the Wi-Fi link while the USB cable is still connected.');
-    const wifi = await withRelaunch(run, () => run.runOnHeadset('wifi', seconds, run.headsetSource, async () => {
+    const wifi = await withRelaunch(run, () => run.runOnHeadset('wifi', seconds, run.headsetSource, async next => {
       step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
       if (context().answer) {
         await ask('Unplug the cable, then continue.', ['Continue']);
@@ -1306,11 +1274,11 @@ const RUNNERS = {
         const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
         if (!usb.quest || usb.quest.transport !== 'usb') break;
         if (Date.now() - waited > limit) throw new Error('The Quest is still on the cable. Unplug it, then run this again.');
-        await sleep(2000);
+        if (await next.pause(2000)) return;
       }
       step('checking a full immersive reload over Wi-Fi with the cable unplugged.');
     }));
-    results.push(`Wi-Fi: ${wifi.quest.name} confirmed startup, reload without the cable and Stop.`);
+    results.push(wifi.movedOn ? `Wi-Fi: ${wifi.quest.name} moved on by the person before startup, reload without the cable and Stop were all confirmed.` : `Wi-Fi: ${wifi.quest.name} confirmed startup, reload without the cable and Stop.`);
     return { phases: [], results };
   },
 
