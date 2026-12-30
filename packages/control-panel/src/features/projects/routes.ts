@@ -1,7 +1,9 @@
 import path from 'node:path';
+import { packageIdentityOf } from './projects.ts';
 import { ARCHIVE, isArchivedId, liveId, projectManifest } from '../../projects.ts';
 import { readJson, sendJson, HttpError } from '../../http.ts';
 import type { Job } from '../../jobs.ts';
+import { packagerFor } from '../../packagers.ts';
 import { defineFeature } from '../../platform/routes.ts';
 import type { ProjectRoutePort } from './contracts.ts';
 
@@ -80,6 +82,40 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
           service.openInShell(path.join(project.workingRoot ?? project.dir, projectManifest(project)));
           sendJson(res, 200, { opened: true });
           return { handled: true as const };
+        case 'copy': {
+          const body = await readJson<{ folder: string; name?: string }>(req);
+          service.assertProjectIdle(project);
+          const copied = await service.copyProject(project, body.folder, body.name);
+          service.projectsChanged();
+          sendJson(res, 201, await service.detail(await service.resolve(copied)));
+          return { handled: true as const };
+        }
+        case 'duplicate': {
+          const body = await readJson<{ folder?: string; name?: string }>(req);
+          service.assertProjectIdle(project);
+          const catalog = await service.projectCatalog();
+          const taken = catalog.map(item => liveId(item.id));
+          const packagers = service.getPackagers();
+          const fieldsOf = (platform: string) => packagerFor(packagers, platform)?.packager.identityFields ?? null;
+          const takenIds = (platform: string) => {
+            const fields = fieldsOf(platform), ids = new Set<string>();
+            for (const { manifest } of catalog) {
+              if (!manifest) continue;
+              const stored = manifest.plugins?.[platform]?.id;
+              if (typeof stored === 'string') ids.add(stored.toLowerCase());
+              const effective = fields ? packageIdentityOf(manifest, platform, fields).id : undefined;
+              if (typeof effective === 'string') ids.add(effective.toLowerCase());
+            }
+            return ids;
+          };
+          const copied = await service.duplicateProject(project, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);
+          service.log(`[projects] duplicated ${id} as ${copied}`);
+          service.projectsChanged();
+          sendJson(res, 201, await service.detail(await service.resolve(copied)));
+          return { handled: true as const };
+        }
+        case 'keep-working-sources':
+          throw new HttpError(410, 'Project sources now update automatically; reload the panel.');
       }
     }
     return await service.route(method, project, rest, req, res) ? { handled: true as const } : undefined;

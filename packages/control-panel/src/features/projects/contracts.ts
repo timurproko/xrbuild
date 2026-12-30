@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Job } from '../../jobs.ts';
+import type { IdentityFieldsOf, TakenIdsOf } from '../../embedded-projects.ts';
+import type { PackagerDiscovery } from '../../packagers.ts';
 import type { Project } from '../../projects.ts';
 
 export interface ProjectRoutePort {
@@ -10,6 +12,12 @@ export interface ProjectRoutePort {
   assertProjectIdle(project: Project): void;
   prepareProject(project: Project): Promise<Project>;
   openInShell(target: string): void;
+  getPackagers(): PackagerDiscovery;
+  projectCatalog(): Promise<Project[]>;
+  copyProject(project: Project, folder: string, name?: string): Promise<string>;
+  duplicateProject(project: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf, takenIds: TakenIdsOf): Promise<string>;
+  projectsChanged(): void;
+  log(line: string): void;
   deleteProject(project: Project): Promise<void>;
   moveProject(project: Project, toArchive: boolean): Promise<void>;
   migrateRuntime(project: Project): Job;

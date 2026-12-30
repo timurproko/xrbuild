@@ -47,7 +47,8 @@ import { packagerFor } from './packagers.ts';
 import { prependDocumentHead } from '@app/runtime/core';
 import { headsetEndedDocument } from '@app/runtime/headset-ended';
 import { headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
-import { Panel, packageIdentityOf } from './panel.ts';
+import { Panel } from './panel.ts';
+import { packageIdentityOf } from './features/projects/projects.ts';
 import { adoptCorePublications } from './core-publication-adoption.ts';
 import { publisherUnconfigured } from './publishers.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
@@ -159,6 +160,8 @@ export interface ServerOptions {
   panel?: Panel;
   /** override for tests: the folder the panel's browser assets are served from and, in developer mode, watched */
   uiDir?: string;
+  /** override for tests: the projects feature's narrow route ports */
+  projectPorts?: Partial<PanelFeaturePorts['projects']>;
 }
 
 export interface PanelServer {
@@ -747,6 +750,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       assertProjectIdle: project => panel.assertProjectIdle(project),
       prepareProject: project => panel.prepareProject(project),
       openInShell: target => panel.openInShell(target),
+      getPackagers: () => panel.packagers,
+      projectCatalog: async () => (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project),
+      copyProject: (project, folder, name) => withEmbeddedProjectLock(core, projects, project, async () => {
+        const source = project.workingRoot ? await panel.prepareProject(project) : project;
+        return copyBundledProject(core, projects, source, folder, name);
+      }),
+      duplicateProject: (project, folder, name, taken, fieldsOf, takenIds) => withEmbeddedProjectLock(core, projects, project, async () => {
+        const source = project.workingRoot ? await panel.prepareProject(project) : project;
+        return duplicateProject(core, projects, source, folder, name, taken, fieldsOf, takenIds);
+      }),
+      projectsChanged: () => events.emit('projects-changed', {}),
+      log: line => log(line),
       deleteProject: project => panel.deleteProject(project),
       moveProject: (project, toArchive) => panel.moveProject(project, toArchive),
       migrateRuntime: project => panel.migrateRuntime(project),
@@ -756,6 +771,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       route: (method, project, rest, req, res) => panel.projectRoute(method, project, rest, req, res),
     },
   };
+  if (opts.projectPorts) Object.assign(featurePorts.projects, opts.projectPorts);
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
