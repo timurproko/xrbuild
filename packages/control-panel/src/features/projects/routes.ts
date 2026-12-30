@@ -138,7 +138,7 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
             }
             return ids;
           };
-          const copied = await service.duplicateProject(project, body.folder!, body.name ?? '', taken, fieldsOf, takenIds);
+          const copied = await service.duplicateProject(project, body.folder!, body.name ?? '', taken, fieldsOf, takenIds, req);
           service.log(`[projects] duplicated ${id} as ${copied}`);
           service.projectsChanged();
           sendJson(res, 201, await service.detail(await service.resolve(copied, 'GET', [])));

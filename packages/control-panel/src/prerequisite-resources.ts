@@ -249,7 +249,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // for unchanged containers. The bundled bytes change (same length); no visible text or branded markers are added.
   // Re-pinned after the tooltip redraw fix: the tooltip code is tree-shaken from setup. Only minified local names
   // change; the bundle has the same length and no marker, visible text, import or URL changes.
-  'setup.mjs': ['798e84672456e8ce41504a1b54ee50ed94cde6aa3d617f963779f713295ba140', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Shared copy feedback now positions pills outside copy blocks; setup's log stays inside its copy block. No new markers.
+  'setup.mjs': ['57cf87b5fdeaeff6aa33b75b516488593679be852425225cdccdd2677a1a2e43', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -338,8 +339,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // The dialog close glyph uses equal corner insets for ordinary and progress headers. No marker changes.
   // Neighbouring chips share one spacing token across filters, tooltips and header rates. No marker changes.
   // Update conflict dialog adds only ds-prefixed layout and scroll rules; setup draws none of them, and no marker is added.
+  // Large answer buttons, dialog instructions and folded chevrons add shared rules without visible text, URLs or branded markers.
+  // Setup has no stackable workspace; the responsive layout changes no setup controls or audited markers.
   // Action badges add button.state hover, focus and spinner rules; the setup view has no action badge. No markers, text, imports or URLs change.
-  'design-system.css': ['fe24ac36c13ab2c60365147f8ba27245c11a1e56aa77386510fc7162f7bd9b68', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'design-system.css': ['094f2fd7ea80af535d8be79b5d1ddfa2bf89b7f1f6803e5f33a0abe8733c0a83', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -404,7 +407,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Hands and Debug use the shared dialog corner instead of a separate top margin. No marker changes.
   // Workflow, Hands and plugin groups use the chip gap; Run options wrap at the right edge. No marker changes.
   // Headset Render tab preview layout: five internal layout rules (.render-columns, .render-settings, .render-preview, canvas) and one container query. No marker or visible text changes.
-  'style.css': ['d4d153f212d7d6455c33e9ad597226342f471a8a26880d4bfb643ab736d23e18', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // The shared stylesheet now owns the folded chevron; removing its page rule changes no setup text or branded markers.
+  'style.css': ['6d70b9fdc731fc6c166088c8de691cdc40dd48c840134ed0db0d28728640a930', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

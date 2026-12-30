@@ -29,7 +29,7 @@ export const PAGES: readonly PageEntry[] = [
   ...page('Data', 'Glyph', 'Stat', 'Data table', 'Code block', 'Log', 'Media'),
   ...page('Modals', 'Ask dialog', 'Error dialog', 'Job progress', 'Update conflict', 'Dependencies', 'Prerequisites'),
   { id: 'agents-key', group: 'Modals', section: 'Samples', name: 'AI key' },
-  ...page('Modals', 'Preset save', 'Icon studio', 'Widget items'),
+  ...page('Modals', 'Preset save', 'Icon studio', 'Widget items', 'Debug test'),
   ...page('Settings', 'Plugin card', 'Publisher'),
   ...page('Apps', 'Workflow card', 'Run dock'),
   ...page('Hands', 'Hands panel', 'Controller map'),

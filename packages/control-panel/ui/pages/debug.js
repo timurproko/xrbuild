@@ -3,6 +3,7 @@ import { mountToolNavigation } from '../features/shell/navigation.js';
 import { installTooltips, installOverlayScrollbars, installTabs, installIcons, installRanges, installNumberSteppers, mountPositionPicker, enhanceSelects, installDropdowns } from '../design-system/design-system.js';
 import { toast, closeToast } from '../design-system/enhancers/toast.js';
 import { mountRightPanelSplitter } from '../features/hands/right-panel-splitter.js';
+import { mountTests } from '../features/debug/test-workspace.tsx';
 import { mountDebugRun } from '../features/debug/debug-run.js';
 import { mountPresetMenu } from '../features/shell/preset-menu.js';
 import { mountShortcutRecorder } from '../shared/shortcut-ui.ts';
@@ -28,6 +29,8 @@ try {
         disposers.push(dispose); root.hidden = false;
         disposers.push(mountRightPanelSplitter(root, document.getElementById('debug-splitter'), { key: 'xrb.debug.panelWidth', property: '--debug-panel-w', panel: '#debug-sidebar', resizingClass: 'debug-resizing' }));
         disposers.push(mountDebugRun(root, { notify }));
+        const tests = await mountTests(document.getElementById('debug-test-workspace'), root, document.getElementById('debug-start-stop').parentElement, notify);
+        if (disposed) tests(); else disposers.push(tests);
       }
     }
   }

@@ -65,9 +65,10 @@ async function until(ms, ...events) {
   finally { timer.abort(); }
 }
 
-export async function captureInstalledPackage(selected, { seconds, waitSeconds, signal, log, step, move },
+export async function captureInstalledPackage(selected, { seconds, waitSeconds, signal, log, step, move, prepared, reading },
     { env = process.env, launch = spawn, close = requestClose } = {}) {
   const pkg = await identifyPackage(selected, env, signal);
+  prepared?.();
   log.record(`Installed executable: ${pkg.exe}\nExecutable SHA-256: ${pkg.sha256}`);
   if (typeof pkg.version === 'string') log.record(`Package manifest version: ${JSON.stringify(pkg.version)}`);
   log.record(`Installed data folder: ${pkg.data}\nPackaged host log: ${pkg.file}`);
@@ -166,5 +167,6 @@ export async function captureInstalledPackage(selected, { seconds, waitSeconds, 
     }
   }
   if (failure) throw failure;
+  reading?.({ label:'Installed host', executableSha256:pkg.sha256, samples:statusSamples, trackingSamples, handSamples });
   return [`The installed host reported hand frames. During the capture, ${trackingSamples} of ${statusSamples} status samples showed running tracking and ${handSamples} showed a hand.`];
 }

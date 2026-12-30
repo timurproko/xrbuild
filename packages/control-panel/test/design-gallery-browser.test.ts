@@ -735,6 +735,18 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);
 
     }
+    await navigate(`${f.url}design?page=debug-test`,frameReady);
+    const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
+    for (const [name,heading,badges] of [['Blocked preparation','Prepare test',[['Running',true],['Done',false],['Not ready',true]]],['Observation','Open from library',[['Running',false]]]] as const) {
+      const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
+      assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
+      assert.deepEqual(await evaluate(`Array.from(${doc}.querySelectorAll('dialog .state'),b=>[b.textContent,b.classList.contains('busy')])`),badges);
+    }
+    const blocked=sample('Blocked preparation');
+    await evaluate(`Array.from(${blocked}.querySelectorAll('button')).find(b=>b.textContent==='Retry preparation').click()`);
+    await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='First launch: is the app immersive with hands?'`);
+    await evaluate(`${blocked}.querySelector('.ds-dialog-corner-actions button').click()`);
+    await until(evaluate,`!${blocked}.querySelector('dialog[open]')`);
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');
   });

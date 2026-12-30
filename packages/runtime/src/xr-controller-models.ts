@@ -201,6 +201,11 @@ export class ControllerModels extends THREE.Group {
    */
   setEnabled(on: boolean): void { this.enabled = on; }
 
+  loadState(id: number) {
+    const slot = this.slots.get(id);
+    return !this.enabled ? 'off' : slot?.shown ? 'loaded' : this.unavailable || slot?.none ? 'failed' : 'pending';
+  }
+
   /** True while at least one model is shown. */
   get showing(): boolean {
     for (const s of this.slots.values()) if (s.shown?.root.visible) return true;
