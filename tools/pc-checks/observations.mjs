@@ -1,5 +1,15 @@
 import { observeHeadset } from './immersive.mjs';
 
+/** The page's reading after the wearer's answer: pickup, aim and a live change need a sample after it, not the last second's pose. */
+export async function nextReading(read, sleep) {
+  const initial = await read(); let head = initial;
+  for (const until = Date.now()+3500; Date.now()<until; ) {
+    await sleep(100); head = await read();
+    if (head.diagnostic && head.diagnostic !== initial.diagnostic) break;
+  }
+  return { hands: head.inputs?.hands ?? null, controllers: head.inputs?.controllers ?? null, tracked: head.inputs?.tracked ?? null, diagnostic: head.diagnostic !== initial.diagnostic ? head.diagnostic ?? null : null };
+}
+
 export async function collectInputs(run, variant, io) {
   const { step, api, sleep, ask, reading, relaunch } = io;
   const rows = [];
@@ -7,13 +17,7 @@ export async function collectInputs(run, variant, io) {
     const general = { inputs: variant.inputs ?? ['hand','controller'], ...(style ? { controllerModels: style } : {}) };
     await relaunch(() => observeHeadset(run, { general }, api, sleep, step, async (read, settings) => {
       const sample = async (label) => {
-        const initial = await read(); let head = initial;
-        // Pickup and aim need a sample after the wearer's answer, not the last second's pose.
-        for (const until = Date.now()+3500; Date.now()<until; ) {
-          await sleep(100); head = await read();
-          if (head.diagnostic && head.diagnostic !== initial.diagnostic) break;
-        }
-        const row = { ...settings, label, hands: head.inputs?.hands ?? null, controllers: head.inputs?.controllers ?? null, tracked: head.inputs?.tracked ?? null, diagnostic: head.diagnostic !== initial.diagnostic ? head.diagnostic ?? null : null };
+        const row = { ...settings, label, ...await nextReading(read, sleep) };
         rows.push(row); reading(row);
       };
       if (style) {

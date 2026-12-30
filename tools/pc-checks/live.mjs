@@ -1,0 +1,87 @@
+// The live Pointer and Input test (pointer-input): Controller models, Hand ray, the pointer's look and Input change while
+// the headset app runs, through the run's temporary settings, and the wearer says what changed (docs/pc-checks.md).
+import { observeHeadset } from './immersive.mjs';
+import { nextReading } from './observations.mjs';
+
+// Each step saves its start in the disposable copy, so every live change begins from a known look whichever step ran
+// before it. Hand ray is off for Live Input, as it is by default, so only a finger touch reaches the panel.
+export const LIVE_START = {
+  models: { general: { inputs: ['controller'], controllerModels: 'realistic' } },
+  pointer: { general: { inputs: ['hand','controller'], controllerModels: 'realistic', handRay: true }, pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } },
+  input: { general: { inputs: ['controller'], controllerModels: 'realistic', handRay: false } },
+};
+const WHEN = ['Within a second','Took longer','Did not change','Could not tell'];
+const change = (label, headset, look) => ({ label, headset, question: `${label}: ${look}. When did it change?`, choices: WHEN });
+const aim = height => ({ label: `${height[0].toUpperCase()}${height.slice(1)} aim`, question: `Hold a controller at ${height} height and point at a button on the panel. Is the dot round and drawn on top of the panel?`, choices: ['Round, on top','Not round','Hidden by the panel','No dot','Could not tell'] });
+/** What each step asks, in order. A step with `headset` first makes that change in the running app, then asks. */
+export const LIVE_STEPS = {
+  models: [
+    { label: 'Models in hands', question: 'Realistic: hold both controllers. Are the controller models in your hands?', choices: ['In my hands','Not drawn','Not in my hands','Could not tell'] },
+    { label: 'Model buttons', question: 'Press the trigger, the grip and each button. Do they move on the models?', choices: ['Trigger and buttons move','Some do not move','Nothing moves','Could not tell'] },
+    aim('waist'), aim('chest'), aim('eye'),
+  ],
+  pointer: [
+    { label: 'Pointer start', question: 'Hold both controllers and point at a button on the panel. Do you see the controller models and their rays?', choices: ['Models and rays','Rays only','Neither','Could not tell'] },
+    change('Controller models Off', { controllerModels: 'off' }, 'the controller models and rays should go, leaving only the dot'),
+    change('Controller models Simple ray', { controllerModels: 'simple' }, 'a ray should show without a controller model'),
+    change('Controller models Realistic', { controllerModels: 'realistic' }, 'the controller models should come back with their rays'),
+    { label: 'Hand rays', question: 'Put the controllers down and raise your hands. Is there a ray from each hand?', choices: ['Ray from each hand','No hand ray','Could not tell'] },
+    change('Hand ray Off', { handRay: false }, 'the rays from your hands should go'),
+    change('Hand ray On', { handRay: true }, 'the rays from your hands should come back'),
+    { label: 'Pointing', question: 'Pick up the controllers and point at a button on the panel.', choices: ['Pointing','Could not tell'] },
+    change('Ray Colour red', { pointer: { rayColor: '#ff3b30' } }, 'the rays should turn red'),
+    change('Ray Dot Off', { pointer: { rayDot: false } }, 'the dot at the end of each ray should go'),
+    change('Ray Dot On', { pointer: { rayDot: true } }, 'the dot should come back'),
+    change('Dot Style Ring', { pointer: { dotStyle: 'ring' } }, 'the dot should become a ring'),
+    change('Dot Scale 3', { pointer: { dotScale: 3 } }, 'the dot should grow to about three times its size'),
+    change('Dot Colour yellow', { pointer: { dotColor: '#ffd60a' } }, 'the dot should turn yellow'),
+  ],
+  input: [
+    { label: 'Controllers only', question: 'Controllers only, Realistic: do you see a ray and a controller model in each hand?', choices: ['Ray and model','Ray only','Neither','Could not tell'] },
+    { label: 'Hands added', headset: { hands: true }, question: 'Hands are now on. Put the controllers down and touch a button on the panel with a finger. Did it respond?', choices: ['Responded','No hands drawn','Did not respond','Could not tell'] },
+    { label: 'Picked up', question: 'Pick up the controllers. Are the ray and the model back in each hand?', choices: ['Ray and model back','Ray only','Neither','Could not tell'] },
+    { label: 'Controllers removed', headset: { controllers: false }, question: 'Controllers are now off. Did the rays and models go?', choices: ['Gone','Still drawn','Could not tell'] },
+    { label: 'Controllers back', headset: { controllers: true }, question: 'Controllers are on again. Are the rays and models back?', choices: ['Back','Not back','Could not tell'] },
+  ],
+};
+export const SAVED_AFTER_STOP = 'Saved after Stop';
+/** The saved Run values a live change must never write; Live Pointer compares them after Stop with those it launched with. */
+export const LIVE_SAVED_FIELDS = ['general.inputs','general.controllerModels','general.handRay','pointer.rayColor','pointer.rayDot','pointer.dotStyle','pointer.dotScale','pointer.dotColor'];
+export const LIVE_LABELS = [...Object.values(LIVE_STEPS).flat().map(s => s.label), SAVED_AFTER_STOP];
+const valueAt = (values, field) => JSON.stringify(field.split('.').reduce((value, key) => value?.[key], values) ?? null);
+
+/** One step of the test on its own run of the disposable copy. */
+export async function collectLive(run, part, io) {
+  const { step, api, sleep, ask, reading, relaunch } = io;
+  const rows = [], record = row => { rows.push(row); reading(row); }, settings = `/api/projects/${run.id}/portable-run`;
+  let launched = null;
+  await relaunch(() => observeHeadset(run, LIVE_START[part], api, sleep, step, async (read, { lane, mode, document }) => {
+    launched = (await api(run.port, 'GET', settings)).values;
+    for (const { label, headset, question, choices } of LIVE_STEPS[part]) {
+      if (headset) await api(run.port, 'PUT', `/api/projects/${run.id}/runtime-settings`, { run: run.startedMs, headset });
+      await ask(question, choices);
+      record({ lane, mode, document, label, ...(headset ? { live: headset } : {}), ...await nextReading(read, sleep) });
+    }
+  }));
+  if (part !== 'pointer') return rows;
+  // observeHeadset has stopped the run by now, so its temporary choices must be gone and the saved values as launched.
+  const saved = (await api(run.port, 'GET', settings)).values, layer = await api(run.port, 'GET', `/api/projects/${run.id}/runtime-settings`);
+  record({ label: SAVED_AFTER_STOP, saved: { changed: LIVE_SAVED_FIELDS.filter(field => valueAt(launched, field) !== valueAt(saved, field)), temporaryCleared: !layer?.headset } });
+  return rows;
+}
+
+const DIAGNOSTIC = /^diagnostic:\d+:[atx]{4}:(\w+):(\w+):([01]):(-?\d+)$/;
+/** One line per answer with the page's counts and controller diagnostic, and whether the saved values held after Stop. */
+export function liveResults(rows) {
+  const lines = ['Live Pointer and Input (the answers are in the report; these are the page\'s readings after each answer):'];
+  for (const row of rows) {
+    if (row.saved) {
+      const { changed, temporaryCleared } = row.saved;
+      lines.push(`  ${row.label}: ${changed.length ? `WRONG: the saved ${changed.join(', ')} changed` : 'saved Input, Controller models, Hand ray and Pointer unchanged'}; the run's temporary settings ${temporaryCleared ? 'are gone' : 'are still held (WRONG)'}`);
+      continue;
+    }
+    const d = DIAGNOSTIC.exec(row.diagnostic ?? ''), counts = row.hands === null ? 'no input counts' : `${row.hands}:${row.controllers}:${row.tracked} (hands:controllers:tracked)`;
+    lines.push(`  ${row.label}: ${counts}, ${d ? `page models ${d[1]}, model ${d[2]}, dot ${d[3] === '1' ? 'on a control' : 'on no control'}${d[4] === '-1' ? '' : ` ${d[4]} mm from aim`}` : 'no fresh controller diagnostic'}`);
+  }
+  return lines;
+}

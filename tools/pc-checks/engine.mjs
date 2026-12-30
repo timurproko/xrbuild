@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectAppearance, collectInputs } from './observations.mjs';
+import { collectLive, liveResults } from './live.mjs';
 import { freshImmersion } from './immersive.mjs';
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -22,6 +23,7 @@ import { wakeCheck } from './wake.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
+export { LIVE_LABELS, LIVE_SAVED_FIELDS } from './live.mjs';
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const DEV_PANEL_PORTS = [5181, 5192];
@@ -66,6 +68,7 @@ export const CHECKS = [
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
   { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
+  { id: 'pointer-input', number: 22, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes Controller models, Hand ray, the pointer\'s look and Input while it runs and asks what you see after each change' },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 export const numberOf = (c, i) => c.number ?? i + 1;
@@ -74,7 +77,7 @@ function captureSeconds(check, part) {
   if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
   if (check.id === 'sync') return part === 'on' ? 60 : 40;
   if (check.id === 'headset-package') return part === 'ten-min' ? 600 : undefined;
-  if (check.id === 'wake' || check.id === 'inputs') return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
+  if (['wake','inputs','pointer-input'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
   return {scene:SCENE_S, handpresets:HAND_PRESET_S, cameraview:CAMERA_VIEW_S, delay:60, present:60, shake:60}[check.id] ?? check.seconds;
 }
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
@@ -1188,6 +1191,15 @@ const RUNNERS = {
   async 'headset-package'(run, options, step) {
     return headsetPackageCheck(run, step, api, sleep, { reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
   },
+  async 'pointer-input'(run, options, step) {
+    const rows = [];
+    for (const part of selectedParts('pointer-input', options.part)) {
+      begin(options, part.id);
+      step(`${part.name}: starting ${run.label} on the Quest over the cable. Put on the headset, keep both controllers near you and answer each question.`);
+      rows.push(...await collectLive(run, part.id, observationIO(run, step)));
+    }
+    return { phases: [], results: liveResults(rows) };
+  },
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
     const results = [];
@@ -2139,7 +2151,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5 };
+const STEP_COUNTS = { wake: 5, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5, 'pointer-input': 9 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -2211,7 +2223,7 @@ async function captureCheck(options) {
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
       run.packageAdb = packageAdb;
-    } else if (['headset','render','wake','mode','inputs','handlook'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
+    } else if (['headset','render','wake','mode','inputs','handlook','pointer-input'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Preparing the disposable Dev server app.', prep.copy);
@@ -2224,7 +2236,7 @@ async function captureCheck(options) {
         throw new Error('The headset check’s disposable Vite index is not inside the new project.');
       run = new AppRun({ ...panel, project, label: name }, log);
       run.headsetSource = source;
-      if (check.id === 'inputs') fs.appendFileSync(source, `<meta name="app-input-diagnostics" content="counts">`);
+      if (['inputs','pointer-input'].includes(check.id)) fs.appendFileSync(source, `<meta name="app-input-diagnostics" content="counts">`);
     } else if (context().ownedOnly && needApp) {
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Copying the selected app with its saved settings.', prep.copy);
@@ -2255,7 +2267,7 @@ async function captureCheck(options) {
       } catch (error) { log.record(error.message); throw new Error('Could not confirm cancellation of the owned preparation. The disposable copy was preserved.'); }
     }
     const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs'].includes(check.id) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs', 'pointer-input'].includes(check.id) && run ? await run.restorePlatform() : null;
     try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
     step('results');
     log.say(LINE);

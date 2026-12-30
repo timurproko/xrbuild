@@ -1,10 +1,27 @@
 import { createHash } from 'node:crypto';
+import { LIVE_LABELS, LIVE_SAVED_FIELDS } from '@xr-build/pc-checks/engine';
 
 const pick = (value: unknown, words: readonly string[]) => typeof value === 'string' && words.includes(value) ? value : null;
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
 const count = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : null;
 const object = (value: unknown): Record<string,unknown> => value && typeof value === 'object' ? value as Record<string,unknown> : {};
+const flag = (value: unknown) => typeof value === 'boolean' ? value : null;
+const colour = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : null;
 const identity = (value: unknown) => typeof value === 'string' && value.length ? createHash('sha256').update(value).digest('hex').slice(0,24) : null;
+
+/** A live Pointer and Input change as requested: only the fields the run's temporary headset settings take. */
+function liveChange(value: unknown) {
+  const v = object(value), p = object(v.pointer);
+  const fields = { controllerModels:pick(v.controllerModels,['realistic','simple','off']), handRay:flag(v.handRay), hands:flag(v.hands), controllers:flag(v.controllers),
+    rayColor:colour(p.rayColor), rayDot:flag(p.rayDot), dotStyle:pick(p.dotStyle,['dot','ring','ring-dot']), dotScale:number(p.dotScale), dotColor:colour(p.dotColor) };
+  return Object.fromEntries(Object.entries(fields).filter(([,field]) => field !== null));
+}
+
+/** The saved fields that differed after Stop, and whether the run's temporary settings were gone. */
+function savedReadback(value: unknown) {
+  const { changed, temporaryCleared } = object(value);
+  return { changed:Array.isArray(changed) ? changed.filter((field: unknown) => typeof field === 'string' && LIVE_SAVED_FIELDS.includes(field)) as string[] : null, temporaryCleared:flag(temporaryCleared) };
+}
 
 /** Project runtime evidence into the shareable vocabulary. Neither raw leases nor preset names leave this PC. */
 export function shareReading(row: Record<string, unknown>) {
@@ -17,8 +34,10 @@ export function shareReading(row: Record<string, unknown>) {
   };
   return { lane:pick(row.lane,['XR Build Dev','Meta Browser']), mode:pick(row.mode,['vr','mr']), document:identity(row.document),
     controllerModels:pick(row.controllerModels,['realistic','simple','off']), preset:identity(row.preset),
-    label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Mode','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play']),
+    label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Mode','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play',...LIVE_LABELS]),
     ...(row.label === 'Wake on Play' ? { wake: { asleep:row.asleep === true,woke:row.woke === true,handedBack:row.handedBack === true,page:pick(row.page,['XR Build Dev','Meta Browser']),entry:pick(row.entry,['manual','automatic']),drew:row.drew === true,lease:typeof row.lease === 'boolean' ? row.lease : null,wearer:typeof row.wearer === 'boolean' ? row.wearer : null } } : {}),
+    ...(row.live ? { live:liveChange(row.live) } : {}),
+    ...(row.saved ? { saved:savedReadback(row.saved) } : {}),
     recordingFiles:count(row.files),recordingBytes:count(row.bytes),engine:pick(row.engine,['cuda','tensorrt']),benchmark:pick(row.command,['turn','fresh','sweep']),pageFps:number(row.pageRate),trackingHz:number(row.trackingRate),
     hands:count(row.hands),controllers:count(row.controllers),trackedControllers:count(row.tracked),
     diagnostic:diag ? {frame:Number(diag[1]),hands:byKind(0),controllers:byKind(2),effectiveControllerModels:diag[3],modelLoad:diag[4],hit:diag[5]==='1',dotToAimMm:diag[6]==='-1'?null:Number(diag[6])} : null,

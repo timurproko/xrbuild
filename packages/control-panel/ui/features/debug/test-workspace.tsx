@@ -16,6 +16,9 @@ const targets: Record<string,string> = {desktop:'Desktop',browser:'Browser',head
 const groups = ['Headset','Desktop','Cross-platform'];
 const group = (c: CheckItem) => c.platforms.length > 1 ? groups[2] : targets[c.platforms[0]];
 const camera = ['turn','tune','record'];
+const livePrerequisites = ['Connect the Quest to this PC with a USB cable. The panel checks the connection before each step.',
+  'The panel opens a copy of the app with its Dev server on the Quest and deletes the copy afterwards. Your app and its saved settings stay as they are.',
+  'Keep both controllers near you, put on the headset and answer each question. The panel changes Controller models, Hand ray, the pointer\'s look and Input by itself while the app runs.'];
 const consoleDrawer = () => (document as Document & { xrbConsole?: { show(tab:string):void; hide():void } }).xrbConsole;
 function preparation(spec: CheckItem, platform: string, app: Project|undefined, exe: TestState['exe']) {
   const warnings: string[] = [], steps: string[] = [];
@@ -29,7 +32,7 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
       steps.push('Verify authorized USB and test package ownership.','Prepare a disposable UI Kit copy and build the APK.','Transfer, install and verify the package on the headset.');
     } else if (platform === 'headset' && spec.platforms.includes('headset')) {
       if (app && !app.manifest?.scripts?.dev) warnings.push('Choose an app with a Dev server script.');
-      steps.push('Prepare a disposable Dev server copy.','Verify the headset connection before launch.');
+      steps.push(...(spec.id === 'pointer-input' ? livePrerequisites : ['Prepare a disposable Dev server copy.','Verify the headset connection before launch.']));
       if (spec.id === 'handlook') steps.push('Uses the Hands preset chosen in the app\'s Headset Hands tab, or the default hand.');
     } else if (spec.id === 'scene' && app && !app.manifest?.appSettings?.some(v=>v.id==='sceneDetail' && v.type==='enum')) warnings.push('Select an app with the Scene detail setting.');
   }
