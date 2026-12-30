@@ -9,7 +9,7 @@ export function drawRebuildDialog(dialog: HTMLElement, idPrefix: string, storage
   const parts: ProgressParts = {
     status: part('status'), title: { id: `${idPrefix}-rebuilding-title`, ...part('title') }, message: { id: `${idPrefix}-rebuilding-message`, ...part('message') },
     close: part('x'), copy: part('copy'), output: part('output'), actions: part('actions'), autoclose: part('autoclose'),
-    cancel: part('cancel'), retry: part('retry'), restart: part('restart'), dismiss: part('close'),
+    cancel: part('cancel'), retry: part('retry'), restart: part('restart'), dismiss: part('close'), changes: part('changes'), update: part('update'),
   };
-  return drawInto(dialog, <ProgressDialog parts={parts} title="Rebuilding" message="Starting update…" output="Waiting for build output…" storage={storage} />);
+  return drawInto(dialog, <ProgressDialog parts={parts} title="Rebuilding" message="Starting update…" output="Waiting for build output…" storage={storage} review />);
 }

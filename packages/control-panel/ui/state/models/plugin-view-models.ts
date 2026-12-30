@@ -22,7 +22,7 @@ export type PluginDetailModel = {
     setEnabled(next: boolean): Promise<unknown>;
     reportError(error: unknown): void;
     changeSource(event: FormEvent<HTMLFormElement>): void;
-    importSample(sample: { id: string }): void;
+    importSample(sample: { id: string; name: string; description?: string }): void;
     submitConfig(event: FormEvent<HTMLFormElement>, form: HTMLFormElement): void;
   };
 };

@@ -8,6 +8,7 @@ import { createServer } from '../src/server.ts';
 import { freePort, type RunState } from '../src/host-runner.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { PRESS_REVIEW_UPDATE } from './helpers/update-review.ts';
 
 async function until(predicate: () => unknown | Promise<unknown>, reason: string) {
   for (let i = 0; i < 160; i++) { if (await predicate()) return; await sleep(100); }
@@ -410,6 +411,7 @@ for (const mode of ['idle', 'app run'] as const) test(`Update with uncommitted w
     if (mode === 'app run') f.original.panel.jobs.once('end', job => { if (job.kind === 'update') f.setRun(77); });
     const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
     await evaluate(`import('/features/console/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    await evaluate(PRESS_REVIEW_UPDATE);
     // The Update's own Git work can outlast until's bound on a busy computer; only the restart that follows it is bounded.
     assert.equal((await updated).state, 'done');
     if (mode === 'app run') {
@@ -449,6 +451,7 @@ for (const tab of [false, true]) test(`Update that holds a conflicting workspace
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
     await evaluate(`import('/features/console/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    await evaluate(PRESS_REVIEW_UPDATE);
     assert.equal((await updated).state, 'done');
     await until(() => !!f.replacement()?.server.listening, 'replacement listening');
     await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar`), 'the reloaded page is up');
@@ -473,26 +476,14 @@ test('Updating again with uncommitted work on a workspace branch stays quiet and
   const workspace = () => [git(dir, 'symbolic-ref', 'HEAD'), git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')];
   const before = workspace();
   const progress = `document.querySelector('[data-ds-rebuild-dialog][open]')`;
-  const updateEnd = () => new Promise<{ state: string; result: { state: string } }>(resolve => {
-    const ended = (job: { kind: string; state: string; result?: unknown }) => {
-      if (job.kind !== 'update') return;
-      f.original.panel.jobs.off('end', ended);
-      resolve(job as never);
-    };
-    f.original.panel.jobs.on('end', ended);
-  });
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(f.url, appsReady);
     await evaluate(`window.errorDialogs = 0;
       new MutationObserver(() => { if (document.querySelector('[data-ds-error-dialog][open]')) window.errorDialogs++; })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     for (const round of [1, 2, 3]) {
-      const updated = updateEnd();
       await evaluate(`import('/features/console/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
-      const job = await updated;
-      assert.equal(job.state, 'done', `Update ${round} succeeded`);
-      assert.equal(job.result.state, 'up-to-date');
-      await until(() => evaluate(`!!${progress}?.querySelector('[data-ds-rebuild-title]').textContent.includes('Already up to date')`), `Update ${round} shows its result`);
+      await until(() => evaluate(`!!${progress}?.querySelector('[data-ds-rebuild-title]').textContent.includes('Already up to date')`), `Update ${round} reviews nothing new`);
       assert.deepEqual(await evaluate(`[...${progress}.querySelectorAll('[data-ds-rebuild-actions] button')].filter(b => b.checkVisibility()).map(b => b.textContent)`), ['Close']);
       assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), false, `Update ${round} shows no notice`);
       await evaluate(`${progress}.querySelector('[data-ds-rebuild-close]').click()`);
@@ -653,6 +644,7 @@ test('Update that merges the default into a live branch rebuilds, restarts by it
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
     await evaluate(`import('/features/console/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    await evaluate(PRESS_REVIEW_UPDATE);
     assert.equal((await updated).state, 'done');
     await until(() => !!f.replacement()?.server.listening, 'replacement listening');
     await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar`), 'the reloaded page is up');

@@ -102,7 +102,7 @@ test('Plugins raises no progress notice while the scan runs and no Rebuild toast
           }
           return response;
         };
-        const { loadManagedPlugins } = await import('/features/plugins/plugin-manager.js');
+        const { loadManagedPlugins } = await import('/features/plugins/plugin-manager.ts');
         await loadManagedPlugins();
       })()`);
       app.panel.discoveryMaxAgeMs = maxAge;

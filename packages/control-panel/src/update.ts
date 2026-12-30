@@ -105,7 +105,7 @@ async function canonicalPath(p: string): Promise<string> {
   const real = path.resolve(await fs.realpath(p).catch(() => p));
   return process.platform === 'win32' ? real.toLowerCase() : real;
 }
-async function samePath(a: string, b: string): Promise<boolean> {
+export async function samePath(a: string, b: string): Promise<boolean> {
   const [x, y] = await Promise.all([canonicalPath(a), canonicalPath(b)]);
   return x === y;
 }
@@ -289,6 +289,8 @@ export interface UpdateDeps {
   activation?: { instanceId: string; endpoint: string; loaded?: LoadedUpdateRevisions };
   /** The held snapshot the person explicitly chose to update. */
   heldReviewToken?: string;
+  /** The commit of each checkout the person reviewed before pressing Update; a checkout without one updates to the fetched tip. */
+  reviewed?: { core?: string; workspace?: string };
 }
 
 export interface LoadedUpdateRevisions { core: string | null; workspace: string | null }
@@ -337,6 +339,8 @@ export interface FastForwardOptions {
   reach?: Reach;
   /** Inspect a new held choice without moving the branch, index or working files. */
   reviewOnly?: boolean;
+  /** The commit the person reviewed: Update lands exactly it, and leaves anything origin gained since for the next Update. */
+  reviewed?: string;
 }
 
 export interface FastForwardResult {
@@ -422,9 +426,18 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   if (fetched.code !== 0) throw fail('fetch', /\(non-fast-forward\)/i.test(fetched.output)
     ? 'The remote branch history changed; reconcile the branch manually before retrying Update.'
     : 'Could not fetch the remote branch; check your connection and remote access, then retry Update.');
-  const target = await checked(['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], 'fetch');
-  if (!/^[0-9a-f]{40,64}$/.test(target)) throw fail('fetch', 'Cannot read the fetched commit; inspect the checkout and retry Update.');
+  const fetchedTip = await checked(['rev-parse', '--verify', 'FETCH_HEAD^{commit}'], 'fetch');
+  if (!/^[0-9a-f]{40,64}$/.test(fetchedTip)) throw fail('fetch', 'Cannot read the fetched commit; inspect the checkout and retry Update.');
   fresh = true;
+  let target = fetchedTip;
+  if (options.reviewed && options.reviewed !== fetchedTip) {
+    // A rewritten history no longer holds what was reviewed: refuse with the same words as a rewritten remote branch.
+    const kept = await quiet(['merge-base', '--is-ancestor', options.reviewed, fetchedTip]);
+    if (kept.code !== 0) throw fail('fetch', 'The remote branch history changed; reconcile the branch manually before retrying Update.');
+    const later = Number((await checked(['rev-list', '--count', `${options.reviewed}..${fetchedTip}`], 'fetch')) || 0);
+    target = options.reviewed;
+    ctx.line(`${prefix}origin/${defaultBranch} is ${later} commit${later === 1 ? '' : 's'} past the list you reviewed; Update applies ${target.slice(0, 7)} and leaves ${later === 1 ? 'that commit' : 'those commits'} for the next Update.`);
+  }
   const checkedMs = Date.now();
 
   const defaultRef = `refs/heads/${defaultBranch}`;
@@ -569,7 +582,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
       const heldMarker = await markerPath(dir, readOnly(git), HELD_MARKER);
       if (heldMarker) await fs.rm(heldMarker, { force: true });
       return { before: attemptBefore, from: sourceStart, to: before, commits: 0, ahead: 0, defaultBranch,
-        fetched: true, verifiedTip: { available: false, branch: defaultBranch, tip: target, checkedMs }, pending: !!pending, marker, retained };
+        fetched: true, verifiedTip: { available: false, branch: defaultBranch, tip: fetchedTip, checkedMs }, pending: !!pending, marker, retained };
     }
     const localDefault = await readDefault();
     const switchTarget = localDefault ?? before;
@@ -675,7 +688,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
   const from = pending?.from || sourceStart;
   const count = await checked(['rev-list', '--count', `${from}..${to}`]);
   if (!/^\d+$/.test(count)) throw fail('check', 'Cannot read the update range; inspect Git history before retrying Update.');
-  const verifiedTip = { available: false, branch: defaultBranch, tip: target, checkedMs };
+  const verifiedTip = { available: false, branch: defaultBranch, tip: fetchedTip, checkedMs };
   if (held) {
     const comparison = await checked(['rev-list', '--left-right', '--count', `${before}...${plannedLanding}`], 'fetch');
     const diagnosticBehind = comparison.trim().split(/\s+/)[1] ?? 'unknown';
@@ -862,7 +875,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       const accepted = deps.heldReviewToken && target.role === 'workspace'
         ? await (await import('./update-held.ts')).applyHeldUpdate(target.dir, ctx, git, deps.heldReviewToken) : null;
       const moved = await fastForward(target.dir, ctx, { git, role: target.role, lfs: target.role === 'core' ? 'optional' : 'required',
-        marker: target.role === 'core' ? CORE_MARKER : WORKSPACE_MARKER, workspaceData: target.roles.includes('workspace') });
+        marker: target.role === 'core' ? CORE_MARKER : WORKSPACE_MARKER, workspaceData: target.roles.includes('workspace'), reviewed: deps.reviewed?.[target.role] });
       Object.assign(outcome, { state: moved.commits || moved.pending || accepted ? 'updated' : 'up-to-date', from: accepted?.before ?? moved.before, to: moved.to,
         updateFrom: moved.from, commits: moved.commits, fetched: true, defaultBranch: moved.defaultBranch, verifiedTip: moved.held ? undefined : moved.verifiedTip,
         pending: moved.pending || moved.before !== moved.to || !!accepted, marker: moved.marker, retained: moved.retained, held: moved.held, heldReason: moved.heldReason, merged: moved.merged,

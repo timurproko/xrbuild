@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { PRESS_REVIEW_UPDATE } from './helpers/update-review.ts';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
@@ -74,9 +75,11 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
       }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'], attributeOldValue: true });
       ${update}.click();
     })()`);
+    // The review comes first and closes itself when the person's Update is queued behind the running app.
+    await evaluate(PRESS_REVIEW_UPDATE);
     await until(`${working} === 'Update waiting'`, 'the status bar says Update waits');
-    const pressShown = `({ dialogs: window.updatePressDialogs, notice: /could not start/i.test(document.body.textContent) })`;
-    assert.deepEqual(await evaluate(pressShown), { dialogs: [], notice: false }, 'no dialog or could-not-start notice');
+    const pressShown = `({ dialogs: window.updatePressDialogs.filter(name => !/rebuild-dialog/.test(name)), open: document.querySelectorAll('dialog[open]').length, notice: /could not start/i.test(document.body.textContent) })`;
+    assert.deepEqual(await evaluate(pressShown), { dialogs: [], open: 0, notice: false }, 'no other dialog, none left open and no could-not-start notice');
     if (process.env.XRB_PROOF_DIR) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
@@ -86,7 +89,7 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
     for (let tries = 0; tries < 50 && fetchedTip() !== tip; tries++) await new Promise(resolve => setTimeout(resolve, 100));
     assert.equal(fetchedTip(), tip, 'fetched while the app still runs');
     assert.equal(f.workspace.head(), before, 'nothing moved while the app runs');
-    assert.deepEqual(await evaluate(pressShown), { dialogs: [], notice: false }, 'still no dialog or notice while the app runs');
+    assert.deepEqual(await evaluate(pressShown), { dialogs: [], open: 0, notice: false }, 'still no dialog or notice while the app runs');
 
     await evaluate(`${start}.click()`);
     const [job] = await ended;
