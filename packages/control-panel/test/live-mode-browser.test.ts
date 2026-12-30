@@ -57,16 +57,16 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await capture('mode-ready.png');
       await until(`document.body.hasAttribute('data-panel-loaded')`);
       await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]'); window.__otherField=document.querySelector('[name="headsetInputs"]'); window.__modeButton.focus(); true`);
-      f.server.hub.send('project', {});
-      await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
-      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]') && document.activeElement===window.__modeButton`), true, 'project reload keeps the Mode control, status and focus');
-      await evaluate(`window.__otherField=document.querySelector('[name="headsetInputs"]'); true`);
-      f.server.hub.send('plugins-changed', {});
-      await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
-      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]') && document.activeElement===window.__modeButton`), true, 'plugin reload keeps the Mode control, status and focus');
       await select('VR');
       held = await untilSettings(value => value?.mode?.mode === 'vr');
       await until(`${field}.value==='mr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && ${button}.getAttribute('aria-busy')==='true'`);
+      f.server.hub.send('project', {});
+      await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
+      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]')`), true, 'project reload keeps the pending Mode control and status');
+      await evaluate(`window.__otherField=document.querySelector('[name="headsetInputs"]'); true`);
+      f.server.hub.send('plugins-changed', {});
+      await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
+      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]')`), true, 'plugin reload keeps the pending Mode control and status');
       assert.equal(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').disabled`), false);
       await capture('mode-refreshing.png');
       const firstRequest = held.mode.requestId;
@@ -95,7 +95,9 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
         assert.equal(await evaluate(`${field}.value==='mr' && ${button}.disabled`), true);
         await report(`mode:vr:${firstRequest}`);
         await until(`${field}.value==='vr' && !${button}.disabled`);
-        assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]')`), true, 'Mode control and status nodes remain stable across confirmation');
+        assert.equal(await evaluate(`window.__modeButton===${button}`), true, 'Mode button remains stable across confirmation');
+        assert.equal(await evaluate(`document.activeElement===window.__modeButton`), true, 'Mode keeps keyboard focus across confirmation');
+        assert.equal(await evaluate(`window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]') && window.__modeStatus.textContent.includes('Mode changed to VR')`), true, 'the original status announces the confirmed Mode');
         await untilSecond(`${field}.value==='vr' && !${button}.disabled`);
         await select('MR');
         const next = await untilSettings(value => value?.mode?.mode === 'mr');
@@ -176,6 +178,13 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       panel.runner.set({ phase: 'idle', projectId: null, startedMs: null, headset: undefined });
       await until(`${field}.value==='mr' && !${button}.disabled`);
       assert.equal((await f.get('launcher')).manifest.headset?.mode, undefined);
+      const preset = await client.addPreset('launcher', 'headset', 'Saved VR', { headset: { mode: 'vr' } });
+      const menu = `document.querySelector('.component-settings-card .run-presets')`;
+      await evaluate(`${menu}.querySelector('[data-presets-button]').click()`);
+      await until(`!!${menu}.querySelector('[data-preset-id="${preset}"]')`);
+      await evaluate(`${menu}.querySelector('[data-preset-id="${preset}"]').click()`);
+      await until(`${field}.value==='vr'`);
+      assert.equal(await evaluate(`${button}.textContent.trim()`), 'VR', 'an idle preset updates the saved Mode');
     });
   } finally { clearInterval(lease); startup.revoke(); panel.headsetStartup = null; panel.previewProjection = null; panel.runner.s = idle; }
 });

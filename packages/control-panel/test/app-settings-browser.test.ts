@@ -457,8 +457,8 @@ test('a Runtime heading button focused while the panel is still loading keeps it
       await until(`!!${button} && !!window.releasePlugins`, 'the Runtime card is drawn while the plugin read is held');
       assert.equal(await evaluate('document.body.dataset.panelLoaded'), undefined, 'the startup reads have not finished');
       await evaluate(`window.card = document.querySelector('#component-settings'); ${button}.focus(); window.releasePlugins()`);
-      await until(`!window.card.isConnected && document.body.dataset.panelLoaded !== undefined`, 'a redraw replaced the cards and the startup reads finished');
-      assert.equal(await evaluate(`document.activeElement === ${button}`), true, 'the button in the redrawn card has focus');
+      await until(`document.body.dataset.panelLoaded !== undefined`, 'the startup reads finished');
+      assert.equal(await evaluate(`window.card.isConnected && document.activeElement === ${button}`), true, 'the Runtime heading keeps focus through the redraw');
     };
 
     await focusThenRedraw(collapse, { collapsed: false });

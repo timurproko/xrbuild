@@ -100,7 +100,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
             </FoldingTabControls>
           </CardHeading>
           <Stack ref={pane} id="settings-sections">
-            {model.recovery ? <RunSettingsRecovery recovery={model.recovery} /> : null}
+            {model.recovery ? <RunSettingsRecovery key={epoch} recovery={model.recovery} /> : null}
             {ordered.map((entry, index): ReactNode => {
               const props = { model, entry, epoch }, Action = entry.HeadingAction, Body = entry.Component, current = active === entry.key;
               return (
