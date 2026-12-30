@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import http from 'node:http';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { setupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { userPrerequisite } from '../src/user-prerequisite.ts';
 import { meshSetupPlan } from '../src/hand-mesh-setup.ts';
-import { Panel } from '../src/panel.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
 import { openSetupHelp } from '../src/setup-help.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 import { panelSetupAdapter } from '../ui/features/hands/hands-mesh-setup.js';
@@ -66,16 +66,12 @@ test('author setup parser refuses invalid help and panel route opens only its re
   };
   await declare(helpLink);
   assert.deepEqual((await meshSetupPlan(core, root, 'workspace:surface')).input?.helpLink, helpLink);
-  const opened: string[] = [], context = { repo: core, workspace: root, openSetupHelp: async (url: string) => { opened.push(url); } };
-  const server = http.createServer((req, res) => {
-    Panel.prototype.route.call(context as any, 'POST', ['hands', 'postprocessing', 'setup-help'], req, res).catch(error => {
-      res.writeHead(error.status ?? 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: error.message }));
-    });
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  onTeardown(t, () => new Promise<void>(resolve => server.close(() => resolve())));
-  const url = `http://127.0.0.1:${(server.address() as any).port}/`;
-  const post = (body: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const port = await freePort(), app = createServer({ repo: core, workspace: root, port }), opened: string[] = [];
+  app.panel.openSetupHelp = async url => { opened.push(url); };
+  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
+  onTeardown(t, () => app.close());
+  const origin = `http://127.0.0.1:${port}`;
+  const post = (body: unknown) => fetch(`${origin}/api/hands/postprocessing/setup-help`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await post({ owner: 'workspace:surface' })).status, 200);
   assert.deepEqual(opened, [helpLink.url]);
   assert.equal((await post({ owner: 'workspace:surface', url: 'https://example.org/forged' })).status, 400);

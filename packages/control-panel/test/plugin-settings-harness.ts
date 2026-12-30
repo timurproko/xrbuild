@@ -22,7 +22,7 @@ export interface PluginSettingsHarnessOptions {
 /** Isolated settings HTML + autosave. Call dispose() to release status timers. Config forms are not settings. */
 export async function createPluginSettingsHarness(options: PluginSettingsHarnessOptions) {
   const text = await appSource();
-  const source = ts.createSourceFile('pages/app.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const source = ts.createSourceFile('pages/app.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const declaration = (name: string): string => {
     for (const statement of source.statements) {
       if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement.getText(source);
@@ -46,7 +46,9 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const state = { managedPlugins: [options.plugin] };
   const code = ['pluginPaused', 'savePluginSettings'].map(declaration).join('\n');
-  const ui = new Function('state', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', 'extensionGap', 'runtimeSettingShown', `${code}\nreturn { savePluginSettings };`)(
+  // The controller can carry TypeScript-only annotations; erase them before evaluating its extracted browser functions.
+  const executable = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+  const ui = new Function('state', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', 'extensionGap', 'runtimeSettingShown', `${executable}\nreturn { savePluginSettings };`)(
     state, options.request, { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}), () => null, runtimeSettingShown,
   ) as { savePluginSettings(form: unknown): Promise<void> };
   return {

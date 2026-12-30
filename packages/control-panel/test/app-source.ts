@@ -6,13 +6,14 @@ import { readFile } from 'node:fs/promises';
 // so declarations read as they did in one file.
 const modules = ['core', 'api', 'ask-dialog-controller', 'loading', 'projects-list', 'sections', 'menus', 'detail', 'run-params', 'workflow', 'host-run', 'debug', 'icon-studio', 'plugin-manager', 'header', 'live-events', 'run-dock'];
 const folderOf = (name: string) => name === 'plugin-manager' ? 'plugins' : 'apps';
+const extensionOf = (name: string) => name === 'plugin-manager' ? 'ts' : 'js';
 // The big controllers keep their init and shared state in their own file and their other code in a folder of the same name, in the order it sat in the single file.
 const parts: Record<string, string[]> = {
   detail: ['project-basics', 'run-overrides', 'hand-adjust', 'platform-slots', 'publication', 'project-tools', 'package-setup', 'surface'],
   'run-params': ['preferences', 'run-fields', 'run-edit', 'presets', 'cursor', 'rendering-model', 'number-sliders', 'settings-models', 'settings-card', 'managed-run'],
   workflow: ['card', 'platform-package', 'save-settings'],
 };
-const files = modules.flatMap(name => [...(parts[name] ?? []).map(part => `features/apps/${name}/${part}.js`), `features/${folderOf(name)}/${name}.js`]);
+const files = modules.flatMap(name => [...(parts[name] ?? []).map(part => `features/apps/${name}/${part}.js`), `features/${folderOf(name)}/${name}.${extensionOf(name)}`]);
 const urls = ['../ui/pages/app.js', ...files.map(file => `../ui/${file}`)].map(file => new URL(file, import.meta.url));
 const join = (texts: string[]) => texts.join('\n').replace(/\r\n/g, '\n').replace(/^export let [^\n]*;\r?\n/gm, '').replace(/^export (?:\{[^}]*\}|\*) from '[^']+';\r?\n/gm, '').replace(/^export (?=(?:async )?function\b|const\b|let\b)/gm, '');
 

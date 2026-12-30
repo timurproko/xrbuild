@@ -5,6 +5,7 @@ import type { SidebarModel } from './models/sidebar-model.ts';
 import type { HeaderRatesModel, RunDockModel, DragMarks, IconMenuModel, ProjectToolsModel, VersionMenuModel } from './models/page-view-models.ts';
 import type { PluginDetailModel, PluginListModel, PluginSortMenuModel } from './models/plugin-view-models.ts';
 import type { SettingsContentModel, SettingsFiltersModel } from './models/settings-view-models.ts';
+import type { Plugin } from '../shared/models/plugin-model.ts';
 
 type Models = { dragMarks: DragMarks; settings: SettingsModel; workflow: WorkflowModel; builds: BuildsModel; sidebar: SidebarModel; headerRates: HeaderRatesModel; runDock: RunDockModel; projectTools: ProjectToolsModel; iconMenu: IconMenuModel; versionMenu: VersionMenuModel; pluginList: PluginListModel; pluginSortMenu: PluginSortMenuModel; pluginDetail: PluginDetailModel; settingsFilters: SettingsFiltersModel; settingsContent: SettingsContentModel };
 type Snapshots = { [K in keyof Models]: Snapshot<Models[K]> };
@@ -98,9 +99,10 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     host: null,
     /** GET /api/panel: whether this panel's own code changed after it started */
     panel: null,
-    managedPlugins: [],
+    managedPlugins: [] as Plugin[],
+    pluginServices: null as unknown,
     managedId: localStorage.getItem('panel.managedPlugin'),
-    pluginSort: localStorage.getItem('panel.pluginSort') === 'name' ? 'name' : 'type',
+    pluginSort: (localStorage.getItem('panel.pluginSort') === 'name' ? 'name' : 'type') as 'name' | 'type',
     settingsReady: false,
     settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
     page: ['plugins', 'settings'].includes(initialNavigationRequest.page ?? '') ? initialNavigationRequest.page : 'projects',
@@ -117,11 +119,13 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     progressJobId: null as string | null,
     progressError: null as any,
     publishRetryOperation: 'publish',
-    progressPublisher: null as string | null,
+    progressPublisher: null as { running: string; done: string; failed: string; message: string; success: string; retry?: () => Promise<void> } | null,
   };
 }
 
-let state: ReturnType<typeof createPanelState> | null = null;
+export type PanelState = ReturnType<typeof createPanelState>;
+
+let state: PanelState | null = null;
 
 export const panelStore = {
   initialize(request: { page: string | null }) {

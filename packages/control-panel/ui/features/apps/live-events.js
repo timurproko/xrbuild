@@ -9,7 +9,7 @@ import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRu
 import { renderDetail } from './workflow.js';
 import { allProjects, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs } from './loading.js';
 import { renderProjects } from './projects-list.js';
-import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.js';
+import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.ts';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
 import { redrawSettingsCard, settleRunValues } from './run-params.js';
 import { loadDebug, renderJobsSoon } from './debug.js';

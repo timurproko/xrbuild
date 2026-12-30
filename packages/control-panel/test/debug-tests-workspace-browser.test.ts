@@ -226,8 +226,13 @@ test('the Run card heads like Prerequisites, and the Debug workspace dropdown is
   const server = await panel(t);
   const heading = (card: string) => `(()=>{const card=${card},row=card.querySelector(':scope > .ds-card-heading'),c=card.getBoundingClientRect(),r=row.getBoundingClientRect(),title=getComputedStyle(row.querySelector('h2'));
     return {height:r.height,top:r.top-c.top,width:Math.round(r.width-c.width),line:getComputedStyle(row).borderBottomWidth,font:[title.fontSize,title.fontWeight,title.textTransform,title.letterSpacing].join(' ')};})()`;
-  // How a closed dropdown is drawn: its box, text, padding, corners and chevron.
-  const look = (button: string) => `(()=>{const b=${button},s=getComputedStyle(b),c=getComputedStyle(b,'::after');
+  // How a closed dropdown is drawn: its box, text, padding, corners and chevron, read at rest. Closing the list turns the
+  // chevron back and recolours the button over --ds-duration-fast, and a read inside that turn gets an in-between matrix,
+  // so the read waits until the button and its ::after run no transition. A transition that a later style change
+  // replaces rejects its finished, so the loop asks again rather than trusting one wait.
+  const look = (button: string) => `(async()=>{const b=${button},turning=()=>b.getAnimations({subtree:true}).filter(a=>a instanceof CSSTransition&&a.effect.target===b);
+    for(let running=turning();running.length;running=turning())await Promise.allSettled(running.map(a=>a.finished));
+    const s=getComputedStyle(b),c=getComputedStyle(b,'::after');
     return {height:b.getBoundingClientRect().height,font:[s.fontSize,s.fontWeight].join(' '),padding:s.padding,radius:s.borderRadius,border:s.borderWidth,background:s.backgroundColor,chevron:[c.width,c.height,c.borderWidth,c.transform].join(' ')};})()`;
   const workspace = `document.querySelector('[aria-label="Debug workspace"]')`;
   await withBrowser(async ({ navigate, evaluate, send }) => {

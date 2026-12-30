@@ -7,7 +7,7 @@ import {freePort} from '../src/host-runner.ts';
 import {createServer} from '../src/server.ts';
 import {fixture,git,snapshot} from './helpers/update-fixture.ts';
 import {restartPanelWhenIdle} from '../ui/features/shell/navigation.js';
-import {UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,updateTooltip} from '../ui/features/console/rebuild-dialog.js';
+import {UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,reviewPresentation,reviewedCommits,updateTooltip} from '../ui/features/console/rebuild-dialog.js';
 import { appSource } from './app-source.ts';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
@@ -264,4 +264,58 @@ test('Autoclose on finish is one setting; a value only the old Rebuild key holds
   let heard=0;const stop=subscribeAutoclose(()=>heard++);
   writeAutoclose(fresh,false);assert.equal(heard,1);assert.equal(readAutoclose(fresh),false);
   stop();writeAutoclose(fresh,true);assert.equal(heard,1,'a dialog that unmounted no longer listens');
+});
+
+// Source: the XR2-1012 plan the captain approved: Update opens on what will come, and one primary Update starts it.
+const NOW=Date.parse('2026-12-30T14:30:00+01:00');
+const change=(sha:string,name:string,pull:number|null,at:string,body='')=>({sha,name,body,pull,at});
+const core={role:'core',roles:['core'],state:'ok',error:null,defaultBranch:'main',tip:'a'.repeat(40),changes:[
+  change('a'.repeat(40),'fix(debug): name each headset wait stage',688,'2026-12-30T14:19:00+01:00','The dialog names each stage.'),
+  change('b'.repeat(40),'feat(tools): refuse a push with a personal address',690,'2026-12-30T14:18:00+01:00')]};
+const workspace={role:'workspace',roles:['workspace'],state:'ok',error:null,defaultBranch:'main',tip:'c'.repeat(40),changes:[change('c'.repeat(40),'chore: direct push',null,'2026-12-17T10:00:00+01:00')]};
+const read={checkedMs:NOW-60_000,repositories:[core,workspace]};
+
+test('the review lists Core then Workspace with one primary Update and no Cancel',()=>{
+  const view=reviewPresentation({phase:'result',read},NOW);
+  assert.equal(view.state,'idle');assert.equal(view.title,'3 new changes');assert.equal(view.message,'Core 2, Workspace 1. Checked origin just now.');
+  assert.deepEqual(view.groups.map(group=>[group.label,group.changes.map(item=>[item.pull,item.ago])]),[['Core',[[688,'11 min ago'],[690,'12 min ago']]],['Workspace',[[null,'13 days ago']]]]);
+  assert.deepEqual([view.update,view.retry,view.close],['ready',null,false],'Update is the one button: no Retry and no Close, and Cancel is not part of a review');
+  assert.equal(reviewPresentation({phase:'result',read:{...read,repositories:[{...core,changes:[core.changes[0]]},{...workspace,changes:[]}]}},NOW).title,'1 new change');
+});
+
+test('while checking, the last list stays and Update is off',()=>{
+  const view=reviewPresentation({phase:'checking',cached:read},NOW);
+  assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['running','Checking for updates','Refreshing from origin…','disabled',null,false]);
+  assert.equal(view.groups.reduce((sum,group)=>sum+group.changes.length,0),3,'the last list is drawn, not a placeholder');
+  assert.deepEqual(reviewPresentation({phase:'checking'},NOW).groups,[],'the first check has no list to keep');
+});
+
+test('nothing new offers only Close',()=>{
+  const view=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[{...core,changes:[]},{...workspace,changes:[]}]}},NOW);
+  assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['done','Already up to date','Core and Workspace match origin/main, checked just now.',null,null,true]);
+  const one=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[{...core,roles:['core','workspace'],changes:[]}]}},NOW);
+  assert.equal(one.message,'Core/Workspace match origin/main, checked just now.','a workspace that is the core checkout is one entry');
+});
+
+test('a failed read shows the last list under a warning with only a primary Retry',()=>{
+  const failed=(repo:typeof core)=>({...repo,state:'failed',error:'Origin did not answer.',tip:null,changes:[]});
+  const view=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[failed(core),failed(workspace)]},cached:{...read,checkedMs:NOW-2*3600_000}},NOW);
+  assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['failed','Could not check for updates','Origin did not answer. The list shows the last check, 2 h ago.',null,'primary',false]);
+  assert.deepEqual(view.groups.map(group=>[group.label,group.warning,group.changes.length]),[['Core','Not refreshed: origin did not answer.',2],['Workspace','Not refreshed: origin did not answer.',1]]);
+  assert.equal(reviewPresentation({phase:'result',error:'The check failed (409)'},NOW).message,'The check failed (409)');
+});
+
+test('one unreadable checkout keeps Update and adds Retry, and it is left out of the pin',()=>{
+  const unread={...workspace,state:'failed',error:'Origin did not answer.',tip:null,changes:[]};
+  const partial={checkedMs:NOW,repositories:[core,unread]};
+  const view=reviewPresentation({phase:'result',read:partial},NOW);
+  assert.deepEqual([view.title,view.message,view.update,view.retry],['2 new changes','Checked Core just now. Workspace could not be read.','ready','plain']);
+  assert.equal(view.groups[1]!.warning,'Could not read Workspace: Origin did not answer. Update still tries it and reports what happens.');
+  assert.deepEqual(reviewedCommits(partial),{core:'a'.repeat(40)});
+  assert.deepEqual(reviewedCommits(read),{core:'a'.repeat(40),workspace:'c'.repeat(40)},"the pin is each checkout's listed tip");
+});
+
+test('nothing new still offers Update while an earlier update has not finished its rebuild',()=>{
+  const view=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[{...core,changes:[]},{...workspace,changes:[],unfinished:true}]}},NOW);
+  assert.deepEqual([view.title,view.message,view.update,view.close],['Finish the last update','The last update did not finish its setup and rebuild for Workspace. Update finishes it.','ready',false]);
 });

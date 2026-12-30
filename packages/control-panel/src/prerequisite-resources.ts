@@ -348,11 +348,13 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Action badges add button.state hover, focus and spinner rules; the setup view has no action badge. No markers, text, imports or URLs change.
   // Folding sidebar headings, card headers, output lists, revealed row actions, floating dialogs, option pictures and
   // one-line options add ds-prefixed and shared rules; setup draws none of them. No content, URL or marker changes.
+  // Re-pinned (Update review): design-system.css adds the .ds-update-changes list area and its note and title rules. Only those
+  // rules change: no markers (still none), visible text, imports or URLs. Setup draws no Update review.
   // A saving dropdown draws its spinner in the chevron's place instead of widening its button; the setup view draws no
   // dropdown. No markers, text, imports or URLs change.
   // Segmented tabs in a labeled field take the field control height, and a header run button waiting on the panel is
   // grey with no hover or press fill; the setup view draws neither. No markers, text, imports or URLs change.
-  'design-system.css': ['3ca8ee2fba8062084d5f68d1089b9ba5ab2482109f81d336a61bcb9791210b0c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'design-system.css': ['8922975d509241595e4e6f89118890c9eee12ba2fed7f472da124620c0db2785', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

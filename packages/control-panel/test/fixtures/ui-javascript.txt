@@ -110,7 +110,6 @@ features/hands/hands-view.js
 features/hands/mesh-setup-view.js
 features/hands/right-panel-splitter.js
 features/plugins/pending-switch.js
-features/plugins/plugin-manager.js
 features/shell/background-swap.js
 features/shell/name-editor.js
 features/shell/navigation.js

@@ -21,7 +21,7 @@ import { finishPackageSetup, finishRuntimeInstall, finishedSetups, rebuildHost, 
 import { mergeJobSnapshot, sameJobInstance } from '../../shared/models/job-lines.ts';
 import { awaitRuntimeJob } from './runtime-job-wait.js';
 import { beginHeadsetRuntimeInstall, finishHeadsetRuntimeInstall, headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
-import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
+import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.ts';
 import { pressRunDock, syncRunDock } from './run-dock.js';
 import { maintenanceRunning } from './live-events.js';
 import { refreshBuilds } from './debug.js';

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { PRESS_REVIEW_UPDATE } from './helpers/update-review.ts';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -29,6 +30,8 @@ test('every page offers Update for new remote commits and sends one Update reque
         if (route === '/api/host') return Promise.resolve(Response.json({ exists: true, outdated: false, componentsNeedRebuild: false, appsNeedRebuild: [] }));
         if (route === '/api/update/available') return Promise.resolve(Response.json({ available: true, core: { available: true, branch: 'main', checkedMs: Date.now() } }));
         if (route === '/api/host/setup') return Promise.resolve(Response.json({ canBuild: true }));
+        if (route === '/api/update/incoming') return Promise.resolve(Response.json({ checkedMs: Date.now(), repositories: [{ role: 'core', roles: ['core', 'workspace'], state: 'ok', error: null, defaultBranch: 'main',
+          tip: 'a'.repeat(40), unfinished: false, changes: [{ sha: 'a'.repeat(40), name: 'Fix the panel header', body: '', at: new Date().toISOString(), pull: 12 }] }] }));
         if (route === '/api/update' && method === 'POST') {
           window.updateCalls.push(method + ' ' + route);
           observedRequest();
@@ -46,6 +49,7 @@ test('every page offers Update for new remote commits and sends one Update reque
       assert.equal(await evaluate(`!!document.querySelector('[data-maintenance], #panel-update, #panel-update-dot, [role=menu] [data-navigation="update"]')`), false, `${page}: no header or menu Update`);
       assert.deepEqual(await evaluate('window.updateCalls'), [], `${page}: Update does not start on load`);
       await evaluate(`${update}.click()`);
+      await evaluate(PRESS_REVIEW_UPDATE);
       await evaluate(`new Promise(resolve => {
         const deadline = setTimeout(resolve, 3000);
         window.updateRequested.then(() => { clearTimeout(deadline); resolve(); });
