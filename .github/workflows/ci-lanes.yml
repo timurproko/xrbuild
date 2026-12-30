@@ -3,7 +3,7 @@ name: CI lanes
 # Manual only. Runs one lane on the chosen branch and publishes no CI required check: the pull request's own CI stays the
 # merge gate. The native lane runs the same steps as the nightly host job in ci.yml (keep the two in step; the policy test
 # compares every step and the job env of both, in both directions). The files lane runs the named test files back to back, the given number of rounds,
-# in one job; use it for repeat rounds of an edited or flaky test.
+# in one job; use it for repeat rounds of an edited or flaky test, embedded plugin owner tests included.
 on:
   workflow_dispatch:
     inputs:
@@ -198,6 +198,10 @@ jobs:
           XRB_TEST_FILE_LIMIT_MS: '480000'
           XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
           XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
+          # The checkout is the selected core, as the host gives plugin scripts: embedded plugin owner tests resolve the
+          # plugin API from these and throw at load without them.
+          XRB_CORE: ${{ github.workspace }}
+          XRB_PLUGIN_API: ${{ github.workspace }}/packages/plugin-api/index.ts
         run: |
           set -euo pipefail
           # The names split on spaces and are never expanded as patterns.
