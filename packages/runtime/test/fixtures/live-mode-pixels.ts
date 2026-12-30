@@ -187,7 +187,8 @@ export async function liveLayerOverlap() {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous); return result;
   };
   try {
-    for (let i = 0; i < 100 && !app.runtime.xrMode; i++) await tick();
+    for (let i = 0; i < 100 && (!app.runtime.xrMode || !reports.includes('loaded')); i++) await tick();
+    if (!app.runtime.xrMode || !reports.includes('loaded')) throw new Error('managed headset did not become ready');
     await app.runtime.enterXR(); session.frame();
     const initial = pixels(), results = [];
     for (const [mode, scale, id, order] of [['mr', 1.5, '11111111-1111-4111-8111-111111111111', 'layer-first'], ['vr', 1, '22222222-2222-4222-8222-222222222222', 'output-first']] as const) {
