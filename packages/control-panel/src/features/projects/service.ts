@@ -5,10 +5,10 @@ import { execFile } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from '../../http.ts';
-import type { Job, JobContext, JobKind } from '../../jobs.ts';
+import { JobFailure, type Job, type JobContext, type JobKind } from '../../jobs.ts';
 import { log } from '../../env.ts';
 import { assertEditableProject, assertWritablePath } from '../../project-access.ts';
-import { prepareEmbeddedProject, projectWritableRoot, withEmbeddedProjectLock, embeddedManifestRevision } from '../../embedded-project-state.ts';
+import { prepareEmbeddedProject, projectWritableRoot, withEmbeddedProjectLock, embeddedManifestRevision, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, refreshEmbeddedProject } from '../../embedded-project-state.ts';
 import { projectFile } from '../../embedded-projects.ts';
 import { refreshManifest } from '../../embedded-source-refresh.ts';
 import { readProjectRunSettings, type ProjectRunSettings } from '../../project-run-settings.ts';
@@ -17,6 +17,7 @@ import type { ProjectManifestWriteBody, ProjectRouteResult } from './contracts.t
 import type { PublisherStatus } from '../../publishers.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from '../../layout.ts';
 import { discoverProjectCatalog } from '../../extension-catalog.ts';
+import { UPGRADE_NOTE } from '../../embedded-inputs.ts';
 
 export async function prepareProject(core: string, workspace: string, projects: string, project: Project, prepared: (project: Project) => void): Promise<Project> {
   const result = await prepareEmbeddedProject(core, workspace, projects, project);
@@ -64,6 +65,106 @@ export interface ProjectMigrationPort {
   editableManifest(project: Project): Manifest;
   refuseIfBusy(projectId: string): void;
   startJob(kind: JobKind, projectId: string, title: string, work: (context: JobContext) => Promise<unknown>): Job;
+}
+
+export interface ProjectWorkingCopyRefreshPort {
+  core: string;
+  workspace: string;
+  projects: string;
+  runnerState(): { busy: boolean; projectId: string | null };
+  preparingNativeRun(): boolean;
+  preparingPreview(): boolean;
+  restartPending(): boolean;
+  activeJobs(): Job[];
+  startJob(kind: JobKind, projectId: string | null, title: string, work: (context: JobContext) => Promise<unknown>): Job;
+  projectsChanged(): void;
+  log(line: string): void;
+}
+
+export class ProjectWorkingCopyRefresh {
+  private readonly problems = new Map<string, string>();
+  private deferred = false;
+  private readonly port: ProjectWorkingCopyRefreshPort;
+
+  constructor(port: ProjectWorkingCopyRefreshPort) { this.port = port; }
+
+  clear(project: Project): void { this.problems.delete(project.key ?? project.id); }
+
+  problem(project: Project): string | null {
+    return project.origin === 'bundled' ? this.problems.get(project.key ?? project.id) ?? null : null;
+  }
+
+  /** A never-materialized embedded project has no independent copy to refresh. */
+  async refresh(reason: string): Promise<Job | null> {
+    this.deferred = false;
+    try { if (!await this.workingCopiesNeedRefresh()) return null; }
+    catch (error) { this.port.log(`[panel] embedded project check failed; the update job reports it: ${(error as Error).message}`); }
+    try { return this.port.startJob('project-refresh', null, `Update embedded projects (${reason})`, context => this.refreshWorkingCopies(context)); }
+    catch (error) {
+      this.deferred = true;
+      this.port.log(`[panel] embedded project update deferred: ${(error as Error).message}`);
+      return null;
+    }
+  }
+
+  retryDeferred(): void {
+    if (!this.deferred || this.port.runnerState().busy || this.port.preparingNativeRun() || this.port.preparingPreview() || this.port.restartPending() || this.port.activeJobs().length) return;
+    void this.refresh('after the busy project became idle');
+  }
+
+  private async workingCopiesNeedRefresh(): Promise<boolean> {
+    const catalog = await discoverProjectCatalog(this.port.core, this.port.workspace, this.port.projects);
+    let needed = false;
+    for (const { project } of catalog.projects) {
+      if (project.origin !== 'bundled') continue;
+      if (project.stateProblem) { needed = true; continue; }
+      if (!project.workingRoot) continue;
+      if (await embeddedSourcesChanged(this.port.core, this.port.workspace, this.port.projects, project)) needed = true;
+      else this.clear(project);
+    }
+    return needed;
+  }
+
+  private async refreshWorkingCopies(context: JobContext): Promise<{ updated: string[]; deferred: string[]; refused: string[] }> {
+    const result = { updated: [] as string[], deferred: [] as string[], refused: [] as string[] };
+    const catalog = await discoverProjectCatalog(this.port.core, this.port.workspace, this.port.projects);
+    for (const { project } of catalog.projects) {
+      if (project.origin !== 'bundled') continue;
+      const key = project.key ?? project.id, name = project.manifest?.name ?? project.id;
+      if (project.stateProblem) {
+        // The existing state problem is already shown with the project; refresh never resets it.
+        this.clear(project); result.refused.push(name);
+        context.line(`${name}: not updated: ${project.stateProblem}`); continue;
+      }
+      if (!project.workingRoot) { this.clear(project); continue; } // Never materialize a working copy during refresh.
+      try {
+        if (!await embeddedSourcesChanged(this.port.core, this.port.workspace, this.port.projects, project)) { this.clear(project); continue; }
+        const runner = this.port.runnerState(), activeJobs = this.port.activeJobs();
+        const busy = runner.projectId === project.id && runner.busy || activeJobs.some(job => job.projectId === project.id);
+        if (busy) throw new HttpError(409, 'Embedded project is busy');
+        if (await workingCopyPreparedWithOneFingerprint(this.port.core, this.port.workspace, this.port.projects, project).catch(() => false)) context.line(`${name}: the working copy was ${UPGRADE_NOTE}`);
+        context.line(`${name}: updating to the installed sources…`);
+        await refreshEmbeddedProject(this.port.core, this.port.workspace, this.port.projects, project);
+        this.clear(project); result.updated.push(name);
+        context.line(`${name}: updated.`);
+      } catch (error) {
+        const message = (error as Error).message;
+        if (/busy|operation lock/i.test(message) && (this.port.runnerState().busy || this.port.activeJobs().some(job => job.kind !== 'project-refresh'))) {
+          this.problems.set(key, 'Installed sources changed while this project was in use; it updates when it is idle, or on its next Run or Build.');
+          this.deferred = true; result.deferred.push(name);
+          context.line(`${name}: in use; the update follows when it is idle.`);
+        } else {
+          this.problems.set(key, `Installed sources changed but this working copy was not updated: ${message}. Your files are unchanged (${project.workingRoot}); resolve this, then Run or Build to retry.`);
+          result.refused.push(name);
+          context.line(`${name}: not updated: ${message}`);
+        }
+      }
+    }
+    this.port.projectsChanged();
+    if (!result.updated.length && !result.deferred.length && !result.refused.length) context.line('Embedded projects already match the installed sources.');
+    if (result.refused.length) throw new JobFailure(`Not updated: ${result.refused.join(', ')}; see each project for how to recover`, result);
+    return result;
+  }
 }
 
 export function migrateRuntime(project: Project, port: ProjectMigrationPort): Job {

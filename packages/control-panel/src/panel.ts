@@ -24,9 +24,9 @@ import { packageIdentityOf } from './features/projects/projects.ts';
 export { packageIdentityOf };
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
-import { refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
+import { prepareEmbeddedDependencies, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
-import { metadataText, UPGRADE_NOTE } from './embedded-inputs.ts';
+import { metadataText } from './embedded-inputs.ts';
 import { DEBUG_EXPORT, DebugTools } from './debug-tools.ts';
 import { PanelExtensions } from './panel-extensions.ts';
 import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts';
@@ -141,7 +141,7 @@ import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
 import { parseRunReceipt, projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
-import { assertProjectIdle as projectAssertIdle, deleteProject as projectDelete, editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, migrateRuntime as projectMigrateRuntime, moveProject as projectMove, openInShell as projectOpenInShell, prepareProject as projectPrepare, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
+import { assertProjectIdle as projectAssertIdle, deleteProject as projectDelete, editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, migrateRuntime as projectMigrateRuntime, moveProject as projectMove, openInShell as projectOpenInShell, prepareProject as projectPrepare, ProjectWorkingCopyRefresh, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { recordReleaseRetention } from './release-retention.ts';
@@ -634,6 +634,7 @@ export class Panel {
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
   private readonly settingsFeature: SettingsService;
+  private readonly projectRefreshFeature: ProjectWorkingCopyRefresh;
 
   constructor(repo: string, workspace: string, hub: Pick<EventHub, 'send'>, projects = workspace, bootstrapPackageLock = false, events = new EventBus()) {
     assertUserRoot(repo, workspace);
@@ -683,6 +684,17 @@ export class Panel {
     this.bootstrapPackageLock = bootstrapPackageLock;
     this.hub = hub as EventHub;
     this.events = events;
+    this.projectRefreshFeature = new ProjectWorkingCopyRefresh({
+      core: repo, workspace, projects,
+      runnerState: () => ({ busy: this.runner.busy, projectId: this.runner.projectId }),
+      preparingNativeRun: () => this.preparingNativeRun,
+      preparingPreview: () => this.preparingPreview,
+      restartPending: () => this.restartPending,
+      activeJobs: () => this.jobs.active(),
+      startJob: (kind, projectId, title, work) => this.startJob(kind, projectId, title, work),
+      projectsChanged: () => this.events.emit('projects-changed', {}),
+      log: line => log(line),
+    });
     if ('forward' in hub && typeof hub.forward === 'function') hub.forward(events);
     else events.subscribeAll(({ type, payload }) => hub.send(type, payload));
     this.runSettings = new RunSettings({ core: repo, workspace, projects, hub: events, running: id => this.runner.busy && this.runner.projectId === id, machine: {
@@ -761,7 +773,7 @@ export class Panel {
         const result = job.kind === 'update' ? job.result as UpdateResult | undefined : undefined;
         if (result?.restartRequired) this.queueUpdateActivation(job.id, result);
         else void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
-      } else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
+      } else if (job.kind !== 'project-refresh') this.projectRefreshFeature.retryDeferred();
       this.startQueuedUpdate();
       this.scheduleBackgroundCheck();
     });
@@ -915,11 +927,6 @@ export class Panel {
   }
   private preparingRebuild = false;
   private exclusivePreparationJob: number | undefined;
-  /** Why an existing embedded working copy is still behind its installed source, by stable project key. */
-  private workingCopyRefresh = new Map<string, string>();
-  /** A busy project skipped a refresh; retry once apps and jobs are idle. */
-  private workingCopyRefreshDeferred = false;
-
   /** Whether the action must prepare entries in its own job first; it refuses with the reason of one it cannot prepare. */
   private async preparationNeeded(request: PanelPreparationRequest, readiness?: Promise<ServiceReadiness>): Promise<boolean> {
     const preparations = readiness ? this.preparationsFor(readiness) : this.preparations;
@@ -1615,90 +1622,13 @@ export class Panel {
   private manifestOf(p: Project): Manifest { return projectManifestOf(p); }
 
   async prepareProject(p: Project): Promise<Project> {
-    return projectPrepare(this.repo, this.workspace, this.projects, p, project => this.workingCopyRefresh.delete(project.key ?? project.id));
+    return projectPrepare(this.repo, this.workspace, this.projects, p, project => this.projectRefreshFeature.clear(project));
   }
 
   /** The visible reason an embedded project's working copy did not follow its installed source, or null. */
-  workingCopyRefreshProblem(p: Project): string | null {
-    return p.origin === 'bundled' ? this.workingCopyRefresh.get(p.key ?? p.id) ?? null : null;
-  }
+  workingCopyRefreshProblem(p: Project): string | null { return this.projectRefreshFeature.problem(p); }
 
-  /**
-   * After start, Rebuild and Update: one visible job that refreshes every existing embedded working copy whose
-   * installed source changed, through the same locked merge as Run/Build. Never-materialized projects stay so.
-   */
-  /** Starts the visible refresh job only when an existing working copy is behind its installed sources (or needs its problem shown). */
-  async refreshEmbeddedWorkingCopies(reason: string): Promise<Job | null> {
-    this.workingCopyRefreshDeferred = false;
-    try { if (!await this.workingCopiesNeedRefresh()) return null; }
-    catch (error) { log(`[panel] embedded project check failed; the update job reports it: ${(error as Error).message}`); }
-    try { return this.startJob('project-refresh', null, `Update embedded projects (${reason})`, ctx => this.refreshWorkingCopies(ctx)); }
-    catch (error) {
-      // Another job or an app owns the panel now; the refresh follows when it becomes idle.
-      this.workingCopyRefreshDeferred = true;
-      log(`[panel] embedded project update deferred: ${(error as Error).message}`);
-      return null;
-    }
-  }
-
-  private retryDeferredWorkingCopyRefresh(): void {
-    if (!this.workingCopyRefreshDeferred || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.restartPending || this.jobs.active().length) return;
-    void this.refreshEmbeddedWorkingCopies('after the busy project became idle');
-  }
-
-  /** Read-only: whether any materialized embedded working copy is behind its installed sources or has a state problem. */
-  private async workingCopiesNeedRefresh(): Promise<boolean> {
-    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
-    let needed = false;
-    for (const { project } of catalog.projects) {
-      if (project.origin !== 'bundled') continue;
-      if (project.stateProblem) { needed = true; continue; }
-      if (!project.workingRoot) continue;
-      if (await embeddedSourcesChanged(this.repo, this.workspace, this.projects, project)) needed = true;
-      else this.workingCopyRefresh.delete(project.key ?? project.id);
-    }
-    return needed;
-  }
-
-  private async refreshWorkingCopies(ctx: JobContext): Promise<{ updated: string[]; deferred: string[]; refused: string[] }> {
-    const result = { updated: [] as string[], deferred: [] as string[], refused: [] as string[] };
-    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
-    for (const { project } of catalog.projects) {
-      if (project.origin !== 'bundled') continue;
-      const key = project.key ?? project.id, name = project.manifest?.name ?? project.id;
-      if (project.stateProblem) {
-        // Invalid or interrupted state is already shown with the project; never reset it here.
-        this.workingCopyRefresh.delete(key); result.refused.push(name);
-        ctx.line(`${name}: not updated: ${project.stateProblem}`); continue;
-      }
-      if (!project.workingRoot) { this.workingCopyRefresh.delete(key); continue; } // never materialized: nothing to follow
-      try {
-        if (!await embeddedSourcesChanged(this.repo, this.workspace, this.projects, project)) { this.workingCopyRefresh.delete(key); continue; }
-        const busy = this.runner.projectId === project.id && this.runner.busy || this.jobs.active().some(job => job.projectId === project.id);
-        if (busy) throw new HttpError(409, 'Embedded project is busy');
-        if (await workingCopyPreparedWithOneFingerprint(this.repo, this.workspace, this.projects, project).catch(() => false)) ctx.line(`${name}: the working copy was ${UPGRADE_NOTE}`);
-        ctx.line(`${name}: updating to the installed sources…`);
-        await refreshEmbeddedProject(this.repo, this.workspace, this.projects, project);
-        this.workingCopyRefresh.delete(key); result.updated.push(name);
-        ctx.line(`${name}: updated.`);
-      } catch (error) {
-        const message = (error as Error).message;
-        if (/busy|operation lock/i.test(message) && (this.runner.busy || this.jobs.active().some(job => job.kind !== 'project-refresh'))) {
-          this.workingCopyRefresh.set(key, 'Installed sources changed while this project was in use; it updates when it is idle, or on its next Run or Build.');
-          this.workingCopyRefreshDeferred = true; result.deferred.push(name);
-          ctx.line(`${name}: in use; the update follows when it is idle.`);
-        } else {
-          this.workingCopyRefresh.set(key, `Installed sources changed but this working copy was not updated: ${message}. Your files are unchanged (${project.workingRoot}); resolve this, then Run or Build to retry.`);
-          result.refused.push(name);
-          ctx.line(`${name}: not updated: ${message}`);
-        }
-      }
-    }
-    this.events.emit('projects-changed', {});
-    if (!result.updated.length && !result.deferred.length && !result.refused.length) ctx.line('Embedded projects already match the installed sources.');
-    if (result.refused.length) throw new JobFailure(`Not updated: ${result.refused.join(', ')}; see each project for how to recover`, result);
-    return result;
-  }
+  refreshEmbeddedWorkingCopies(reason: string): Promise<Job | null> { return this.projectRefreshFeature.refresh(reason); }
 
   private reloadPreparedProject(p: Project): Promise<Project> {
     return projectReloadPrepared(this.repo, this.workspace, this.projects, p, project => this.prepareProject(project));
@@ -3428,7 +3358,7 @@ ${target.identity.slug}`;
     const idle = (state: { phase: string }) => {
       if (state.phase !== 'idle') return;
       this.runner.off('state', idle);
-      void release().then(() => this.retryDeferredWorkingCopyRefresh(), error => log(`[panel] Could not release project lock: ${(error as Error).message}`));
+      void release().then(() => this.projectRefreshFeature.retryDeferred(), error => log(`[panel] Could not release project lock: ${(error as Error).message}`));
     };
     this.runner.on('state', idle);
     return true;
