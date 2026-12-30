@@ -422,9 +422,11 @@ export class AppRun {
         do {
           if (startFailure) throw startFailure;
           if (started) jobId = typeof started.id === 'number' && started.kind ? started.id : null;
+          // Answered before the read: a launch that answered while the read was in flight may not be in what the read saw.
+          const answered = !!started;
           const { state } = await api(this.port, 'GET', '/api/run');
           const text = headsetWaitText(state, this, !!jobId && state.phase === 'idle');
-          const manual = state.projectId === this.project.id && state.headset?.stage === 'enter' && !state.headset.automatic;
+          const manual = state.projectId === this.project.id && state.phase !== 'idle' && state.headset?.stage === 'enter' && !state.headset.automatic;
           if ((previousDocument === null || manual) && text !== shown) { shown = text; context().instruction?.(text); }
           if (manual && !prompted) { prompted = true; this.note('Press Enter in Meta Browser on the headset to continue the check.'); }
           if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
@@ -438,7 +440,7 @@ export class AppRun {
           if (state.phase === 'idle' && jobId) {
             const job = await api(this.port, 'GET', `/api/jobs/${jobId}`);
             if (['failed', 'cancelled'].includes(job.state)) throw new LaunchEnded(job.error ?? state.warning ?? job.state);
-          } else if (state.phase === 'idle' && started) throw new LaunchEnded(state.warning || `Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
+          } else if (state.phase === 'idle' && answered) throw new LaunchEnded(state.warning || `Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
           await sleep(250);
         } while (Date.now() < deadline || !started && !startFailure);
         throw new Error(`Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);

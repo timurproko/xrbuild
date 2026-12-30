@@ -1263,7 +1263,7 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
       const reloadStep = reloading ? reloadPoll++ : -1;
       const sameDocumentReentry = reloadStep === 0;
       const newDocument = reloadStep >= 2;
-      const frameReady = reloading ? sameDocumentReentry || newDocument : automatic || firstPoll++ > 0;
+      const frameReady = reloading ? sameDocumentReentry || newDocument : automatic || phase === 'running' && firstPoll++ > 0;
       if (reloading && frameReady) {
         log.push(marker); // Both same-document re-entry and a new draw may have the same log marker.
         if (phase === 'running') requests.push(`read ${connection} ${newDocument ? 'reload' : 'same-document re-entry'}`);

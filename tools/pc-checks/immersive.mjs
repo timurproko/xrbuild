@@ -29,10 +29,12 @@ export async function freshImmersion(run, job, api, sleep, instruction, previous
     if (wait.moved?.()) return null;
     const failure = wait.failure?.();
     if (failure) throw failure;
+    // Read before the state: a launch that answered while the read was in flight may not be in what the read saw.
+    const answered = !wait.pending?.(), launch = jobOf();
     const { state } = await api(run.port, 'GET', '/api/run');
-    const now = Date.now(), launch = jobOf();
-    if (wait.pending?.()) deadline = now + 240000;
-    const text = headsetWaitText(state, run, launch?.id !== undefined && state.phase === 'idle' && !wait.pending?.());
+    const now = Date.now();
+    if (!answered) deadline = now + 240000;
+    const text = headsetWaitText(state, run, launch?.id !== undefined && state.phase === 'idle' && answered);
     if (text !== shown) instruction(shown = text);
     if (state.projectId === run.project.id && state.phase !== 'idle') {
       admitted = true;
@@ -45,7 +47,7 @@ export async function freshImmersion(run, job, api, sleep, instruction, previous
         return head;
       }
     }
-    if (state.phase === 'idle' && (admitted || !launch?.id) && !wait.pending?.()) throw new LaunchEnded(state.warning || 'The launch ended without an immersive frame.');
+    if (state.phase === 'idle' && (admitted || !launch?.id) && answered) throw new LaunchEnded(state.warning || 'The launch ended without an immersive frame.');
     if (state.phase === 'idle' && launch?.id) {
       const status = await api(run.port, 'GET', `/api/jobs/${launch.id}`);
       if (['failed','cancelled','done'].includes(status.state)) throw new LaunchEnded(status.error || state.warning || 'The launch ended without an immersive frame.');
