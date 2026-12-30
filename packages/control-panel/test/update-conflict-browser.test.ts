@@ -13,8 +13,9 @@ import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 
-// The approved Update choice must keep files untouched on Cancel and save them before applying Update.
-test('a held Update opens the review, cancels safely, and shows the saved copy after Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120_000 }, async t => {
+// The approved Update choice must keep files untouched on Cancel and save them before applying Update. While Update runs,
+// Escape must not close the window, or the person stops seeing how the update ends.
+test('a held Update opens the review, cancels safely, stays open on Escape while updating, and shows the saved copy after Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120_000 }, async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
   git(dir, 'switch', '-qc', 'work');
   const before = f.workspace.head();
@@ -91,7 +92,28 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
     await evaluate(`${dialog}.querySelector('.item button').click()`);
     await until(`${dialog}.querySelector('.ds-diff-del')?.textContent === '-New local work'`, 'the revised choice shows the new local content');
     await evaluate(`${dialog}.querySelector('.ds-update-conflict-one button').click()`);
-    const applied = await clickUpdate(confirmUpdate);
+    const escape = async () => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    };
+    const stillOpen = () => evaluate(`new Promise(resolve => requestAnimationFrame(() => resolve(!!document.querySelector('dialog[data-ds-update-conflict]:modal'))))`);
+    let release = () => {}, reached = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; }), saved = new Promise<void>(resolve => { reached = resolve; });
+    // Holds the confirmed Update after it saved the copies and moved the files, so the busy step stays up while Escape is pressed.
+    server.panel.updateDeps.outputsReady = async () => { reached(); await gate; return true; };
+    const applying = clickUpdate(confirmUpdate);
+    try {
+      await saved;
+      await until(`${dialog}?.querySelector('.ds-update-conflict-busy')`, 'the confirmed Update shows its busy step');
+      // Every click so far was scripted, so the page has no user activation and Chrome's close request is not cancelable.
+      await escape(); await escape();
+      assert.equal(await stillOpen(), true, 'Escape on a page that never had a click must not close a busy Update');
+      // After a real click, Chrome lets the first Escape be cancelled but not a second one without new activation.
+      const point = await evaluate(`(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(${dialog}.querySelector('.ds-update-conflict-busy').getBoundingClientRect())`);
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+      await escape(); await escape();
+      assert.equal(await stillOpen(), true, 'A second Escape after a click must not close a busy Update');
+    } finally { release(); }
+    const applied = await applying;
     assert.equal(applied.job.state, 'done', applied.job.error);
     assert.equal(applied.workspace.to, target);
     await until(`${dialog}?.textContent.includes('Updated from remote')`, 'the same window shows completion');
@@ -107,5 +129,7 @@ test('a held Update opens the review, cancels safely, and shows the saved copy a
     assert.equal(await evaluate(`${dialog}.querySelector('.ds-diff-add').textContent`), '+Remote shared work');
     await evaluate(`${dialog}.querySelector('[role=tab][data-tab=log]').click()`);
     await until(`${dialog}.querySelector('[aria-label="Update log"]')?.textContent.includes('step')`, 'the Update log is available');
+    await escape();
+    await until(`!${dialog}`, 'Escape closes the finished Update again');
   });
 });
