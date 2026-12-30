@@ -532,8 +532,12 @@ test('the files lane installs the hand-tracking sample\'s dependencies only when
   const step = lanes.slice(start, lanes.indexOf('\n      - ', start));
   const named = step.match(/^ {8}if: inputs\.lane == 'files' && contains\(inputs\.files, '([^']+)'\)$/m)?.[1];
   const workspace = step.match(/^ {8}working-directory: (\S+)$/m)?.[1];
-  const filter = step.match(/^ {8}run: pnpm install --frozen-lockfile --ignore-scripts --filter (\S+)$/m)?.[1];
-  assert.ok(named && workspace && filter, 'the step has its condition, workspace and filtered frozen install');
+  // The embedded runner's install: its copied files pass the sample's single-link check, where pnpm's hard links fail it.
+  const runner = readFileSync(path.join(root, 'packages/control-panel/src/embedded-inputs.ts'), 'utf8').match(/const install = \[([^\]]+)\];/)[1];
+  const args = [...runner.matchAll(/'([^']+)'/g)].map(match => match[1]).join(' ');
+  assert.match(args, /--frozen-lockfile/);
+  const filter = step.match(new RegExp(`^ {8}run: pnpm ${args.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} --filter (\\S+)$`, 'm'))?.[1];
+  assert.ok(named && workspace && filter, 'the step has its condition, workspace and the embedded runner\'s install filtered to one package');
   // pnpm exits 0 and installs nothing when a filter names no package, so the folder must be one of the lock's importers.
   const folder = path.resolve(root, workspace, filter);
   const lock = readFileSync(path.join(root, workspace, 'pnpm-lock.yaml'), 'utf8').replace(/\r\n/g, '\n');

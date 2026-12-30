@@ -182,11 +182,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       # The hand-tracking sample is a package of the separate embedded workspace, which the root install leaves out, and
       # its test files import ws, three and @mediapipe/tasks-vision. Only a run naming one of its files installs its locked
-      # dependencies, without lifecycle scripts as the Embedded public boundaries job installs that workspace.
+      # dependencies, with the embedded runner's install arguments. Copied, not hard-linked from pnpm's store: the sample's
+      # vision setup refuses a runtime file with more than one link.
       - name: Install the hand-tracking sample's dependencies
         if: inputs.lane == 'files' && contains(inputs.files, 'embedded/plugins/input-hands/samples/hand-tracking/')
         working-directory: embedded
-        run: pnpm install --frozen-lockfile --ignore-scripts --filter ./plugins/input-hands/samples/hand-tracking
+        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --config.package-import-method=copy --filter ./plugins/input-hands/samples/hand-tracking
       - if: inputs.lane == 'files'
         run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
       - if: inputs.lane == 'files'
