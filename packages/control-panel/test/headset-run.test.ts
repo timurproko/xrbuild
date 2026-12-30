@@ -24,7 +24,7 @@ import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 import { ManualHeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
 import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from '../src/headset-runtime-gateway.ts';
-import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
+import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/headset-notices.ts';
 import { dataDir, REPO } from '../src/env.ts';
 import { stageControllerModels } from '../src/controller-models.ts';
 import { handProfile, previewHandScope } from '@app/runtime/core';
@@ -1487,18 +1487,173 @@ test('a record another panel already handed back and removed is not handed back 
   assert.deepEqual(adb.proximity, []);
 });
 
-test('Wi-Fi Play never hands back a recorded sensor: recovery is a cable matter', { timeout: 25_000 }, async t => {
-  const f = await sleepingQuest(t, 'awake'), { adb } = f;
-  await withRuntime(f);
-  adb.wakeReadings = [];
-  adb.quest.listening = true; adb.wifiLink = '192.168.1.42:5555'; adb.quest.cable = null;
+// Asked for: retry a remembered, temporarily unreachable Wi-Fi Quest "on the same device through connect, package lookup
+// and reverse mappings (adb offline, already-connected not-ready, transport drop), without retrying authorization or
+// configuration errors, then wake and start once".
+const WIFI = '192.168.1.42:5555';
+async function rememberedWifiQuest(t: test.TestContext, power: StandInAdb['power'] = 'awake') {
+  const fixture = await sleepingQuest(t, power), { adb, saved } = fixture;
+  if (power === 'awake') adb.wakeReadings = [];
+  adb.quest.cable = null; adb.quest.listening = true; saved.value = WIFI;
+  return fixture;
+}
+const runLog = ({ f }: Fixture) => f.request('GET', '/api/run').then(response => (response.json.log as string[]).join('\n'));
+const attempts = (adb: StandInAdb) => adb.calls.filter(call => call[0] === 'connect').length;
+/** Answers the next `times` adb calls `match` picks the way adb answers for a Quest that stopped answering. */
+function dropNext(adb: StandInAdb, match: (args: string[]) => boolean, times: number, reply = 'error: device offline') {
+  const run = adb.run;
+  let left = times;
+  adb.run = async (args, options) => {
+    if (!match(args) || left <= 0) return run(args, options);
+    left--; adb.calls.push(args);
+    return { code: 1, stdout: '', stderr: reply };
+  };
+}
+
+test('Wi-Fi Play and a panel start hand a recorded sensor back to that same verified Quest only', { timeout: 25_000 }, async t => {
+  const f = await rememberedWifiQuest(t), { adb, panel } = f, other = deviceOf('ANOTHERQUEST0002');
+  adb.wifiLink = WIFI;
   await mkdir(dataDir(), { recursive: true });
-  await writeFile(wakeMarker(DEVICE), JSON.stringify({ device: DEVICE, owner: 1 }) + '\n');
+  const record = (device: string) => writeFile(wakeMarker(device), JSON.stringify({ device, owner: 1 }) + '\n');
+  await record(DEVICE); await record(other);
+  t.after(() => rm(wakeMarker(other), { force: true }));
+  await panel.restoreHeadsetProximityAtStart();
+  assert.deepEqual(adb.proximity, [PROX_AUTOMATIC], 'a panel start reaches the Quest already on Wi-Fi');
+  assert.equal(await markerText(), null);
+  assert.ok(await markerText(other), 'another Quest keeps its record');
+  await record(DEVICE);
   const opened = nextLaunch(adb), starting = startHeadset(f, 'built', 'wifi');
   await opened;
-  assert.deepEqual(adb.proximity, []);
-  assert.ok(await markerText(), 'the record waits for the next cable connection');
-  assert.equal((await stop(f)).status, 200); await starting.catch(() => {});
+  assert.equal((await starting).status, 200);
+  assert.deepEqual(adb.proximity, [PROX_AUTOMATIC, PROX_AUTOMATIC], 'Wi-Fi Play hands it back before it opens');
+  assert.equal(await markerText(), null);
+  assert.ok(await markerText(other));
+  await stop(f);
+});
+
+test('acceptance wifi-waits-then-launches: Wi-Fi Play waits for a remembered Quest that does not answer, then wakes it and opens the app once', { timeout: 20_000 }, async t => {
+  const fixture = await rememberedWifiQuest(t, 'asleep'), { adb } = fixture;
+  adb.wifiUnreachable = true;
+  const starting = startHeadset(fixture, 'built', 'wifi');
+  await until(async () => attempts(adb) >= 3, 'Play keeps trying the remembered Quest');
+  assert.equal((await state(fixture)).phase, 'starting', 'Run keeps waiting; it did not fail or stop');
+  assert.deepEqual([launches(adb).length, adb.proximity, adb.holdSerials], [0, [], []]);
+  // Back on the network but still in standby: it is reached, put on, and opens once it is awake.
+  adb.wifiUnreachable = false;
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the Quest once it answers');
+  await sleep(150);
+  assert.equal(launches(adb).length, 0, 'standby is not awake');
+  const opened = nextLaunch(adb);
+  adb.wakeReadings = ['awake'];
+  const page = await opened;
+  assert.equal((await starting).status, 200);
+  assert.equal(launches(adb).length, 1);
+  assert.deepEqual(adb.holdSerials, [WIFI]);
+  assert.equal((await frame(fixture, page, 'loaded', randomUUID())).status, 204);
+  await until(async () => adb.proximity.includes(PROX_AUTOMATIC), 'the page loading hands the sensor back');
+  const log = await runLog(fixture);
+  assert.equal(log.split('Waiting for the Quest to answer over Wi-Fi').length - 1, 1, 'one log line says Play waits');
+  assert.ok(!log.includes(WIFI), 'the log names no address');
+  await stop(fixture);
+});
+
+test('Stop while Wi-Fi Play waits for its Quest ends the run and sends it nothing', { timeout: 20_000 }, async t => {
+  const fixture = await rememberedWifiQuest(t, 'asleep'), { adb } = fixture;
+  adb.wifiUnreachable = true;
+  const starting = startHeadset(fixture, 'built', 'wifi');
+  await until(async () => attempts(adb) >= 2, 'Play waits');
+  assert.equal((await stop(fixture)).status, 200);
+  assert.equal((await starting).status, 409);
+  const tried = attempts(adb);
+  adb.wifiUnreachable = false;
+  await sleep(150);
+  assert.deepEqual([attempts(adb), launches(adb).length, adb.proximity, adb.holdSerials], [tried, 0, [], []]);
+  assert.equal((await state(fixture)).phase, 'idle');
+});
+
+test('Wi-Fi Play waits out an offline link, dropped package lookups and a dropped reverse mapping on the same Quest', { timeout: 60_000 }, async t => {
+  const cases: Record<string, (adb: StandInAdb) => Promise<void> | void> = {
+    'already connected, not ready': async adb => {
+      adb.wifiLink = WIFI; adb.wifiState = 'offline';
+      await until(async () => attempts(adb) >= 2, 'Play waits for the offline link');
+      adb.wifiState = null;
+    },
+    'Meta Browser lookup': adb => { adb.wifiLink = WIFI; dropNext(adb, args => args.includes('com.oculus.browser') && args.includes('path'), 2); },
+    // runtimePackage tries three times itself before the Quest counts as not answering.
+    'XR Build Dev lookup': adb => { adb.wifiLink = WIFI; dropNext(adb, args => args.includes(HEADSET_RUNTIME_ID) && args.includes('path'), 3); },
+    'panel reverse mapping': adb => { adb.wifiLink = WIFI; dropNext(adb, args => args[2] === 'reverse' && args[3] === '--no-rebind', 1, 'adb: error: closed'); },
+  };
+  for (const [name, drop] of Object.entries(cases)) {
+    const fixture = await rememberedWifiQuest(t), { adb } = fixture;
+    await withRuntime(fixture);
+    const opened = nextLaunch(adb), starting = startHeadset(fixture, 'built', 'wifi');
+    await drop(adb);
+    const page = await opened;
+    assert.equal(page.searchParams.get('app-headset-entry'), 'runtime', `${name}: XR Build Dev still opens, not Meta Browser`);
+    assert.equal(launches(adb).length, 1, name);
+    assert.deepEqual(adb.holdSerials, [WIFI], name);
+    assert.ok(adb.calls.every(call => call[0] !== '-s' || call[1] === WIFI), `${name}: only the remembered Quest is used`);
+    assert.match(await runLog(fixture), /Waiting for the Quest to answer over Wi-Fi/, name);
+    await stop(fixture); await starting;
+  }
+});
+
+test('Wi-Fi Play never takes another Quest while it waits, and a refusal or a different Quest at the address ends it at once', { timeout: 40_000 }, async t => {
+  const ended = async (fixture: Fixture, message: RegExp, name: string) => {
+    const { adb } = fixture, response = await startHeadset(fixture, 'built', 'wifi');
+    assert.equal(response.status, 409, name);
+    assert.match(response.json.error, message, name);
+    assert.deepEqual([launches(adb).length, adb.proximity, adb.holdSerials], [0, [], []], name);
+    assert.doesNotMatch(await runLog(fixture), /Waiting for the Quest/, `${name}: not waited out`);
+  };
+  let fixture = await rememberedWifiQuest(t);
+  dropNext(fixture.adb, args => args[0] === 'connect', 1, 'failed to authenticate to 192.168.1.42:5555');
+  await ended(fixture, /Allow debugging on the Quest/, 'authorization');
+
+  fixture = await rememberedWifiQuest(t);
+  fixture.adb.wifiLink = WIFI; fixture.adb.metaInstalled = false;
+  await ended(fixture, /Meta Browser is not available/, 'configuration');
+
+  // The address answers again, but from another Quest: nothing is put on or opened there.
+  fixture = await rememberedWifiQuest(t);
+  {
+    const { adb } = fixture, run = adb.run;
+    adb.wifiLink = WIFI;
+    adb.run = async (args, options) => {
+      if (args[2] === 'reverse' && args[3] === '--no-rebind' && adb.hardwareSerial === 'QUESTSERIAL0001') {
+        adb.calls.push(args); adb.hardwareSerial = 'ANOTHERQUEST0002';
+        return { code: 1, stdout: '', stderr: 'adb: error: closed' };
+      }
+      return run(args, options);
+    };
+    const response = await startHeadset(fixture, 'built', 'wifi');
+    assert.equal(response.status, 409);
+    assert.equal(response.json.error, HEADSET_WIFI_OTHER);
+    assert.deepEqual([launches(adb).length, adb.proximity, adb.holdSerials], [0, [], []]);
+    assert.equal(adb.reversed.size, 0);
+  }
+
+  // Another Quest ready over Wi-Fi while Play waits is never used in its place.
+  fixture = await rememberedWifiQuest(t);
+  {
+    const { adb } = fixture, other = '192.168.1.77:5555', run = adb.run;
+    adb.wifiUnreachable = true;
+    const starting = startHeadset(fixture, 'built', 'wifi');
+    await until(async () => attempts(adb) >= 2, 'Play waits');
+    adb.run = async (args, options) => {
+      const reply = await run(args, options);
+      return args[0] === 'devices' ? { ...reply, stdout: reply.stdout.replace(/\r\n\r\n$/, `\r\n${other.padEnd(22)}device product:eureka model:Quest_3 device:eureka transport_id:3\r\n\r\n`) } : reply;
+    };
+    await until(async () => attempts(adb) >= 4, 'Play keeps waiting for its own Quest');
+    assert.equal(launches(adb).length, 0);
+    const opened = nextLaunch(adb);
+    adb.wifiUnreachable = false;
+    await opened;
+    assert.equal((await starting).status, 200);
+    assert.deepEqual(adb.holdSerials, [WIFI]);
+    assert.ok(!adb.calls.some(call => call.includes(other)), 'nothing is sent to the other Quest');
+    await stop(fixture);
+  }
 });
 
 test('acceptance run-waits-then-launches: Run stays starting while the Quest sleeps, then launches the app once when it is worn, with no Stop and rerun', { timeout: 20_000 }, async t => {

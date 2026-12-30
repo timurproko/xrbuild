@@ -22,6 +22,8 @@ export class StandInAdb {
   quest: StandInQuest = { cable: '2G0YC1ZF8K03EY', state: 'device', model: 'Quest_3', wifiIp: '192.168.1.42', listening: false };
   /** The Wi-Fi link adb holds: its serial, or null. */
   wifiLink: string | null = null;
+  /** How adb lists the Wi-Fi link when it differs from the Quest's own state, such as `offline` while the Quest sleeps. */
+  wifiState: string | null = null;
   readonly reversed = new Set<number>();
   readonly remapped = new Map<number, number>();
   readonly forwarded = new Set<number>();
@@ -82,9 +84,10 @@ export class StandInAdb {
   // adb lists product, model and device only for a device that allows USB debugging: it learns them from the device's
   // own reply, which an unauthorized or offline device does not send.
   private line(serial: string, usb: boolean) {
-    const identity = this.quest.state === 'device' ? `product:eureka model:${this.quest.model} device:eureka ` : '';
-    return `${serial.padEnd(22)}${this.quest.state} ${usb ? 'usb:1-1 ' : ''}${identity}transport_id:${usb ? 1 : 2}`;
+    const state = this.stateOf(usb), identity = state === 'device' ? `product:eureka model:${this.quest.model} device:eureka ` : '';
+    return `${serial.padEnd(22)}${state} ${usb ? 'usb:1-1 ' : ''}${identity}transport_id:${usb ? 1 : 2}`;
   }
+  private stateOf(usb: boolean) { return usb ? this.quest.state : this.wifiState ?? this.quest.state; }
   private get runtimePath() { return `/data/app/~~sample==/${HEADSET_RUNTIME_ID}-${this.runtimeSigner}==/base.apk`; }
 
   private answer(args: string[]): AdbResult {
@@ -93,6 +96,9 @@ export class StandInAdb {
     const [verb, ...tail] = rest;
     const usb = Date.now() >= this.restartingUntil ? this.quest.cable : null;
     if (serial && serial !== usb && serial !== this.wifiLink) return fail(`error: device '${serial}' not found`);
+    // adb refuses a command for a device that is listed but not ready, as it does for a sleeping Quest's dropped Wi-Fi link.
+    const listed = serial && this.stateOf(serial === usb);
+    if (listed && listed !== 'device') return fail(listed === 'unauthorized' ? 'error: device unauthorized.' : `error: device ${listed}`);
     if (verb === 'devices') {
       const lines = ['List of devices attached'];
       if (usb) lines.push(this.line(usb, true));
