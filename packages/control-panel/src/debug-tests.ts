@@ -136,6 +136,7 @@ export class DebugTests {
         if (evidence.wake && (!evidence.wake.woke || !evidence.wake.handedBack || !evidence.wake.page || !evidence.wake.entry || !evidence.wake.drew || evidence.wake.lease === null || evidence.wake.wearer === null)) incomplete = true;
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
+        if (evidence.connection?.stopped) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
         observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
       },

@@ -34,8 +34,12 @@ export function shareReading(row: Record<string, unknown>) {
   };
   return { lane:pick(row.lane,['XR Build Dev','Meta Browser']), mode:pick(row.mode,['vr','mr']), document:identity(row.document),
     controllerModels:pick(row.controllerModels,['realistic','simple','off']), preset:identity(row.preset),
-    label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Mode','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play',...LIVE_LABELS]),
+    label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Mode','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play','Quest connection',...LIVE_LABELS]),
     ...(row.label === 'Wake on Play' ? { wake: { asleep:row.asleep === true,woke:row.woke === true,handedBack:row.handedBack === true,page:pick(row.page,['XR Build Dev','Meta Browser']),entry:pick(row.entry,['manual','automatic']),drew:row.drew === true,lease:typeof row.lease === 'boolean' ? row.lease : null,wearer:typeof row.wearer === 'boolean' ? row.wearer : null } } : {}),
+    ...(row.label === 'Quest connection' ? { connection: { step:pick(row.step,['cable','wifi','recovery']),reads:count(row.reads),disconnected:count(row.disconnected),drops:count(row.drops),failed:count(row.failed),
+      asleepWorn:count(row.asleepWorn),asleepDark:count(row.asleepDark),darkReads:count(row.darkReads),playPlugged:flag(row.playPlugged),playUnplugged:flag(row.playUnplugged),replugged:flag(row.replugged),
+      waited:flag(row.waited),asleep:flag(row.asleep),woke:flag(row.woke),opened:flag(row.opened),wearer:flag(row.wearer),tcpip:flag(row.tcpip),miss:pick(row.miss,['panel','debugging','adb','windows','unknown']),
+      connectedBy:pick(row.connectedBy,['fresh read','polling']),recovered:pick(row.recovered,['press','after press']),playAfter:flag(row.playAfter),stopped:row.stopped === true } } : {}),
     ...(row.live ? { live:liveChange(row.live) } : {}),
     ...(row.saved ? { saved:savedReadback(row.saved) } : {}),
     recordingFiles:count(row.files),recordingBytes:count(row.bytes),engine:pick(row.engine,['cuda','tensorrt']),benchmark:pick(row.command,['turn','fresh','sweep']),pageFps:number(row.pageRate),trackingHz:number(row.trackingRate),

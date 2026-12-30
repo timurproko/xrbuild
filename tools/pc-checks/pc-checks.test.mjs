@@ -37,8 +37,10 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['23']), /There is no check 23\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\), 20 \(handlook\), 21 \(launch\), 22 \(pointer-input\)\./);
+  assert.throws(() => parseCommand(['22']), /There is no check 22\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\), 20 \(handlook\), 21 \(launch\)\./);
   assert.throws(() => parseCommand(['99']), /There is no check 99\..*15 \(wake\), 16 \(headset-package\)/);
+  // Live Pointer and Input needs a wearer's answers, so only Debug Tests offers it.
+  assert.throws(() => parseCommand(['pointer-input']), /There is no check pointer-input\./);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
   assert.equal(parseCommand(['15']).check, 'wake');
@@ -1810,8 +1812,9 @@ async function liveCheck(t, { part = 'all', leaky = false } = {}) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-live-log' });
-  const options = parseCommand(['pointer-input', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
-  const [file] = await executeCheck({ ...options, id: 'live-selection', part, platform: 'headset' }, {
+  // The options Debug Tests passes (packages/control-panel/src/debug-tests.ts): the console does not offer this test.
+  const options = { check: 'pointer-input', id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
+  const [file] = await executeCheck(options, {
     ownedOnly: true, reading: row => readings.push(row),
     answer: async (question, choices) => { events.push(`ask ${question}`); return choices[0]; },
   });

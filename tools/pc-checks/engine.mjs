@@ -20,6 +20,7 @@ import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 
 import { wakeCheck } from './wake.mjs';
+import { connectionCheck } from './connection.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
@@ -46,6 +47,7 @@ export const HANDS_WAIT_S = 360;
 export const HANDS_LATE_S = 15;
 
 // `seconds` is the default of --seconds for the checks that take it; `about` names the length the run will use.
+// `debugOnly`: run from Debug Tests alone, never offered by pc-checks.cmd, because a check the person runs belongs there.
 export const CHECKS = [
   { id: 'hands', title: 'Hands', seconds: 60, about: s => `move a hand for ${s} s; records page and hand rates and the app logs`, minutes: 2 },
   { id: 'delay', title: 'Hand delay', about: () => '60-second hand timeline from camera to display', minutes: 2 },
@@ -68,7 +70,8 @@ export const CHECKS = [
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
   { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
-  { id: 'pointer-input', number: 22, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes Controller models, Hand ray, the pointer\'s look and Input while it runs and asks what you see after each change' },
+  { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
+  { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes Controller models, Hand ray, the pointer\'s look and Input while it runs and asks what you see after each change' },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 export const numberOf = (c, i) => c.number ?? i + 1;
@@ -77,7 +80,7 @@ function captureSeconds(check, part) {
   if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
   if (check.id === 'sync') return part === 'on' ? 60 : 40;
   if (check.id === 'headset-package') return part === 'ten-min' ? 600 : undefined;
-  if (['wake','inputs','pointer-input'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
+  if (['wake', 'inputs', 'connection', 'pointer-input'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
   return {scene:SCENE_S, handpresets:HAND_PRESET_S, cameraview:CAMERA_VIEW_S, delay:60, present:60, shake:60}[check.id] ?? check.seconds;
 }
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
@@ -398,8 +401,9 @@ export class AppRun {
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
     const device = await api(this.port, 'GET', `/api/headset/device?connection=${connection}`);
-    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? `No Quest is ready over ${connection}`);
-    this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). ${options.beforeStart ? 'Leave the headset asleep: Play wakes it.' : 'Put on the headset before Dev server starts.'}`);
+    // `waiting`: a remembered Wi-Fi Quest that does not answer yet; only Play waits for it, so the check lets Play try.
+    if (device.problem || device.setup || !device.quest && !(options.waiting && device.waiting)) throw new Error(device.reason ?? `No Quest is ready over ${connection}`);
+    this.note(`Quest for ${connection}: ${device.quest ? `${device.quest.name} (${device.quest.transport})` : 'the remembered Quest, not answering yet'}. ${options.beforeStart ? 'Leave the headset asleep: Play wakes it.' : 'Put on the headset before Dev server starts.'}`);
     await options.beforeStart?.();
     context().signal?.throwIfAborted();
     const previous = options.evidence ? await this.state() : null;
@@ -1188,6 +1192,7 @@ const observationIO = (run, step) => ({ step, api, sleep, ask, relaunch: action=
 } });
 const RUNNERS = {
   wake: (run, options, step) => wakeCheck(run, secondsOf('wake', options), { ...observationIO(run, step), answer: context().answer ? ask : null }),
+  connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: text => context().instruction?.(text), signal: context().signal }),
   async 'headset-package'(run, options, step) {
     return headsetPackageCheck(run, step, api, sleep, { reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
   },
@@ -2151,7 +2156,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5, 'pointer-input': 9 };
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5, 'pointer-input': 9 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -2223,7 +2228,7 @@ async function captureCheck(options) {
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
       run.packageAdb = packageAdb;
-    } else if (['headset','render','wake','mode','inputs','handlook','pointer-input'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
+    } else if (['headset','render','wake','mode','inputs','handlook','connection','pointer-input'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Preparing the disposable Dev server app.', prep.copy);
@@ -2267,7 +2272,7 @@ async function captureCheck(options) {
       } catch (error) { log.record(error.message); throw new Error('Could not confirm cancellation of the owned preparation. The disposable copy was preserved.'); }
     }
     const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs', 'pointer-input'].includes(check.id) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs', 'connection', 'pointer-input'].includes(check.id) && run ? await run.restorePlatform() : null;
     try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
     step('results');
     log.say(LINE);
