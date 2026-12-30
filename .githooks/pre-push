@@ -1,4 +1,7 @@
 #!/bin/sh
+# Refuses a push whose new commits name someone by an address other than a GitHub no-reply address
+# (tools/public-history/commit-identity.mjs). It reads git's push description on standard input, so it runs first.
+node tools/public-history/commit-identity.mjs "$1" || exit 1
 # Keeps the shared delivery workflow present and current on this machine (tools/workflow-bootstrap). It never
 # blocks a push. Installing dependencies enables it; `pnpm hooks` does so by hand.
 node tools/workflow-bootstrap/workflow-bootstrap.mjs </dev/null || true

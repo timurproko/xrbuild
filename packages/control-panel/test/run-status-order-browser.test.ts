@@ -43,7 +43,7 @@ test('Run reads Launching from the press until the app draws, then Running, also
   // The native launch is the one stand-in. It sets the run state the way HostRunner.start does and waits for the test at
   // each step a real launch takes: the panel prepares before the runner starts, during which the page shows only what it
   // decided on the press, and the host process is up (phase running) before its page has drawn a frame.
-  let prepared = Promise.withResolvers<void>(), hostUp = Promise.withResolvers<void>(), launched = Promise.withResolvers<void>(), ticker: ReturnType<typeof setInterval> | undefined;
+  let prepared = Promise.withResolvers<void>(), hostUp = Promise.withResolvers<void>(), launched = Promise.withResolvers<void>();
   runner.start = async (req: any) => {
     await prepared.promise;
     runner.set({ platform: req.screenshotPlatform, capture: { epoch: randomUUID(), enabledKinds: [], changedAtMs: performance.now() }, projectId: req.projectId, projectName: req.projectName ?? req.projectId, mode: req.mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
@@ -53,14 +53,12 @@ test('Run reads Launching from the press until the app draws, then Running, also
   };
   // Stop ends the run the way the host's exit does: the run keeps the last status line it reported.
   runner.stop = async () => {
-    clearInterval(ticker);
     runner.set({ phase: 'stopping' });
     runner.set({ phase: 'idle', pid: null, channelUrl: null, devUrl: null, last: { projectId: runner.state().projectId, exitCode: 0, endedMs: Date.now(), lines: [], forced: false }, warning: null, foreign: [] });
   };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    // Stop answers, then the page reads the ended run again. A press before that read lands would see it overwrite the new
-    // run, so the test presses only once no run request is on its way (each counts down a task after its answer applied).
+    // Hold the Apps page's post-Start read at its real pre-frame snapshot, without holding the live event stream.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: String.raw`(() => {
       const realFetch = window.fetch.bind(window);
       window.__runRequests = 0;
@@ -68,10 +66,21 @@ test('Run reads Launching from the press until the app draws, then Running, also
         const u = new URL(String(input instanceof Request ? input.url : input), location.href);
         if (u.pathname !== '/api/run' && u.pathname !== '/api/run/stop') return realFetch(input, init);
         window.__runRequests++;
+        // Let the page's JSON consumers finish their microtasks before marking an answer delivered.
         const applied = () => setTimeout(() => window.__runRequests--);
         return realFetch(input, init).then(response => {
           const json = response.json.bind(response);
-          response.json = () => json().finally(applied);
+          response.json = async () => {
+            try {
+              const data = await json();
+              if (input === '/api/run' && window.__holdRunRead) {
+                window.__holdRunRead = false;
+                window.__heldRun = data.state;
+                await new Promise(resolve => { window.__releaseRunRead = resolve; });
+              }
+              return data;
+            } finally { applied(); }
+          };
           return response;
         }, error => { applied(); throw error; });
       };
@@ -83,13 +92,19 @@ test('Run reads Launching from the press until the app draws, then Running, also
     await evaluate(`[...document.querySelectorAll('nav .proj')].find(b => b.textContent.trim().startsWith('Viewer')).click()`);
     await until(`!!${headerButton('Start')} && !${headerButton('Start')}.disabled`, 'the header offers Start');
 
-    const run = async (idle: string) => {
+    const afterPaint = `new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`;
+    const releaseRead = async () => {
+      await evaluate(`window.__releaseRunRead(); delete window.__heldRun`);
+      await until(`window.__runRequests === 0`, 'the run snapshot has been delivered');
+      await evaluate(afterPaint);
+    };
+    const run = async (idle: string, lateRead = false) => {
       prepared = Promise.withResolvers<void>(); hostUp = Promise.withResolvers<void>(); launched = Promise.withResolvers<void>();
       await evaluate(SAMPLER);
-      await evaluate(`window.__step = 'pressed', ${headerButton('Start')}.click()`);
+      await evaluate(`window.__holdRunRead = true; window.__step = 'pressed'; ${headerButton('Start')}.click()`);
       // The sampler records what the press alone shows for two frames before the runner starts.
       await until(`${caption} !== ${JSON.stringify(idle)}`, 'the page shows the press');
-      await evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+      await evaluate(afterPaint);
       prepared.resolve();
       await launched.promise;
       await until(`${caption} === 'Launching'`, 'the panel has the run starting');
@@ -99,23 +114,27 @@ test('Run reads Launching from the press until the app draws, then Running, also
       hostUp.resolve();
       runner.onHostLine(NO_FRAMES);
       await until(`!!${headerButton('Stop')} && !${headerButton('Stop')}.disabled`, 'the page has the host running');
-      await evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
-      // The page draws: the host reports its frame rate about once a second.
+      await until(`!!window.__heldRun`, 'the post-Start run snapshot is held');
+      assert.deepEqual(await evaluate(`[window.__heldRun.phase, window.__heldRun.status?.pageFps]`), ['running', null], 'the snapshot predates the first frame');
+      if (!lateRead) await releaseRead();
+      await evaluate(afterPaint);
+      // Send just one frame-rate reading so a subsequent update cannot hide a regression after the snapshot lands.
       await evaluate(`window.__step = 'drawing'`);
       runner.onHostLine(DRAWING);
-      ticker = setInterval(() => runner.onHostLine(DRAWING), 500);
-      await until(`${caption} === 'Running' && document.querySelector('#stats-dock [data-stat="page"] b')?.textContent.trim() === '60'`, 'the caption and fps meter show the app running');
+      await until(`window.__samples.at(-1)?.status === 'Running' && window.__samples.at(-1)?.fps === '60'`, 'the sampler sees Running with the app drawing');
+      if (lateRead) await releaseRead();
       const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { step: string; status: string; fps: string }[];
       const early = samples.filter(s => s.step !== 'drawing' && s.status === 'Running');
       assert.deepEqual(early, [], 'Running waits for the page to draw');
       assert.deepEqual(transitions(samples.map(s => s.status)), [idle, 'Launching', 'Running'], 'Launching comes first and Running follows once');
       assert.ok(samples.filter(s => s.step !== 'drawing').every(s => s.fps === '--'), 'the fps meter is idle while the app launches');
+      assert.equal(samples.at(-1)?.fps, '60', 'the live fps stays visible after the snapshot is delivered');
     };
 
     await run('Ready');
     await evaluate(`${headerButton('Stop')}.click()`);
     await until(`${caption} === 'Stopped' && !!${headerButton('Start')} && !${headerButton('Start')}.disabled && window.__runRequests === 0`, 'the run ended');
-    // The ended run's last status line said 60 fps; a new run must not read it as its own.
-    await run('Stopped');
+    // The previous run's frames must not count, and a late pre-frame answer must not undo the new run's Running caption.
+    await run('Stopped', true);
   });
 });

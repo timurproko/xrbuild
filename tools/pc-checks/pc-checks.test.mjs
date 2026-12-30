@@ -39,6 +39,8 @@ test('a check is picked by its name or by its menu number, with options after it
 test('an unknown check or option is refused with the reason the menu shows', () => {
   assert.throws(() => parseCommand(['22']), /There is no check 22\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\), 20 \(handlook\), 21 \(launch\)\./);
   assert.throws(() => parseCommand(['99']), /There is no check 99\..*15 \(wake\), 16 \(headset-package\)/);
+  // Live Pointer and Input needs a wearer's answers, so only Debug Tests offers it.
+  assert.throws(() => parseCommand(['pointer-input']), /There is no check pointer-input\./);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
   assert.equal(parseCommand(['15']).check, 'wake');
@@ -1263,7 +1265,7 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
       const reloadStep = reloading ? reloadPoll++ : -1;
       const sameDocumentReentry = reloadStep === 0;
       const newDocument = reloadStep >= 2;
-      const frameReady = reloading ? sameDocumentReentry || newDocument : automatic || firstPoll++ > 0;
+      const frameReady = reloading ? sameDocumentReentry || newDocument : automatic || phase === 'running' && firstPoll++ > 0;
       if (reloading && frameReady) {
         log.push(marker); // Both same-document re-entry and a new draw may have the same log marker.
         if (phase === 'running') requests.push(`read ${connection} ${newDocument ? 'reload' : 'same-document re-entry'}`);
@@ -1797,4 +1799,224 @@ test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset
   const picked = await handlookCheck(t, { presets: listed, chosen: 'p-lab' });
   assert.deepEqual(picked.launches.map(values => values.hands), [{ presetId: 'p-lab' }, { presetId: 'p-lab' }]);
   assert.deepEqual(picked.readings.map(row => row.presetName), ['Lab', 'Lab']);
+});
+
+// XR2-993: a headset test that waits for the app's first immersive frame said "Opening the prepared app" from launch to the frame
+// and showed the same general reason when the launch ended. The dialog must say what the person does or what the panel waits for,
+// show the panel's own failure reason, and let the person end the wait with Next.
+// `states`: what GET /api/run answers, one entry per poll, the last repeated; `launch`: how XR Build Dev's headset-run request ends.
+async function questPanel(t, { states, launch }) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-quest-wait' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, release = () => {};
+  const open = new Promise(resolve => { release = resolve; });
+  const sockets = new Set();
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/hands/presets') return send({ presets: [], selected: 'default', revision: 'h1' });
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: { general: { mode: 'mr', inputs: ['hand', 'controller'] } } });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = { values: body.values, revision: `${saved.revision}+` }; return send({}); }
+    if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      launched = true;
+      if (launch === 'open-until-frame') { await open; return send({ url: 'http://127.0.0.1:5321/' }); }
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    const snapshot = () => (stopped ? { phase: 'idle' } : states[Math.min(polls, states.length - 1)]);
+    if (route === '/api/run/state') return send({ projectId: id, startedMs: 1, ...(launched ? snapshot() : { phase: 'idle' }) });
+    if (route === '/api/run') {
+      const now = snapshot(); polls++;
+      if (polls >= states.length) release();
+      return send({ state: { projectId: id, startedMs: 1, ...now }, log: [] });
+    }
+    if (route === '/api/run/stop-owned' && body.projectId === id) { stopped = true; release(); return send({ phase: 'idle' }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
+  const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
+  const options = parseCommand(['inputs', '--part', 'hands', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
+  return { run: io => executeCheck({ ...options, id: 'quest-wait', part: 'hands', platform: 'headset' }, { ownedOnly: true, ...io }) };
+}
+const QUEST_OPENING = { phase: 'starting', headset: { stage: 'opening', pageLoaded: false, frameReady: false, automatic: true } };
+const QUEST_LOADED = { phase: 'running', headset: { stage: 'opening', pageLoaded: true, frameReady: false, automatic: true } };
+const QUEST_DRAWN = { phase: 'running', headset: { stage: 'immersive', pageLoaded: true, frameReady: true, automatic: true, frameDocument: 'document-1', inputs: { hands: 1, controllers: 0, tracked: 0 }, diagnostic: 'diagnostic:7:atxx:realistic:loaded:1:12' } };
+
+test('while XR Build Dev has not drawn, the dialog names each stage, ending with the app open and the headset to put on', async t => {
+  const panel = await questPanel(t, { launch: 'open-until-frame', states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
+  const said = [], questions = [];
+  await panel.run({ instruction: text => said.push(text), answer: async (question, choices) => { questions.push(question); return choices[0]; }, reading: () => {} });
+  const at = pattern => said.findIndex(text => pattern.test(text));
+  assert.ok(at(/Preparing the app copy/) >= 0, said.join(' | '));
+  assert.ok(at(/Starting the Dev server/) > at(/Preparing the app copy/));
+  assert.ok(at(/Waking the headset if it is asleep, then opening the app/) > at(/Starting the Dev server/));
+  assert.ok(at(/open on the headset but has not drawn an immersive frame yet\. Put on the headset/) > at(/Waking the headset/));
+  assert.equal(questions.length, 1);
+});
+
+test('when the launch ends, the recovery question shows the panel\'s own reason, not the general one', async t => {
+  const reason = 'XR Build Dev could not start immersive mode (XR Build Dev stopped making startup progress). Quest is offline.';
+  const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_OPENING, { phase: 'idle', warning: reason }] });
+  const asked = [];
+  await assert.rejects(panel.run({ instruction: () => {}, recover: async text => { asked.push(text); return false; }, answer: async () => 'x', reading: () => {} }), error => error.message === reason);
+  assert.deepEqual(asked, [reason]);
+});
+
+test('Next ends the wait before a frame: the step still asks its questions and its reading is marked moved on with what is missing', async t => {
+  const panel = await questPanel(t, { launch: 'open-until-frame', states: [{ phase: 'idle' }, QUEST_OPENING, QUEST_LOADED, QUEST_LOADED, QUEST_LOADED, QUEST_LOADED, QUEST_LOADED] });
+  const press = new AbortController(), questions = [], readings = [];
+  await panel.run({
+    instruction: text => { if (/Put on the headset/.test(text)) press.abort(); },
+    advance: () => ({ signal: press.signal, end() {} }),
+    answer: async (question, choices) => { questions.push(question); return choices[0]; },
+    reading: row => readings.push(row),
+  });
+  assert.deepEqual(questions, ['Raise your hands, then press a controller trigger. What worked?']);
+  assert.equal(readings.length, 1);
+  assert.equal(readings[0].movedOn, true);
+  assert.equal(readings[0].document, null);
+  assert.equal(readings[0].hands, null);
+  assert.equal(readings[0].diagnostic, null);
+});
+
+test('Next while measuring keeps the readings taken and still marks the step moved on', async t => {
+  const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN] });
+  const press = new AbortController(), readings = [];
+  await panel.run({
+    instruction: text => { if (/Measuring/.test(text)) press.abort(); },
+    advance: () => ({ signal: press.signal, end() {} }),
+    answer: async (question, choices) => choices[0], reading: row => readings.push(row),
+  });
+  assert.equal(readings[0].movedOn, true);
+  assert.equal(readings[0].hands, 1);
+});
+
+// The ask behind the live Pointer and Input tests: one Headset test in Debug Tests that shows realistic controller models
+// and the dot from three heights, then changes Controller models, Hand ray, the pointer's look and Input while the app
+// runs, asks the wearer after each change and reads back after Stop that the saved Run settings did not change.
+// `leaky` stands for a panel that writes a live change into the saved settings and keeps it after Stop.
+async function liveCheck(t, { part = 'all', leaky = false } = {}) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-live' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  const receipt = { platform: 'headset', revision: 'r'.repeat(64) };
+  let id, copy, phase = 'idle', startedMs = 0, frames = 0, saved = {}, layer = {};
+  const starts = [], puts = [], events = [], readings = [];
+  // What the page reports (packages/runtime/src/index.ts): input counts always, the controller diagnostic only with the
+  // app-input-diagnostics tag in its index.html.
+  const head = () => {
+    const hands = layer.hands ?? saved.general.inputs.includes('hand'), controllers = layer.controllers ?? saved.general.inputs.includes('controller');
+    const models = layer.controllerModels ?? saved.general.controllerModels;
+    const tagged = fs.readFileSync(copy, 'utf8').includes('<meta name="app-input-diagnostics" content="counts">');
+    const diagnostic = `diagnostic:${++frames}:${hands ? 'aa' : 'xx'}${controllers ? 'aa' : 'xx'}:${models}:${controllers ? models === 'realistic' ? 'loaded' : 'off' : 'none'}:${controllers ? '1:4' : '0:-1'}`;
+    return { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `doc-${startedMs}`, inputs: { hands: hands ? 2 : 0, controllers: controllers ? 2 : 0, tracked: 0 }, ...(tagged ? { diagnostic } : {}) };
+  };
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: { general: { inputs: ['hand'], mode: 'mr' } } });
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = structuredClone(body.values); return send({ ok: true }); }
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', workingRevision: receipt.revision, receipt, values: saved });
+    if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      starts.push(structuredClone(saved)); startedMs++; phase = 'running'; layer = {};
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    if (route === `/api/projects/${id}/runtime-settings` && req.method === 'PUT') {
+      if (phase !== 'running' || body.run !== startedMs) return send({ error: 'That run has ended.' }, 409);
+      puts.push(body); events.push(`put ${JSON.stringify(body.headset)}`);
+      layer = { ...layer, ...body.headset };
+      if (leaky && body.headset.pointer) saved = { ...saved, pointer: { ...saved.pointer, ...body.headset.pointer } };
+      return send({ ok: true });
+    }
+    if (route === `/api/projects/${id}/runtime-settings`) return send(phase === 'running' || leaky ? { run: startedMs, headset: layer } : {});
+    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
+    if (route === '/api/run') return send({ state: phase === 'idle' ? { phase, projectId: id, startedMs } : { phase, projectId: id, startedMs, headset: head() }, log: [] });
+    if (route === '/api/run/stop-owned' && (body.projectId !== id || body.startedMs !== startedMs)) return send({ error: 'Wrong run' }, 409);
+    if (route === '/api/run/stop-owned') { phase = 'idle'; if (!leaky) layer = {}; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const out = await temporaryDirectory(t, { prefix: 'pc-live-log' });
+  // The options Debug Tests passes (packages/control-panel/src/debug-tests.ts): the console does not offer this test.
+  const options = { check: 'pointer-input', id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
+  const [file] = await executeCheck(options, {
+    ownedOnly: true, reading: row => readings.push(row),
+    answer: async (question, choices) => { events.push(`ask ${question}`); return choices[0]; },
+  });
+  return { starts, puts, events, readings, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
+}
+
+test('All steps start each step on its own run and change the running app before each question about the change', async t => {
+  const { starts, puts, events, readings, log, copyLeft } = await liveCheck(t);
+  assert.deepEqual(starts.map(values => [values.general.inputs, values.general.controllerModels, values.general.handRay ?? null]), [
+    [['controller'], 'realistic', null], [['hand','controller'], 'realistic', true], [['controller'], 'realistic', false],
+  ]);
+  assert.deepEqual(starts[1].pointer, { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' });
+  const changes = [
+    [{ controllerModels: 'off' }, 'Controller models Off'], [{ controllerModels: 'simple' }, 'Controller models Simple ray'],
+    [{ controllerModels: 'realistic' }, 'Controller models Realistic'], [{ handRay: false }, 'Hand ray Off'], [{ handRay: true }, 'Hand ray On'],
+    [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { rayDot: false } }, 'Ray Dot Off'], [{ pointer: { rayDot: true } }, 'Ray Dot On'],
+    [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'], [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'],
+    [{ hands: true }, 'Hands are now on'], [{ controllers: false }, 'Controllers are now off'], [{ controllers: true }, 'Controllers are on again'],
+  ];
+  assert.deepEqual(puts, changes.map(([headset], i) => ({ run: i < 11 ? 2 : 3, headset })));
+  for (const [headset, words] of changes) {
+    const at = events.indexOf(`put ${JSON.stringify(headset)}`);
+    assert.ok(events[at + 1].startsWith(`ask ${words}`), `${words} is asked right after its change: ${events[at + 1]}`);
+  }
+  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 14 + 5);
+  assert.deepEqual(readings.filter(row => !row.saved).slice(-5).map(row => [row.label, row.hands, row.controllers]), [
+    ['Controllers only', 0, 2], ['Hands added', 2, 2], ['Picked up', 2, 2], ['Controllers removed', 2, 0], ['Controllers back', 2, 2],
+  ]);
+  assert.deepEqual(readings.find(row => row.saved), { label: 'Saved after Stop', saved: { changed: [], temporaryCleared: true } });
+  assert.match(log, /Waist aim: 0:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim/);
+  assert.match(log, /Controller models Off: 2:2:0 \(hands:controllers:tracked\), page models off, model off/);
+  assert.match(log, /Saved after Stop: saved Input, Controller models, Hand ray and Pointer unchanged; the run's temporary settings are gone/);
+  assert.equal(copyLeft, false);
+});
+
+test('Live Pointer reports a live change that reached the saved settings or outlived Stop', async t => {
+  const { starts, readings, log } = await liveCheck(t, { part: 'pointer', leaky: true });
+  assert.equal(starts.length, 1);
+  assert.deepEqual(readings.find(row => row.saved).saved, { changed: ['pointer.rayColor', 'pointer.dotStyle', 'pointer.dotScale', 'pointer.dotColor'], temporaryCleared: false });
+  assert.match(log, /Saved after Stop: WRONG: the saved pointer\.rayColor, pointer\.dotStyle, pointer\.dotScale, pointer\.dotColor changed; the run's temporary settings are still held \(WRONG\)/);
+});
+
+test('Live Input selected by itself starts one run and makes only its own changes', async t => {
+  const { starts, puts, readings } = await liveCheck(t, { part: 'input' });
+  assert.deepEqual(starts.map(values => values.general.inputs), [['controller']]);
+  assert.deepEqual(puts.map(body => body.headset), [{ hands: true }, { controllers: false }, { controllers: true }]);
+  assert.equal(readings.some(row => row.saved), false);
 });

@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectAppearance, collectInputs } from './observations.mjs';
-import { freshImmersion } from './immersive.mjs';
+import { collectLive, liveResults } from './live.mjs';
+import { headsetWaitText, LaunchEnded, launchHeadset } from './immersive.mjs';
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,6 +24,7 @@ import { connectionCheck } from './connection.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
+export { LIVE_LABELS, LIVE_SAVED_FIELDS } from './live.mjs';
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const DEV_PANEL_PORTS = [5181, 5192];
@@ -69,6 +71,7 @@ export const CHECKS = [
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
   { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
   { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
+  { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes Controller models, Hand ray, the pointer\'s look and Input while it runs and asks what you see after each change' },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 export const numberOf = (c, i) => c.number ?? i + 1;
@@ -77,7 +80,7 @@ function captureSeconds(check, part) {
   if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
   if (check.id === 'sync') return part === 'on' ? 60 : 40;
   if (check.id === 'headset-package') return part === 'ten-min' ? 600 : undefined;
-  if (['wake', 'inputs', 'connection'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
+  if (['wake', 'inputs', 'connection', 'pointer-input'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
   return {scene:SCENE_S, handpresets:HAND_PRESET_S, cameraview:CAMERA_VIEW_S, delay:60, present:60, shake:60}[check.id] ?? check.seconds;
 }
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
@@ -411,14 +414,24 @@ export class AppRun {
     this.started = true;
     const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null };
     try {
-      const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
-      const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
+      // XR Build Dev answers this request only at the first frame, so the waits below read the run while it is open.
+      let started = null, startFailure = null;
+      api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000).then(answer => { started = answer; }, error => { startFailure = error; });
+      let jobId = null;
       // A reload of an earlier Run, or of this Run before the edit, must never count as the draw that followed the edit.
       const waitForDraw = async (previousDocument, duration) => {
         const deadline = Date.now() + duration;
-        let prompted = false;
+        let shown = '', prompted = false;
         do {
+          if (startFailure) throw startFailure;
+          if (started) jobId = typeof started.id === 'number' && started.kind ? started.id : null;
+          // Answered before the read: a launch that answered while the read was in flight may not be in what the read saw.
+          const answered = !!started;
           const { state } = await api(this.port, 'GET', '/api/run');
+          const text = headsetWaitText(state, this, !!jobId && state.phase === 'idle');
+          const manual = state.projectId === this.project.id && state.phase !== 'idle' && state.headset?.stage === 'enter' && !state.headset.automatic;
+          if ((previousDocument === null || manual) && text !== shown) { shown = text; context().instruction?.(text); }
+          if (manual && !prompted) { prompted = true; this.note('Press Enter in Meta Browser on the headset to continue the check.'); }
           if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
             if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
             const { frameReady, frameDocument, automatic } = state.headset ?? {};
@@ -426,18 +439,13 @@ export class AppRun {
               if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
               return { document: frameDocument, runtime: automatic === true };
             }
-            if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
-              prompted = true;
-              context().instruction?.('Press Enter in Meta Browser on the headset to continue the check.');
-              this.note('Press Enter in Meta Browser on the headset to continue the check.');
-            }
           }
           if (state.phase === 'idle' && jobId) {
             const job = await api(this.port, 'GET', `/api/jobs/${jobId}`);
-            if (['failed', 'cancelled'].includes(job.state)) throw new Error(job.error ?? job.state);
-          } else if (state.phase === 'idle') break;
+            if (['failed', 'cancelled'].includes(job.state)) throw new LaunchEnded(job.error ?? state.warning ?? job.state);
+          } else if (state.phase === 'idle' && answered) throw new LaunchEnded(state.warning || `Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
           await sleep(250);
-        } while (Date.now() < deadline);
+        } while (Date.now() < deadline || !started && !startFailure);
         throw new Error(`Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
       };
       const first = await waitForDraw(null, 600000);
@@ -511,8 +519,7 @@ export class AppRun {
       return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
     };
     try {
-      const job = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-      const head = await freshImmersion(this, job, api, sleep, step);
+      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step);
       const read = async () => {
         const {state} = await api(this.port,'GET','/api/run');
         if (state.startedMs !== this.startedMs || state.projectId !== this.project.id || state.headset?.frameDocument !== head.frameDocument || !state.headset.frameReady) throw new Error('The rendered document changed before readback.');
@@ -570,8 +577,7 @@ export class AppRun {
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
     try {
-      const job = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-      const drawn = await freshImmersion(this, job, api, sleep, step);
+      const { head: drawn } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step);
       await sleep(seconds * 1000);
       const state = await this.state(), now = state.headset;
       if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
@@ -1201,7 +1207,7 @@ async function withRelaunch(run, launch) {
   try { return await launch(); }
   catch (error) {
     const {recover,signal,jobs} = context();
-    if (!recover || signal?.aborted || !/did not (draw|confirm|become ready)|without an immersive frame|did not report a fresh|manual entry did not/i.test(error.message)) throw error;
+    if (!recover || signal?.aborted || !(error instanceof LaunchEnded) && !/did not (draw|confirm|become ready)|without an immersive frame|did not report a fresh|manual entry did not/i.test(error.message)) throw error;
     for (const [id,port] of jobs) {
       const job = await api(port,'GET',`/api/jobs/${id}`);
       if (['queued','running'].includes(job.state)) throw error;
@@ -1212,7 +1218,7 @@ async function withRelaunch(run, launch) {
     return launch();
   }
 }
-const observationIO = (run, step) => ({ step, api, sleep, ask, relaunch: action=>withRelaunch(run, action), reading: value => {
+const observationIO = (run, step) => ({ step, api, sleep, ask, advance: () => context().advance?.(), relaunch: action=>withRelaunch(run, action), reading: value => {
   run.log.record(JSON.stringify(value)); context().reading?.(value);
 } });
 const RUNNERS = {
@@ -1220,6 +1226,15 @@ const RUNNERS = {
   connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: text => context().instruction?.(text), signal: context().signal }),
   async 'headset-package'(run, options, step) {
     return headsetPackageCheck(run, step, api, sleep, { reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
+  },
+  async 'pointer-input'(run, options, step) {
+    const rows = [];
+    for (const part of selectedParts('pointer-input', options.part)) {
+      begin(options, part.id);
+      step(`${part.name}: starting ${run.label} on the Quest over the cable. Put on the headset, keep both controllers near you and answer each question.`);
+      rows.push(...await collectLive(run, part.id, observationIO(run, step)));
+    }
+    return { phases: [], results: liveResults(rows) };
   },
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
@@ -1238,11 +1253,13 @@ const RUNNERS = {
       let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
       if (view.platform !== platform) view = await run.runOnDesktop(view, platform);
       const route = platform === 'headset' ? 'headset-run' : platform === 'browser' ? 'preview' : 'run';
-      const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) }, 600000);
-      run.started = true; run.startedMs = null;
+      const request = { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) };
       if (platform === 'headset') {
-        previous = (await freshImmersion(run, job, api, sleep, step, previous)).frameDocument;
+        run.started = true; run.startedMs = null;
+        previous = (await launchHeadset(run, request, api, sleep, step, previous)).head.frameDocument;
       } else {
+        const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, request, 600000);
+        run.started = true; run.startedMs = null;
         const deadline = Date.now() + 240000;
         for (;;) {
           const state = await run.state();
@@ -2172,7 +2189,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5 };
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5, 'pointer-input': 9 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -2244,7 +2261,7 @@ async function captureCheck(options) {
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
       run.packageAdb = packageAdb;
-    } else if (['headset','render','wake','mode','inputs','handlook','connection'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
+    } else if (['headset','render','wake','mode','inputs','handlook','connection','pointer-input'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Preparing the disposable Dev server app.', prep.copy);
@@ -2257,7 +2274,7 @@ async function captureCheck(options) {
         throw new Error('The headset check’s disposable Vite index is not inside the new project.');
       run = new AppRun({ ...panel, project, label: name }, log);
       run.headsetSource = source;
-      if (check.id === 'inputs') fs.appendFileSync(source, `<meta name="app-input-diagnostics" content="counts">`);
+      if (['inputs','pointer-input'].includes(check.id)) fs.appendFileSync(source, `<meta name="app-input-diagnostics" content="counts">`);
     } else if (context().ownedOnly && needApp) {
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Copying the selected app with its saved settings.', prep.copy);
@@ -2288,7 +2305,7 @@ async function captureCheck(options) {
       } catch (error) { log.record(error.message); throw new Error('Could not confirm cancellation of the owned preparation. The disposable copy was preserved.'); }
     }
     const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs', 'connection'].includes(check.id) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs', 'connection', 'pointer-input'].includes(check.id) && run ? await run.restorePlatform() : null;
     try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
     step('results');
     log.say(LINE);
