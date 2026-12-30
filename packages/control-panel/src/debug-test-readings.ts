@@ -16,7 +16,7 @@ export function shareReading(row: Record<string, unknown>) {
     const r = object(value); return {width:count(r.width),height:count(r.height),scale:number(r.framebufferScale),antialias:typeof r.contextAntialias === 'boolean' ? r.contextAntialias : null,foveation:number(r.foveation)};
   };
   return { lane:pick(row.lane,['XR Build Dev','Meta Browser']), mode:pick(row.mode,['vr','mr']), document:identity(row.document),
-    controllerModels:pick(row.controllerModels,['realistic','simple','off']), preset:identity(row.preset), style:pick(row.style,['Meta OS','Skeleton','Off']),
+    controllerModels:pick(row.controllerModels,['realistic','simple','off']), preset:identity(row.preset),
     label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Mode','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play']),
     ...(row.label === 'Wake on Play' ? { wake: { asleep:row.asleep === true,woke:row.woke === true,handedBack:row.handedBack === true,page:pick(row.page,['XR Build Dev','Meta Browser']),entry:pick(row.entry,['manual','automatic']),drew:row.drew === true,lease:typeof row.lease === 'boolean' ? row.lease : null,wearer:typeof row.wearer === 'boolean' ? row.wearer : null } } : {}),
     recordingFiles:count(row.files),recordingBytes:count(row.bytes),engine:pick(row.engine,['cuda','tensorrt']),benchmark:pick(row.command,['turn','fresh','sweep']),pageFps:number(row.pageRate),trackingHz:number(row.trackingRate),

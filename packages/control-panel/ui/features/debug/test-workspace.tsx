@@ -30,7 +30,7 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
     } else if (platform === 'headset' && spec.platforms.includes('headset')) {
       if (app && !app.manifest?.scripts?.dev) warnings.push('Choose an app with a Dev server script.');
       steps.push('Prepare a disposable Dev server copy.','Verify the headset connection before launch.');
-      if (spec.id === 'handlook') steps.push('Use the named Hands preset for each selected appearance. A missing preset stops that comparison.');
+      if (spec.id === 'handlook') steps.push('Uses the Hands preset chosen in the app\'s Headset Hands tab, or the default hand.');
     } else if (spec.id === 'scene' && app && !app.manifest?.appSettings?.some(v=>v.id==='sceneDetail' && v.type==='enum')) warnings.push('Select an app with the Scene detail setting.');
   }
   return {steps,warnings};

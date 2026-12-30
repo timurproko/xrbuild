@@ -1673,3 +1673,78 @@ test('the selected cable part does not credit Play with the hand-back caused by 
   assert.equal(observation.woke, false);
   assert.equal(observation.handedBack, false);
 });
+
+// XR2-984 found that Hand appearance (handlook) looked up workspace Hands presets named Meta OS, Skeleton and Off, which
+// nothing creates, so it stopped at its first step. It must run the copy with the preset the app's Headset Hands tab shows.
+// `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice.
+async function handlookCheck(t, { presets, chosen }) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-handlook' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  const headset = { general: { mode: 'mr', inputs: ['hand', 'controller'] }, ...(chosen ? { hands: { presetId: chosen } } : {}) };
+  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' };
+  const launches = [], readings = [], questions = [];
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/hands/presets') return send({ presets, selected: 'default', revision: 'h1' });
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: headset });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') {
+      if (body.revision !== saved.revision) return send({ error: 'stale' }, 409);
+      saved = { values: body.values, revision: `${saved.revision}+` }; return send({});
+    }
+    if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      launches.push(structuredClone(saved.values)); phase = 'running'; startedMs++;
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
+    if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `document-${startedMs}` } }, log: [] });
+    if (route === '/api/run/stop-owned' && body.projectId === id && body.startedMs === startedMs) { phase = 'idle'; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
+  const options = parseCommand(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
+  await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, {
+    ownedOnly: true, answer: async (question, choices) => { questions.push(question); return choices[0]; }, reading: row => readings.push(row),
+  });
+  return { launches, readings, questions, copy };
+}
+
+test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, and logs its name', async t => {
+  const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }] });
+  assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'vr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
+  assert.deepEqual(none.launches.map(values => values.hands), [undefined, undefined], 'no preset is named, so the run uses the base default');
+  assert.deepEqual(none.readings.map(row => [row.mode, row.presetName]), [['vr', 'Default'], ['mr', 'Default']]);
+  assert.ok(!fs.existsSync(none.copy), 'the disposable copy is removed');
+  const reference = 'Look at your hands in the headset system menu. Bend your fingers and inspect the wrist edge, then return.';
+  assert.deepEqual(none.questions, ['VR', 'MR'].flatMap(mode => [reference,
+    `Hands in ${mode}: bend your fingers. How do they look next to the Quest's own hands?`,
+    'Look at the wrist edge. How does it look next to the Quest\'s own hands?',
+    'Touch a button with your left hand. Did it respond?', 'Touch a button with your right hand. Did it respond?']));
+
+  const listed = [{ id: 'default', name: 'Default' }, { id: 'p-studio', name: 'Studio' }, { id: 'p-lab', name: 'Lab' }];
+  const first = await handlookCheck(t, { presets: listed });
+  assert.deepEqual(first.launches.map(values => values.hands), [undefined, undefined]);
+  assert.deepEqual(first.readings.map(row => row.presetName), ['Studio', 'Studio'], 'with no choice saved, the run uses the first listed preset');
+
+  const picked = await handlookCheck(t, { presets: listed, chosen: 'p-lab' });
+  assert.deepEqual(picked.launches.map(values => values.hands), [{ presetId: 'p-lab' }, { presetId: 'p-lab' }]);
+  assert.deepEqual(picked.readings.map(row => row.presetName), ['Lab', 'Lab']);
+});

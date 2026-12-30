@@ -1,6 +1,6 @@
 const specs = {
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
-  handlook: ['vr', 'mr'].flatMap(mode => ['Meta OS', 'Skeleton', 'Off'].map(style => [`${mode}-${style.toLowerCase().replace(' ', '-')}`, `${style} · ${mode.toUpperCase()}`])),
+  handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
   mode: [['vr','VR'], ['mr','MR']],
   render: [['auto','Defaults'], ['aa-on','Anti-aliasing On'], ['aa-off','Anti-aliasing Off'], ['scale-150','Render scale 150%'], ['foveation-live','Foveation 0 at startup, then 1 and 0 while running'], ['foveation-one','Foveation 1']],
   wake: [['cable','Wake on Play and check after a timed wait']],
