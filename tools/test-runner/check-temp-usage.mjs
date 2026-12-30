@@ -28,7 +28,7 @@ export const REVIEWED = [
   { file: 'packages/control-panel/src/host-build.ts', api: 'mkdtemp', count: 1, reason: 'host runtime generation inside the host state root' },
   { file: 'packages/control-panel/src/hosted-artifact.ts', api: 'mkdtemp', count: 1, reason: 'verified artifact generation inside the selected output folder' },
   { file: 'packages/control-panel/src/native-dependencies.ts', api: 'mkdtemp', count: 1, reason: 'native dependency generation inside its managed root' },
-  { file: 'packages/control-panel/src/panel.ts', api: 'tmpdir', count: 1, reason: 'fixed bounded consumer cache: one xrb-icons default icon cache' },
+  { file: 'packages/control-panel/src/features/packaging/service.ts', api: 'tmpdir', count: 1, reason: 'fixed bounded consumer cache: one xrb-icons default icon cache' },
   { file: 'packages/control-panel/src/panel.ts', api: 'mkdtemp', count: 3, reason: 'installed development launcher verification, the staged controller models of one headset run, and the controller models the Pointer preview draws, all under the panel-user runtime state root; each is removed when its run, readback or the panel ends' },
   { file: 'packages/control-panel/src/headset-dev-prewarm.ts', api: 'mkdtemp', count: 1, reason: 'one owned IPC worker cache under panel-user state; cleared on cancellation and child close' },
   { file: 'packages/control-panel/src/plugin-config.ts', api: 'mkdtemp', count: 2, reason: 'atomic config write staging beside the config file' },
