@@ -221,7 +221,8 @@ export function installOverlayScrollbars(doc = document) {
         setStyle(state.thumb,'transform',`translate${vertical ? 'Y':'X'}(${offset}px)`);
       }
     }
-    for (const [host,layer] of layers) if (!host.isConnected || !layer.querySelector('.ds-scrollbar:not([hidden])')) {layer.remove();layers.delete(host);}
+    // The page's layer stays while the page shows, so it keeps its place under every surface opened after it.
+    for (const [host,layer] of layers) if (host !== doc.body && (!host.isConnected || !layer.querySelector('.ds-scrollbar:not([hidden])'))) {layer.remove();layers.delete(host);}
   }
   doc.addEventListener('scroll',()=>schedule(),{capture:true,passive:true,signal});
   doc.addEventListener('load',()=>schedule(true),{capture:true,signal});
@@ -231,9 +232,15 @@ export function installOverlayScrollbars(doc = document) {
   win.addEventListener('pagehide',()=>{
     suspended = true;win.cancelAnimationFrame(frame);frame = 0;
     for (const bars of regions.values()) bars.forEach(state=>state.suspend());
-    for (const layer of layers.values()) layer.remove();layers.clear();
+    // The page's layer stays, so a dialog still open when the page shows again stays above it.
+    for (const [host,layer] of layers) if (host !== doc.body) {layer.remove();layers.delete(host);}
   },{signal});
-  win.addEventListener('pageshow',()=>{suspended = false;schedule(true);},{signal});
+  win.addEventListener('pageshow',()=>{
+    suspended = false;
+    const page = layers.get(doc.body);
+    if (page?.hasAttribute('popover') && !page.matches(':popover-open')) {page.remove();layers.delete(doc.body);}
+    layerFor(doc.body);schedule(true);
+  },{signal});
   doc.fonts?.ready.then(()=>schedule(true));
   const dispose = () => {
     stopped = true;win.cancelAnimationFrame(frame);events.abort();resize.disconnect();mutations.disconnect();
@@ -242,6 +249,9 @@ export function installOverlayScrollbars(doc = document) {
     for (const [element,id] of generatedIds) if (element.id === id) element.removeAttribute('id');
     doc.documentElement.classList.remove('ds-overlay-scrollbars');mounted.delete(doc);
   };
+  // The page's bars open the top layer first, before any floating dialog, menu or notice, so every one of those paints
+  // above them; the top layer stacks in the order its parts open.
+  layerFor(doc.body);
   mounted.set(doc,dispose);schedule(true);return dispose;
 }
 
