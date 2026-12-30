@@ -18,6 +18,9 @@ test('paired slot width uses only min-width; main geometry survives surfaces, na
     const metrics = () => evaluate(`(()=>{const group=document.querySelector('.platform-options'),probe=group.cloneNode(true);Object.assign(probe.style,{position:'fixed',left:'-10000px',top:'0',visibility:'hidden',width:'max-content'});for(const b of probe.querySelectorAll('button'))b.style.minWidth='';document.body.append(probe);const natural=Object.fromEntries([...probe.querySelectorAll('button')].map(b=>[b.dataset.choice,b.getBoundingClientRect().width]));probe.remove();return {total:group.getBoundingClientRect().width,next:document.querySelector('#settings .settings-tools')?.getBoundingClientRect().left,buttons:[...group.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect(),s=getComputedStyle(b),range=document.createRange();range.selectNodeContents(b);const text=range.getBoundingClientRect();return {id:b.dataset.choice,width:r.width,natural:natural[b.dataset.choice],height:r.height,padding:[s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft],centre:(text.left-r.left)-(r.right-text.right),children:b.children.length,inline:[...b.style]};})};})()`);
     const surface = async (name: string) => { await evaluate(`document.querySelector('[data-surface="${name}"]').click()`); await until(`document.querySelector('[data-surface="${name}"]').getAttribute('aria-selected')==='true'`); };
     await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`);
+    // In a labeled field the Platform tabs are as tall as an input or select, the field control height token; Chrome keeps
+    // layout sizes in 1/64 px steps, so the tabs and the token may round apart by one step.
+    const fieldControlHeight = await evaluate(`(()=>{const probe=document.createElement('div');probe.style.height='var(--ds-select-h)';document.querySelector('#settings').append(probe);const height=probe.getBoundingClientRect().height;probe.remove();return height;})()`);
     for (const width of [1440, 760]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1100, deviceScaleFactor: 1, mobile: false });
       await surface('display'); await until(`!!document.querySelector('[data-choice="webxr:"]')?.style.minWidth`);
@@ -29,7 +32,7 @@ test('paired slot width uses only min-width; main geometry survives surfaces, na
       // so a Desktop Run without a dev script has none).
       if (run.next !== undefined && build.next !== undefined) assert.equal(run.next, build.next);
       for (const row of [run, build]) for (const b of row.buttons) {
-        assert.equal(b.height, 36); assert.deepEqual(b.padding, ['6px', '12px', '6px', '12px']); assert.ok(Math.abs(b.centre) <= 1); assert.equal(b.children, 0);
+        assert.ok(Math.abs(b.height - fieldControlHeight) < 0.05, `${b.id} is ${b.height} px tall, a field control ${fieldControlHeight} px`); assert.deepEqual(b.padding, ['6px', '12px', '6px', '12px']); assert.ok(Math.abs(b.centre) <= 1); assert.equal(b.children, 0);
         const paired = ['webxr:', 'host:station'].includes(b.id);
         assert.deepEqual(b.inline, paired ? ['min-width'] : [], 'no grid, measure spans, width, padding or display overrides');
         if (!paired) assert.equal(b.width, b.natural, 'Desktop and Headset retain their natural main width');

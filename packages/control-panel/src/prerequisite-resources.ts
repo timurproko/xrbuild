@@ -252,7 +252,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Shared copy feedback now positions pills outside copy blocks; setup's log stays inside its copy block. No new markers.
   // Re-pinned (dropdown option pictures and one-line options): the dropdown code is tree-shaken from setup. Only one
   // minified local name changes (J to U, six times); same 32,602-byte length, no marker, visible text, import or URL changes.
-  'setup.mjs': ['ce3370a3215fb2ced4e02ab3f796f88ea6d9fb631356db66dc0ea4d60475cb6f', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // A dropdown list lines up with one edge of its trigger inside the card or panel around it before falling back to the
+  // window clamp. No markers, visible text, imports or URLs change.
+  'setup.mjs': ['052df2164c1a1ee3b507b5f862f806f8af40af8ac125f318ad581387b8b065f3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -348,7 +350,11 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // one-line options add ds-prefixed and shared rules; setup draws none of them. No content, URL or marker changes.
   // Re-pinned (Update review): design-system.css adds the .ds-update-changes list area and its note and title rules. Only those
   // rules change: no markers (still none), visible text, imports or URLs. Setup draws no Update review.
-  'design-system.css': ['82d1a7f131e868d973532268337c81ecd367c039f038904af8426ccfb7563a76', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // A saving dropdown draws its spinner in the chevron's place instead of widening its button; the setup view draws no
+  // dropdown. No markers, text, imports or URLs change.
+  // Segmented tabs in a labeled field take the field control height, and a header run button waiting on the panel is
+  // grey with no hover or press fill; the setup view draws neither. No markers, text, imports or URLs change.
+  'design-system.css': ['8922975d509241595e4e6f89118890c9eee12ba2fed7f472da124620c0db2785', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -415,7 +421,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Headset Render tab preview layout: five internal layout rules (.render-columns, .render-settings, .render-preview, canvas) and one container query. No marker or visible text changes.
   // The shared stylesheet now owns the folded chevron; removing its page rule changes no setup text or branded markers.
   // The card header and the revealed delete move to the shared stylesheet; only those page rules are removed. No marker changes.
-  'style.css': ['0e0e9b9bebd76e2943a6624f811b595cd183f743e39d508cc89455bf818c8482', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // The app card's toolbar beside the Platform tabs takes the field control height; setup has no app card. No marker changes.
+  'style.css': ['aea636f705670b19eba7b51789dbedf71c36b159899b0c8f0f25c971a792d025', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
