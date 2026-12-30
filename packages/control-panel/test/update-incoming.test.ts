@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { HttpError } from '../src/http.ts';
+import { reviewedCommits } from '../src/features/update/service.ts';
+import { describeCommit, readIncoming } from '../src/update-incoming.ts';
+import { runUpdate } from '../src/update.ts';
+import { fixture, git, snapshot } from './helpers/update-fixture.ts';
+
+// Source of every test here: the XR2-1012 plan the captain approved. Update lists what it would bring (pull request number,
+// name and details, Core then Workspace) and applies exactly the reviewed commits.
+
+const read = async (f: Awaited<ReturnType<typeof fixture>>, numbers = new Map<string, number | null>()) =>
+  readIncoming(f.core.checkout, f.workspace.checkout, { git: f.runner, numbers });
+
+test('the list names a squash commit by the number at the end of its subject, with its body as the details', async t => {
+  const f = await fixture(t);
+  const tip = await f.core.publish('shared.txt', 'two\n', 'fix(cart): keep the total when a line is removed (#41)\n\nThe total no longer drops.\n\nThe line order is kept.');
+  const result = await read(f);
+  const [core, workspace] = result.repositories;
+  assert.deepEqual(result.repositories.map(repo => [repo.role, repo.roles, repo.state]), [['core', ['core'], 'ok'], ['workspace', ['workspace'], 'ok']]);
+  assert.equal(core!.tip, tip);
+  assert.deepEqual(core!.changes.map(({ sha, name, body, pull }) => ({ sha, name, body, pull })),
+    [{ sha: tip, name: 'fix(cart): keep the total when a line is removed', body: 'The total no longer drops.\n\nThe line order is kept.', pull: 41 }]);
+  assert.deepEqual(workspace!.changes, [], 'a checkout origin has nothing new for lists nothing');
+  assert.equal(workspace!.tip, f.workspace.head());
+});
+
+test('the list lists newest first and names each commit even when they share a file', async t => {
+  const f = await fixture(t);
+  const older = await f.workspace.publish('shared.txt', 'two\n', 'feat: older change (#7)');
+  const newer = await f.workspace.publish('other.txt', 'two\n', 'feat: newer change (#8)');
+  const [, workspace] = (await read(f)).repositories;
+  assert.deepEqual(workspace!.changes.map(change => [change.sha, change.pull]), [[newer, 8], [older, 7]]);
+});
+
+test('a merge commit of a pull request gives its number, and its title comes from the body', () => {
+  assert.deepEqual(describeCommit('Merge pull request #7 from someone/branch', 'feat: the title\n\nThe description.'),
+    { name: 'feat: the title', body: 'The description.', pull: 7 });
+  assert.deepEqual(describeCommit('chore: no number', ''), { name: 'chore: no number', body: '', pull: null });
+});
+
+test('a squash commit without a number is named by the pull request head that makes its tree', async t => {
+  const f = await fixture(t);
+  const { publisher } = f.core;
+  git(publisher, 'checkout', '-q', '-b', 'feature');
+  await fs.writeFile(path.join(publisher, 'shared.txt'), 'from the pull request\n');
+  git(publisher, 'commit', '-qam', 'work on the pull request');
+  git(publisher, 'push', '-q', 'origin', 'feature:refs/pull/9/head');
+  git(publisher, 'checkout', '-q', 'main');
+  await f.core.publish('other.txt', 'two\n', 'chore: an unrelated change');
+  git(publisher, 'merge', '--squash', 'feature');
+  git(publisher, 'commit', '-qm', 'fix: squash without a number');
+  git(publisher, 'push', '-q', 'origin', 'HEAD:main');
+  const squash = git(publisher, 'rev-parse', 'HEAD');
+  const [core] = (await read(f)).repositories;
+  assert.deepEqual(core!.changes.map(change => [change.sha, change.name, change.pull]), [[squash, 'fix: squash without a number', 9], [git(publisher, 'rev-parse', 'HEAD^'), 'chore: an unrelated change', null]],
+    'only the commit whose tree the head reproduces is named');
+});
+
+test('a commit no pull request names has none, and the proof runs once per commit', async t => {
+  const f = await fixture(t);
+  const lone = await f.workspace.publish('shared.txt', 'two\n', 'chore: direct push');
+  const numbers = new Map<string, number | null>();
+  const first = await read(f, numbers);
+  assert.equal(first.repositories[1]!.changes[0]!.pull, null);
+  assert.equal(numbers.get(`${f.workspace.checkout}\0${lone}`), null, 'the answer is kept so the next read does not prove it again');
+  const calls = f.calls.length;
+  await read(f, numbers);
+  assert.equal(f.calls.slice(calls).some(call => call.args[0] === 'ls-remote' && call.args.includes('refs/pull/*/head')), false);
+});
+
+test('nothing new lists nothing for either checkout', async t => {
+  const f = await fixture(t);
+  const result = await read(f);
+  assert.deepEqual(result.repositories.map(repo => [repo.state, repo.changes.length, repo.tip]), [['ok', 0, f.core.head()], ['ok', 0, f.workspace.head()]]);
+});
+
+test('reading changes no branch, index or file in either checkout', async t => {
+  const f = await fixture(t);
+  await f.core.publish('shared.txt', 'two\n', 'feat: something (#3)');
+  await f.workspace.publish('shared.txt', 'two\n', 'feat: something else');
+  const before = [await snapshot(f.core.checkout), await snapshot(f.workspace.checkout)];
+  await read(f);
+  assert.deepEqual([await snapshot(f.core.checkout), await snapshot(f.workspace.checkout)], before);
+});
+
+test('an unreachable origin fails that checkout alone', async t => {
+  const f = await fixture(t);
+  await f.core.publish('shared.txt', 'two\n', 'feat: core change (#5)');
+  git(f.workspace.checkout, 'remote', 'set-url', 'origin', path.join(f.root, 'missing.git'));
+  const [core, workspace] = (await read(f)).repositories;
+  assert.deepEqual([core!.state, core!.changes.length], ['ok', 1]);
+  assert.deepEqual([workspace!.state, workspace!.error, workspace!.tip], ['failed', 'Origin did not answer.', null]);
+});
+
+test('Update lands exactly the reviewed commit and leaves a later one for the next Update', async t => {
+  const f = await fixture(t);
+  const deps = { core: f.core.checkout, git: f.runner, coreHostCurrent: async () => true, rebuild: async () => [] as string[] };
+  const reviewed = await f.core.publish('shared.txt', 'two\n', 'feat: reviewed (#1)');
+  const later = await f.core.publish('other.txt', 'two\n', 'feat: merged after the review (#2)');
+  const result = await runUpdate(f.workspace.checkout, f.ctx, { ...deps, reviewed: { core: reviewed } });
+  assert.equal(f.core.head(), reviewed, 'the checkout stops at the reviewed commit');
+  assert.equal(result.repositories[0]!.to, reviewed);
+  assert.match(f.lines.join('\n'), /Core: origin\/main is 1 commit past the list you reviewed; Update applies .{7} and leaves that commit for the next Update\./);
+  const next = (await read(f)).repositories[0]!;
+  assert.deepEqual(next.changes.map(change => [change.sha, change.pull]), [[later, 2]], 'the next review lists what was left');
+});
+
+test('Update refuses a reviewed commit that origin no longer has in its history', async t => {
+  const f = await fixture(t);
+  const deps = { core: f.core.checkout, git: f.runner, coreHostCurrent: async () => true, rebuild: async () => [] as string[] };
+  const before = f.core.head();
+  await f.core.publish('shared.txt', 'two\n', 'feat: something (#1)');
+  const stranger = git(f.core.publisher, 'commit-tree', 'HEAD^{tree}', '-m', 'not in main');
+  await assert.rejects(runUpdate(f.workspace.checkout, f.ctx, { ...deps, reviewed: { core: stranger } }), (error: Error & { result?: { repositories: Array<{ error: string | null }> } }) =>
+    /The remote branch history changed; reconcile the branch manually before retrying Update\./.test(error.result?.repositories[0]?.error ?? ''));
+  assert.equal(f.core.head(), before, 'nothing moved');
+});
+
+test('a reviewed commit must be a Git object name per checkout', () => {
+  const sha = 'a'.repeat(40);
+  assert.deepEqual(reviewedCommits({ core: sha, workspace: 'b'.repeat(64) }), { core: sha, workspace: 'b'.repeat(64) });
+  assert.equal(reviewedCommits(undefined), undefined);
+  assert.throws(() => reviewedCommits({ core: '--upload-pack=evil' }), (error: unknown) => error instanceof HttpError && error.status === 400);
+});

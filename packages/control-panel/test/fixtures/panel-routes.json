@@ -727,6 +727,12 @@
   },
   {
     "method": "GET",
+    "path": "update/incoming",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
     "path": "update/available",
     "feature": "update",
     "discovery": "independent"
@@ -1574,6 +1580,12 @@
   {
     "method": "POST",
     "path": "update",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "update/incoming",
     "feature": "update",
     "discovery": "independent"
   },

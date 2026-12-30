@@ -1,13 +1,15 @@
 // Apps page script: plugin-manager. The controller of the Plugins and Settings pages: it loads the plugin inventory, saves
 // what a person changes and publishes what each page draws; the pages themselves are React (features/plugins/plugins-page.tsx,
 // features/settings/settings-page.tsx).
+import type { FormEvent } from 'react';
+import type { PluginContext, PluginDetailModel } from '../../state/models/plugin-view-models.ts';
 import { ApiError } from '../../shared/panel-api-error.js';
 import { openFloating, setPageIdentity } from '../../design-system/design-system.js';
 import { menuKeyboard } from '../shell/navigation.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { installShortcutCapture } from '../../shared/shortcut-ui.ts';
 import { pageLoading } from '../shell/page-loading.js';
-import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, runtimeSettingShown, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.ts';
+import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, runtimeSettingShown, settingsFilters, shownConfigFields, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';
 import { isAiStorage, readAgentsWorkspace, setAgentsStorageView, setAgentsTab } from './agents/storage-picker.ts';
 import { mergePluginAvailability } from './plugin-availability.ts';
@@ -27,23 +29,29 @@ import { renderProjects } from '../apps/projects-list.js';
 import { renderDetail } from '../apps/workflow.js';
 
 /** Plugin settings saved a moment ago: the Settings page shows "saved" until its timer ends. */
-const pluginSettingsTimers = new Map();
+const pluginSettingsTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Running Install, Sign in and Sign out jobs by publisher name, so their button shows busy until the job ends. */
-const publisherJobs = new Map();
+type PublisherAction = 'sign-in' | 'sign-out' | 'setup';
+type ChoiceOption = { value: string; label: string };
+type PluginSample = { id: string; name: string; description?: string };
+type PluginInventory = { plugins: Plugin[]; services?: unknown };
+type ChoiceOptionsResponse = { options?: ChoiceOption[]; problem?: string };
+
+const publisherJobs = new Map<string, { publisher: string; action: PublisherAction }>();
 
 /**
  * Options of plugin-supplied `choice` fields, per plugin, field and the values of the fields it depends on. The
  * plugin lists them (for example from a signed-in account); a new inventory (plugins-changed) asks again.
  */
-const configChoiceCache = new Map();
+const configChoiceCache = new Map<string, { loading: boolean; options: ChoiceOption[]; problem: string }>();
 
 /** Choice fields whose dependency the person changed: once their options reload, a value no longer offered is cleared. */
-const configChoiceResets = new Set();
+const configChoiceResets = new Set<string>();
 
 
-async function importPluginSample(plugin, sample) {
-  let imported = null;
+async function importPluginSample(plugin: Plugin, sample: PluginSample) {
+  let imported: unknown = null;
   const name = await ask({
     title: 'Import sample project',
     message: `Create an editable copy of ${sample.name} in the PLUGINS project section.`,
@@ -66,11 +74,12 @@ async function importPluginSample(plugin, sample) {
     },
   });
   if (!name || !imported) return;
+  const project = imported as { id: string };
   state.view = 'projects';
   state.search = null;
-  state.selected = imported.id;
+  state.selected = project.id;
   localStorage.setItem('panel.view', state.view);
-  localStorage.setItem('panel.selected', imported.id);
+  localStorage.setItem('panel.selected', project.id);
   await loadProjects();
   await showPage('projects');
 }
@@ -80,14 +89,14 @@ async function importPluginSample(plugin, sample) {
  * Installs one checklist step (its license already accepted in the checklist) as a setup job in the progress dialog.
  * Resolves with fresh status once the job ended and its progress dialog was closed.
  */
-export async function installPackageStep(p, step, accepted = false) {
+export async function installPackageStep(p: { id: string; packaging: { platform: string; setupSupported?: boolean } }, step: { id: string; termsUrl?: string }, accepted = false) {
   if (step.termsUrl && !accepted) return null;  // the checklist's license box gates Install
   // The progress dialog opens at once; the server's admission checks take a moment before the job exists.
   showProgressDialog('setup', null);
-  let job;
-  try { job = await api('POST', `${projectUrl(p.id)}/package-setup`, { acceptTerms: !!step.termsUrl && accepted, step: step.id }); }
+  let job: { id: string; state: string; lines?: unknown[]; [key: string]: unknown };
+  try { job = await api<typeof job>('POST', `${projectUrl(p.id)}/package-setup`, { acceptTerms: !!step.termsUrl && accepted, step: step.id }); }
   catch (error) {
-    state.progressError = error.message; renderProgressDialog();
+    state.progressError = (error as Error).message; renderProgressDialog();
     while ($('#job-progress').open) await new Promise(resolve => setTimeout(resolve, 300));
     return refreshPackageSetup(p);
   }
@@ -100,7 +109,7 @@ export async function installPackageStep(p, step, accepted = false) {
 }
 
 /** Plugins page with the plugin that provides this packager selected. */
-export async function openPackagerSettings(packager) {
+export async function openPackagerSettings(packager: string) {
   await loadManagedPlugins();
   const plugin = state.managedPlugins.find(item => item.packager && (item.name === packager || item.id.endsWith(`platform-${packager}`)));
   if (plugin) { state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
@@ -125,16 +134,16 @@ async function applyAgentsLink() {
   history.replaceState(history.state, '', url.href);
 }
 
-let inventoryRevision = 0, refreshingInventory = false, probingInventory = false, inventoryPoll;
-const pluginPaused = plugin => plugin?.availability?.state === 'unavailable' || !!(plugin && extensionGap(plugin.key));
-function rememberInventory(inventory, workspace) {
+let inventoryRevision = 0, refreshingInventory = false, probingInventory = false, inventoryPoll: ReturnType<typeof setInterval> | undefined;
+const pluginPaused = (plugin: Plugin | undefined) => plugin?.availability?.state === 'unavailable' || !!(plugin && extensionGap(plugin.key));
+function rememberInventory(inventory: PluginInventory, workspace: Awaited<ReturnType<typeof readAgentsWorkspace>>) {
   const previous = new Map(state.managedPlugins.map(plugin => [plugin.id, plugin]));
   state.managedPlugins = inventory.plugins.map(plugin => {
     const before = previous.get(plugin.id);
     if (before?.availability?.state === 'unavailable' && plugin.availability?.state === 'ready') extensionAnswered(plugin.key);
     if (plugin.availability?.state === 'unavailable') {
       const merged = mergePluginAvailability(plugin, before);
-      if (merged.hasKnownContent) return { ...merged, settingsFromSnapshot: before?.settingsFromSnapshot, settingsWereShown: hasPluginSettings(before) };
+      if (merged.hasKnownContent) return { ...merged, settingsFromSnapshot: before?.settingsFromSnapshot, settingsWereShown: hasPluginSettings(before!) };
       return savedPluginSettings(workspace, merged) ?? merged;
     }
     if (!plugin.problem && !pluginPaused(plugin)) rememberPluginSettings(workspace, plugin);
@@ -150,7 +159,7 @@ export async function loadManagedPlugins(afterDiscovery = false) {
   const read = ++inventoryRevision;
   refreshingInventory = true;
   try {
-    const [inventory, workspace] = await Promise.all([api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage'), readAgentsWorkspace()]);
+    const [inventory, workspace] = await Promise.all([api<PluginInventory>('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage'), readAgentsWorkspace()]);
     if (read !== inventoryRevision) return;
     const previous = state.managedPlugins.find(p => p.id === state.managedId);
     // A real reload of values may follow a sign-in or a saved destination; readiness updates alone don't reset the form.
@@ -170,9 +179,9 @@ async function probePluginInventory() {
   try {
     const response = await fetch('/api/plugins/manage', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
     if (!response.ok) return;
-    const [inventory, workspace] = await Promise.all([response.json(), readAgentsWorkspace()]);
+    const [inventory, workspace] = await Promise.all([response.json() as Promise<PluginInventory>, readAgentsWorkspace()]);
     if (state.page !== 'plugins' || read !== inventoryRevision) return;
-    const status = plugins => JSON.stringify(plugins.map(({ id, availability }) => [id, availability]));
+    const status = (plugins: Plugin[]) => JSON.stringify(plugins.map(({ id, availability }) => [id, availability]));
     if (status(inventory.plugins) === status(state.managedPlugins)) return;
     const selected = state.managedId;
     rememberInventory(inventory, workspace);
@@ -186,22 +195,23 @@ async function probePluginInventory() {
 // ---- what the pages draw --------------------------------------------------------------------
 
 /** What the components read while drawing: options a plugin lists for its choice fields, and the publisher jobs running. */
-const pluginContext = {
+const pluginContext: PluginContext = {
   choice: (plugin, setting) => configChoiceCache.get(choiceKey(plugin, setting)),
   busy: (publisher) => publisherBusy(publisher),
 };
 
-const choiceKey = (plugin, setting) => `${plugin.id}\0${setting.key}\0${JSON.stringify(choiceDependencies(plugin, setting, pluginConfigDrafts.get(plugin.id)))}`;
+const choiceKey = (plugin: Plugin, setting: PluginSetting) => `${plugin.id}\0${setting.key}\0${JSON.stringify(choiceDependencies(plugin, setting, pluginConfigDrafts.get(plugin.id)))}`;
+const pluginSettingInput = (setting: PluginSetting, input: HTMLInputElement | HTMLSelectElement) => ({ checked: setting.type === 'boolean' ? (input as HTMLInputElement).checked : false, value: input.value });
 
 /**
  * Asks each shown choice field's plugin for its options once per set of dependency values; the page draws "Loading…"
  * until the answer arrives and draws again then. A field waiting for its dependency, or of a disabled plugin, asks nothing.
  */
-function prepareChoices(plugins) {
+function prepareChoices(plugins: Plugin[]) {
   for (const plugin of plugins) for (const setting of shownConfigFields(plugin)) {
     if (setting.type !== 'choice') continue;
     const draft = pluginConfigDrafts.get(plugin.id), dependencies = choiceDependencies(plugin, setting, draft);
-    const missing = (setting.dependsOn ?? []).map((key) => plugin.config.find((item) => item.key === key)).some((item) => item && !dependencies[item.key]);
+    const missing = (setting.dependsOn ?? []).map((key: string) => plugin.config.find((item: PluginSetting) => item.key === key)).some((item: PluginSetting | undefined) => item && !dependencies[item.key]);
     const cacheKey = choiceKey(plugin, setting);
     if (missing || configDisabled(plugin) || configChoiceCache.has(cacheKey)) continue;
     configChoiceCache.set(cacheKey, { loading: true, options: [], problem: '' });
@@ -209,36 +219,36 @@ function prepareChoices(plugins) {
   }
 }
 
-async function loadConfigChoices(plugin, setting, dependencies, cacheKey) {
-  let result;
-  try { result = await api('POST', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config/choices`, { key: setting.key, values: dependencies }); }
-  catch (error) { result = { options: [], problem: error.message }; }
+async function loadConfigChoices(plugin: Plugin, setting: PluginSetting, dependencies: Record<string, unknown>, cacheKey: string) {
+  let result: ChoiceOptionsResponse;
+  try { result = await api<ChoiceOptionsResponse>('POST', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config/choices`, { key: setting.key, values: dependencies }); }
+  catch (error) { result = { options: [], problem: (error as { message?: string }).message }; }
   configChoiceCache.set(cacheKey, { loading: false, options: Array.isArray(result?.options) ? result.options : [], problem: result?.problem ?? '' });
   const resetKey = `${plugin.id}\0${setting.key}`;
   if (configChoiceResets.has(resetKey) && JSON.stringify(choiceDependencies(plugin, setting, pluginConfigDrafts.get(plugin.id))) === JSON.stringify(dependencies)) {
     configChoiceResets.delete(resetKey);
     const value = configValue(plugin, setting.key, pluginConfigDrafts.get(plugin.id));
-    if (value && !configChoiceCache.get(cacheKey).options.some((option) => option.value === value)) {
+    if (value && !configChoiceCache.get(cacheKey)!.options.some((option) => option.value === value)) {
       pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: '' });
       notifyPluginUi();
     }
   }
-  if (['settings', 'plugins'].includes(state.page)) renderSettingsViews();
+  if (state.page === 'settings' || state.page === 'plugins') renderSettingsViews();
 }
 
 const dismissPluginSort = () => { closeMenu(); $('#plugin-sort').focus(); };
 
-function openPluginSortMenu(button) {
+function openPluginSortMenu(button: HTMLButtonElement) {
   if (!pluginSortMenu.hidden) return closeMenu();
   closeMenu();
   button.setAttribute('aria-expanded', 'true');
   openFloating(pluginSortMenu, { anchor: button, align: 'end', focus: false });
-  pluginSortMenu.querySelector('[aria-checked="true"]').focus();
+  pluginSortMenu.querySelector<HTMLElement>('[aria-checked="true"]')!.focus();
 }
 
-function selectPlugin(id) {
+function selectPlugin(id: string) {
   state.managedId = id;
-  localStorage.setItem('panel.managedPlugin', state.managedId);
+  localStorage.setItem('panel.managedPlugin', id);
   renderManagedPlugins();
 }
 
@@ -249,38 +259,38 @@ function renderPluginList() {
 }
 
 /** The reaction to each control of a plugin's detail; the controls are drawn by the Plugins page's components. */
-function detailActions(p) {
+function detailActions(p: Plugin): PluginDetailModel['actions'] {
   return {
-    openFolder: (button) => action(() => openWithStatus(button, () => api('POST', `/api/plugins/manage/${encodeURIComponent(p.id)}/open-folder`)))(),
+    openFolder: (button: HTMLButtonElement) => action(() => openWithStatus(button, () => api('POST', `/api/plugins/manage/${encodeURIComponent(p.id)}/open-folder`)))(),
     // Same switch behaviour as every plugin toggle: the page shows the confirmed state after it reloads; a failure puts
     // the switch back and reports why.
-    reportError: (error) => toast({ title: managerName(p), message: error.message, tone: 'err' }),
-    setEnabled: (next) => whilePluginSaving(p.id, async () => {
+    reportError: (error: unknown) => toast({ title: managerName(p), message: (error as Error).message, tone: 'err' }),
+    setEnabled: (next: boolean) => whilePluginSaving(p.id, async () => {
       await api('PUT', `/api/plugins/manage/${encodeURIComponent(p.id)}`, { enabled: next });
       await loadHost();
       await loadProjects();
       await loadManagedPlugins();
     }),
-    changeSource: action(async (event) => {
+    changeSource: action(async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       if (pluginPaused(state.managedPlugins.find(plugin => plugin.id === p.id))) return;
-      const form = event.currentTarget, origin = new FormData(form).get('origin');
-      form.querySelector('button[type="submit"]').disabled = true;
+      const form = event.currentTarget as HTMLFormElement, origin = new FormData(form).get('origin');
+      form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = true;
       try {
         await api('PUT', `/api/plugins/manage/${encodeURIComponent(p.id)}/origin`, { origin, revision: p.sourceRevision });
         state.managedId = `${origin}:${p.logicalId}`;
         state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear();
         await Promise.all([loadManagedPlugins(), loadPlugins(), loadNavigation(), loadProjects()]);
-      } finally { if (form.isConnected) form.querySelector('button[type="submit"]').disabled = false; }
+      } finally { if (form.isConnected) form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = false; }
     }),
-    importSample: (sample) => { if (!pluginPaused(state.managedPlugins.find(plugin => plugin.id === p.id))) return action(() => importPluginSample(p, sample))(); },
+    importSample: (sample: PluginSample) => { if (!pluginPaused(state.managedPlugins.find(plugin => plugin.id === p.id))) return action(() => importPluginSample(p, sample))(); },
     submitConfig: submitPluginConfig,
   };
 }
 
-function submitPluginConfig(event, form) {
+function submitPluginConfig(event: FormEvent<HTMLFormElement>, form: HTMLFormElement) {
   event.preventDefault();
-  return action(() => whilePluginSaving(form.dataset.pluginConfig, () => savePluginConfig(form)))();
+  return action(() => whilePluginSaving(form.dataset.pluginConfig!, () => savePluginConfig(form)))();
 }
 
 function renderManagedPlugins(remount = true) {
@@ -294,7 +304,7 @@ function renderManagedPlugins(remount = true) {
 
 const APPS_GLYPH = '🎛️';
 
-function selectSettingsFilter(id) {
+function selectSettingsFilter(id: string) {
   state.settingsFilter = id;
   const url = new URL(location.href);
   if (state.settingsFilter === 'all') url.searchParams.delete('module');
@@ -311,7 +321,7 @@ function renderGlobalSettings() {
   // tabbed into a field: focus goes back to that control. Plugins can share field names, so it is looked for again
   // in its own module's section only.
   const content = $('#settings-content');
-  const focusedModule = document.activeElement?.closest('#settings-content [data-settings-module]'), focused = focusIn(focusedModule);
+  const focusedModule = document.activeElement?.closest<HTMLElement>('#settings-content [data-settings-module]') ?? null, focused = focusIn(focusedModule);
   const { plugins, defaultFilter, ids: filters } = settingsFilters(state.managedPlugins);
   const requestedModule = new URLSearchParams(location.search).get('module');
   // Links from other pages may name a plugin by its origin-qualified key; select that plugin's own entry.
@@ -332,15 +342,15 @@ function renderGlobalSettings() {
   const shownPlugins = state.settingsFilter === 'all' ? plugins : plugins.filter((plugin) => plugin.id === state.settingsFilter);
   prepareChoices(shownPlugins);
   showSettingsContent({ filter: state.settingsFilter, plugins: shownPlugins, theme: window.xrbTheme.get(), ctx: pluginContext, onConfigSubmit: submitPluginConfig });
-  const redrawnModule = focused && content.querySelector(`[data-settings-module="${CSS.escape(focusedModule.dataset.settingsModule)}"]`);
-  if (redrawnModule) giveFocusBack(redrawnModule, focused);
+  const redrawnModule = focused && focusedModule && content.querySelector(`[data-settings-module="${CSS.escape(focusedModule.dataset.settingsModule!)}"]`);
+  if (redrawnModule && focused) giveFocusBack(redrawnModule, focused);
 }
 
 /** Plugin settings live on both Settings and Plugins: redraw whichever page is open. */
 export function renderSettingsViews() { if (state.page === 'plugins') renderManagedPlugins(); else renderGlobalSettings(); }
 
 
-function publisherBusy(name) {
+function publisherBusy(name: string | null | undefined): PublisherAction | null {
   if (!name) return null;
   for (const [id, entry] of publisherJobs) {
     const job = typeof state === 'undefined' ? null : state.jobs?.get(id);
@@ -357,11 +367,11 @@ export const PUBLISHER_JOB_TEXT = {
 };
 
 /** Install, Sign in or Sign out from a plugin's Settings: a job in the shared progress dialog; the page reloads with its result. */
-async function runPublisherAction(pluginId, kind, publisher, button = null) {
+async function runPublisherAction(pluginId: string, kind: PublisherAction, publisher: string, button: HTMLButtonElement | null = null) {
   if (!PUBLISHER_JOB_TEXT[kind] || !publisher || pluginPaused(state.managedPlugins.find(p => p.id === pluginId))) return;
   if (button) button.disabled = true;
   try {
-    const job = await api('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
+    const job = await api<{ id: string }>('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
     publisherJobs.set(job.id, { publisher, action: kind });
     // A setup step that is not an installation (for example "Enable website hosting") names itself.
     const label = kind === 'setup' ? button?.textContent.trim() : null;
@@ -375,35 +385,39 @@ async function runPublisherAction(pluginId, kind, publisher, button = null) {
 
 
 /** Remembers typed configuration so a switch change or redraw keeps it. */
-function rememberConfigDraft(event) {
-  const owner = event.target.form?.dataset?.pluginConfig;
-  const plugin = owner && state.managedPlugins.find((candidate) => candidate.id === owner);
-  const setting = plugin?.config?.find((item) => item.key === event.target.name);
-  if (setting) { pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: configControlValue(setting, event.target) }); notifyPluginUi(); }
-  // A committed change of a field another choice depends on reloads that choice's options.
-  const dependents = event.type === 'change' && setting ? plugin.config.filter((item) => item.type === 'choice' && item.dependsOn?.includes(setting.key)) : [];
-  if (dependents.length) {
-    for (const item of dependents) configChoiceResets.add(`${plugin.id}\0${item.key}`);
-    renderSettingsViews();
+function rememberConfigDraft(event: Event) {
+  const target = event.target as HTMLInputElement | HTMLSelectElement;
+  const owner = target.form?.dataset?.pluginConfig;
+  const plugin = owner ? state.managedPlugins.find((candidate) => candidate.id === owner) : undefined;
+  const setting = plugin?.config?.find((item: PluginSetting) => item.key === target.name);
+  if (plugin && setting) {
+    pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: configControlValue(setting, pluginSettingInput(setting, target)) });
+    notifyPluginUi();
+    // A committed change of a field another choice depends on reloads that choice's options.
+    const dependents = event.type === 'change' ? plugin.config.filter((item: PluginSetting) => item.type === 'choice' && item.dependsOn?.includes(setting.key)) : [];
+    if (dependents.length) {
+      for (const item of dependents) configChoiceResets.add(`${plugin.id}\0${item.key}`);
+      renderSettingsViews();
+    }
   }
 }
 
 
 
-async function savePluginConfig(form) {
+async function savePluginConfig(form: HTMLFormElement) {
   const plugin = state.managedPlugins.find((candidate) => candidate.id === form.dataset.pluginConfig);
   const group = form.dataset.configGroup ?? '';
   const fields = plugin ? shownConfigFields(plugin).filter((setting) => (setting.shownWhen ?? '') === group) : [];
-  if (!fields.length || pluginPaused(plugin)) return;
+  if (!plugin || !fields.length || pluginPaused(plugin)) return;
   // Hidden destinations keep their stored values: only shown fields are sent.
-  const values = Object.fromEntries(fields.map((setting) => [setting.key, configControlValue(setting, form.elements.namedItem(setting.key))]));
+  const values = Object.fromEntries(fields.map((setting) => [setting.key, configControlValue(setting, pluginSettingInput(setting, form.elements.namedItem(setting.key) as HTMLInputElement | HTMLSelectElement))]));
   const status = document.getElementById(`plugin-settings-status-${plugin.id}`);
-  const showError = (formId, message) => { const box = document.getElementById(`${formId}-error`); if (box) { box.textContent = message; box.hidden = !message; } };
-  const controls = () => [...form.elements];
+  const showError = (formId: string, message: string) => { const box = document.getElementById(`${formId}-error`); if (box) { box.textContent = message; box.hidden = !message; } };
+  const controls = () => [...form.elements] as Array<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement | HTMLFieldSetElement>;
   showError(form.id, '');
   controls().forEach((control) => { control.disabled = true; });
   try {
-    const saved = await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`, { values, revision: plugin.configRevision });
+    const saved = await api<{ values: Record<string, unknown>; revision: string }>('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`, { values, revision: plugin.configRevision });
     plugin.configValues = saved.values; plugin.configRevision = saved.revision;
     const draft = { ...pluginConfigDrafts.get(plugin.id) };
     for (const [key, value] of Object.entries(values)) if (draft[key] === value) delete draft[key];
@@ -418,7 +432,7 @@ async function savePluginConfig(form) {
     if (!(error instanceof ApiError) || ![400, 409].includes(error.status)) throw error;
     if (error.status === 409 && (error.data?.details?.stale === 'config' || error.data?.details?.saved)) {
       // Show what is on disk now; never overwrite another editor's change.
-      const current = await api('GET', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`);
+      const current = await api<{ values: Record<string, unknown>; revision: string }>('GET', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`);
       plugin.configValues = current.values; plugin.configRevision = current.revision;
       pluginConfigDrafts.delete(plugin.id);
       renderSettingsViews();
@@ -437,31 +451,31 @@ async function savePluginConfig(form) {
  * end of that plugin's settings heading, on the Plugins and the Settings page alike. Quick changes show none.
  */
 
-async function whilePluginSaving(id, work) {
+async function whilePluginSaving(id: string, work: () => Promise<unknown>) {
   let shown = false;
   const timer = setTimeout(() => { shown = true; settingsSaving.set(id, (settingsSaving.get(id) ?? 0) + 1); notifyPluginUi(); }, SETTINGS_SAVING_DELAY_MS);
   try { return await work(); }
   finally {
     clearTimeout(timer);
-    if (shown) { const left = settingsSaving.get(id) - 1; if (left > 0) settingsSaving.set(id, left); else settingsSaving.delete(id); notifyPluginUi(); }
+    if (shown) { const left = settingsSaving.get(id)! - 1; if (left > 0) settingsSaving.set(id, left); else settingsSaving.delete(id); notifyPluginUi(); }
   }
 }
 
 
 
-async function savePluginSettings(form) {
+async function savePluginSettings(form: HTMLFormElement) {
   const plugin = state.managedPlugins.find((candidate) => candidate.id === form.dataset.pluginSettings);
   const scope = form.dataset.settingsScope;
-  const fields = scope === 'panelSettings' ? plugin?.panelSettings : plugin?.settings;
-  if (!plugin || pluginPaused(plugin) || !fields || !['settings', 'panelSettings'].includes(scope)) return;
+  const fields: PluginSetting[] | undefined = scope === 'panelSettings' ? plugin?.panelSettings : plugin?.settings;
+  if (!plugin || pluginPaused(plugin) || !fields || (scope !== 'settings' && scope !== 'panelSettings')) return;
   const current = (scope === 'panelSettings' ? plugin.panelValues : plugin.values) ?? {};
-  const values = Object.fromEntries(fields.flatMap((setting) => {
-    const input = form.elements.namedItem(setting.key);
+  const values = Object.fromEntries(fields.flatMap((setting: PluginSetting) => {
+    const input = form.elements.namedItem(setting.key) as HTMLInputElement | HTMLSelectElement | null;
     // The request replaces the runtime settings object; absent controls must not erase saved values.
     if (!input) return Object.hasOwn(current, setting.key) ? [[setting.key, current[setting.key]]] : [];
-    return [[setting.key, setting.type === 'boolean' ? input.checked : setting.type === 'number' ? Number(input.value) : input.value]];
+    return [[setting.key, setting.type === 'boolean' ? (input as HTMLInputElement).checked : setting.type === 'number' ? Number(input.value) : input.value]];
   }));
-  form.querySelectorAll('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = true; });
+  form.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = true; });
   // The Plugins page's settings card has no status label (Settings has one): save there all the same, without it.
   const statusId = `plugin-settings-status-${plugin.id}`, timerKey = plugin.id;
   let status = document.getElementById(statusId) ?? document.createElement('span');
@@ -474,13 +488,13 @@ async function savePluginSettings(form) {
     if (scope === 'panelSettings') plugin.panelValues = values;
     else {
       plugin.values = values;
-      if (plugin.config?.some((setting) => setting.shownWhen)) {
+      if (plugin.config?.some((setting: PluginSetting) => setting.shownWhen)) {
         // A destination opened or closed: reload its ready/not configured state and redraw (drafts are kept).
         await loadManagedPlugins().catch(() => {});
         renderSettingsViews();
         return;
       }
-      if (fields.some(setting => runtimeSettingShown(setting, current) !== runtimeSettingShown(setting, values))) {
+      if (fields.some((setting: PluginSetting) => runtimeSettingShown(setting, current) !== runtimeSettingShown(setting, values))) {
         renderSettingsViews();
         status = document.getElementById(statusId) ?? status;
       }
@@ -500,13 +514,13 @@ async function savePluginSettings(form) {
     status.textContent = 'save failed';
     throw error;
   } finally {
-    form.querySelectorAll('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = false; });
+    form.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = false; });
   }
 }
 
 
-export async function showPage(page) {
-  return pageLoading.track(async () => {
+export async function showPage(page: string) {
+  return pageLoading!.track(async () => {
   closeMenu();
   if (page === 'plugins') {
     state.dashboardScroll = scrollY;
@@ -550,16 +564,17 @@ function syncPanelIdentity() {
 
 
 /** Plugin settings changed on the Plugins or the Settings page: switches and dropdowns save at once, and Theme applies. */
-async function onSettingsChange(event) {
-  const form = event.target.closest?.('form[data-plugin-settings]');
-  if (form && event.target.form === form) return whilePluginSaving(form.dataset.pluginSettings, () => savePluginSettings(form));  // not a configuration field inside a destination row
+async function onSettingsChange(event: Event) {
+  const target = event.target as HTMLInputElement | HTMLSelectElement;
+  const form = target.closest?.<HTMLFormElement>('form[data-plugin-settings]');
+  if (form && target.form === form) return whilePluginSaving(form.dataset.pluginSettings!, () => savePluginSettings(form));  // not a configuration field inside a destination row
   // A committed configuration field saves at once through its group's form, so the spinner and errors match a Save.
-  const config = event.target.form?.dataset?.configGroup !== undefined ? event.target.form : null;
+  const config = target.form?.dataset?.configGroup !== undefined ? target.form : null;
   if (config) return config.requestSubmit();
-  if (event.target.closest?.('#panel-appearance')) window.xrbTheme.set(event.target.closest('form').elements.namedItem('theme').value);
+  if (target.closest?.('#panel-appearance')) window.xrbTheme.set(((target.closest?.<HTMLFormElement>('form') as HTMLFormElement).elements.namedItem('theme') as HTMLInputElement).value);
 }
 
-export let pluginSortMenu;
+export let pluginSortMenu: HTMLElement;
 
 export function init() {
 
@@ -568,17 +583,17 @@ pluginSortMenu = $('#plugin-sort-menu');
 mountPluginsPage({ nav: $('#plugin-nav'), detail: $('#plugin-detail'), sortMenu: pluginSortMenu });
 mountSettingsPage({ nav: $('#settings-nav'), content: $('#settings-content') });
 
-pluginSortMenu.addEventListener('keydown', event => {
+pluginSortMenu.addEventListener('keydown', (event: KeyboardEvent) => {
   if (event.key === 'Tab') dismissPluginSort();
   else menuKeyboard(event, pluginSortMenu, dismissPluginSort);
 });
 
-pluginSortMenu.addEventListener('click', event => {
-  const sort = event.target.closest('[data-sort]')?.dataset.sort;
+pluginSortMenu.addEventListener('click', (event: MouseEvent) => {
+  const sort = (event.target as Element).closest<HTMLElement>('[data-sort]')?.dataset.sort;
   if (!sort) return;
   dismissPluginSort();
   if (state.pluginSort === sort) return;
-  state.pluginSort = sort;
+  state.pluginSort = sort as typeof state.pluginSort;
   localStorage.setItem('panel.pluginSort', sort);
   renderPluginList(); // Keep the selected plugin and any unsaved fields in its detail pane intact.
 });
@@ -591,11 +606,11 @@ for (const host of [$('#plugin-detail'), $('#settings-content')]) {
 
 installShortcutCapture(document);
 
-document.addEventListener('click', (event) => {
-  const button = event.target.closest?.('[data-publisher-action]');
+document.addEventListener('click', (event: MouseEvent) => {
+  const button = (event.target as Element).closest?.<HTMLButtonElement>('[data-publisher-action]');
   // Settings cards name their plugin; the Plugins page shows one plugin, the selected one.
-  const owner = button?.closest('[data-settings-owner]')?.dataset.settingsOwner ?? state.managedId;
-  if (button && !button.disabled && owner) action(() => runPublisherAction(owner, button.dataset.publisherAction, button.dataset.publisher, button))();
+  const owner = button?.closest<HTMLElement>('[data-settings-owner]')?.dataset.settingsOwner ?? state.managedId;
+  if (button && !button.disabled && owner && button.dataset.publisherAction && button.dataset.publisher) action(() => runPublisherAction(owner, button.dataset.publisherAction as PublisherAction, button.dataset.publisher!, button))();
 });
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncPanelIdentity);
@@ -603,6 +618,6 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncPanelI
 window.addEventListener('ds-theme-change', () => {
   syncPanelIdentity();
   const input = $('#panel-appearance [name="theme"]');
-  if (input) input.value = window.xrbTheme.get();
+  if (input) (input as HTMLInputElement).value = window.xrbTheme.get();
 });
 }

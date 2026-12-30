@@ -12,7 +12,7 @@ import { init as init_workflow } from '../features/apps/workflow.js';
 import { init as init_host_run } from '../features/apps/host-run.js';
 import { init as init_debug } from '../features/apps/debug.js';
 import { init as init_icon_studio } from '../features/apps/icon-studio.js';
-import { init as init_plugin_manager } from '../features/plugins/plugin-manager.js';
+import { init as init_plugin_manager } from '../features/plugins/plugin-manager.ts';
 import { init as init_header } from '../features/apps/header.js';
 import { init as init_live_events } from '../features/apps/live-events.js';
 

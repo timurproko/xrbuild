@@ -15,6 +15,11 @@ test('a reading moved on after measuring names only what the measuring did not g
   assert.deepEqual(shared.missing, ['input diagnostic']);
 });
 
+test('a Render or Mode step moved on before its readback names the reading it lacks', () => {
+  assert.deepEqual(shareReading({ label: 'Rendering', movedOn: true }).missing, ['immersive frame', 'active-layer readback']);
+  assert.deepEqual(shareReading({ label: 'Mode', document: 'doc-1', lane: 'XR Build Dev', movedOn: true }).missing, ['mode reading']);
+});
+
 test('a measured reading is not marked moved on', () => {
   const shared = shareReading({ label: 'Hands only', document: 'doc-1', hands: 1, controllers: 0, tracked: 0, diagnostic: 'diagnostic:7:atxx:realistic:loaded:1:12' });
   assert.equal(shared.movedOn, false);
@@ -40,4 +45,17 @@ test('a live Pointer and Input reading carries its change, its page reading and 
   const saved = shareReading({ label:'Saved after Stop', saved:{ changed:['pointer.rayColor'], temporaryCleared:false } });
   assert.equal(saved.label, 'Saved after Stop');
   assert.deepEqual(saved.saved, { changed:['pointer.rayColor'], temporaryCleared:false });
+});
+
+// The ask: the shared Headset Render variants report shows whether each Anti-aliasing change while running reached the
+// session's layer, as the local log's closing line does, so each reading keeps the layer kind and its multisampling.
+test('a Rendering reading keeps the layer kind and its multisampling before and after each change', () => {
+  const readback = (layerAntialias: boolean | undefined, renderScale: number, extra: Record<string, unknown> = {}) => ({ contextAntialias:true, layer:'projection',
+    width:3360 * renderScale, height:1760 * renderScale, foveation:0.5, foveationSupported:true, framebufferScale:renderScale, ...(layerAntialias === undefined ? {} : { layerAntialias }),
+    chosen:{ antialias:'auto', renderScale, foveation:0.5 }, ...extra });
+  const shared = shareReading({ label:'Rendering', document:'doc-4', lane:'XR Build Dev', before:readback(true, 1),
+    after:[readback(false, 1), readback(false, 1.5), null, readback(undefined, 1, { layer:'base' }), readback(true, 1, { layer:'quad', layerAntialias:'yes' })] });
+  assert.deepEqual(shared.renderBefore, { width:3360, height:1760, scale:1, antialias:true, foveation:0.5, layer:'projection', layerAntialias:true });
+  assert.deepEqual(shared.renderAfter?.map(r => r && [r.layer, r.layerAntialias, r.scale]),
+    [['projection', false, 1], ['projection', false, 1.5], null, ['base', null, 1], [null, null, 1]]);
 });

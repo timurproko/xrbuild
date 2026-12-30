@@ -1,6 +1,6 @@
 // A plugin's settings as the Plugins page and the Settings page both show them: runtime and panel setting forms, the
 // destinations a setting switches on, configuration forms with their Save buttons, and a publisher's sign-in. The page
-// controller (features/plugins/plugin-manager.js) saves; it reads these forms by their data attributes and by `form=` links.
+// controller (features/plugins/plugin-manager.ts) saves; it reads these forms by their data attributes and by `form=` links.
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Badge, Disclosure, Help, Spinner, Switch, tip } from '../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../design-system/composites/index.ts';

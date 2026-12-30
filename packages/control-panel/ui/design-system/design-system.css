@@ -1164,6 +1164,10 @@ dialog.ds-rebuild-dialog, dialog.ds-job-progress-dialog { width: min(660px, calc
 /* The job log keeps one fixed height while output streams in, so the dialog never grows with it. */
 .ds-rebuild-dialog > .ds-copy-block > .log, .ds-job-progress-dialog > .ds-copy-block > .log { height: min(33vh, 280px); max-height: none; border: 0; outline: none; }
 .ds-rebuild-dialog > .ds-copy-block:has(> .log[hidden]) { min-height: 36px; }
+/* Update's review lists what is coming in the log's place and at its height, in no log frame. */
+.ds-update-changes:not([hidden]) { height: min(33vh, 280px); display: grid; align-content: start; gap: var(--ds-space-16); }
+.ds-update-change-notes { margin: 0; font-size: var(--ds-font-size-sm); white-space: pre-line; }
+.ds-update-changes .item .title { white-space: normal; overflow-wrap: anywhere; }
 /* Centred on the title and description, raised slightly so it reads level with the title block. */
 .ds-progress-status-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; margin-bottom: var(--ds-space-8); }
 .ds-progress-status-icon > * { grid-area: 1 / 1; }

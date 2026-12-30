@@ -9,7 +9,7 @@ import { mountAskDialog } from '/features/apps/ask-dialog.tsx';
 import { openWidgetItemsDialog } from '/features/apps/debug-widget-items-dialog.tsx';
 import { mountIconStudioDialog } from '/features/apps/icon-studio-dialog.tsx';
 import { confirmPanelAction } from '/features/console/panel-extension-confirm.js';
-import { rebuildProgressDialog, type RebuildJob } from '/features/console/rebuild-dialog.js';
+import { rebuildProgressDialog, reviewPresentation, type IncomingReadRecord, type RebuildJob } from '/features/console/rebuild-dialog.js';
 import { showSessionClosed } from '/features/console/session-closed.js';
 import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';
 import { RELAY_PERMISSION_MESSAGE, RelayPermissionPicture } from '/features/plugins/agents/relay-permission-picture.tsx';
@@ -41,6 +41,17 @@ const JOBS: Record<string, RebuildJob> = {
   success: { state: 'done', lines: [SIMULATED, 'Example components installed.'] },
   failure: { state: 'failed', error: 'Example operation could not complete.', lines: [SIMULATED, 'error: example step failed', 'Command exited with 1'] },
 };
+
+const SAMPLE_SHA = (digit: string) => digit.repeat(40);
+/** A sample read: what Update lists before it runs. Core has two pull requests, Workspace one and a commit no pull request names. */
+const REVIEW_READ: IncomingReadRecord = { checkedMs: Date.now(), repositories: [
+  { role: 'core', state: 'ok', error: null, defaultBranch: 'main', tip: SAMPLE_SHA('a'), changes: [
+    { sha: SAMPLE_SHA('a'), name: 'fix(example): keep the sample value when a row is removed', at: new Date(Date.now() - 3_600_000).toISOString(), pull: 101,
+      body: 'The sample total no longer drops when a row is removed.\n\nThe row list keeps its order.' },
+    { sha: SAMPLE_SHA('b'), name: 'feat(example): add a second sample tab', at: new Date(Date.now() - 86_400_000).toISOString(), pull: 99, body: 'A second tab shows the same sample data in a table.' }] },
+  { role: 'workspace', state: 'ok', error: null, defaultBranch: 'main', tip: SAMPLE_SHA('c'), changes: [
+    { sha: SAMPLE_SHA('c'), name: 'docs(example): describe the sample plugin', at: new Date(Date.now() - 2 * 86_400_000).toISOString(), pull: 12, body: '' },
+    { sha: SAMPLE_SHA('d'), name: 'chore(example): rename the sample folder', at: new Date(Date.now() - 20 * 86_400_000).toISOString(), pull: null, body: '' }] }] };
 
 async function presetSave(selected = 'custom') {
   const slot = document.createElement('span');
@@ -132,6 +143,8 @@ try {
     const card = preparationCard(document);
     document.body.append(card.element);
     card.render({ at: 3, step: 'Compile the host and selected plugins.' });
+  } else if (state === 'update-review') {
+    rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' }).showReview(reviewPresentation({ phase: 'result', read: REVIEW_READ }), {});
   } else if (state in JOBS) {
     const progress = rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' });
     progress.show({ id: 1, kind: 'desktop-setup', title: 'install example components', error: null, ...JOBS[state] });

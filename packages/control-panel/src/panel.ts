@@ -46,10 +46,10 @@ import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { copyMissingAppAssets } from './app-assets.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
-import { BackgroundKeeper, backgroundRebuildEnabled, readBackgroundRebuildSetting, writeBackgroundRebuildSetting, type KeeperHost, type Piece, type PieceOutcome, type WatchRoot } from './background-rebuild.ts';
+import type { Piece } from './background-rebuild.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
-import { controllerMappingsPayload, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
+import { resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 
@@ -71,8 +71,7 @@ import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
 import { closeServices, pluginReloadMode, STATUS_DRAIN_MS, within, type LoadedFrom, type LoadedService } from './plugin-reload.ts';
 import { openSetupHelp } from './setup-help.ts';
-import { setupHelpLink, type SetupHelpLink } from '../ui/shared/models/setup-help.ts';
-import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
+import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
@@ -91,6 +90,9 @@ import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
+import { RebuildService } from './features/rebuild/service.ts';
+import { rebuildProjectRoute } from './features/rebuild/project-routes.ts';
+import type { DeliveryNeeds, RebuildPort } from './features/rebuild/contracts.ts';
 import { admittedSelection, admitDelivery as admitPackagingDelivery, checkHandPackageSupport as checkPackagingHandSupport, deliveryInputs as getPackagingDeliveryInputs, deliverySelection as selectPackagingDelivery, packageBuild as buildPackage, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, sourceExport as exportPackagingSource, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
 import type { Packaging, PackagingBuildPort, PackagingDeliveryPort, PackagingIconPort, PackagingSetupPort, PackagingSourceExportPort } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
@@ -108,23 +110,23 @@ import { resolveRun } from '../ui/shared/models/run-resolver.ts';
 import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
 import { selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.ts';
 import { PackageList, packageOutput } from './packages.ts';
-import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, webxrHandProvider, type HandProviderKey } from './hand-providers.ts';
+import { discoverHandProviders, handRegistry, handProviderKey, webxrHandProvider, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
-import { correctionChoice, correctionKey, liveCorrectionRegistry, saveCorrectionChoice } from './hand-correction-state.ts';
+import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
-import { HAND_APPEARANCE_DEFAULTS, handProfile, resolvePointerLook, type HandProfile, type PointerLook } from '@app/runtime/core';
+import { handProfile, resolvePointerLook, type HandProfile, type PointerLook } from '@app/runtime/core';
 import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plugins.ts';
-import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
+import { meshKey } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
+import { HandsService } from './features/hands/service.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
-import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
+import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readHandPresetsState } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.ts';
-import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
+import { selectedHandProvider, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
 import { collectBuildInputs, localDependencyFingerprint, unreadableNow, type BuildInputs } from './build-inputs.ts';
 import { projectManifest, manifestFile, buildTargetOf, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, nextVersion, PROJECTS, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
@@ -251,9 +253,6 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 /** The live-changeable Headset values: Controller models, Hand ray and the pointer's look. */
 export interface HeadsetLive { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> }
 
-/** What a Build has resolved its package to need; the prepared-runtimes entry of the preparation list reads it. */
-// `mesh` is the selected mesh layer: it owns plugin dependencies its payload needs, not delivery runtimes.
-interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner }
 /** An app's cursor style and scale as runs and packages start it (Runtime > Mouse). */
 /** What a publication stages: the browser hand policy, its profile and the Headset inputs. */
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
@@ -279,17 +278,6 @@ function jobPreparation(kind: string, all = false): PanelPreparationRequest | nu
   }
 }
 
-/**
- * A selected setting value as the Hands section shows it before a run. A select stores a lower-case identifier
- * ("tensorrt") while its option label spells the name for people ("TensorRT (experimental)"), so when the label,
- * less its trailing note in parentheses, differs from the value only in case, the label's spelling shows. Only case is
- * taken, so a label that words the value otherwise ("Version 2" for "v2") leaves the value.
- */
-function selectedInUseValue(field: PluginSetting, value: SettingValue): string {
-  const text = String(value), label = field.options?.find(option => option.value === value)?.label.replace(/\s*\([^()]*\)$/, '');
-  return label !== undefined && label.toLowerCase() === text.toLowerCase() ? label : text;
-}
-
 type WarmHeadsetTransport = {
   device: { serial: string; id: string }; browser: HeadsetLaunch;
   runtime: { remote: string; identity: HeadsetRuntimeIdentity };
@@ -310,26 +298,10 @@ export class Panel {
   private meshRun: HandMeshRun | null = null;
   private meshStatus = 'None';
   private readonly meshRetirement = new HandMeshRetirement();
-  private get activeMeshRun(): HandMeshRun | null { return this.handSessions?.meshRun ?? this.meshRun; }
-  private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean {
-    if (!run) return false;
-    try {
-      const choice = meshChoice(state.raw.postprocessing);
-      // A layer switched off runs nothing, exactly like no layer.
-      const selected = choice.enabled === false ? null : choice.selected;
-      const plugin = selected ? registry.plugins.find(p => meshKey(p) === meshKey(selected)) : null;
-      const saved = selected ? choice.settings[meshKey(selected)] : null;
-      if (selected && (!plugin?.available || !saved || saved.version !== plugin.declaration.settingsVersion)) {
-        run.unavailable(state.revision); return false;
-      }
-      run.configure(plugin ?? null, saved?.values ?? {}, state.revision); return true;
-    } catch { run.unavailable(state.revision); return false; }
-  }
-  private async stopMesh(): Promise<void> {
-    const run = this.meshRun; this.meshRun = null;
-    const drained = await (run ? this.meshRetirement.retire(run) : this.meshRetirement.drain());
-    if (!drained) this.meshStatus = 'Skeleton fallback: mesh child cleanup failed; retry cleanup before using mesh';
-  }
+  private handsFeature!: HandsService;
+  private get activeMeshRun(): HandMeshRun | null { return this.handsFeature.activeMeshRun(); }
+  private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean { return this.handsFeature.applyMeshChoice(state, registry, run); }
+  private stopMesh(): Promise<void> { return this.handsFeature.stopMesh(); }
   private handRuntimeStates = new Map<string, string>();
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
@@ -376,40 +348,9 @@ export class Panel {
     if (!run || run.id !== id) throw new HttpError(409, 'Running app changed or stopped; reload Hands');
     return run;
   }
-  private async handsPreset(id?: unknown) {
-    if (isRunHandsId(id)) return this.requireRunHands(id).read();
-    return id === undefined ? readSelectedHandPreset(this.repo, this.workspace) : readHandPreset(this.repo, this.workspace, id);
-  }
-  /**
-   * The Hands page marks its edits as custom: an edit to the selected preset first copies it into the base settings
-   * (Custom) and selects those, so the stored preset only changes through Save preset. Other editors are unaffected.
-   */
-  private async customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> {
-    if (req.headers['x-ds-preset-edit'] !== 'custom' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
-    // An app's Hands dialog: the edit lands in that app's own Custom preset (made from the values in use on its first
-    // edit). No saved preset, no other app's values and not the workspace's Custom values or choice change.
-    const app = req.headers['x-ds-preset-app'];
-    if (typeof app === 'string' && app) {
-      const owner = decodeURIComponent(app);
-      if (await presetOwner(this.repo, this.workspace, preset.id) === owner) return preset;
-      const id = await copyIntoAppPreset(this.repo, this.workspace, preset.id, owner, body.revision);
-      const own = await this.handsPreset(id) as unknown as P & { state: { revision: string } };
-      body.revision = own.state.revision;
-      return own;
-    }
-    if (preset.id === 'default') return preset;
-    const base = await detachHandPreset(this.repo, this.workspace, preset.id, body.revision);
-    if (this.sessionHandPresetId === preset.id) this.sessionHandPresetId = 'default';
-    body.revision = base.revision;
-    return await this.handsPreset('default') as unknown as P;
-  }
-  private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState {
-    return async (core, workspace, revision, update) => {
-      if (isRunHandsId(id)) return this.requireRunHands(id).write(revision, update);
-      if (this.currentRunHands()) throw new HttpError(409, 'Hands is controlling the running app; reload before editing');
-      return writeHandPresetState(core, workspace, id, revision, update);
-    };
-  }
+  private handsPreset(id?: unknown) { return this.handsFeature.handsPreset(id); }
+  private customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> { return this.handsFeature.customHandsEdit(req, preset, body); }
+  private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState { return this.handsFeature.presetWriter(id); }
   /** Aborts the running post-processing install; its downloads are kept for the next Install. */
   private meshSetupAbort: AbortController | null = null;
   /** Chosen setup files by id: a private copy each, removed once its install ends. */
@@ -718,6 +659,20 @@ export class Panel {
           throw new HttpError(409, 'Wait for app, settings or provider preparation before Hands Start');
         return () => {};
       } });
+    this.handsFeature = new HandsService({ repo: this.repo, workspace: this.workspace, handSessions: this.handSessions, runner: this.runner,
+      activeHandPresetId: () => this.activeHandPresetId, sessionHandPresetId: () => this.sessionHandPresetId, setSessionHandPresetId: value => { this.sessionHandPresetId = value; },
+      currentRunHands: () => this.currentRunHands(), requireRunHands: id => this.requireRunHands(id), settingsInUse: this.settingsInUse,
+      meshRun: () => this.meshRun, setMeshRun: run => { this.meshRun = run; }, meshStatus: value => { this.meshStatus = value; }, meshRetirement: this.meshRetirement,
+      events: this.events, jobs: this.jobs, nativeProviders: (...args) => this.nativeProviders(...args),
+      preparingNativeRun: () => this.preparingNativeRun, preparingPreview: () => this.preparingPreview,
+      pluginConsumers: () => this.pluginConsumers, changingPlugins: () => this.changingPlugins,
+      savingHands: () => this.savingHands, setSavingHands: value => { this.savingHands = value; },
+      liveHands: () => this.liveHands, handRuntimeStates: this.handRuntimeStates, correctionArtifacts: this.correctionArtifacts,
+      correctionDelivery: id => this.correctionDelivery(id), deliverCorrection: (id, state) => this.deliverCorrection(id, state),
+      handsDelivery: id => this.handsDelivery(id), deliverRunHands: live => this.deliverRunHands(live),
+      runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
+      meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
+      designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
     this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
@@ -804,16 +759,9 @@ export class Panel {
    * Per enabled plugin setting that declares `inUse`: while a run reports it, what it actually uses (`running`);
    * otherwise the selected value, so the Hands section shows the version before anything runs.
    */
-  private handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> {
-    const prefs = catalog.prefs;
-    return catalog.selected.filter(plugin => pluginEnabled(plugin, prefs)).flatMap(plugin => {
-      const fields = plugin.meta?.settings ?? [], values = effectiveSettings(fields, pluginPreferenceValues(plugin, prefs));
-      return fields.filter(field => field.inUse && values[field.key] !== undefined && values[field.key] !== '').map(field => {
-        const reported = this.settingsInUse.get(`${plugin.key}\u0000${field.key}`);
-        return reported ? { text: reported, running: true } : { text: field.inUse!.text.replace('{1}', selectedInUseValue(field, values[field.key])), running: false };
-      });
-    });
-  }
+  get handsRouteService(): HandsService { return this.handsFeature; }
+
+  private handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> { return this.handsFeature.handsInUse(catalog); }
 
   private async noteSettingsInUse(status: string) {
     try {
@@ -858,10 +806,7 @@ export class Panel {
     }
   }
 
-  private meshRunForPreset(id: string): HandMeshRun | null {
-    if (isRunHandsId(id)) { this.requireRunHands(id); return this.meshRun; }
-    return this.handSessions.busy && this.sessionHandPresetId === id ? this.handSessions.meshRun : this.runner.busy && this.activeHandPresetId === id ? this.meshRun : null;
-  }
+  private meshRunForPreset(id: string): HandMeshRun | null { return this.handsFeature.meshRunForPreset(id); }
   private setLiveHands(live: LiveHands | null, postprocessing?: unknown, context?: HandsRunContext, correction?: unknown): void {
     if (this.liveHands === live) return;
     if (this.liveHands) this.correctionArtifacts.retire(this.liveHands.envelope.runId);
@@ -917,11 +862,7 @@ export class Panel {
     return ctx ? withEmbeddedProjectLock(this.repo, this.projects, p, work, release => this.holdProjectRun(release)) : work();
   }
 
-  private async nativeRebuildNeeded(): Promise<boolean> {
-    if (!await fs.access(path.join(this.repo, 'native/host/CMakeLists.txt')).then(() => true, () => false)) return false;
-    const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-    return !fresh.exists || fresh.outdated;
-  }
+  private nativeRebuildNeeded(): Promise<boolean> { return this.rebuild.nativeRebuildNeeded(); }
 
   /**
    * Everything the panel prepares, in order: workspace packages, application components (services), the native host
@@ -1933,398 +1874,81 @@ export class Panel {
     ctx.line('Cleared the dev server\'s dependency cache; the next dev start uses the current dependencies.');
   }
 
-  private async ensureBrowserBuild(p: Project, m: Manifest, ctx: JobContext, requireScriptOnStale = false, timing?: HeadsetRunTiming): Promise<void> {
-    await headsetStep(timing, 'check build manifest', () => this.checkEffectiveManifest(p));
-    const entry = this.entryOf(p, m);
-    const inputs = await headsetStep(timing, 'scan build inputs', () => this.buildInputsOf(p, m));
-    let receiptError: Error | null = null;
-    try {
-      await headsetStep(timing, 'verify build receipt', () => verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, entry, undefined, inputs));
-      if (p.workingRoot) await headsetStep(timing, 'verify effective build output', () => effectiveProjectOutput(this.repo, this.workspace, p));
-    } catch (error) {
-      receiptError = error as Error;
-    }
-    if (!receiptError) {
-      if (await this.finalizeBrowserOutput(p, m)) {
-        await this.recordBrowserBuild(p, entry, inputs);
-        ctx.line('Updated the current successful build with the project favicon.');
-      } else ctx.line('The current successful build is unchanged; using it.');
-      return;
-    }
-    if (!m.scripts?.build) {
-      const exists = await fs.access(path.join(entry, 'index.html')).then(() => true, () => false);
-      // A static app has nothing to rebuild: its recorded output is still current when only the manifest changed
-      // (a publication draft, for example). Changed or unrecorded output is still refused for publication.
-      if (!exists || (requireScriptOnStale && !(await receiptMatchesOutput(this.workspace, p.id, entry)) && !(await staticSourcesMatchBaseline(p)))) throw new Error(`A current build is required, but ${p.id} has no build script.`);
-      ctx.line('No build script is configured; using and recording the existing app output.');
-      if (await this.finalizeBrowserOutput(p, m)) ctx.line('Applied the project icon as the browser favicon.');
-      await this.recordBrowserBuild(p, entry, inputs);
-      return;
-    }
-    ctx.line(`The build is not current (${receiptError.message}). Building now.`);
-    await headsetStep(timing, 'rebuild stale output', () => this.rebuildBrowserOutput(p, m, ctx));
+  // ---- Rebuild (features/rebuild) -------------------------------------------------------------------------------------
+  // The rebuild feature owns the background keeper, Rebuild of the host and the apps, and an app's browser build. Its
+  // ports are built here (rebuildPort), so each member a caller or test reaches is a one-line seam onto the feature.
+  readonly rebuild = new RebuildService(this.rebuildPort());
+  private get keeper() { return this.rebuild.backgroundKeeper; }
+  private get appStatus() { return this.rebuild.appStatus; }
+  private ensureBrowserBuild(p: Project, m: Manifest, ctx: JobContext, requireScriptOnStale = false, timing?: HeadsetRunTiming): Promise<void> {
+    return this.rebuild.ensureBrowserBuild(p, m, ctx, requireScriptOnStale, timing);
   }
-
-  webBuild(p: Project, timing?: HeadsetRunTiming): Job {
-    const m = p.origin === 'bundled' ? this.manifestOf(p) : this.editableManifest(p);
-    return this.startJob('web-build', p.id, `Build: ${m.name}`, async ctx => {
-      timing?.mark('Built job entered');
-      const effective = await headsetStep(timing, 'prepare build project', () => this.prepareProject(p));
-      return this.ensureBrowserBuild(effective, this.editableManifest(effective), ctx, false, timing);
-    });
+  webBuild(p: Project, timing?: HeadsetRunTiming): Job { return this.rebuild.webBuild(p, timing); }
+  rebuildApp(p: Project): Job { return this.rebuild.rebuildApp(p); }
+  private workspaceApps(): Promise<Project[]> { return this.rebuild.workspaceApps(); }
+  private appRebuildReasons(p: Project, options: { keepEditedCopies?: boolean; edited?: string[] } = {}): Promise<string[]> {
+    return this.rebuild.appRebuildReasons(p, options);
   }
-
-  rebuildApp(p: Project): Job {
-    if (p.origin === 'bundled') {
-      const m = this.manifestOf(p);
-      if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
-      this.refuseIfLaunchBlocked(p, { preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
-      // A job of this app that is active does not refuse the Rebuild: the job runner queues it behind that job.
-      if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-      if (this.runner.projectId === p.id) throw new HttpError(409, `${p.id} is running: stop it first`);
-      return this.startJob('web-build', p.id, `Rebuild: ${m.name}`, async ctx => {
-        const effective = await this.prepareProject(p);
-        await this.rebuildBrowserOutput(effective, this.editableManifest(effective), ctx);
-      });
-    }
-    const m = this.editableManifest(p);
-    if (m.kind !== 'app') throw new HttpError(409, `${p.id} is not an app`);
-    if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
-    return this.startJob('web-build', p.id, `Rebuild: ${m.name}`, async (ctx) => {
-      const copies = await this.refreshAppCoreCopies(p, ctx);
-      await this.rebuildBrowserOutput(p, m, ctx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
-      // Only now is the install after a refresh done; an interrupted one is repeated (unfrozen if needed) next time.
-      if (!p.workingRoot && p.origin !== 'bundled') await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
-    });
-  }
-
-  /** Workspace apps Rebuild looks after: live (not archived), valid, not bundled or embedded working copies. */
-  private async workspaceApps(): Promise<Project[]> {
-    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
-    return catalog.projects.map(record => record.project)
-      .filter(p => p.origin !== 'bundled' && !p.workingRoot && p.section !== null && p.manifest?.kind === 'app' && !p.errors.length);
-  }
-
-  /**
-   * Why a workspace app needs Rebuild; empty when it is current: core copies that differ from this core (or an install
-   * an interrupted Rebuild left), or browser output without a matching build receipt (never built, settings or output changed).
-   */
-  private async appRebuildReasons(p: Project, options: { keepEditedCopies?: boolean; edited?: string[] } = {}): Promise<string[]> {
-    let reasons = await coreCopiesOutOfDate(this.repo, p);
-    // An automatic rebuild leaves a copy holding the app's own changes alone, so it is no reason for one. An edited copy
-    // differs from this core, so classifying only when some copy differs reads the copies once and never when all are current.
-    if (options.keepEditedCopies && reasons.length) {
-      const edited = await editedCoreCopies(this.repo, p);
-      options.edited?.push(...edited);
-      const differences = edited.map(copyDifference);
-      reasons = reasons.filter(reason => !differences.includes(reason));
-    }
-    try { await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, this.entryOf(p, p.manifest!), undefined, await this.buildInputsOf(p, p.manifest!)); }
-    catch (error) {
-      // Files that cannot be read now say nothing about the build: the check fails rather than ask for Rebuild.
-      if (unreadableNow(error)) throw error;
-      const message = (error as Error).message;
-      reasons.push(message.startsWith('run Build successfully') ? 'not built yet' : message.startsWith('build inputs changed') ? message.replace(/: run Build again$/, '')
-        : message.startsWith('build output changed') ? 'its build output changed' : 'its build is not current');
-    }
-    return reasons;
-  }
-
-  /**
-   * The apps step of Rebuild and Rebuild all, after the host steps: every workspace app that needs it gets the app's own
-   * Rebuild (core copies, install, browser output), one after another. A current app is skipped with a line; a failing app
-   * does not stop the others and is listed in the summary and in the result.
-   */
-  private async rebuildStaleApps(ctx: JobContext, options: { only?: string; background?: boolean } = {}): Promise<{ rebuilt: string[]; current: string[]; failed: { name: string; error: string }[]; deferred: string[] }> {
-    const out = { rebuilt: [] as string[], current: [] as string[], failed: [] as { name: string; error: string }[], deferred: [] as string[] };
-    const apps = (await this.workspaceApps()).filter(p => !options.only || p.id === options.only);
-    if (!apps.length) return out;
-    ctx.line(`Rebuild: apps (${apps.length} in the workspace)`);
-    for (const p of apps) {
-      throwIfJobCancelled(ctx);
-      const m = p.manifest!, name = m.name || p.id;
-      const line = (text: string) => ctx.line(`${name}: ${text}`);
-      try {
-        // A static app (no build script) has nothing to rebuild, as the app's own Rebuild refuses it.
-        if (!m.scripts?.build) { line('no build script; skipped.'); out.current.push(name); continue; }
-        let reasons: string[];
-        try { reasons = await this.appRebuildReasons(p, { keepEditedCopies: !!options.background }); } catch (error) {
-          // Only this read is retried: a file error once the build work began stays a failure and is held like one.
-          if (!options.background || !unreadableNow(error)) throw error;
-          line('files cannot be read now; checked again shortly.'); out.deferred.push(name); continue;
-        }
-        if (!reasons.length) { line('current; skipped.'); out.current.push(name); continue; }
-        line(`rebuilding (${reasons.join('; ')}).`);
-        const appCtx: JobContext = { ...(ctx.signal ? { signal: ctx.signal } : {}), line, run: (cmd, args, opts) => ctx.run(cmd, args, opts) };
-        const copies = await this.refreshAppCoreCopies(p, appCtx, { keepEdited: !!options.background });
-        await this.rebuildBrowserOutput(p, this.editableManifest(p), appCtx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
-        await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
-        line('rebuilt.');
-        out.rebuilt.push(name);
-      } catch (error) {
-        if (ctx.signal?.aborted || (options.background && error instanceof JobIssue && error.failureCode === 'inputs-changed')) throw error;
-        const message = (error as Error).message;
-        line(`Rebuild failed: ${message}`);
-        out.failed.push({ name, error: message });
-      }
-    }
-    const failed = out.failed.length ? `; failed: ${out.failed.map(item => `${item.name} (${item.error})`).join(', ')}` : '';
-    ctx.line(`Apps: ${out.rebuilt.length} rebuilt, ${out.current.length} current, ${out.failed.length} failed${failed}.`);
-    return out;
-  }
-
-  /**
-   * Workspace apps that need Rebuild, for the status bar's indicator: read in the background, at most once a minute.
-   * A finished Rebuild, app Rebuild or Update marks the list stale (`stale`); the next status read then waits for a fresh
-   * list, so the indicator clears as soon as the job ends instead of a minute later.
-   */
-  private appStatus = {
-    apps: [] as { id: string; name: string; reasons: string[] }[],
-    at: 0, reading: null as Promise<void> | null, stale: false, fresh: false, incomplete: false,
-  };
-  private async appsNeedingRebuild(): Promise<string[]> {
-    const status = this.appStatus;
-    // Filter the cached reasons only for display. Stop restores them immediately; explicit Rebuild still sees them all.
-    const names = () => status.apps.filter(app => {
-      const covered = this.runner.liveCoreFolders(app.id).map(copyDifference);
-      return app.reasons.some(reason => !covered.includes(reason));
-    }).map(app => app.name);
-    // A read already under way began before the job ended: let it finish, then read again. Several callers can wait on it;
-    // the first to wake starts the fresh read and the others then wait for that one, never answering with the old list.
-    while (status.reading && status.stale) await status.reading.catch(() => {});
-    // A fresh read under way (the first, or after a job) answers every caller that comes meanwhile, never the old list.
-    if (status.reading && status.fresh) { await status.reading; return names(); }
-    if (!status.reading && (status.stale || Date.now() - status.at > 60_000) && !this.jobs.active().length) {
-      // The retry of a read that missed an app is awaited like one after a job: a poll must not answer with the old reason.
-      const wait = status.stale || status.at === 0 || status.incomplete;
-      let incomplete = false;
-      status.stale = false; status.fresh = wait;
-      status.reading = (async () => {
-        const apps: typeof status.apps = [];
-        for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build) {
-          const reasons = await this.appRebuildReasons(p).catch(error => {
-            if (!unreadableNow(error)) return [];
-            incomplete = true;
-            return status.apps.find(app => app.id === p.id)?.reasons ?? [];
-          });
-          if (reasons.length) apps.push({ id: p.id, name: p.manifest!.name || p.id, reasons });
-        }
-        status.apps = apps;
-      })().catch(() => {}).finally(() => {
-        // A read that missed an app keeps its last reasons and is read again after 5 s, not after the normal minute.
-        status.incomplete = incomplete;
-        status.at = incomplete ? Date.now() - 60_000 + 5_000 : Date.now(); status.reading = null; status.fresh = false;
-      });
-      // The first list, one marked stale by a finished job and the retry of an incomplete read are awaited; an ordinary periodic re-read answers with the last list.
-      if (wait) await status.reading;
-    }
-    return names();
-  }
-
-  // ---- Background rebuilds -------------------------------------------------------------------------------------
-  // While the panel is idle, a keeper rebuilds what its content checks report as not current (background-rebuild.ts).
-  // The keeper reuses the preparation list and rebuildStaleApps; a person's action cancels its job instead of waiting.
-
-  private keeper: BackgroundKeeper | null = null;
-  /** The apps' folders as the last check saw them, so a changed path is credited to its app. */
-  private backgroundAppDirs: string[] = [];
-  private readonly backgroundNoted = new Set<string>();
-  /** Preparation list entries and the watched areas whose change retries them after a failure. */
-  private static readonly BACKGROUND_AREAS: Record<string, readonly string[]> = {
-    'workspace-packages': ['workspace'], services: ['core', 'plugins', 'workspace'], native: ['core', 'plugins'],
-  };
-  /** A restart this recent already loaded the code a piece needs: another would only loop. */
-  private static readonly BACKGROUND_RESTART_GAP_MS = 2 * 60_000;
-
-  private backgroundSettingFile(): string {
-    const testRun = process.env.XRB_TEST_RUN && process.env.XRB_TEST_ROOT;
-    return path.join(testRun ? path.join(process.env.XRB_TEST_ROOT!, 'xrb-home') : originalXrbuildHome(), 'panel-background-rebuild.json');
-  }
-  private backgroundMarkerFile(): string { return `${this.backgroundSettingFile()}.restarted`; }
-
-  /** Whether background rebuilds run, and whether the environment (not the saved setting) decides it. */
-  backgroundRebuildState(): { enabled: boolean; forced: boolean } {
-    const forced = /^(?:0|1|off|on|true|false|yes|no)$/i.test(process.env.XRB_BACKGROUND_REBUILD?.trim() ?? '');
-    return { enabled: backgroundRebuildEnabled(readBackgroundRebuildSetting(this.backgroundSettingFile())), forced };
-  }
-
-  setBackgroundRebuild(enabled: boolean): { enabled: boolean; forced: boolean } {
-    writeBackgroundRebuildSetting(this.backgroundSettingFile(), enabled);
-    const state = this.backgroundRebuildState();
-    if (state.enabled) this.startBackgroundRebuilds(); else this.stopBackgroundRebuilds();
-    return state;
-  }
-
-  /** Starts watching and checks once; nothing happens while the setting (or a test run's default) is off. */
-  startBackgroundRebuilds(): void {
-    if (this.keeper || this.disposing || !this.backgroundRebuildState().enabled) return;
-    const keeper = this.keeper = new BackgroundKeeper(this.keeperHost());
-    keeper.watch(this.backgroundWatchRoots());
-    keeper.schedule();
-  }
-
-  /** Tries again the pieces a background job failed on; false while the setting is off. */
-  retryBackgroundRebuild(): boolean {
-    if (!this.backgroundRebuildState().enabled) return false;
-    if (this.keeper) this.keeper.retry(); else this.startBackgroundRebuilds();
-    return true;
-  }
-
-  stopBackgroundRebuilds(): void {
-    this.keeper?.close(); this.keeper = null;
-    void this.jobs.cancelBackground();
-  }
-
+  private appsNeedingRebuild(): Promise<string[]> { return this.rebuild.appsNeedingRebuild(); }
+  private backgroundStale(): Promise<Piece[]> { return this.rebuild.backgroundStale(); }
+  backgroundRebuildState(): { enabled: boolean; forced: boolean } { return this.rebuild.backgroundRebuildState(); }
+  setBackgroundRebuild(enabled: boolean): { enabled: boolean; forced: boolean } { return this.rebuild.setBackgroundRebuild(enabled); }
+  startBackgroundRebuilds(): void { this.rebuild.startBackgroundRebuilds(); }
+  retryBackgroundRebuild(): boolean { return this.rebuild.retryBackgroundRebuild(); }
+  stopBackgroundRebuilds(): void { this.rebuild.stopBackgroundRebuilds(); }
   /** Asks the keeper for a content check after its quiet time (a job, a run or an Update ended; a setting was saved). */
-  scheduleBackgroundCheck(): void { this.keeper?.schedule(); }
-
-  private personRequests = 0;
-  /**
-   * A person's request is under way until the returned function runs (once): the panel is not idle meanwhile, since the
-   * request's own busy flag may not be set yet. Its end asks for a new check.
-   */
-  personRequestStarted(): () => void {
-    this.personRequests++;
-    let ended = false;
-    return () => { if (ended) return; ended = true; this.personRequests--; this.scheduleBackgroundCheck(); };
-  }
-
+  scheduleBackgroundCheck(): void { this.rebuild.scheduleBackgroundCheck(); }
+  personRequestStarted(): () => void { return this.rebuild.personRequestStarted(); }
   /** A person's action starts: background work stops first, so no guard of the action ever sees it. */
-  async yieldBackground(): Promise<void> {
-    if (this.jobs.active().some(job => job.background)) await this.jobs.cancelBackground(15_000);
-  }
+  async yieldBackground(): Promise<void> { return this.rebuild.yieldBackground(); }
 
-  private backgroundWatchRoots(): WatchRoot[] {
-    const core = () => 'core';
-    const apps = (base: string) => (relative: string): string | null => {
-      const file = path.join(base, ...relative.split('/'));
-      const app = this.backgroundAppDirs.find(dir => file === dir || file.startsWith(dir + path.sep));
-      if (app) return this.backgroundAppArea(app);
-      return /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(relative) ? 'workspace' : relative.startsWith('plugins/') ? 'plugins' : 'apps';
+  /** The rebuild feature's ports: what it reads from and calls on the panel. Each reads the panel when it is called. */
+  private rebuildPort(): RebuildPort {
+    return {
+      paths: () => ({ repo: this.repo, workspace: this.workspace, projects: this.projects }),
+      activeJobs: () => this.jobs.active(),
+      waitForJob: job => this.jobs.wait(job),
+      cancelBackgroundJobs: waitMs => waitMs === undefined ? this.jobs.cancelBackground() : this.jobs.cancelBackground(waitMs),
+      startJob: (...args) => this.startJob(...args),
+      admitJob: (preparation, only, ...args) => this.admitJob(preparation, only, ...args),
+      startPreparedJob: (preparation, ...args) => this.startPreparedJob(preparation, ...args),
+      liveCoreFolders: id => this.runner.liveCoreFolders(id),
+      runnerProjectId: () => this.runner.projectId,
+      hostBusy: () => !!(this.handSessions.busy || this.preparingNativeRun || this.runner.busy),
+      panelBusy: () => this.rebuildPanelBusy(),
+      disposing: () => this.disposing,
+      pendingPreparations: async () => {
+        const request: PanelPreparationRequest = { action: 'rebuild', native: true };
+        return (await this.preparations.pending(request)).map(item => ({ id: item.entry.id, label: item.entry.label, preparedBy: item.entry.preparedBy(request) }));
+      },
+      refuseIfLaunchBlocked: p => this.refuseIfLaunchBlocked(p, { preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview }),
+      restart: () => this.beginRestart(),
+      activity: { append: entry => this.activity.append(entry) },
+      pendingNoticeLabels: async () => (await this.preparations.pending({ action: 'notice' })).map(item => item.entry.label),
+      desktopBusy: () => this.desktopSetup.isBusy(),
+      desktopTools: () => this.desktopSetup.deps.tools(),
+      desktopCheck: () => this.desktopSetup.check(),
+      setupDesktop: body => this.setupDesktop(body),
+      prepareProject: p => this.prepareProject(p),
+      manifestOf: p => this.manifestOf(p),
+      editableManifest: p => this.editableManifest(p),
+      entryOf: (p, m) => this.entryOf(p, m),
+      writableRoot: p => this.writableRoot(p),
+      checkEffectiveManifest: p => this.checkEffectiveManifest(p),
+      buildInputsOf: (p, m) => this.buildInputsOf(p, m),
+      finalizeBrowserOutput: (p, m, checkOnly) => this.finalizeBrowserOutput(p, m, checkOnly),
+      recordBrowserBuild: (p, entry, inputs) => this.recordBrowserBuild(p, entry, inputs),
+      rebuildBrowserOutput: (p, m, ctx, install) => this.rebuildBrowserOutput(p, m, ctx, install),
     };
-    return [
-      { dir: path.join(this.repo, 'native'), area: core }, { dir: path.join(this.repo, 'embedded'), area: core }, { dir: path.join(this.repo, 'packages'), area: core },
-      { dir: this.workspace, area: apps(this.workspace) }, ...(this.projects !== this.workspace ? [{ dir: this.projects, area: apps(this.projects) }] : []),
-    ];
-  }
-  private backgroundAppArea(dir: string): string { return `app:${path.relative(this.workspace, dir).split(path.sep).join('/')}`; }
-
-  private async backgroundIdle(): Promise<boolean> {
-    return !this.backgroundBusy() && !await this.desktopSetup.isBusy();
   }
 
-  /** Every idle condition that reads without waiting, so a job is admitted in the same turn it was last read. */
-  private backgroundBusy(): boolean {
-    if (this.personRequests > 0) return true;
+  /** Every busy reason of the panel a background rebuild waits for; the keeper's own person requests are counted apart. */
+  private rebuildPanelBusy(): boolean {
     if (this.disposing || this.quitPending || this.restartPending || this.restartPreparing || this.pendingUpdateActivation) return true;
     if (this.appHoldsHost() || this.handSessions.busy || this.handSessions.preparing || this.captureOwner || this.savingHands) return true;
     if (this.jobs.active().some(job => !job.background) || this.updateQueued) return true;
     return !!(this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.settingsWritesBusy() || this.extensions.busy
       || this.restartActivities().length || this.restartFileWrites.size || this.workspaceInstalls.size || this.pluginDiscoveryRunning());
-  }
-
-  private async backgroundStale(): Promise<Piece[]> {
-    const pieces: Piece[] = [];
-    const request: PanelPreparationRequest = { action: 'rebuild', native: true };
-    const restarted = await fs.stat(this.backgroundMarkerFile()).then(stat => Date.now() - stat.mtimeMs < Panel.BACKGROUND_RESTART_GAP_MS, () => false);
-    for (const item of await this.preparations.pending(request)) {
-      const id = item.entry.id;
-      if (!item.entry.preparedBy(request) || !(id in Panel.BACKGROUND_AREAS)) continue;
-      if (restarted && id !== 'native') continue;
-      // Missing build tools are the person's own action to report; the keeper skips the native step without a message.
-      if (id === 'native' && !(await this.desktopSetup.deps.tools().then(tools => !!tools.cmake, () => false))) continue;
-      pieces.push({ label: item.entry.label, key: id, areas: Panel.BACKGROUND_AREAS[id]! });
-    }
-    const apps = await this.workspaceApps();
-    this.backgroundAppDirs = apps.map(p => p.dir);
-    for (const p of apps) {
-      if (!p.manifest!.scripts?.build) continue;
-      const edited: string[] = [];
-      let unchecked = false;
-      const reasons = await this.appRebuildReasons(p, { keepEditedCopies: true, edited }).catch(error => {
-        // An app that could not be read is neither current nor stale: it keeps its holds and is looked at again, and the other pieces go on.
-        unchecked = unreadableNow(error);
-        return [];
-      });
-      if (reasons.length || unchecked) { const area = this.backgroundAppArea(p.dir); pieces.push({ label: p.manifest!.name || p.id, key: area, areas: [area, 'core', 'workspace'], project: p.id, ...(unchecked ? { unchecked } : {}) }); }
-      this.noteEditedCopies(p, edited);
-    }
-    return pieces;
-  }
-
-  /** One log line per app and edited copy: an automatic rebuild leaves it as it is. */
-  private noteEditedCopies(p: Project, folders: readonly string[]): void {
-    for (const folder of folders) {
-      const key = `${p.id}\0${folder}`;
-      if (this.backgroundNoted.has(key)) continue;
-      this.backgroundNoted.add(key);
-      this.activity.append({ source: 'panel', level: 'info', text: `${p.manifest?.name ?? p.id}: ${folder}/ has changes of its own and was left as it is. Rebuild replaces it and keeps a backup.` });
-    }
-  }
-
-  private async rebuildInBackground(piece: Piece): Promise<PieceOutcome> {
-    let job: Job;
-    // The staleness check took seconds: a person may have started something since idle was read.
-    if (this.backgroundBusy()) return { state: 'refused' };
-    try {
-      const background = { background: true };
-      if (piece.project) {
-        const id = piece.project;
-        job = this.admitJob({ action: 'browser' }, undefined, 'web-build', id, `Background: build ${piece.label}`, async ctx => {
-          const result = await this.rebuildStaleApps(ctx, { only: id, background: true });
-          if (result.failed.length) throw new Error(result.failed.map(item => item.error).join('; '));
-          return result;
-        }, null, null, null, background);
-      } else {
-        job = this.admitJob({ action: 'rebuild', native: true }, [piece.key], 'host-rebuild', null, `Background: ${piece.label}`, async () => ({}), null, null, null, background);
-      }
-    } catch { return { state: 'refused' }; }
-    this.activity.append({ source: 'panel', text: `Background rebuild started: ${piece.label}.` });
-    const done = await this.jobs.wait(job);
-    if (done.superseded) return { state: 'superseded' };
-    if (done.state === 'done' && (done.result as { deferred?: string[] } | null)?.deferred?.length) return { state: 'refused' };
-    if (done.state === 'failed') this.activity.append({ source: 'panel', level: 'warn', text: `Background rebuild of ${piece.label} failed: ${done.error ?? 'unknown error'}. It is tried again when its inputs change, or by Rebuild.` });
-    else if (done.state === 'done') this.activity.append({ source: 'panel', text: `Background rebuild finished: ${piece.label}.` });
-    if (done.state === 'done' && (done.result as { restartRequired?: boolean } | null)?.restartRequired) { this.restartOwed = true; await this.startOwedRestart(); }
-    return { state: done.state === 'done' ? 'done' : done.state === 'failed' ? 'failed' : 'cancelled', ...(done.cancelledByPerson ? { held: true } : {}) };
-  }
-
-  /** A background job changed plugin code the running panel has not loaded: the quiet restart is owed until the panel is idle. */
-  private restartOwed = false;
-  private async startOwedRestart(): Promise<void> {
-    if (!this.restartOwed || !await this.backgroundIdle()) return;
-    this.restartOwed = false;
-    await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).then(() => fs.writeFile(this.backgroundMarkerFile(), String(Date.now()))).catch(() => {});
-    this.activity.append({ source: 'panel', text: 'Background rebuild: the panel restarts to load the changed code.' });
-    this.beginRestart();
-  }
-
-  private keeperHost(): KeeperHost {
-    return {
-      enabled: () => this.backgroundRebuildState().enabled,
-      // The busy retry reaches an owed restart too: a piece the memo settled would otherwise never come back for it.
-      idle: async () => {
-        if (!await this.backgroundIdle()) return false;
-        if (!this.restartOwed) return true;
-        await this.startOwedRestart();
-        return false;
-      },
-      stale: () => this.backgroundStale(),
-      rebuild: piece => this.rebuildInBackground(piece),
-      log: line => log(line),
-    };
-  }
-
-  /**
-   * A workspace app's copies of the core runtime and component libraries (core-copies.ts): Rebuild brings every copy
-   * that differs to this core's version; a copy with the app's own changes is kept as a timestamped backup beside it.
-   */
-  private async refreshAppCoreCopies(p: Project, ctx: JobContext, options: { keepEdited?: boolean } = {}) {
-    if (p.workingRoot || p.origin === 'bundled') return { refreshed: [], dependenciesChanged: false, backups: [] };
-    assertEditableProject(this.repo, this.projects, p);
-    const result = await refreshCoreCopies(this.repo, this.writableRoot(p), p, (line) => ctx.line(line), options);
-    if (result.dependenciesChanged) ctx.line('The refreshed copies declare different dependencies; the package lock is updated by this install.');
-    return result;
   }
 
   /**
@@ -4158,14 +3782,9 @@ export class Panel {
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
     if (await packagingProjectRoute(this.packagingProjectPort(), method, p, rest, req, res)) return true;
     if (await publishingProjectRoute(this.publishing, method, p, rest, req, res)) return true;
+    if (rebuildProjectRoute(this.rebuild, method, p, rest, req, res)) return true;
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
-      case 'build-web':
-        sendJson(res, 202, jobSummary(this.webBuild(p)));
-        return true;
-      case 'rebuild-app':
-        sendJson(res, 202, jobSummary(this.rebuildApp(p)));
-        return true;
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
         const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[] }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps'] : ['mode', 'token']);
@@ -4415,267 +4034,7 @@ export class Panel {
       }
       return false;
     }
-    if (api[0] === 'controllers' && api[1] === 'mappings') {
-      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace)); return true; }
-      return false;
-    }
-    if (api[0] === 'hands' && api[1] === 'presets') {
-      if (method === 'GET' && api.length === 2) { sendJson(res, 200, handPresetsList(await readHandPresetsState(this.repo, this.workspace))); return true; }
-      const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'selected' && method === 'PUT' ? 'select'
-        : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
-        : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 4 && api[3] === 'values' && method === 'PUT' ? 'overwrite' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
-      if (!action) return false;
-      if (this.currentRunHands()) throw new HttpError(409, 'Stop the app before editing workspace presets');
-      if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview) throw new HttpError(409, 'Wait for Hands preparation before saving presets');
-      this.savingHands = true;
-      try {
-        const previous = await readHandPresetsState(this.repo, this.workspace);
-        const saved = await mutateHandPresets(this.repo, this.workspace, action, action === 'rename' || action === 'delete' || action === 'overwrite' ? api[2] : undefined, await readJson<Record<string, unknown>>(req));
-        if (previous.selected !== saved.selected && this.handSessions.live) {
-          const selected = await readHandPreset(this.repo, this.workspace, saved.selected);
-          this.sessionHandPresetId = selected.id;
-          await this.deliverCorrection(selected.id, selected.state);
-          this.applyMeshChoice(selected.state, await discoverHandMeshPlugins(this.repo, this.workspace), this.handSessions.meshRun);
-        }
-        this.events.emit('hands-changed', {}); this.events.emit('projects-changed', {});
-        sendJson(res, 200, { ...handPresetsList(saved), ...(saved.created ? { created: saved.created } : {}), ...(saved.kept ? { kept: saved.kept } : {}) });
-      } finally { this.savingHands = false; }
-      return true;
-    }
-    if (method === 'GET' && api[0] === 'hands' && api[1] === 'correction' && api[2] === 'module' && api.length === 5) {
-      const runs = [this.liveHands?.envelope.runId, this.handSessions.live?.envelope.runId].filter((v): v is string => !!v);
-      const bytes = this.correctionArtifacts.read(api[3], api[4].replace(/\.js$/, ''), runs);
-      if (!bytes) throw new HttpError(404, 'Correction artifact retired or unavailable');
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); res.end(bytes); return true;
-    }
     switch (key) {
-      case 'GET hands/correction': {
-        const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined), registry = await liveCorrectionRegistry(this.repo, this.workspace);
-        const delivery = this.correctionDelivery(preset.id);
-        sendJson(res, 200, { presetId: preset.id, revision: preset.state.revision, registryRevision: registry.revision,
-          plugins: registry.plugins.map(({ closure: _closure, ...p }) => ({ ...p, declaration: { ...p.declaration, module: undefined } })),
-          choice: correctionChoice(preset.state.raw.correction), delivery, running: !!delivery, problem: null }); return true;
-      }
-      case 'PUT hands/correction':
-      case 'POST hands/correction/retry': {
-        if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview || this.changingPlugins || this.jobs.active().length) throw new HttpError(409, 'Wait for Hands preparation before saving');
-        this.savingHands = true;
-        try {
-          const body = await readJson<{ presetId?: unknown; selected?: unknown; layer?: unknown; order?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown; runId?: unknown }>(req);
-          let preset = await this.handsPreset(body.presetId); if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-          if (method === 'PUT') preset = await this.customHandsEdit(req, preset, body);
-          const registry = await liveCorrectionRegistry(this.repo, this.workspace);
-          let saved = preset.state;
-          if (method === 'PUT') {
-            const initial = saved.exists ? saved.provider : selectedHandProvider(saved, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native').key;
-            saved = await saveCorrectionChoice(this.repo, this.workspace, registry, body, initial, this.presetWriter(preset.id));
-          }
-          else if (body.revision !== saved.revision || body.runId !== this.correctionDelivery(preset.id)?.runId) throw new HttpError(409, 'Correction run or saved settings changed');
-          await this.deliverCorrection(preset.id, saved);
-          this.events.emit('hands-changed', { revision: saved.revision });
-          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, choice: correctionChoice(saved.raw.correction), delivery: this.correctionDelivery(preset.id) });
-        } finally { this.savingHands = false; }
-        return true;
-      }
-      case 'GET hands/runtime': {
-        const run = this.currentRunHands();
-        sendJson(res, 200, { presetId: run?.id ?? null }); return true;
-      }
-      case 'POST hands/drawing': {
-        const body = await readJson<{ presetId?: unknown; drawing?: unknown }>(req);
-        const run = this.requireRunHands(body.presetId), saved = run.setDrawing(body.drawing);
-        const drawing = structuredClone(run.drawing);
-        run.live.update(saved.profile, saved.revision, undefined, drawing);
-        this.meshRun?.bindRevision(saved.revision);
-        await this.deliverRunHands(run.live);
-        sendJson(res, 200, { presetId: run.id, revision: saved.revision, drawing, ...this.handsDelivery(run.id) }); return true;
-      }
-      case 'GET hands/postprocessing': {
-        const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined);
-        const [registry, state] = await Promise.all([discoverHandMeshPlugins(this.repo, this.workspace), Promise.resolve(preset.state)]);
-        let choice; let problem: string | null = null;
-        try { choice = meshChoice(state.raw.postprocessing); } catch (e) { problem = (e as Error).message; }
-        const run = this.meshRunForPreset(preset.id), delivery = run?.state() ?? null;
-        const active = delivery?.owner && delivery.id ? { owner: delivery.owner, id: delivery.id,
-          label: registry.plugins.find(p => p.owner === delivery.owner && p.id === delivery.id)?.label ?? delivery.id } : null;
-        let packageSupport;
-        try {
-          // A run: editor is volatile; packageability always belongs to its persisted launch preset.
-          const savedId = isRunHandsId(preset.id) ? this.requireRunHands(preset.id).context.presetId : preset.id;
-          const savedPreset = await readHandPreset(this.repo, this.workspace, savedId);
-          packageSupport = handPackageSupport(savedPreset.state.raw.postprocessing, registry.plugins);
-        } catch { packageSupport = { reason: 'Hand preset package support could not be checked. Reload the preset before building.', meshEnabled: false }; }
-        const setups = await meshSetupOwners(this.repo, this.workspace);
-        // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
-        const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));
-        // Apps reads the saved launch preset, but its badge needs the running app's volatile choice and delivery together.
-        const managed = this.runHandsForDiagnostics(), app = this.runner.state(), runEpoch = app.capture?.epoch;
-        const liveMesh = managed && preset.id === app.handPresetId && preset.id === managed.context.presetId &&
-          managed.context.projectId === app.projectId && managed.live.envelope.runId === runEpoch
-          ? { runEpoch, choice: managed.read().postprocessing, running: !!this.meshRun, delivery: this.meshRun?.state() ?? null } : null;
-        sendJson(res, 200, { plugins: registry.plugins.map(({ program, launch, ...p }) => ({ ...p, setup: setups.has(p.owner), setupNeeded: needed.get(p.owner) ?? null, declaration: { ...p.declaration, program: undefined, args: undefined } })),
-          presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, packageSupport, status: run?.status ?? 'Saved for next launch',
-          running: !!run, active, delivery, liveMesh });
-        return true;
-      }
-      case 'POST hands/postprocessing/setup-plan': {
-        const body = await readJson<{ owner?: unknown }>(req);
-        if (typeof body.owner !== 'string') throw new HttpError(400, 'Choose a post-processing plugin');
-        try { sendJson(res, 200, await meshSetupPlan(this.repo, this.workspace, body.owner)); }
-        catch (e) { if (e instanceof MeshSetupUnavailable) throw new HttpError(404, e.message); throw e; }
-        return true;
-      }
-      case 'POST hands/postprocessing/setup-help': {
-        const body = await readJson<{ owner?: unknown }>(req);
-        if (!body || Array.isArray(body) || Object.keys(body).some(key => key !== 'owner')
-          || typeof body.owner !== 'string' || !body.owner || body.owner.length > 256) throw new HttpError(400, 'Choose a post-processing plugin');
-        const declared = body.owner === 'design:prerequisite-setup' && this.designSetupHelp ? await this.designSetupHelp()
-          : (await meshSetupPlan(this.repo, this.workspace, body.owner).catch(e => { throw e instanceof MeshSetupUnavailable ? new HttpError(404, e.message) : e; })).input?.helpLink;
-        const link = setupHelpLink(declared);
-        if (!link) throw new HttpError(404, 'This setup has no help link');
-        await this.openSetupHelp(link.url);
-        sendJson(res, 200, { opened: true }); return true;
-      }
-      case 'POST hands/postprocessing/setup-input': {
-        const owner = String(req.headers['x-ds-setup-owner'] ?? ''), name = String(req.headers['x-ds-setup-name'] ?? '');
-        const plan = await meshSetupPlan(this.repo, this.workspace, owner).catch(e => { throw e instanceof MeshSetupUnavailable ? new HttpError(404, e.message) : e; });
-        const extension = path.extname(name).toLowerCase();
-        if (!plan.input || !plan.input.accept.split(',').includes(extension)) throw new HttpError(400, plan.input ? `Choose a ${plan.input.accept} file` : 'This install needs no file');
-        for (const [id, entry] of this.meshSetupInputs) if (entry.owner === owner) { this.meshSetupInputs.delete(id); await fs.rm(entry.file, { force: true }); }
-        const received = await receiveMeshSetupInput(req, extension).catch(e => { throw new HttpError(400, (e as Error).message); });
-        this.meshSetupInputs.set(received.id, { owner, file: received.file });
-        sendJson(res, 200, { input: received.id }); return true;
-      }
-      case 'POST hands/postprocessing/setup': {
-        const body = await readJson<{ owner?: unknown; consent?: unknown; input?: unknown }>(req);
-        if (typeof body.owner !== 'string' || typeof body.consent !== 'string') throw new HttpError(400, 'Setup needs a plugin and its consent code');
-        if (this.jobs.active().some(job => job.kind === 'mesh-setup')) throw new HttpError(409, 'A post-processing install is already running');
-        const owner = body.owner, consent = body.consent;
-        const plan = await meshSetupPlan(this.repo, this.workspace, owner).catch(e => { throw e instanceof MeshSetupUnavailable ? new HttpError(404, e.message) : e; });
-        if (plan.consent !== consent) throw new HttpError(409, 'The setup plan changed; review it again');
-        const input = typeof body.input === 'string' ? this.meshSetupInputs.get(body.input) : undefined;
-        if (plan.input && (!input || input.owner !== owner)) throw new HttpError(400, `Choose ${plan.input.label} first`);
-        if (input) this.meshSetupInputs.delete(body.input as string);
-        const kind = plan.kind;
-        const abort = new AbortController(); this.meshSetupAbort = abort;
-        const job = this.startJob('mesh-setup', null, `Install prerequisites for ${plan.pluginName}`, async ctx => {
-          try { await installMeshSetup(this.repo, this.workspace, owner, consent, ctx, abort.signal, kind, plan.refresh, input?.file ?? null, plan.python, plan.steps); }
-          catch (error) {
-            if (abort.signal.aborted) { ctx.line('Install cancelled. Downloaded files are kept, so Install continues where it stopped.'); throw new Error('Install cancelled'); }
-            throw error;
-          } finally {
-            if (this.meshSetupAbort === abort) this.meshSetupAbort = null;
-            if (input) await fs.rm(input.file, { force: true }); // The private copy of the chosen file never outlives its install.
-          }
-          this.events.emit('hands-changed', {});
-        });
-        sendJson(res, 200, job); return true;
-      }
-      case 'POST hands/postprocessing/setup/cancel': {
-        if (!this.meshSetupAbort) throw new HttpError(409, 'No post-processing install is running');
-        this.meshSetupAbort.abort(); sendJson(res, 200, { cancelled: true }); return true;
-      }
-      case 'POST hands/postprocessing/retry': {
-        const body = await readJson<{ presetId?: unknown; runId?: unknown; revision?: unknown }>(req);
-        const preset = await this.handsPreset(body.presetId), state = preset.state, run = this.meshRunForPreset(preset.id);
-        if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-        if (!run || !run.descriptor || body.runId !== run.state().runId || body.revision !== state.revision) throw new HttpError(409, 'Mesh run or saved configuration changed');
-        const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
-        if (run !== this.meshRunForPreset(preset.id) || !run.descriptor || (await this.handsPreset(preset.id)).state.revision !== body.revision) throw new HttpError(409, 'Mesh run or saved configuration changed');
-        const available = this.applyMeshChoice(state, registry, run);
-        if (available && run === this.meshRunForPreset(preset.id) && run.state().phase === 'Failed'
-          && (run.state().owner || run.state().reason === 'mesh view disconnected')) run.retry();
-        sendJson(res, 200, { delivery: run.state() }); return true;
-      }
-      case 'PUT hands/postprocessing': {
-        if (this.handSessions.preparing || this.savingHands || this.preparingNativeRun || this.preparingPreview || this.changingPlugins || this.pluginConsumers || this.jobs.active().length) throw new HttpError(409, 'Wait for Hands preparation before saving');
-        this.savingHands = true;
-        try {
-          const body = await readJson<{ presetId?: unknown; selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }>(req);
-          let preset = await this.handsPreset(body.presetId);
-          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-          preset = await this.customHandsEdit(req, preset, body);
-          const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
-          const state = preset.state;
-          const initial = state.exists ? state.provider : selectedHandProvider(state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native').key;
-          const saved = await saveMeshChoice(this.repo, this.workspace, registry, body, initial, this.presetWriter(preset.id));
-          this.events.emit('hands-changed', { revision: saved.revision });
-          if (this.handSessions.busy && this.sessionHandPresetId === preset.id) this.applyMeshChoice(saved, registry, this.handSessions.meshRun);
-          if (this.runner.busy && (this.activeHandPresetId === preset.id || isRunHandsId(preset.id))) this.applyMeshChoice(saved, registry, this.meshRun);
-          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, choice: meshChoice(saved.raw.postprocessing), delivery: this.meshRunForPreset(preset.id)?.state() ?? null });
-        } finally { this.savingHands = false; }
-        return true;
-      }
-      case 'GET hands': {
-        const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-        const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined), state = preset.state;
-        const selected = selectedHandProvider(state, registry, 'native');
-        const runningHands = isRunHandsId(preset.id) ? this.requireRunHands(preset.id) : null;
-        const run = this.runner.state();
-        const handState = runningHands && run.projectId === runningHands.context.projectId && run.handPresetId === runningHands.context.presetId
-          ? run.status?.handState ?? null : null;
-        sendJson(res, 200, { ...registry, providers: registry.providers.map(p => ({ ...p, runtimeState: this.handRuntimeStates.get(handProviderKey(p)) ?? null })), registryRevision: registry.revision, selected: selected.key, initial: selected.initial, revision: state.revision,
-          presetId: preset.id, presetProblem: 'problem' in preset ? preset.problem ?? null : null, choiceRequired: !selected.key, applies: runningHands ? 'runtime' : 'next-launch',
-          runtime: !!runningHands, runningApp: runningHands?.context ?? null, handState,
-          drawing: runningHands?.drawing ?? null,
-          profile: state.profile, appearanceDefaults: HAND_APPEARANCE_DEFAULTS, ...this.handsDelivery(preset.id) });
-        return true;
-      }
-      case 'POST hands/apply': {
-        if (this.handSessions.preparing || this.savingHands || this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.changingPlugins || this.jobs.active().length)
-          throw new HttpError(409, 'Wait for launch, package or provider preparation before applying Hands');
-        this.savingHands = true;
-        try {
-          const body = await readJson<{ presetId?: unknown; profile?: unknown; revision?: string; registryRevision?: string }>(req);
-          let preset = await this.handsPreset(body.presetId);
-          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-          preset = await this.customHandsEdit(req, preset, body);
-          const state = preset.state;
-          let initial = null;
-          if (!state.exists) {
-            const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-            if (body.registryRevision !== registry.revision) throw new HttpError(409, 'Hand providers changed; reload before applying');
-            initial = selectedHandProvider(state, registry, 'native').key;
-          }
-          if (!body.profile) throw new HttpError(400, 'Hands adjustment profile required');
-          const saved = await saveHandAdjustments(this.repo, this.workspace, body.profile, body.revision, initial, this.presetWriter(preset.id));
-          if (this.sessionHandPresetId === preset.id) this.handSessions.live?.update(saved.profile, saved.revision);
-          const live = isRunHandsId(preset.id) ? this.requireRunHands(preset.id).live : this.activeHandPresetId === preset.id ? this.liveHands : null;
-          if (live && this.runner.busy) {
-            live.update(saved.profile, saved.revision);
-            if (isRunHandsId(preset.id)) this.meshRun?.bindRevision(saved.revision);
-          }
-          this.events.emit('hands-changed', { revision: saved.revision });
-          if (live && this.runner.busy) await this.deliverRunHands(live);
-          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, profile: saved.profile, ...this.handsDelivery(preset.id) });
-        } finally { this.savingHands = false; }
-        return true;
-      }
-      case 'PUT hands': {
-        if (this.handSessions.preparing || this.savingHands || this.preparingNativeRun || this.preparingPreview || this.pluginConsumers || this.changingPlugins || this.jobs.active().length)
-          throw new HttpError(409, 'Wait for launch, package or provider preparation before saving Hands');
-        this.savingHands = true;
-        try {
-          const body = await readJson<{ presetId?: unknown; provider?: unknown; revision?: string; registryRevision?: string }>(req);
-          let preset = await this.handsPreset(body.presetId);
-          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
-          preset = await this.customHandsEdit(req, preset, body);
-          const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-          if (body.registryRevision !== registry.revision) throw new HttpError(409, 'Hand providers changed; reload before saving');
-          if (body.provider !== null && (!validHandProviderKey(body.provider) || !registry.providers.some(p => p.available && sameHandProvider(p, body.provider as import('./hand-providers.ts').HandProviderKey))))
-            throw new HttpError(400, 'Choose an installed enabled hand provider');
-          const saved = await saveHandsState(this.repo, this.workspace, body.provider, body.revision, this.presetWriter(preset.id));
-          this.events.emit('hands-changed', { revision: saved.revision });
-          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, selected: saved.provider });
-        } finally { this.savingHands = false; }
-        return true;
-      }
-      case 'GET host': {
-        // The Rebuild needed notice: every entry of the preparation list that is not ready, by its short label.
-        const pending = await this.preparations.pending({ action: 'notice' });
-        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), appsNeedRebuild: await this.appsNeedingRebuild(), workspace: this.workspace });
-        return true;
-      }
       case 'GET panel': {
         const freshness = this.panelFreshness();
         const pluginRestartNeeded = this.extensions.needsRestart() || this.pluginServiceStatus().recovery === 'restart';
@@ -4723,7 +4082,7 @@ export class Panel {
           return preset ? [[id, handAvailabilityByPlatform({ exists: preset.provider !== null, provider: preset.provider }, handProviders)]] : [];
         }))).flat());
         // What the last run reported its enabled plugins actually use (`inUse`), shown in the app's Hands section.
-        const handsInUse = this.handsInUse(catalog);
+        const handsInUse = this.handsFeature.handsInUse(catalog);
         sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse, servicesAbsent: this.pluginServicesAbsent(),
           agentsEnabled: activePlugins.some(plugin => plugin.key === 'bundled:agents' && !!plugin.meta.exports?.['panel-extension']),
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
@@ -4758,35 +4117,6 @@ export class Panel {
       }
       case 'GET plugins/manage':
         sendJson(res, 200, { plugins: await this.managedPlugins(), services: this.pluginServiceStatus(), problems: (await resolvePluginCatalog(this.workspace, this.repo)).problems });
-        return true;
-      case 'GET background-rebuild':
-        sendJson(res, 200, this.backgroundRebuildState()); return true;
-      case 'POST background-rebuild': {
-        const { enabled } = await readJson<{ enabled?: unknown }>(req);
-        if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false');
-        sendJson(res, 200, this.setBackgroundRebuild(enabled)); return true;
-      }
-      case 'POST background-rebuild/retry':
-        if (!this.retryBackgroundRebuild()) throw new HttpError(409, 'Background rebuilds are off');
-        sendJson(res, 200, this.backgroundRebuildState()); return true;
-      case 'GET host/setup':
-        sendJson(res, 200, await this.desktopSetup.check()); return true;
-      case 'POST host/setup':
-        sendJson(res, 202, jobSummary(await this.setupDesktop(await readJson(req)))); return true;
-      case 'POST host/rebuild':
-        if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before rebuilding');
-        if (this.handSessions.busy || this.preparingNativeRun || this.runner.busy) throw new HttpError(409, 'stop Hands and the running or starting host first: its exe must not overlap a rebuild');
-        if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before rebuilding');
-        const { all = false } = await readJson<{ all?: unknown }>(req);
-        if (typeof all !== 'boolean') throw new HttpError(400, 'all must be true or false');
-        // Rebuild prepares only what is missing or outdated; Rebuild all prepares every entry, as one job of the same kind.
-        sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'Rebuild' : 'Rebuild app-host', async ctx => {
-          // After the host steps, the workspace apps that need it (core copies or build output out of date).
-          const apps = await this.rebuildStaleApps(ctx);
-          this.appStatus.stale = true;
-          ctx.line(apps.failed.length ? 'Rebuild complete; some apps need attention.' : 'Rebuild complete.');
-          return { ...await resolvedHostFreshness(this.repo, this.workspace), apps };
-        })));
         return true;
       case 'GET update/conflict': {
         try {
@@ -5021,7 +4351,7 @@ export class Panel {
   beginDisposal(): void {
     this.disposing = true;
     this.clearHeadsetWarm();
-    this.keeper?.close(); this.keeper = null;
+    this.rebuild.closeKeeper();
     this.appAi.close();
   }
 

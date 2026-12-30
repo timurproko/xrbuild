@@ -119,6 +119,17 @@ test('a Cable miss after Wi-Fi is placed before the Disconnected press, which th
   assert.doesNotMatch(text, /2G0YC1ZF8K03EY|192\.168\.1\.42/);
 });
 
+test('Next in a Quest connection step cuts its waits short, still asks its questions and names the step as moved on', { timeout: 30000 }, async () => {
+  const { run, readers, io, readings } = standIn();
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 600, settleS: 600, restartS: 600, playAnswerS: 600, wifiAloneS: 600, lagS: 0.05 };
+  const press = new AbortController();
+  const started = Date.now();
+  const { results } = await connectionCheck(run, { ...io, advance: () => ({ signal: press.signal, end() {} }), ask: async (question, choices) => { press.abort(); return choices[0]; } }, { readers, times });
+  assert.ok(Date.now() - started < 20000, 'the 600 s waits were cut short');
+  assert.ok(results.includes('Recovery moved on by the person: its readings are partial, not a measured pass.'), results.join('\n'));
+  assert.deepEqual(readings.at(-1), { label: 'Quest connection', step: 'recovery', movedOn: true });
+});
+
 test('Debug Tests offers the Quest connection check with its three steps, and the console script does not', () => {
   const check = catalog().find(item => item.id === 'connection');
   assert.deepEqual([check.number, check.platforms, check.parts.map(part => part.id)], [22, ['headset'], ['cable', 'wifi', 'recovery']]);
