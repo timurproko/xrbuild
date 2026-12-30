@@ -147,6 +147,9 @@ export function installOverlayScrollbars(doc = document) {
         const style = win.getComputedStyle(element);
         result.top += parseFloat(style.paddingTop) || 0;result.bottom -= parseFloat(style.paddingBottom) || 0;
       }
+      // A floating dialog's header band stays in view while its body scrolls under it, so its bar runs below the band.
+      const band = element.matches('dialog.ds-dialog-floating') && element.querySelector(':scope > .ds-dialog-frame > .ds-dialog-header');
+      if (band) result.top = Math.max(result.top, band.getBoundingClientRect().bottom);
       // Anything scrolled under the sticky header draws its bar behind the header, not over it.
       const header = doc.querySelector('.ds-app-bar, .top');
       if (!popup && header && !header.contains(element) && win.getComputedStyle(header).position !== 'static') chrome.push(-header.getBoundingClientRect().bottom);

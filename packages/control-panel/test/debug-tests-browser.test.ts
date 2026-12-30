@@ -157,6 +157,11 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     // A smaller window pulls the dialog back inside it, still below the header.
     await send('Emulation.setDeviceMetricsOverride',{width:520,height:600,mobile:false,deviceScaleFactor:1});
     await wait(evaluate,`(()=>{const r=${dialog}.getBoundingClientRect();return r.left>=16 && r.right<=innerWidth-16 && r.bottom<=innerHeight-16 && r.top>=${header}.getBoundingClientRect().bottom;})()`);
+    // Too short for all of it, the dialog scrolls inside: its band stays at the top and its drawn bar runs below the band.
+    await wait(evaluate,`!!${dialog}.querySelector('.ds-scrollbar-y:not([hidden])')`);
+    const inside = await evaluate(`(()=>{const d=${dialog};d.scrollTop=d.scrollHeight;return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const r=e=>e.getBoundingClientRect(),head=r(d.querySelector('.ds-dialog-header')),bar=r(d.querySelector('.ds-scrollbar-y:not([hidden])'));
+      resolve({scrolled:d.scrollTop>0,bandAtTop:Math.abs(head.top-r(d).top)<=1,barBelowBand:bar.top>=head.bottom,barInDialog:bar.bottom<=r(d).bottom});}))));})()`);
+    assert.deepEqual(inside,{scrolled:true,bandAtTop:true,barBelowBand:true,barInDialog:true},'A dialog too tall for the window scrolls under its band');
     // Stop from the header with a real pointer while the dialog is open. Idle, the header reads Ready again: the last
     // run's outcome is in Results.
     const pressed = await rect(stopButton);
