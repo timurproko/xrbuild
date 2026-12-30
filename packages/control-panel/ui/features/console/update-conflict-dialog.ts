@@ -3,7 +3,7 @@ import type { HeldReview } from '../../../src/update-held-review.ts';
 import type { JobProgressAction, RebuildJob } from './rebuild-dialog.js';
 import { readJobLog } from '../../design-system/enhancers/job-log.js';
 import { requireConsoleViews } from './console-views.js';
-import { heldJobForReview } from './update-notice.js';
+import { dismissHeldNotice, heldJobForReview, showHeldNotice } from './update-notice.js';
 import { followStartedJobInPlace, updateInPlace } from './rebuild-dialog.js';
 
 type ConflictJob = RebuildJob & { queuedMs?: number; startedMs?: number };
@@ -63,6 +63,7 @@ export async function openUpdateConflict(origin: string, { job = null, review: s
       started = false; review = next.review; model.revision = review.token; model.files = review.files; model.incoming = `origin/${review.defaultBranch}`; model.mode = 'held'; model.blocked = false;
       model.description = `The files or remote changed. Review the current conflicts with origin/${review.defaultBranch}.`;
       model.log = `${model.log}\n${next.lines.join('\n')}`; paint();
+      showHeldNotice(job, doc, origin);
     } catch (error) {
       if (!closed) { model.mode = 'held'; model.blocked = true; model.notice = (error as Error).message || 'Could not safely replan Update.'; paint(); }
     }
@@ -111,6 +112,7 @@ export async function openUpdateConflict(origin: string, { job = null, review: s
     async update() {
       if (model.mode !== 'held' || model.blocked) return;
       model.mode = 'busy'; model.step = 'Saving your copies in Git…'; model.notice = ''; paint();
+      dismissHeldNotice(doc);
       const requested = Date.now();
       unsubscribe = doc.xrbConsole?.onJob(candidate => {
         if (candidate.kind === 'update' && (candidate.queuedMs ?? candidate.startedMs ?? 0) >= requested - 1000) void watch(candidate);
@@ -122,6 +124,8 @@ export async function openUpdateConflict(origin: string, { job = null, review: s
       } catch (error) {
         unsubscribe?.(); unsubscribe = null;
         model.mode = 'held'; model.blocked = true; model.notice = (error as Error).message || 'Close this window and run Update again.'; paint();
+        // The panel refused to start it, so the choice still waits.
+        showHeldNotice(job, doc, origin);
       }
     },
   };
