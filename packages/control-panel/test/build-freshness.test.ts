@@ -40,8 +40,8 @@ async function lab(t: import('node:test').TestContext, manifest: Record<string, 
   internals.executeBrowserBuild = async (p) => { builds++; execFileSync(process.execPath, ['build.mjs'], { cwd: p.dir, stdio: 'pipe' }); };
   const lines: string[] = [];
   const ctx: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('not used'); } };
-  const reasons = async () => internals.appRebuildReasons.call(panel, (await internals.workspaceApps.call(panel))[0]);
-  const rebuild = () => internals.rebuildStaleApps.call(panel, ctx);
+  const reasons = async () => panel.rebuild.appRebuildReasons((await panel.rebuild.workspaceApps())[0]);
+  const rebuild = () => panel.rebuild.rebuildStaleApps(ctx);
   const save = async (change: (m: Manifest) => Manifest) => {
     const project = (await readProject(dir, 'apps/demo', 'apps'))!;
     assert.deepEqual((await saveManifest(dir, change(project.manifest!), project.manifestMtimeMs)).errors, []);

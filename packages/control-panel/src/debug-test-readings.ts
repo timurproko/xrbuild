@@ -47,7 +47,10 @@ export function shareReading(row: Record<string, unknown>) {
   const byKind = (i: number) => diag ? {left:states[diag[2][i]],right:states[diag[2][i+1]]} : null;
   const render = (value: unknown) => {
     if (!value) return null;
-    const r = object(value); return {width:count(r.width),height:count(r.height),scale:number(r.framebufferScale),antialias:typeof r.contextAntialias === 'boolean' ? r.contextAntialias : null,foveation:number(r.foveation)};
+    // `antialias` is the WebGL context's; `layerAntialias` is whether the session's layer multisamples, the only proof an
+    // Anti-aliasing change while running reached the layer. It stays null from a runtime that does not read it.
+    const r = object(value); return {width:count(r.width),height:count(r.height),scale:number(r.framebufferScale),antialias:typeof r.contextAntialias === 'boolean' ? r.contextAntialias : null,foveation:number(r.foveation),
+      layer:pick(r.layer,['projection','base']),layerAntialias:flag(r.layerAntialias)};
   };
   return { lane:pick(row.lane,['XR Build Dev','Meta Browser']), mode:pick(row.mode,['vr','mr']), document:identity(row.document),
     controllerModels:pick(row.controllerModels,['realistic','simple','off']), preset:identity(row.preset),

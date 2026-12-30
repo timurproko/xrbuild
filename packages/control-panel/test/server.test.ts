@@ -1071,16 +1071,21 @@ test('a run whose selected hand plugin is not built in the workspace starts with
   await write('projects/Tests/needs-plugin/xrb-project.json', JSON.stringify({ name: 'Needs', kind: 'test', entry: '.', input: 'some-tracker' }));
   await write('projects/Tests/needs-plugin/index.html', 'x');
   const p = (await import('../src/projects.ts')).discoverProjects(repo).then((ps) => ps.find((x) => x.id === 'needs-plugin')!);
-  const started: any[] = [], runner = Object.create(panel.panel.runner, { start: { value: async (request: unknown) => { started.push(request); } } });
-  const fake = Object.create(panel.panel, { repo: { value: repo }, runner: { value: runner } });  // a "core" with a built host exe
   await write('native/host/build/Release/app-host.exe', 'exe');
   const { readHandsState, saveHandsState } = await import('../src/hands-state.ts');
   const profile = path.join(repo, 'config/hands/profile.json');
   const before = await fs.readFile(profile).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  // The rebuild feature reads the core through its port, which closes over the real panel, so the test swaps the real
+  // panel's core and runner rather than wrapping them: the same seam the native run test above uses.
+  const started: any[] = [], realPanel = panel.panel, originalCore = realPanel.repo, originalStart = realPanel.runner.start;
+  try {
+  realPanel.repo = repo; realPanel.runner.start = async (request: unknown) => { started.push(request); };
   try {
     await saveHandsState(repo, repo, { owner: 'workspace:some-tracker', id: 'some-tracker' }, (await readHandsState(repo, repo)).revision);
-    await fake.run(await p, 'built');
+    const run = await realPanel.run(await p, 'built');
+    if (run) await realPanel.jobs.wait(run);
     assert.deepEqual(started.map(request => request.notices), [['Hands: Selected hand provider workspace:some-tracker/some-tracker is missing; choose a provider in Hands; running without hand input.']]);
+  } finally { realPanel.runner.start = originalStart; realPanel.repo = originalCore; }
   } finally { if (before) await fs.writeFile(profile, before); else await fs.rm(profile, { force: true }); }
 });
 

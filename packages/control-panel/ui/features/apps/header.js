@@ -11,7 +11,7 @@ import { closeMenu, placeMenu } from './menus.js';
 import { action, activity, api, report } from './api.js';
 import { allProjects, loadHost } from './loading.js';
 import { publishFromPage, refreshPackageSetup, selected, startSourceExport } from './detail.js';
-import { PUBLISHER_JOB_TEXT, showPage } from '../plugins/plugin-manager.js';
+import { PUBLISHER_JOB_TEXT, showPage } from '../plugins/plugin-manager.ts';
 import { renderJobsSoon } from './debug.js';
 import { renderDetail, workflowActions } from './workflow.js';
 import { headsetRuntimeInstalling } from './headset-link.ts';

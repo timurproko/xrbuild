@@ -1,7 +1,25 @@
-import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from '../../update.ts';
+import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from '../../update.ts';
 import type { Job } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
+import { readIncoming, type IncomingRead, type PullNumbers } from '../../update-incoming.ts';
 import type { UpdateActivation, UpdateFeaturePorts, UpdateRoutePort } from './contracts.ts';
+
+/** The commit of each checkout the person reviewed; only well-formed object names reach Git. */
+export type ReviewedCommits = { core?: string; workspace?: string };
+const OBJECT_NAME = /^[0-9a-f]{40,64}$/;
+
+export function reviewedCommits(value: unknown): ReviewedCommits | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object') throw new HttpError(400, 'reviewed must name a commit per checkout');
+  const entries = value as Record<string, unknown>, out: ReviewedCommits = {};
+  for (const role of ['core', 'workspace'] as const) {
+    const sha = entries[role];
+    if (sha === undefined) continue;
+    if (typeof sha !== 'string' || !OBJECT_NAME.test(sha)) throw new HttpError(400, `reviewed ${role} commit is not a Git object name`);
+    out[role] = sha;
+  }
+  return out;
+}
 
 export class UpdateFeature implements UpdateRoutePort {
   private readonly ports: UpdateFeaturePorts;
@@ -14,6 +32,10 @@ export class UpdateFeature implements UpdateRoutePort {
   private queuedHeldReview: string | null = null;
   private queuedRetry: NodeJS.Timeout | null = null;
   private heldReviewReads = new Set<Promise<unknown>>();
+  private lastIncoming: IncomingRead | null = null;
+  private incomingRead: { work: Promise<IncomingRead>; stop: AbortController; waiting: number } | null = null;
+  private readonly pullNumbers: PullNumbers = new Map();
+  private queuedReviewed: ReviewedCommits | undefined;
   finishingPlugins = false;
 
   constructor(ports: UpdateFeaturePorts) { this.ports = ports; }
@@ -33,10 +55,34 @@ export class UpdateFeature implements UpdateRoutePort {
     return { ...this.lastStatus, updating: this.ports.jobs.active().some(job => job.kind === 'update'), queued: this.queued };
   }
 
-  async start(): Promise<{ status: number; body: unknown }> {
+  /** The last read of what an Update brings, or null before the first one. */
+  incoming(): IncomingRead | null { return this.lastIncoming; }
+
+  /**
+   * Reads again from origin, never while an Update job runs. Readers share one read; it stops when the last of them leaves,
+   * so closing the dialog ends the Git processes.
+   */
+  async readIncoming(leave: (stop: () => void) => void): Promise<IncomingRead> {
+    if (this.ports.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'An Update is running');
+    if (this.ports.restartPending()) throw new HttpError(409, 'The panel is restarting');
+    let read = this.incomingRead;
+    if (!read) {
+      const stop = new AbortController();
+      const work = readIncoming(this.ports.repo, this.ports.workspace, { git: this.ports.deps().git ?? runGit, signal: stop.signal, numbers: this.pullNumbers })
+        .then(result => this.lastIncoming = result);
+      read = this.incomingRead = { work, stop, waiting: 0 };
+      void work.catch(() => {}).finally(() => { if (this.incomingRead?.work === work) this.incomingRead = null; });
+    }
+    const mine = read;
+    mine.waiting++;
+    leave(() => { if (--mine.waiting === 0) mine.stop.abort(); });
+    return mine.work;
+  }
+
+  async start(reviewed?: ReviewedCommits): Promise<{ status: number; body: unknown }> {
     if (await this.ports.desktopSetupBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
-    if (this.ports.appHoldsHost()) return { status: 202, body: this.queueUpdate() };
-    const job = this.startUpdateJob();
+    if (this.ports.appHoldsHost()) return { status: 202, body: this.queueUpdate(undefined, reviewed) };
+    const job = this.startUpdateJob(undefined, reviewed);
     return { status: 202, body: { ...job, lines: undefined } };
   }
 
@@ -86,12 +132,12 @@ export class UpdateFeature implements UpdateRoutePort {
     this.activationTimer = setTimeout(check, 250).unref();
   }
 
-  startUpdateJob(heldReviewToken?: string): Job {
+  startUpdateJob(heldReviewToken?: string, reviewed?: ReviewedCommits): Job {
     return this.ports.startJob('update', null, 'Update', async ctx => {
       // A status read already in flight must drain before this job mutates either clone.
       await this.statusRead?.catch(() => {});
       await Promise.allSettled([...this.heldReviewReads]);
-      return runUpdate(this.ports.workspace, ctx, { core: this.ports.repo, ...this.ports.deps(), activation: await this.updateActivationOrigin(), heldReviewToken });
+      return runUpdate(this.ports.workspace, ctx, { core: this.ports.repo, ...this.ports.deps(), activation: await this.updateActivationOrigin(), heldReviewToken, reviewed });
     });
   }
 
@@ -106,7 +152,7 @@ export class UpdateFeature implements UpdateRoutePort {
     this.ports.emit('update-queued', { queued });
   }
 
-  queueUpdate(heldReviewToken?: string): { queued: true } {
+  queueUpdate(heldReviewToken?: string, reviewed?: ReviewedCommits): { queued: true } {
     this.ports.refuseCaptureConflict();
     if (this.ports.restartPending()) throw new HttpError(409, 'The panel is restarting');
     if (this.ports.handsBusy()) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
@@ -115,6 +161,7 @@ export class UpdateFeature implements UpdateRoutePort {
       return { queued: true };
     }
     this.queuedHeldReview = heldReviewToken ?? null;
+    this.queuedReviewed = reviewed;
     this.setUpdateQueued(true);
     this.ports.fetchSources();
     return { queued: true };
@@ -122,7 +169,7 @@ export class UpdateFeature implements UpdateRoutePort {
 
   startQueuedUpdate(): void {
     if (!this.queued || this.ports.appHoldsHost() || this.ports.restartPending() || this.ports.quitPending() || this.ports.isDisposing()) return;
-    try { this.startUpdateJob(this.queuedHeldReview ?? undefined); this.setUpdateQueued(false); this.queuedHeldReview = null; }
+    try { this.startUpdateJob(this.queuedHeldReview ?? undefined, this.queuedReviewed); this.setUpdateQueued(false); this.queuedHeldReview = null; this.queuedReviewed = undefined; }
     catch (error) {
       this.ports.log(`[update] queued Update waits: ${(error as Error).message}`);
       this.queuedRetry ??= setTimeout(() => { this.queuedRetry = null; this.startQueuedUpdate(); }, this.ports.queuedRetryMs()).unref();

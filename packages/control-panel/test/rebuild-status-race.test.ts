@@ -19,7 +19,7 @@ test('readers that arrive while an older read runs after a job ended all get the
   const panel = app.panel as unknown as Panel;
   // Each read waits until the test lets it answer: the first (periodic) one sees the app out of date, later ones current.
   const gates: Array<() => void> = []; let rebuilt = false;
-  panel.appRebuildReasons = async () => { const out = rebuilt ? [] : ['not built yet']; await new Promise<void>(go => gates.push(go)); return out; };
+  panel.rebuild.appRebuildReasons = async () => { const out = rebuilt ? [] : ['not built yet']; await new Promise<void>(go => gates.push(go)); return out; };
   const next = async () => { for (let i = 0; i < 200 && !gates.length; i++) await new Promise(r => setTimeout(r, 5)); gates.shift()?.(); };
   // A periodic read is under way (the list is a minute old) when the app's Rebuild ends.
   panel.appStatus.at = Date.now() - 120_000;

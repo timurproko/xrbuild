@@ -13,7 +13,7 @@ import { rebuildHost, restartPanel, updateBoth } from './header.js';
 import { $, projectUrl, state } from './core.js';
 import { APP_ICON_FALLBACK, appIconSrc } from './app-icon.ts';
 import { allProjects, loadProjects, reloadProjectsInBackground } from './loading.js';
-import { loadManagedPlugins } from '../plugins/plugin-manager.js';
+import { loadManagedPlugins } from '../plugins/plugin-manager.ts';
 import { adoptServedProject, platformFlow, projectRunning, representProject, selected } from './detail.js';
 import { redrawSettingsCard, renderSettingsRollback, restoreAppSettingsFields } from './run-params.js';
 import { pointerSavePending } from './run-params/pointer-saves.ts';
