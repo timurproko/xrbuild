@@ -59,3 +59,20 @@ test('Hands writes preserve unknown data, require revisions and reject unsafe/fo
   await fs.link(file, `${file}.other`);
   await assert.rejects(readHandsState(core, workspace), /link/);
 }));
+
+// Intent (bug fix): a save renames a new profile over profile.json, so a read can inspect one file and open the next. The Hands
+// page's cards read the profile every second while another card saves, and such a read failed with 409 "changed while opening".
+test('a read that opens the profile a save has just replaced returns the saved profile', async t => fixture(t, async (core, workspace) => {
+  const before = await saveHandsState(core, workspace, null, (await readHandsState(core, workspace)).revision);
+  const file = path.join(workspace, 'config/hands/profile.json'), open = fs.open;
+  let replacing = false, replaced = false;
+  // The save runs after the read looked at the file and before it opens it.
+  t.mock.method(fs, 'open', async (target: Parameters<typeof open>[0], ...rest: unknown[]) => {
+    if (!replacing && target === file) { replacing = true; await saveHandsState(core, workspace, { owner: real.owner, id: real.id }, before.revision); replaced = true; }
+    return (open as (...args: unknown[]) => ReturnType<typeof open>)(target, ...rest);
+  });
+  const read = await readHandsState(core, workspace);
+  assert.ok(replaced, 'the save replaced the profile during the read');
+  assert.deepEqual(read.provider, { owner: real.owner, id: real.id });
+  assert.notEqual(read.revision, before.revision);
+}));
