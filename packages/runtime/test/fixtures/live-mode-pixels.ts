@@ -193,12 +193,16 @@ export async function liveLayerOverlap() {
     const initial = pixels(), results = [];
     for (const [mode, scale, id, order] of [['mr', 1.5, '11111111-1111-4111-8111-111111111111', 'layer-first'], ['vr', 1, '22222222-2222-4222-8222-222222222222', 'output-first']] as const) {
       session.hold = true;
-      if (order === 'output-first') choose(mode, id);
+      let beforeRelease: { eyes: number[][]; confirmed: boolean; width: number | undefined } | undefined;
+      if (order === 'output-first') {
+        choose(mode, id); session.frame(); await tick();
+        beforeRelease = { eyes: pixels(), confirmed: reports.includes(`mode:${mode}:${id}`), width: session.renderState.baseLayer?.framebufferWidth };
+      }
       app.runtime.setRendering({ renderScale: scale });
       for (let i = 0; i < 100 && !session.waiting; i++) await tick();
       if (!session.waiting) throw new Error('layer bind did not become pending');
-      if (order === 'layer-first') choose(mode, id);
-      const pending = session.waiting;
+      if (order === 'layer-first') { choose(mode, id); session.frame(); await tick(); }
+      beforeRelease ??= { eyes: pixels(), confirmed: reports.includes(`mode:${mode}:${id}`), width: session.renderState.baseLayer?.framebufferWidth };
       session.release?.();
       for (let i = 0; i < 100; i++) {
         await tick(); session.frame();
@@ -206,7 +210,7 @@ export async function liveLayerOverlap() {
       }
       session.frame(); await tick();
       const readback = app.runtime.xrReadback();
-      results.push({ order, pending, scale: readback?.framebufferScale, width: readback?.width, eyes: pixels(), confirmed: reports.includes(`mode:${mode}:${id}`), sameSession: renderer.xr.getSession() === (session as unknown) });
+      results.push({ order, beforeRelease, scale: readback?.framebufferScale, width: readback?.width, eyes: pixels(), confirmed: reports.includes(`mode:${mode}:${id}`), sameSession: renderer.xr.getSession() === (session as unknown) });
     }
     return { requests, initial, results, glError: gl.getError() };
   } finally {

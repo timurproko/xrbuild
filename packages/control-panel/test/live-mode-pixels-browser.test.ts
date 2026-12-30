@@ -41,16 +41,37 @@ test('live Mode renders the current background in both eyes without another sess
     assert.equal(proof.reports.includes('mode:mr:44444444-4444-4444-8444-444444444444'), false);
     assert.ok(proof.reports.indexOf('frame') < proof.reports.indexOf('mode:mr:11111111-1111-4111-8111-111111111111'));
     assert.ok(proof.reports.includes('mode:vr:22222222-2222-4222-8222-222222222222'));
+  });
+});
+
+test('live Output and a layer remake settle in both request orders in one session', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async t => {
+  const root = path.resolve(import.meta.dirname, '../../runtime');
+  const [bundle] = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, target: 'es2022', lib: { entry: path.join(root, 'test/fixtures/live-mode-pixels.ts'), name: 'liveModePixels', formats: ['iife'] }, minify: false } }) as Rollup.RollupOutput[];
+  const chunk = bundle.output.find(asset => asset.type === 'chunk')!;
+  const server = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Output fixture</title>'); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const url = `${origin}/?app-immersive-run=30ef5ae7-6aa6-4d7d-8830-c87d26b59458&app-headset-entry=manual&app-preview-panel=${encodeURIComponent(origin)}`;
+  await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(url, 'document.readyState === "complete"');
     const overlap = await evaluate(`(async () => { ${chunk.code}\n return await liveModePixels.liveLayerOverlap(); })()`);
     t.diagnostic(JSON.stringify(overlap));
     assert.equal(overlap.requests, 1);
     assert.equal(overlap.glError, 0);
     assert.deepEqual(overlap.initial, [[50, 100, 151, 255], [50, 100, 151, 255]]);
-    assert.deepEqual(overlap.results.map((result: any) => [result.order, result.pending, result.confirmed, result.sameSession, result.scale, result.width]), [
-      ['layer-first', true, true, true, 1.5, 384],
-      ['output-first', true, true, true, 1, 256],
+    assert.deepEqual(overlap.results.map((result: any) => [result.order, result.confirmed, result.sameSession, result.scale, result.width]), [
+      ['layer-first', true, true, 1.5, 384],
+      ['output-first', true, true, 1, 256],
     ]);
+    assert.equal(overlap.results[0].beforeRelease.confirmed, true);
+    assert.equal(overlap.results[0].beforeRelease.width, 384);
+    for (const eye of overlap.results[0].beforeRelease.eyes) assert.equal(eye[3], 0);
+    assert.equal(overlap.results[1].beforeRelease.confirmed, true);
+    assert.equal(overlap.results[1].beforeRelease.width, 384);
+    assert.deepEqual(overlap.results[1].beforeRelease.eyes, overlap.initial);
     for (const eye of overlap.results[0].eyes) assert.equal(eye[3], 0);
     assert.deepEqual(overlap.results[1].eyes, overlap.initial);
   });

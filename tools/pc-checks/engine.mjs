@@ -293,7 +293,7 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
   const settingsUrl = `/api/projects/${run.id}/runtime-settings`;
   const current = async () => {
     const state = await run.state();
-    if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document) throw new Error('The headset run or document changed during the Mode comparison.');
+    if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document) throw new Error('The headset run or document changed during the Output comparison.');
     return state.headset;
   };
   const waitFor = async (read, description, interval = 500) => {
@@ -311,7 +311,7 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     const generation = await waitFor(async () => {
       const headset = (await api(run.port, 'GET', settingsUrl))?.headset;
       return headset?.confirmedMode?.document === document && headset.modeGeneration && (!headset.mode || headset.mode.requestId === headset.confirmedMode.requestId) ? headset.modeGeneration : null;
-    }, 'the current Mode before switching');
+    }, 'the current Output before switching');
     const requestId = randomUUID();
     const started = Date.now();
     await api(run.port, 'PUT', settingsUrl, { run: run.startedMs, headset: { mode: { mode: target, requestId, document, generation } } });
@@ -319,7 +319,7 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
       `the switch to ${target.toUpperCase()}`, 50);
     const elapsedMs = Date.now() - started;
     switches.push({ mode: target, elapsedMs });
-    context().reading?.({ label: 'Live Mode', lane, mode: target, document, elapsedMs });
+    context().reading?.({ label: 'Live Output', lane, mode: target, document, elapsedMs });
     await sleep(seconds * 1000);
   }
   return switches;
