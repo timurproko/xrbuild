@@ -85,11 +85,17 @@ export function manifestOn<M extends PortableManifest>(manifest: M, choice: stri
 
 const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable((value as Record<string, unknown>)[key])])) : value;
-/** Values without layouts that no longer exist. `known` null: the library is not available, so every id is kept. */
+/**
+ * Values as they act, for comparing: without layouts that no longer exist (`known` null: the library is not available, so
+ * every id is kept), and with an empty Domain read as none, since Save preset stores the Domain shown even when it is empty.
+ */
 export function effectivePortableValues<T extends PortableRunValues | undefined>(values: T, known: readonly string[] | null = null): T {
-  const ids = (values as PortableRunValues<'desktop'> | undefined)?.debug?.layoutIds;
-  if (!known || !ids || ids.every(id => known.includes(id))) return values;
-  return { ...values, debug: { layoutIds: ids.filter(id => known.includes(id)) } } as T;
+  const desktop = values as PortableRunValues<'desktop'> | undefined;
+  let next: PortableRunValues<'desktop'> | undefined = desktop;
+  if (next?.main?.domain === '') { const { main, ...rest } = next, { domain, ...kept } = main!; next = Object.keys(kept).length ? { ...rest, main: kept } : rest; }
+  const ids = next?.debug?.layoutIds;
+  if (known && ids && !ids.every(id => known.includes(id))) next = { ...next, debug: { layoutIds: ids.filter(id => known.includes(id)) } };
+  return next as T;
 }
 /** Whether two stored values mean the same choice. An explicit choice differs from an unset one even at the same result. */
 export const samePortableValues = (a: PortableRunValues | undefined, b: PortableRunValues | undefined, known: readonly string[] | null = null): boolean =>

@@ -186,3 +186,12 @@ test('Main stores a Domain on Desktop only, as the package storage rule allows, 
   assert.equal('domain' in projectPortableValues('desktop', app, { main: { domain: '' } }).manifest, false, 'an empty Domain clears the app\'s');
   assert.equal(app.domain, 'Old Company', 'the app is not changed');
 });
+
+// Intent: Save preset stores the Domain shown even when empty; a preset saved with no Domain must stay checked after a reload,
+// when the shown values carry no Domain, while a different Domain is still a different choice.
+test('a preset with an empty Domain matches values with none, and a different Domain does not', async () => {
+  const { samePortableValues } = await import('../ui/shared/models/portable-run-adapter.ts');
+  const saved = { main: { domain: '' }, general: { fullscreen: true } };
+  assert.equal(samePortableValues(saved, { general: { fullscreen: true } }), true);
+  assert.equal(samePortableValues(saved, { main: { domain: 'Example Company' }, general: { fullscreen: true } }), false);
+});
