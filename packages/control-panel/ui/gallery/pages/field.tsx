@@ -2,11 +2,12 @@ import { Field, Input, NumberInput, Switch, CompactFields } from '/design-system
 import { definePage } from '../library.ts';
 
 export default definePage({
-  description: 'A control with its label, an optional hint and an error line.',
-  usedIn: 'Settings card, Plugins, Hands',
+  description: 'A control with its label, an optional hint and an error line. A hint is a sentence, or a value such as a folder path shown exactly as written.',
+  usedIn: 'Settings card, Plugins, Hands, App Domain (path hint)',
   variants: [
     { label: 'Label', node: <Field label="Name"><Input name="field-label" defaultValue="Studio" /></Field> },
     { label: 'Hint', node: <Field label="Name" hint="Shown in the list."><Input name="field-hint" defaultValue="Studio" /></Field> },
+    { label: 'Path hint', node: <Field label="Domain" hint={'%LOCALAPPDATA%\\..\\LocalLow\\Example Company\\Showroom'} hintAsWritten><Input name="field-path-hint" defaultValue="Example Company" /></Field> },
     { label: 'Error', node: <Field label="Name" error="Enter a name."><Input name="field-error" invalid defaultValue="" /></Field> },
     { label: 'Compact grid', wide: true, node: (
       <CompactFields>

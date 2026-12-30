@@ -120,14 +120,14 @@ For Headset, choose **Headset** as the app's platform and set its inputs and bin
 
 The settings and bindings are taken when Publish, Build or Export is pressed. A binding edited while that job waits reaches the next one.
 
-Changing either controller's bindings (even under the same preset), input membership, Controller models or Hand ray requires **re-publishing**. Rebuilding the APK alone does not apply those changes. An installed launcher at the same published address picks them up on its next page load without an APK rebuild solely for settings; a running app keeps its starting mapping. Build still checks only whether the app has a live publication, not whether local settings or source match it.
+Changing either controller's bindings (even under the same preset), input membership, the controller Style or Hand ray requires **re-publishing**. Rebuilding the APK alone does not apply those changes. An installed launcher at the same published address picks them up on its next page load without an APK rebuild solely for settings; a running app keeps its starting mapping. Build still checks only whether the app has a live publication, not whether local settings or source match it.
 
 ## Display → Controllers
 
 Headset apps (a WebXR target with a platform) show **Controllers** in the **Display** block while Controllers is one of
 the Headset inputs; folded, it is one of the block's tabs:
 
-- The block has one preset menu, **Headset Run presets** in its header, for inputs, Controller models, Hand ray and
+- The block has one preset menu, **Headset Run presets** in its header, for inputs, the controller Style, Hand ray and
   both controllers' bindings. Controllers has no preset menu of its own, and choosing or resetting a Run preset redraws
   the bindings. Schemas and rendering dependencies load alongside project data before Settings first renders; cold
   startup uses the normal page loader, not a separate controller-loading part. A failed schema read shows a local error

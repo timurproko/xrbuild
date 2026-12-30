@@ -1156,7 +1156,8 @@ test('This PC is picked by default, Providers is available and the picker has on
     await open();
     assert.deepEqual(await choices(), [['This PC', 'false', false], ['Cloudflare', 'true', false]]);
     assert.equal(await evaluate(description), storageHelp);
-    const optionGeometry = () => evaluate(`[...document.querySelectorAll('[role=option] .ds-option-label')].map(e => e.getBoundingClientRect().x)`);
+    // Measured from each option's own edge: the list may widen to its longest label and move left to fit the window.
+    const optionGeometry = () => evaluate(`[...document.querySelectorAll('[role=option] .ds-option-label')].map(e => e.getBoundingClientRect().x - e.closest('[role=option]').getBoundingClientRect().x)`);
     const signedOutGeometry = await optionGeometry();
     await choose('Cloudflare');
     assert.deepEqual(await requests(), []);

@@ -243,7 +243,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
-  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). It publishes no `CI required` check; the pull request's own CI stays the merge gate.
+  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). The files lane sets `XRB_CORE` and `XRB_PLUGIN_API` to the checkout and runs each round through `pnpm test:focus`, so embedded plugin owner tests run there too. It publishes no `CI required` check; the pull request's own CI stays the merge gate.
   A ready pull request that adds an unarchived OpenSpec change plans no test job until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
   The hosted control-panel groups set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. The planner (see [CI build gates](ci-build-gates.md)) gives each group the control-panel test files its change reaches, its previous run's failed files and the smoke list. Two guard files also run in the public build job, and the Host build and tests job names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive, as is that of the
@@ -472,7 +472,11 @@ prerequisite) is mirrored into the snapshot home, without download/build caches,
 rebound to the copied plugin. Nothing is verified or repaired while copying: Run and Build verify a copy exactly as
 they verify the original, so a stale or incomplete generation fails the same way in both. A separate local
 home under the snapshot's `home` folder isolates runtime/setup state and logs, including plugin code that uses
-`os.homedir()`. Use `--source-user-root=<path>` only when the installed runtime home differs from `~/.xrbuild`.
+`os.homedir()`. The panel and every program it starts get that home as `HOME`, `USERPROFILE` and `LOCALAPPDATA`, so
+Windows' Local AppData known folder points into the snapshot too. The one exception is Debug Tests' Installed Windows
+package check: it starts the package with the profile the launcher had (kept in `XRB_DEV_PROFILE`), so the package uses
+the data folders of a normal launch. Use `--source-user-root=<path>` only when the installed runtime home differs from
+`~/.xrbuild`.
 Missing, stale or invalid runtimes are reported by their consumer rather than installed/downloaded or silently
 accepted. Every launch, also an ordinary relaunch, copies generations prepared or re-prepared in `~/.xrbuild` since
 the last one; unchanged generations are not copied again.

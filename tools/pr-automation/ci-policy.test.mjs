@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { matchesAny } from '@xr-build/vendored/manifest';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -468,10 +471,14 @@ test('the native lane and the nightly host job run the same steps with the same 
   assert.equal(jobEnv(lanes), jobEnv(job('native')).replace(/^    env:\n/, ''));
 });
 
-test('the files lane refuses a missing file and runs the named files for every round in one job', () => {
+// Each round goes through a root pnpm script, since embedded plugin panel fixtures start the core's test server with the
+// pnpm named in npm_execpath; the script must stay the control-panel shards' runner.
+test('the files lane refuses a missing file and runs the named files through pnpm for every round in one job', () => {
   assert.match(lanes, /for file in \$FILES; do test -f "\$file" \|\| \{ echo "missing test file: \$file" >&2; exit 1; \}; done/);
   assert.match(lanes, /for round in \$\(seq 1 "\$ROUNDS"\); do/);
-  assert.match(lanes, /node tools\/test-runner\/run\.mjs -- --test-concurrency=2 \$FILES/);
+  assert.match(lanes, /^ {12}pnpm test:focus -- --test-concurrency=2 \$FILES$/m);
+  const { scripts } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.equal(`${scripts['test:focus']} --`, job('control-panel').match(/\|\| '(node [^']+)' \}\}$/m)[1]);
 });
 
 // A hung file in the files lane is stopped and named at the control-panel groups' per-file limit, not left to run to
@@ -480,6 +487,24 @@ test('the files lane stops each test file at the control-panel groups\' per-file
   const limit = job('control-panel').match(/^ +XRB_TEST_FILE_LIMIT_MS: '(\d+)'$/m)[1];
   const filesStep = lanes.slice(lanes.indexOf('      - name: Run the named test files back to back\n'));
   assert.match(filesStep, new RegExp(`^ {10}XRB_TEST_FILE_LIMIT_MS: '${limit}'$`, 'm'));
+});
+
+// Embedded plugin owner tests named in the files lane throw 'Tests require XRB_PLUGIN_API' at load unless the lane hands
+// them the checkout as core and its plugin API entry, the way the host sets both for plugin scripts.
+test('the files lane gives embedded plugin tests the checkout as core and its plugin API entry', () => {
+  const filesStep = lanes.slice(lanes.indexOf('      - name: Run the named test files back to back\n'));
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const value = name => {
+    const line = filesStep.match(new RegExp(`^ {10}${name}: (.+)$`, 'm'));
+    assert.ok(line, `the files step sets ${name}`);
+    return path.resolve(line[1].replace('${{ github.workspace }}', root));
+  };
+  assert.equal(value('XRB_CORE'), path.resolve(root));
+  const api = value('XRB_PLUGIN_API'), owner = path.join(root, 'packages/plugin-api');
+  const { exports } = JSON.parse(readFileSync(path.join(owner, 'package.json'), 'utf8'));
+  assert.equal(api, path.join(owner, exports['.']));
+  // The resolution each owner test makes at load.
+  assert.equal(createRequire(api).resolve('@xr-build/plugin-api/testing-temp'), path.join(owner, exports['./testing-temp']));
 });
 
 // The control-panel job loads the packages the node job tests, so a change that reaches node tests reaches control-panel tests too.

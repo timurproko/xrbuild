@@ -31,7 +31,7 @@ function Foldable() {
 
 export default definePage({
   description: 'The bordered surface that settings and workflow views sit on.',
-  usedIn: 'Settings card, Apps',
+  usedIn: 'Settings card, Apps, Debug Tests Run and Prerequisites',
   variants: [
     { label: 'Default', node: <Card style={{ width: '100%' }}><Text variant="help" as="p">A card holds its content on a raised surface.</Text></Card> },
     { label: 'Heading', node: <Card style={{ width: '100%' }}><CardHeading><h2>Heading</h2></CardHeading><Text variant="help" as="p">A heading row above the content.</Text></Card> },

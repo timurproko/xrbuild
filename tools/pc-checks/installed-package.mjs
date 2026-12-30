@@ -12,16 +12,36 @@ const HANDS = /^\s*\d+\.\d+ \[hands\] (.+)$/;
 
 const execute = promisify(execFile);
 
-async function windowsKnownFolder(low, signal) {
+// Windows expands Local AppData from the calling process's USERPROFILE, so the folder is read in the child's environment.
+export async function windowsKnownFolder(low, signal, env = process.env) {
   const id = low ? 'A520A1A4-1780-4FF6-BD18-167343C5AF16' : 'F1B32785-6FBA-4FCF-9D55-7B8E7F157091';
   const script = `$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false);\n` +
     `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class KnownFolder { [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path); }';\n` +
     `$id = [Guid]'${id}'; $ptr = [IntPtr]::Zero; $hr = [KnownFolder]::SHGetKnownFolderPath([ref]$id, 0, [IntPtr]::Zero, [ref]$ptr);\n` +
     `if ($hr -ne 0) { throw "Windows known folder failed: $hr" }; try { [Console]::Out.Write([Runtime.InteropServices.Marshal]::PtrToStringUni($ptr)) } finally { [Runtime.InteropServices.Marshal]::FreeCoTaskMem($ptr) }`;
-  const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, signal, encoding: 'utf8' });
+  const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { env, windowsHide: true, signal, encoding: 'utf8' });
   const folder = stdout.trim();
   if (!path.isAbsolute(folder)) throw new Error('Windows app data known folder is unavailable.');
   return folder;
+}
+
+const PROFILE = ['HOME', 'USERPROFILE', 'LOCALAPPDATA'];
+
+// The environment of a normal launch: no panel data or log folder, and, from a development panel, the user profile
+// its launcher had (XRB_DEV_PROFILE, from devSnapshotEnv in packages/control-panel/src/dev-workspace.ts) instead of
+// its sandbox home, which would put an unassigned package's data, logs and engine cache in the disposable snapshot.
+function standaloneEnvironment(env) {
+  const child = Object.fromEntries(Object.entries(env).filter(([key]) => !/^APP_HOST_(DATA|LOG)_DIR$/i.test(key)));
+  const record = env.XRB_DEV_PROFILE;
+  if (record === undefined) return child;
+  let profile;
+  try { profile = JSON.parse(record); } catch { profile = null; }
+  if (!profile || typeof profile !== 'object' || PROFILE.some(name => profile[name] !== null && typeof profile[name] !== 'string')) {
+    throw new Error('The development panel did not record a readable user profile. Restart it before checking an installed package.');
+  }
+  for (const key of Object.keys(child)) if (PROFILE.includes(key.toUpperCase()) || key.toUpperCase() === 'XRB_DEV_PROFILE') delete child[key];
+  for (const name of PROFILE) if (profile[name] !== null) child[name] = profile[name];
+  return child;
 }
 
 const safeSegment = value => typeof value === 'string' && value.length > 0 && Buffer.byteLength(value, 'utf8') <= 64 &&
@@ -49,7 +69,7 @@ async function identifyPackage(selected, env, signal, knownFolder) {
         (storage.domain === null && storage.packageId.toLowerCase() === 'host') || config.dataFolder !== undefined) {
       throw new Error(`The installed package declares an invalid storage identity in ${manifest}.`);
     }
-    const base = await knownFolder(storage.domain !== null, signal);
+    const base = await knownFolder(storage.domain !== null, signal, env);
     if (!path.isAbsolute(base)) throw new Error('Windows app data known folder is unavailable.');
     data = path.join(base, storage.domain ?? 'Apps', storage.packageId);
   } else {
@@ -99,13 +119,13 @@ async function until(ms, ...events) {
 
 export async function captureInstalledPackage(selected, { seconds, waitSeconds, signal, log, step, move, prepared, reading },
     { env = process.env, launch = spawn, close = requestClose, knownFolder = windowsKnownFolder } = {}) {
-  const pkg = await identifyPackage(selected, env, signal, knownFolder);
+  const childEnv = standaloneEnvironment(env);
+  const pkg = await identifyPackage(selected, childEnv, signal, knownFolder);
   prepared?.();
   log.record(`Installed executable: ${pkg.exe}\nExecutable SHA-256: ${pkg.sha256}`);
   if (typeof pkg.version === 'string') log.record(`Package manifest version: ${JSON.stringify(pkg.version)}`);
   log.record(`Installed data folder: ${pkg.data}\nPackaged host log: ${pkg.file}`);
   const previous = fileIdentity(pkg.file);
-  const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) => !/^APP_HOST_(DATA|LOG)_DIR$/i.test(key)));
   step(`starting ${path.basename(pkg.exe)} and waiting up to ${waitSeconds} seconds for hand frames.`);
   signal?.throwIfAborted();
   // The host's own graceful deadline is a backstop if the console is closed before cleanup can finish.
