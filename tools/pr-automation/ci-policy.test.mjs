@@ -488,6 +488,14 @@ test('the files lane refuses a missing file and runs the named files for every r
   assert.match(lanes, /node tools\/test-runner\/run\.mjs -- --test-concurrency=2 \$FILES/);
 });
 
+// A hung file in the files lane is stopped and named at the control-panel groups' per-file limit, not left to run to
+// the job's timeout.
+test('the files lane stops each test file at the control-panel groups\' per-file limit', () => {
+  const limit = job('control-panel').match(/^ +XRB_TEST_FILE_LIMIT_MS: '(\d+)'$/m)[1];
+  const filesStep = lanes.slice(lanes.indexOf('      - name: Run the named test files back to back\n'));
+  assert.match(filesStep, new RegExp(`^ {10}XRB_TEST_FILE_LIMIT_MS: '${limit}'$`, 'm'));
+});
+
 // The control-panel job loads the packages the node job tests, so a change that reaches node tests reaches control-panel tests too.
 test('control-panel selects every path the node job selects', () => {
   for (const glob of config.jobs.node.inputs) assert.ok(config.jobs['control-panel'].inputs.includes(glob), `control-panel selects ${glob}`);
