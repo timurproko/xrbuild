@@ -41,6 +41,18 @@ test('live Mode renders the current background in both eyes without another sess
     assert.equal(proof.reports.includes('mode:mr:44444444-4444-4444-8444-444444444444'), false);
     assert.ok(proof.reports.indexOf('frame') < proof.reports.indexOf('mode:mr:11111111-1111-4111-8111-111111111111'));
     assert.ok(proof.reports.includes('mode:vr:22222222-2222-4222-8222-222222222222'));
+    await navigate(url, 'document.readyState === "complete"');
+    const overlap = await evaluate(`(async () => { ${chunk.code}\n return await liveModePixels.liveLayerOverlap(); })()`);
+    t.diagnostic(JSON.stringify(overlap));
+    assert.equal(overlap.requests, 1);
+    assert.equal(overlap.glError, 0);
+    assert.deepEqual(overlap.initial, [[50, 100, 151, 255], [50, 100, 151, 255]]);
+    assert.deepEqual(overlap.results.map((result: any) => [result.order, result.pending, result.confirmed, result.sameSession, result.scale, result.width]), [
+      ['layer-first', true, true, true, 1.5, 384],
+      ['output-first', true, true, true, 1, 256],
+    ]);
+    for (const eye of overlap.results[0].eyes) assert.equal(eye[3], 0);
+    assert.deepEqual(overlap.results[1].eyes, overlap.initial);
   });
 });
 

@@ -129,3 +129,87 @@ export default async function liveModePixels() {
     Reflect.deleteProperty(globalThis, '__APP_HAND_POLICY__'); Reflect.deleteProperty(globalThis, '__APP_XR_INPUTS__');
   }
 }
+
+export async function liveLayerOverlap() {
+  class ScaledLayer extends PixelLayer {
+    framebufferWidth: number;
+    framebufferHeight: number;
+    constructor(session: unknown, gl: WebGL2RenderingContext, init: { framebufferScaleFactor?: number } = {}) {
+      super(session, gl);
+      const scale = init.framebufferScaleFactor ?? 1;
+      this.framebufferWidth = Math.round(256 * scale);
+      this.framebufferHeight = Math.round(128 * scale);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+      for (const [format, attachment] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+        const buffer = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+        gl.renderbufferStorage(gl.RENDERBUFFER, format, this.framebufferWidth, this.framebufferHeight);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, buffer);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    getViewport(view: { eye: string }) { return { x: view.eye === 'left' ? 0 : this.framebufferWidth / 2, y: 0, width: this.framebufferWidth / 2, height: this.framebufferHeight }; }
+  }
+  class HeldSession extends PixelSession {
+    hold = false;
+    waiting = false;
+    release: (() => void) | undefined;
+    async requestReferenceSpace() {
+      if (this.hold) { this.hold = false; this.waiting = true; await new Promise<void>(resolve => { this.release = resolve; }); this.waiting = false; }
+      return this.space;
+    }
+  }
+  const session = new HeldSession();
+  Object.assign(session, { environmentBlendMode: 'alpha-blend' });
+  let requests = 0;
+  Object.defineProperty(globalThis, 'XRWebGLBinding', { value: undefined, configurable: true });
+  Object.defineProperty(globalThis, 'XRWebGLLayer', { value: ScaledLayer, configurable: true });
+  Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async () => true, requestSession: async () => { requests++; return session; } }, configurable: true });
+  Object.assign(globalThis, { __APP_HAND_POLICY__: 'webxr', __APP_XR_INPUTS__: { hands: false, controllers: false, live: true, mode: 'vr' } });
+  const originalFetch = globalThis.fetch, reports: string[] = [];
+  globalThis.fetch = async (target, options) => {
+    const url = new URL(String(target));
+    if (url.pathname === '/api/headset/frame') { reports.push(JSON.parse(String(options?.body)).stage); return new Response(null, { status: 204 }); }
+    if (url.pathname === '/api/headset-pointer') return Response.json({ hands: false, controllers: false, controllerModels: 'off', handRay: false, pointer: DEFAULT_POINTER_LOOK });
+    return originalFetch(target, options);
+  };
+  const renderer = new THREE.WebGLRenderer(rendererOptions()), gl = renderer.getContext();
+  Object.defineProperty(gl, 'makeXRCompatible', { value: async () => {} });
+  const app = createApp(renderer, { handVisual: false, runtime: { mouse: false, xr: { button: false } } });
+  app.scene.background = new THREE.Color('#326497');
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const choose = (mode: 'mr' | 'vr', requestId: string) => app.runtime.applyHeadsetPointer({ hands: false, controllers: false, controllerModels: 'off', handRay: false, pointer: DEFAULT_POINTER_LOOK, mode: { mode, requestId } });
+  const pixels = () => {
+    const layer = session.renderState.baseLayer as ScaledLayer, data = new Uint8Array(4), previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, layer.framebuffer);
+    const sample = (x: number) => { gl.readPixels(x, Math.floor(layer.framebufferHeight / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data); return Array.from(data); };
+    const result = [sample(Math.floor(layer.framebufferWidth / 4)), sample(Math.floor(layer.framebufferWidth * 3 / 4))];
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous); return result;
+  };
+  try {
+    for (let i = 0; i < 100 && !app.runtime.xrMode; i++) await tick();
+    await app.runtime.enterXR(); session.frame();
+    const initial = pixels(), results = [];
+    for (const [mode, scale, id, order] of [['mr', 1.5, '11111111-1111-4111-8111-111111111111', 'layer-first'], ['vr', 1, '22222222-2222-4222-8222-222222222222', 'output-first']] as const) {
+      session.hold = true;
+      if (order === 'output-first') choose(mode, id);
+      app.runtime.setRendering({ renderScale: scale });
+      for (let i = 0; i < 100 && !session.waiting; i++) await tick();
+      if (!session.waiting) throw new Error('layer bind did not become pending');
+      if (order === 'layer-first') choose(mode, id);
+      const pending = session.waiting;
+      session.release?.();
+      for (let i = 0; i < 100; i++) {
+        await tick(); session.frame();
+        if (app.runtime.xrReadback()?.framebufferScale === scale && reports.includes(`mode:${mode}:${id}`)) break;
+      }
+      session.frame(); await tick();
+      const readback = app.runtime.xrReadback();
+      results.push({ order, pending, scale: readback?.framebufferScale, width: readback?.width, eyes: pixels(), confirmed: reports.includes(`mode:${mode}:${id}`), sameSession: renderer.xr.getSession() === (session as unknown) });
+    }
+    return { requests, initial, results, glError: gl.getError() };
+  } finally {
+    session.release?.(); await app.runtime.exitXR(); app.dispose(); renderer.dispose(); globalThis.fetch = originalFetch;
+    Reflect.deleteProperty(globalThis, '__APP_HAND_POLICY__'); Reflect.deleteProperty(globalThis, '__APP_XR_INPUTS__');
+  }
+}
