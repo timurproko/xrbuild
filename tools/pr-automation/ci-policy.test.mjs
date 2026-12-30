@@ -485,10 +485,14 @@ test('the native lane and the nightly host job run the same steps with the same 
   assert.equal(jobEnv(lanes), jobEnv(job('native')).replace(/^    env:\n/, ''));
 });
 
-test('the files lane refuses a missing file and runs the named files for every round in one job', () => {
+// Each round goes through a root pnpm script, since embedded plugin panel fixtures start the core's test server with the
+// pnpm named in npm_execpath; the script must stay the control-panel shards' runner.
+test('the files lane refuses a missing file and runs the named files through pnpm for every round in one job', () => {
   assert.match(lanes, /for file in \$FILES; do test -f "\$file" \|\| \{ echo "missing test file: \$file" >&2; exit 1; \}; done/);
   assert.match(lanes, /for round in \$\(seq 1 "\$ROUNDS"\); do/);
-  assert.match(lanes, /node tools\/test-runner\/run\.mjs -- --test-concurrency=2 \$FILES/);
+  assert.match(lanes, /^ {12}pnpm test:focus -- --test-concurrency=2 \$FILES$/m);
+  const { scripts } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.equal(`${scripts['test:focus']} --`, job('control-panel').match(/\|\| '(node [^']+)' \}\}$/m)[1]);
 });
 
 // A hung file in the files lane is stopped and named at the control-panel groups' per-file limit, not left to run to

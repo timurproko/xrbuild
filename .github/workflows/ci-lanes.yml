@@ -209,5 +209,7 @@ jobs:
           for file in $FILES; do test -f "$file" || { echo "missing test file: $file" >&2; exit 1; }; done
           for round in $(seq 1 "$ROUNDS"); do
             echo "Round $round of $ROUNDS"
-            node tools/test-runner/run.mjs -- --test-concurrency=2 $FILES
+            # The shards' runner, started by its root pnpm script: embedded plugin panel fixtures launch the core's test
+            # server with the pnpm named in npm_execpath, which only a pnpm script sets, and refuse to start without it.
+            pnpm test:focus -- --test-concurrency=2 $FILES
           done
