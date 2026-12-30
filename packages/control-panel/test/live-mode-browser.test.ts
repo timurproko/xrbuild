@@ -56,7 +56,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await capture('mode-ready.png');
       await select('VR');
       held = await untilSettings(value => value?.mode?.mode === 'vr');
-      await until(`${field}.value==='mr' && ${button}.disabled && document.querySelector('.runtime-settings').textContent.includes('Refreshing')`);
+      await until(`${field}.value==='mr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && ${button}.getAttribute('aria-busy')==='true'`);
       assert.equal(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').disabled`), false);
       await capture('mode-refreshing.png');
       await report(`mode:mr:${held.mode.requestId}`);
@@ -73,7 +73,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       held = await untilSettings(value => value?.mode?.mode === 'mr');
       const expired = held.mode.requestId;
       held = await untilSettings(value => !!value?.modeProbe);
-      await until(`${field}.value==='vr' && ${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Mode')`);
+      await until(`${field}.value==='vr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Mode')`);
       await capture('mode-timeout.png');
       await report(`mode:mr:${expired}`);
       assert.equal(await evaluate(`${field}.value`), 'vr');
