@@ -44,7 +44,7 @@ export interface PluginRoutePort {
   withRestartFileWrite<T>(work: (check: () => void) => Promise<T>): Promise<T>;
 }
 
-/** The plugin a request names, looked up in the catalog the way every plugin endpoint does. */
+/** The plugin a manage request names, looked up in the catalog the way the manage endpoints do. */
 async function managedPlugin(port: PluginRoutePort, id: string) {
   const catalog = await resolvePluginCatalog(port.workspace, port.repo, true), plugin = pluginByReference(catalog, id);
   if (!plugin) throw new HttpError(404, `no unambiguous plugin ${id}`);
@@ -273,4 +273,4 @@ export const plugins = defineFeature<PluginRoutePort>('plugins', (port, route) =
       sendJson(res, 200, { id: projectId });
     })),
   ];
-});
+}, { decodeLiterals: true });

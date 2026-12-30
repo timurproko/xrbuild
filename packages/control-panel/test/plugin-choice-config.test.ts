@@ -7,7 +7,7 @@ import { PluginServices } from '../src/features/plugins/service.ts';
 import type { NativeProviders, PluginsHost } from '../src/features/plugins/contracts.ts';
 import { MAX_CONFIG_CHOICES, normalizeConfigChoices, writeUserPluginConfig } from '../src/plugin-config.ts';
 import { effectiveSettings, pluginMeta, validateSettings } from '../src/plugin-manager.ts';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function workspace(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'plugin-choice' });
@@ -113,7 +113,7 @@ export async function configChoices(context, key, values) {
   // The same options over HTTP, with the plugin's key percent-encoded as the page sends it.
   const { createServer } = await import('../src/server.ts'), { freePort } = await import('../src/host-runner.ts');
   const port = await freePort(), app = createServer({ repo: REPO, workspace: root, port });
-  t.after(() => app.close());
+  onTeardown(t, () => app.close());
   // The server's panel loads its plugin services as the panel does at start, before the first request reads them.
   await app.panel.plugins.refreshPluginServices();
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));

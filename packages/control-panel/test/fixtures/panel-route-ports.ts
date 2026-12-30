@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import type { PanelFeaturePorts } from '../../src/features/index.ts';
+import type { PluginRoutePort } from '../../src/features/plugins/routes.ts';
 
 const unused = async () => assert.fail('route inventory and policy tests must not invoke feature ports');
+
+/** A plugin port whose members fail when read, so the table builds without starting services. */
+function unusedPluginPort(): PluginRoutePort {
+  const failing = (): never => assert.fail('route inventory and policy tests must not invoke feature ports');
+  const services = new Proxy({}, { get: failing });
+  return new Proxy({}, { get: (_target, name) => name === 'services' ? services : failing }) as PluginRoutePort;
+}
 
 export function testPanelFeaturePorts(): PanelFeaturePorts {
   return {
@@ -26,5 +34,6 @@ export function testPanelFeaturePorts(): PanelFeaturePorts {
       backgroundRebuildState: unused, setBackgroundRebuild: unused, retryBackgroundRebuild: unused, hostRebuildRefusal: unused,
       hostRebuild: unused, desktopCheck: unused, setupDesktop: unused, hostStatus: unused,
     },
+    plugins: unusedPluginPort(),
   };
 }

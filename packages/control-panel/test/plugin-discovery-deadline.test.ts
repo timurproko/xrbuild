@@ -288,12 +288,13 @@ export function createPanelExtension() {
     assert.equal(navigation.status, 200, 'a gated API read without a grace period answers too');
     assert.equal(navigation.headers.get('x-ds-plugin-discovery'), 'checking');
     assert.deepEqual(await (await request('/api/plugins/discovery')).json(), { checking: true }, 'the check is still running');
-    // The runtime read answers from the loaded services during a job, with the checking header and the same payload shape.
+    // During a job the runtime read bypasses the scan wait: it answers at once, with the checking header.
     const runtimeDuringJob = await request('/api/plugins/runtime');
-    assert.equal(runtimeDuringJob.status, 200, 'a runtime read during a job answers from the loaded services');
+    assert.equal(runtimeDuringJob.status, 200, 'a runtime read during a job answers without waiting for the scan');
     assert.equal(runtimeDuringJob.headers.get('x-ds-plugin-discovery'), 'checking');
-    const runtimeBody = await runtimeDuringJob.json();
-    assert.deepEqual(Object.keys(runtimeBody).sort(), ['available', 'installed', 'problem']);
+    // The fixture has no embedded runtime installed: the runtime is available, not installed, and has no problem.
+    const runtimeAvailability = { available: true, installed: false, problem: null };
+    assert.deepEqual(await runtimeDuringJob.json(), runtimeAvailability);
 
     finishBuild.resolve();
     await app.panel.jobs.wait(build);
@@ -325,7 +326,7 @@ export function createPanelExtension() {
     const settledRuntime = await waitingRuntime;
     assert.equal(settledRuntime.status, 200);
     assert.equal(settledRuntime.headers.get('x-ds-plugin-discovery'), null);
-    assert.deepEqual(await settledRuntime.json(), runtimeBody, 'the same availability payload after the check');
+    assert.deepEqual(await settledRuntime.json(), runtimeAvailability, 'the same availability payload after the check');
   } finally {
     finish.resolve(); reread.resolve(); finishBuild.resolve();
     await app.panel.jobs.wait(build);
