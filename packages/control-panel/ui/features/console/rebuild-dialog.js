@@ -457,8 +457,9 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
       catch (error) { progressNotice('Update needs attention', error.message || 'Run Update again.'); }
     },
   });
-  // The panel queues an Update pressed while an app runs or starts, and that press opens no dialog, not even until the
-  // answer arrives. Progress opens only if the panel answers with a started job (the app stopped meanwhile).
+  // The panel queues an Update pressed while an app runs or starts or a Debug test holds the host, and that press opens no
+  // dialog, not even until the answer arrives. Progress opens only if the panel answers with a started job (the app
+  // stopped meanwhile).
   const waitsForApp = route === '/api/update' && !!globalThis.document?.xrbConsole?.appRunning;
   let started;
   try {

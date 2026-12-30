@@ -197,6 +197,24 @@ test('closing the panel stops a running app without starting the Update queued b
   assert.equal(f.core.head(), before);
 });
 
+// Bug: Update pressed while a Debug test prepared, before its app launched, was not queued behind the test. The test holds
+// the host as a running app does: Update waits, moves nothing, and runs by itself once the test ends.
+test('an Update pressed during a Debug test waits for the test to end, then runs', { timeout: 90000 }, async t => {
+  const f = await serverFixture(t);
+  const target = await f.core.publish(), before = f.core.head();
+  // The hold Debug Tests takes for each test from its preparation on (server.ts passes it as its hold).
+  const release = f.server.panel.acquireTestCapture();
+  f.onCleanup(release);
+  const queued = await f.request('POST');
+  assert.equal(queued.status, 202); assert.equal(queued.data.queued, true);
+  assert.deepEqual(f.server.panel.jobs.list(), [], 'no Update job runs while the test holds the host');
+  assert.equal(f.core.head(), before);
+  release();
+  const job = f.server.panel.jobs.list()[0]!;
+  assert.equal(job.kind, 'update'); assert.equal((await f.finish(job.id)).state, 'done');
+  assert.equal(f.core.head(), target);
+});
+
 test('XR2-832: plugin-service admission releases only its own activity hold', async t => {
   const f = await serverFixture(t), panel = f.server.panel;
   await panel.synchronizePluginServices(true);

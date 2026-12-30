@@ -1213,6 +1213,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         ...seen !== null && seen !== panel.publicationStatusRevision ? [{ type: 'publication-status', data: {} }] : [],
         // A missed job comes with its lines, which take the place of the ones the page holds.
         ...seenJobs !== null ? panel.missedJobs(seenJobs).map(job => ({ type: 'job', data: job })) : [],
+        { type: 'debug-test-hold', data: { held: panel.debugTestHeld } },
       ]);
       events.emit('run', panel.runner.state());
       // A reloaded or reconnected page can observe an Update already waiting for idle without another request.

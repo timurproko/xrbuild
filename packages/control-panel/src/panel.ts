@@ -457,12 +457,23 @@ export class Panel {
   }
   private readonly diagnosticScope = new AsyncLocalStorage<object>();
   private diagnosticOwner: object | null = null;
+  /**
+   * A Debug test holds the host from its preparation to its end as a running app does: every page's status bar keeps
+   * Restart and Rebuild unavailable and Update waits in the queue until the hold is released.
+   */
   acquireTestCapture(): () => void {
     const release = this.acquireCapture('Debug Test');
     const owner = this.captureOwner;
     this.diagnosticOwner = owner;
-    return () => { if (this.diagnosticOwner === owner) this.diagnosticOwner = null; release(); };
+    this.events.emit('debug-test-hold', { held: true });
+    return () => {
+      if (this.diagnosticOwner !== owner) return;
+      this.diagnosticOwner = null; release();
+      this.events.emit('debug-test-hold', { held: false });
+      this.startQueuedUpdate();
+    };
   }
+  get debugTestHeld(): boolean { return this.diagnosticOwner !== null; }
   withTestCapture<T>(operation: () => T): T {
     if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
     return this.diagnosticScope.run(this.diagnosticOwner, operation);
@@ -720,7 +731,8 @@ export class Panel {
       isDisposing: () => this.disposing,
       waitForServices: async () => { await this.servicesSync?.work; },
       checkServices: async () => { await this.checkPluginServices(true)?.work; },
-      refuseCaptureConflict: () => this.refuseCaptureConflict(), restartPending: () => this.restartPending,
+      // Its only use is queueing: a Debug test's own capture queues Update as a running app does, other owners refuse it.
+      refuseCaptureConflict: () => { if (!this.debugTestHeld) this.refuseCaptureConflict(); }, restartPending: () => this.restartPending,
       restartPreparing: () => this.restartPreparing, handsBusy: () => this.handSessions.busy,
       appHoldsHost: () => this.appHoldsHost(), quitPending: () => this.quitPending,
       desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
@@ -1501,8 +1513,11 @@ export class Panel {
     return runCancellableLaunch(ctx, launch, stop);
   }
 
-  /** An app that is starting or running holds the host and workspace plugin files an Update replaces. */
-  private appHoldsHost(): boolean { return this.preparingNativeRun || this.preparingPreview || this.runner.busy; }
+  /**
+   * An app that is starting or running holds the host and workspace plugin files an Update replaces; so does a Debug
+   * test, which starts and stops its own apps between its steps.
+   */
+  private appHoldsHost(): boolean { return this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.debugTestHeld; }
 
   private startUpdateJob(heldReviewToken?: string): Job { return this.updateFeature.startUpdateJob(heldReviewToken); }
 
@@ -1516,8 +1531,8 @@ export class Panel {
   private setUpdateQueued(queued: boolean): void { this.updateFeature.setUpdateQueued(queued); }
 
   /**
-   * Fetch now; checkout, dependency setup, native rebuild and the panel restart wait for the app to stop. Capture and other
-   * maintenance keep their own refusals, so a press they would refuse is refused here too.
+   * Fetch now; checkout, dependency setup, native rebuild and the panel restart wait for the app or Debug test to stop.
+   * Other capture and maintenance keep their own refusals, so a press they would refuse is refused here too.
    */
   private queueUpdate(heldReviewToken?: string): { queued: true } { return this.updateFeature.queueUpdate(heldReviewToken); }
 

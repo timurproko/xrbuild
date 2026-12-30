@@ -292,6 +292,47 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
   });
 });
 
+// Bug: while a Debug test prepared, before its app launched, the bar's Restart, Rebuild and Update could be pressed and cut
+// the test. The test holds the host as a running app does, on every page, until it ends, fails or is stopped.
+test('a Debug test blocks Restart and Rebuild and queues Update as a running app does, on every page, until it ends', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const root=await temporaryDirectory(t,{prefix:'status-bar-test-hold'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
+  await fs.mkdir(repo);await fs.mkdir(workspace);
+  const port=await freePort(),panel=createServer({repo,workspace,port});
+  await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async({navigate,evaluate})=>{
+    // What keeps Restart and Rebuild from running now: the disabled item's reason, or 'available'.
+    const blockers=`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();
+      return ['[data-status-item="restart"]','[data-status-more="rebuildAll"]'].map(selector=>{const item=document.querySelector(selector);return item.getAttribute('aria-disabled')==='true'?item.dataset.tooltip:'available';}).join(' / ')})()`;
+    const held='Stop the running app first / Stop the running app first';
+    // Idle, Restart is available only when the panel's code changed, and Rebuild always is.
+    const idle=(seen:string)=>/^(?:Panel is up to date|available) \/ available$/.test(seen);
+    const until=async(test:(seen:string)=>boolean,message:string)=>{let seen='';for(let i=0;i<100;i++){seen=await evaluate(blockers);if(test(seen))return;await sleep(30);}assert.fail(`${message}: ${seen}`);};
+    const ready=`!!document.xrbConsole && !!document.querySelector('[data-status-menu="more"]')`;
+    await navigate(new URL('/calibration/',panel.url).href,ready,{loading:true});
+    await until(idle,'Restart and Rebuild start available');
+    // The hold Debug Tests takes for each test from its preparation on (server.ts passes it as its hold).
+    const release=panel.panel.acquireTestCapture();
+    onTeardown(t,release);
+    await until(seen=>seen===held,'a Debug test blocks them with the running app\'s words');
+    // Update pressed now is queued by the panel, so it opens no dialog, not even before the panel answers.
+    await evaluate(`window.__updatePosted=false;const realFetch=window.fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+      if(route==='/api/update/conflict')return Promise.resolve(Response.json({error:'No held update'},{status:404}));
+      if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
+      if(route==='/api/update'&&init?.method==='POST'){__updatePosted=true;return new Promise(()=>{});}
+      return realFetch(url,init);};
+      void import('/features/console/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin));`);
+    for(let i=0;i<100&&!await evaluate('window.__updatePosted');i++)await sleep(30);
+    assert.equal(await evaluate('window.__updatePosted'),true,'Update reached the panel');
+    assert.equal(await evaluate(`document.querySelector('dialog[open]')?.className ?? ''`),'','Update opens no dialog while the test holds the host');
+    // A page loaded during the test reads the hold when its stream connects; Apps listens on its own stream.
+    await navigate(new URL('/',panel.url).href,ready,{loading:true});
+    await until(seen=>seen===held,'a page loaded during the test shows them blocked');
+    release();
+    await until(idle,'the end of the test makes them available again');
+  });
+});
+
 // Reported on a display at 187.5%: a part-row of page content showed along the status bar's top line. The fade above the bar
 // ended on the line's top edge, so at fractional scales the row they shared was only partly covered.
 test('the fade above the status bar reaches over its top line and draws that line itself', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
