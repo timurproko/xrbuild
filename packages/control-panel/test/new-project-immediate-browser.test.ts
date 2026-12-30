@@ -31,7 +31,9 @@ test('a newly created project appears and is selected before the project invento
       // 6 s, past until's bound, so the test's own time limit bounds these waits. Its abort also ends them, so withBrowser
       // still reports the page and closes Chrome.
       const withinTestLimit = <T>(work: Promise<T>) => Promise.race([work, new Promise<never>((_, reject) => t.signal.addEventListener('abort', () => reject(t.signal.reason), { once: true }))]);
-      await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/projects/new', requestStage: 'Response' }, { urlPattern: '*/api/projects', requestStage: 'Request' }] });
+      // A refresh that merges with the reload after plugin discovery (loading.js projectReads) is sent as
+      // /api/projects?afterDiscovery=1, so both forms are held; `\?` is a literal question mark in a Fetch pattern.
+      await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/projects/new', requestStage: 'Response' }, { urlPattern: '*/api/projects', requestStage: 'Request' }, { urlPattern: '*/api/projects\\?*', requestStage: 'Request' }] });
       try {
         await evaluate(`(() => { const input = document.querySelector('#ask-input'); input.value = 'Sample project'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#ask-ok').click(); })()`);
         await send('Fetch.continueRequest', { requestId: await withinTestLimit(creation) });
