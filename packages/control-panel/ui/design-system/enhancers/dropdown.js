@@ -36,7 +36,7 @@ export function position(list,owner,search){
  const r=owner.getBoundingClientRect();if(!owner.isConnected||r.width<=0||r.height<=0)return false;
  const fit=owner.classList.contains('ds-select-fit-options'),end=owner.classList.contains('ds-select-align-end'),width=fit?Math.min(r.width,Math.max(0,innerWidth-16)):r.width;
  list.classList.toggle('ds-dropdown-list-tight',owner.matches('.ds-select-compact,.ds-select-pill'));
- list.style.minWidth=`${width}px`;list.style.maxWidth=`${Math.max(width,Math.min(fit?innerWidth-16:end?r.right-8:innerWidth-r.left-8,520))}px`;
+ list.style.minWidth=`${width}px`;list.style.maxWidth=`${Math.max(width,innerWidth-16)}px`;
  if(search&&!search.width){search.width=list.offsetWidth;list.style.width=`${search.width}px`;}
  list.style.left=`${Math.max(8,Math.min(end?r.right-list.offsetWidth:r.left,innerWidth-list.offsetWidth-8))}px`;
  const below=search?.below??(r.bottom+4+list.offsetHeight<=innerHeight);
