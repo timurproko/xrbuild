@@ -27,7 +27,7 @@ export const CEILINGS = {
   'packages/control-panel/ui/design-system/design-system.css': { ceiling: 1357, reason: 'The design-system stylesheet; grows with each shared component.' },
   'native/host/src/packaged_mesh.cpp': { ceiling: 1079, reason: 'Packaged mesh support in the native host.' },
   'native/prerequisite-tests/main.cpp': { ceiling: 951, reason: 'The prerequisite native test runner.' },
-  'packages/control-panel/src/update.ts': { ceiling: 985, reason: 'The update flow coordinates held-file review and backup-first application alongside existing checkout recovery.' },
+  'packages/control-panel/src/update.ts': { ceiling: 1000, reason: 'The update flow coordinates held-file review and backup-first application alongside existing checkout recovery, and lands the commit a person reviewed (the pin) in the same fetch.' },
   'packages/runtime/src/interaction/core/interactor.ts': { ceiling: 928, reason: 'The interaction core.' },
   'packages/control-panel/src/workspace-output-retention.ts': { ceiling: 910, reason: 'Retention rules for workspace output.' },
   'embedded/plugins/publisher-webxr/src/production.mjs': { ceiling: 893, reason: 'The publisher plugin production steps.' },
