@@ -187,26 +187,40 @@ test('the Results menu sits centred in its tab row at the right inset of the Dis
 
 // The captain's pictures: the Tests catalog header had more space above it than the Apps sidebar's and a line inset on
 // both sides, unlike its own search row. They asked for the Apps header's height, top space, side padding and full-width
-// line, with search opening in place, and for the header to read Cases.
-test('the Cases header matches the Apps sidebar header at 390 and 1440 px, and opening search moves neither it nor the list', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+// line, with search opening in place, and for the header to read Cases. Later they asked for one search bar: Apps' showed
+// no line under its open search and cut off its placeholder, which now reads Search projects.
+test('the Cases header matches the Apps sidebar header at 390 and 1440 px, opening search moves neither it nor the list, and both searches draw one line', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const server = await panel(t);
   // A sidebar's first row against the sidebar card: its height, its edges' insets, the width of the line under it inside
   // the card's borders, and where the list below it starts.
   const head = (sidebar: string) => `(()=>{const nav=${sidebar},row=nav.firstElementChild,n=nav.getBoundingClientRect(),r=row.getBoundingClientRect(),s=getComputedStyle(nav),list=nav.querySelector('.ds-sidebar-list');
     return {height:r.height,top:r.top-n.top,left:r.left-n.left-parseFloat(s.borderLeftWidth),right:n.right-parseFloat(s.borderRightWidth)-r.right,line:getComputedStyle(row).borderBottomWidth,list:list.getBoundingClientRect().top-n.top};})()`;
   const cases = `document.querySelector('[aria-label="Case catalog"]')`;
+  // An open search's line against its strip: drawn once it spans the whole strip, as the strip's enhancement places it.
+  const line = (strip: string) => `(()=>{const s=${strip},i=s?.querySelector('.ds-tab-indicator');if(!i)return null;const r=i.getBoundingClientRect(),b=s.getBoundingClientRect(),c=getComputedStyle(i);
+    return {height:r.height,left:Math.round(r.left-b.left-s.clientLeft),width:Math.round(r.width),strip:s.clientWidth,color:c.backgroundColor,shown:c.visibility==='visible'&&c.opacity==='1'};})()`;
+  const spanned = (strip: string) => `(()=>{const l=${line(strip)};return !!l&&l.width===l.strip;})()`;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');` });
     for (const width of [390, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
       await navigate(`${server.url}?visit=${++visits}`, `!!document.querySelector('[data-ds-tabs-id="project-inventory"]')`);
       const apps = await evaluate(head(`document.querySelector('[data-ds-tabs-id="project-inventory"]').closest('.ds-workspace-sidebar')`)) as Record<string, number | string>;
+      await evaluate(`document.querySelector('#search-open').click()`);
+      await until(evaluate, spanned(`document.querySelector('.ds-search-bar')`));
+      assert.deepEqual(await evaluate(`(()=>{const input=document.querySelector('.ds-search-bar input[type=search]');const s=getComputedStyle(input),pen=document.createElement('canvas').getContext('2d');pen.font=s.font;return [input.getAttribute('aria-label'),input.placeholder,pen.measureText(input.placeholder).width<=input.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)];})()`), ['Search projects', 'Search projects', true], `${width} px: Apps' search reads Search projects, whole`);
+      const appsLine = await evaluate(line(`document.querySelector('.ds-search-bar')`)) as Record<string, number | string | boolean>;
+      assert.deepEqual([appsLine.height, appsLine.left, appsLine.shown], [1, 0, true], `${width} px: Apps' open search draws its thin line from edge to edge`);
+      await evaluate(`document.querySelector('#search-close').click()`);
+      await until(evaluate, `!!document.querySelector('[data-ds-tabs-id="project-inventory"]')`);
       await navigate(testsPage(server), `!!document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item')`);
       assert.deepEqual(await evaluate(`[...${cases}.querySelectorAll('[role=tab]')].map(tab=>[tab.firstChild.textContent,Number(tab.textContent.slice(tab.firstChild.textContent.length))===${cases}.querySelectorAll('.ds-sidebar-list-item').length])`), [['Cases', true]], `${width} px: the header reads Cases with the number of cases`);
       const closed = await evaluate(head(cases)) as Record<string, number | string>;
       await evaluate(`${cases}.querySelector('[aria-label="Search cases"]').click()`);
       await until(evaluate, `!!${cases}.querySelector('input[type=search]')`);
       assert.equal(await evaluate(`${cases}.querySelector('input[type=search]').getAttribute('aria-label')`), 'Search cases');
+      await until(evaluate, spanned(`${cases}.querySelector('.ds-search-bar')`));
+      assert.deepEqual(await evaluate(line(`${cases}.querySelector('.ds-search-bar')`)), appsLine, `${width} px: Cases' open search draws the line Apps' does`);
       const open = await evaluate(head(cases)) as Record<string, number | string>;
       const { list: _apps, ...appsRow } = apps, { list: closedList, ...closedRow } = closed, { list: openList, ...openRow } = open;
       assert.deepEqual(closedRow, appsRow, `${width} px: with search closed the header is the Apps one`);

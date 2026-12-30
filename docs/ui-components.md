@@ -131,7 +131,8 @@ How React and the existing scripts share a page:
   root is plain DOM code's: the enhancers apply there (the Run presets menu's slot). The controller map is drawn by `mountControllerMap()` into its own root with the enhancers kept active, and its dropdowns are finished by `drawDropdown`.
 - One enhancer still touches a React strip: `data-react-enhance` on a tab strip opts back into `installTabs`, which sets `draggable`
   on the tabs, moves them when a person reorders them and fires `ds-tabs-reordered`. A component that draws such a strip (`Tabs`)
-  must redraw on that event so React's order follows the DOM's.
+  must redraw on that event so React's order follows the DOM's. `SearchBar` sets it too, so its search strip draws the same
+  full-width line inside a React root as outside one.
 - `ui/pages/app.js` starts the Apps page and `ui/features/apps/` keeps its state. Where a controller redraws a view it builds a plain model and publishes it to the view's store
   (`ui/state/store.ts`); components read the model with `useStore`. A redraw from the state remounts the form's controls (uncontrolled
   inputs use `defaultValue`), as the string rendering made them again; a publish with `remount: false` keeps them. A remount drops
