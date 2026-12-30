@@ -20,12 +20,16 @@ let reading: { epoch: number; work: Promise<void> } | undefined;
 let installation: { checking: boolean; success: boolean; confirmAt: number } | null = null;
 let installTicket: symbol | undefined, runtimeTicket: symbol | undefined;
 let removalCheckAt = 0;
+let missedCablePoll = false;
 let toolsAvailable = true;
+let cableRefreshing = false;
+let cableRefreshNotice: string | null = null;
+let cableRefreshWork: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
 
 /** Bound the entire read, including the response body, so one stalled request cannot block later polls. */
-async function readDevice(connection: HeadsetConnection): Promise<HeadsetStatus> {
+async function readDevice(connection: HeadsetConnection, fresh = false, manual = false): Promise<HeadsetStatus> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
@@ -34,7 +38,7 @@ async function readDevice(connection: HeadsetConnection): Promise<HeadsetStatus>
       controller.abort();
     }, READ_TIMEOUT_MS);
   });
-  const request = fetch(`/api/headset/device?connection=${connection}`, { signal: controller.signal }).then(async response => {
+  const request = fetch(manual ? '/api/headset/device/refresh' : `/api/headset/device?connection=${connection}${fresh ? '&fresh=1' : ''}`, { signal: controller.signal, ...(manual ? { method: 'POST' } : {}) }).then(async response => {
     if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
     return await response.json() as HeadsetStatus;
   });
@@ -43,15 +47,17 @@ async function readDevice(connection: HeadsetConnection): Promise<HeadsetStatus>
 }
 
 /**
- * Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off, in the
- * tooltip only: a read fails while the panel restarts, and that must not flash a warning.
+ * A failed panel request is not an ADB inventory. Give an already confirmed cable link one poll to answer before
+ * treating repeated request failures as unavailable; a completed ADB diagnosis still takes effect immediately.
  */
-export function refreshHeadsetStatus(): Promise<void> {
+export function refreshHeadsetStatus(fresh = false): Promise<void> {
   const connection = headsetConnection(), started = epoch;
+  if (connection === 'cable' && cableRefreshing && cableRefreshWork) return cableRefreshWork;
   if (reading?.epoch === started) return reading.work;
   const current = () => started === epoch && connection === headsetConnection();
-  const work = readDevice(connection).then(next => {
+  const work = readDevice(connection, fresh).then(next => {
     if (!current()) return;
+    missedCablePoll = false;
     const wasInstalling = !!installation;
     if (installation) {
       if (!installation.checking) return;
@@ -68,14 +74,23 @@ export function refreshHeadsetStatus(): Promise<void> {
     }
     removalCheckAt = 0;
     toolsAvailable = next.tools;
-    status = next;
+    if (connection === 'cable' && next.reason?.startsWith('adb could not list devices:')) {
+      status = { ...next, quest: status?.quest ?? null, reason: 'Could not check the USB connection. Try again.' };
+    } else {
+      status = next;
+      if (next.quest) cableRefreshNotice = null;
+    }
   }, (error: Error) => {
     if (!current()) return;
     if (installation) {
       if (installation.checking && !installation.success) installation = null;
       return; // A transport failure does not say whether an install succeeded.
     }
-    status = { tools: true, quest: null, reason: error.message, problem: false };
+    if (connection === 'cable' && status?.quest && !status.problem && !missedCablePoll) {
+      missedCablePoll = true;
+      return;
+    }
+    status = { tools: true, quest: connection === 'cable' ? status?.quest ?? null : null, reason: error.message, problem: true };
   }).finally(() => {
     if (reading?.work === work) reading = undefined;
     if (current()) notify();
@@ -84,12 +99,37 @@ export function refreshHeadsetStatus(): Promise<void> {
   return work;
 }
 
+export function refreshCableConnection(): Promise<void> {
+  if (cableRefreshWork) return cableRefreshWork;
+  if (headsetConnection() !== 'cable') return Promise.resolve();
+  const started = ++epoch;
+  cableRefreshing = true; cableRefreshNotice = null; notify();
+  const current = () => started === epoch && headsetConnection() === 'cable';
+  const work = readDevice('cable', false, true).then(next => {
+    if (!current()) return;
+    status = next;
+    toolsAvailable = next.tools;
+    if (!next.quest && !next.problem) cableRefreshNotice = 'Quest still not detected over USB. Check the cable and try again.';
+    else if (!next.quest && next.reason?.startsWith('adb could not list devices:')) {
+      status = { ...next, problem: false };
+      cableRefreshNotice = 'Could not check the USB connection. Try again.';
+    }
+  }, () => {
+    if (current()) cableRefreshNotice = 'Could not check the USB connection. Try again.';
+  }).finally(() => {
+    if (cableRefreshWork === work) cableRefreshWork = undefined;
+    if (current()) { cableRefreshing = false; notify(); }
+  });
+  cableRefreshWork = work;
+  return work;
+}
+
 export function setHeadsetConnection(connection: HeadsetConnection): void {
   writeStored(CONNECTION_KEY, connection);
-  epoch++; installation = null; removalCheckAt = 0;
+  epoch++; installation = null; removalCheckAt = 0; missedCablePoll = false; cableRefreshing = false; cableRefreshNotice = null; cableRefreshWork = undefined;
   status = null;
   notify();
-  void refreshHeadsetStatus();
+  void refreshHeadsetStatus(connection === 'cable');
 }
 
 export const headsetStatus = (): HeadsetStatus | null => status;
@@ -118,7 +158,7 @@ async function finishInstall(success: boolean, ticket?: symbol) {
   }
 }
 const headsetToolsInstalling = () => !!installation;
-const headsetRuntimeInstalling = () => !!runtimeTicket;
+export const headsetRuntimeInstalling = () => !!runtimeTicket;
 export function beginHeadsetRuntimeInstall(): symbol | undefined {
   if (runtimeTicket) return undefined;
   runtimeTicket = Symbol('headset runtime install');
@@ -140,7 +180,7 @@ export function watchHeadset(onChange: () => void): () => void {
     if (!listeners.size) {
       clearInterval(timer); timer = undefined;
       // Selecting Headset again needs a fresh result, not a reading from before polling stopped.
-      if (!installation) { epoch++; status = null; removalCheckAt = 0; }
+      if (!installation) { epoch++; status = null; removalCheckAt = 0; missedCablePoll = false; }
     }
   };
 }
@@ -149,15 +189,21 @@ const subscribe = (listener: () => void) => watchHeadset(listener);
 const noHeadset = () => () => {};
 /** Keep the last toolbar shape during a new connection read or a failed poll. */
 export const useHeadsetToolsAvailable = (headset: boolean) => useSyncExternalStore(headset ? subscribe : noHeadset, () => !headset || toolsAvailable, () => true);
-export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean; runtimeInstalling: boolean } {
+export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean; runtimeInstalling: boolean; cableRefreshing: boolean; cableRefreshNotice: string | null } {
   const current = useSyncExternalStore(subscribe, headsetStatus, () => null);
   useSyncExternalStore(subscribe, () => readStored(CONNECTION_KEY), () => null);
   return { status: current, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false),
-    runtimeInstalling: useSyncExternalStore(subscribe, headsetRuntimeInstalling, () => false) };
+    runtimeInstalling: useSyncExternalStore(subscribe, headsetRuntimeInstalling, () => false),
+    cableRefreshing: useSyncExternalStore(subscribe, () => cableRefreshing, () => false),
+    cableRefreshNotice: useSyncExternalStore(subscribe, () => cableRefreshNotice, () => null) };
 }
 
-/** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */
+/**
+ * Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. A
+ * remembered Wi-Fi Quest that is not answering does not block: Play waits for it.
+ */
 export function headsetBlocker(): string | null {
   if (!status) return 'Looking for a Quest…';
+  if (status.waiting) return null;
   return status.reason ?? (status.quest ? null : 'No Quest connected');
 }

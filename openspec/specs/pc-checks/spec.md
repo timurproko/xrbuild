@@ -8,7 +8,7 @@ Defines the one script used for every check that needs the PC with the 3D displa
 
 ### Requirement: One script offers every PC check
 
-`tools/pc-checks/pc-checks.cmd` SHALL run `pc-checks.mjs` with a local Node.js and offer each check from a numbered menu. A check SHALL also be selectable by its name or menu number as an argument, with its options after it. An unknown check or option SHALL be refused with a message naming the valid choices.
+`tools/pc-checks/pc-checks.cmd` SHALL run `pc-checks.mjs` with a local Node.js and offer each check from a numbered menu. A check SHALL also be selectable by its name or menu number as an argument, with its options after it. An unknown check or option SHALL be refused with a message naming the valid choices. A check marked Debug-only SHALL keep its number but SHALL NOT be offered or accepted by the script.
 
 #### Scenario: Check picked by number with an option
 
@@ -17,13 +17,18 @@ Defines the one script used for every check that needs the PC with the 3D displa
 
 #### Scenario: Unknown check
 
-- **WHEN** a person types `13` at the menu
-- **THEN** the script names the checks 1 to 12 and asks again, running nothing
+- **WHEN** a person types `99` at the menu
+- **THEN** the script lists every available check and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 
 - **WHEN** a person runs `pc-checks.cmd hands --render 60 --tracking 30 --step 10`
 - **THEN** the script refuses, saying those options belong to the sync check
+
+#### Scenario: Debug-only check
+
+- **WHEN** a person runs `pc-checks.cmd connection` or types its number
+- **THEN** the script refuses it as an unknown check and its message names only the checks it offers
 
 ### Requirement: A check runs the app through the control panel
 
@@ -364,7 +369,7 @@ Every hand timeline summary SHALL give, above its wrist steps line, the root mea
 
 ### Requirement: The installed-package check captures the installed Windows host
 
-The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the script to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch.
+The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the script to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch, in either supported storage layout.
 
 #### Scenario: An installed package runs with its existing cache
 
@@ -383,3 +388,148 @@ The installed-package check SHALL launch the selected packaged executable direct
 
 - **WHEN** the selected executable writes its startup log but the tracker fails before reporting hand frames
 - **THEN** the report includes the tracker failure and the current host log, without claiming hand tracking ran
+
+#### Scenario: Assigned domain
+
+- **WHEN** an installed package has a frozen assigned domain
+- **THEN** the report captures only the attributable log under its LocalLow domain and package ID
+
+### Requirement: The wake check reports only what the run log shows
+
+Check 15, `wake`, SHALL let the headset sleep and press Play over the cable without touching the headset. It SHALL credit Play with a wake only from one attempt in the log written before the check's own Stop: the first power reading read as asleep, an acknowledged put-on, an awake reading, one launch, an admitted page and the sensor's hand-back, in that order. Page admission, a manual Enter and a confirmed draw SHALL be reported on separate lines.
+
+#### Scenario: Headset read as awake before Play
+
+- **WHEN** the panel did not read the headset as asleep at its first power reading, which it takes after Play
+- **THEN** the result says waking was not exercised rather than that Play woke the headset
+
+#### Scenario: Put-on not acknowledged
+
+- **WHEN** the headset did not acknowledge the put-on, even if an awake reading follows
+- **THEN** the attempt is not qualified and the result says a wake cannot be credited to Play
+
+#### Scenario: Hand-back caused by the check's Stop
+
+- **WHEN** the sensor was handed back only after the check stopped the run
+- **THEN** the attempt is not qualified and the result says the hand-back came from the check's Stop
+
+#### Scenario: Page opened by a retry or fallback
+
+- **WHEN** more than one launch came between the awake reading and the admitted page, or the sensor was handed back before any page
+- **THEN** the attempt is not qualified and the result gives that reason
+
+#### Scenario: Manual Enter in the headset browser
+
+- **WHEN** the admitted page was the headset browser's page
+- **THEN** the result reports the page admission, that Enter was needed by hand, and the draw on separate lines
+
+#### Scenario: Cable run ends early
+
+- **WHEN** the cable run ends before the panel confirms a draw
+- **THEN** the check stops and its results so far give the attempt as not qualified, no admitted page, and survival as not measured
+
+### Requirement: The wake check reports the survival wait without claiming a sleep
+
+After the panel confirms a draw, check 15 SHALL wait a fixed time with the app open and report that wait, the run's phase and whether the page still renewed its frame lease. It SHALL NOT claim the headset slept again or that the app drew. A wearer's answer SHALL be kept apart from the panel's state and SHALL stay when the run ends afterwards. Survival SHALL be reported as not measured only when the run ended during the wait or the check stopped before it.
+
+#### Scenario: Run still going after the wait
+
+- **WHEN** the run is still going after the wait
+- **THEN** the result gives the timed wait, the run's phase and the frame lease, says the check does not know whether the headset slept again, and gives the wearer's answer apart
+
+#### Scenario: Run ends during the survival wait
+
+- **WHEN** the run ends during the survival wait
+- **THEN** the result says survival was not measured and about when the run ended
+
+#### Scenario: Run ends after the observation
+
+- **WHEN** the run ends after the survival observation and the wearer's answer
+- **THEN** the result keeps the observation and the answer and adds that the run ended afterwards
+
+### Requirement: Selectable comparisons share one execution engine
+The panel and CLI SHALL dispatch real checks through one registry. A check SHALL run its full ordered comparison or independently prepare a named part. A check SHALL NOT replace missing measurements or wearer observations with a pass.
+
+#### Scenario: An independent later part
+- **WHEN** a later part is selected before any other part
+- **THEN** the engine prepares its prerequisites and runs only that part without requiring earlier results
+
+#### Scenario: Full comparison
+- **WHEN** all steps is selected
+- **THEN** every required variant runs in order with automatic setting changes and one attributable report
+
+#### Scenario: A stopped or stalled run
+- **WHEN** preparation fails, the user stops, or a fresh frame fails to arrive
+- **THEN** the engine records the stage, retires only owned work, and preserves unrelated settings and applications
+
+### Requirement: The hand appearance check uses the app's Headset Hands preset
+
+Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Each SHALL launch the disposable copy with Hands as its only input and the part's mode, naming no preset, so the run uses the preset the app's Headset Hands tab shows. It SHALL log that preset's name locally, ask the wearer to compare the app's fingers and wrist edge with the Quest's own hands, and ask for a touch with each hand.
+
+#### Scenario: Workspace without Hands presets
+
+- **WHEN** the workspace lists no Hands presets and the app has none chosen
+- **THEN** both parts run with the base default hands and the log names Default, without stopping for a missing preset
+
+#### Scenario: No preset chosen for the app
+
+- **WHEN** the workspace lists Hands presets and the app's Headset Hands tab has no saved choice
+- **THEN** the run uses the first listed preset and the log names it
+
+#### Scenario: Preset chosen for the app
+
+- **WHEN** the app's Headset Hands tab has a saved preset
+- **THEN** the run keeps that preset and the log names it, and no other preset is substituted
+
+#### Scenario: Reference and observations
+
+- **WHEN** a part runs
+- **THEN** the wearer is first asked to look at the Quest's own hands in the system menu, then how the app's fingers and wrist edge look next to them, then whether a touch with the left and the right hand responded
+
+#### Scenario: Shareable reading
+
+- **WHEN** the run's readings enter the shareable report
+- **THEN** the preset appears only as a hashed identity and its name stays in the local log
+
+### Requirement: The Quest connection check records the headset link in one Debug log
+
+Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery steps run in any order into one log. Each step SHALL read the Run badge's status, the adb device list and the Quest's power every 3 s, with serials and addresses replaced by labels. The check SHALL only read adb and Windows: it SHALL NOT restart the adb server, reconnect a device beyond the badge's own refresh, or change a Windows device.
+
+#### Scenario: Cable through idle, sleep, wake, Play and unplug
+- **WHEN** the Cable step runs on a plugged-in Quest that is worn, set down until dark, worn again, run by Play, unplugged and plugged back in
+- **THEN** the log tags every read with its leg, and the results say whether the badge left Connected while plugged in, read Asleep while worn and awake, and whether Play over the cable was refused only after the unplug
+
+#### Scenario: Wi-Fi Play on a sleeping Quest
+- **WHEN** the Wi-Fi step presses Play over Wi-Fi on an unplugged Quest whose screen is dark
+- **THEN** the log records whether Play waited for the Quest, woke it and opened the app, and keeps the wearer's answer apart
+
+#### Scenario: A Cable miss after Wi-Fi with the cable in
+- **WHEN** Cable reads Disconnected after a Wi-Fi Play in the Recovery step while the cable stays in
+- **THEN** the log places the miss as the panel's, USB debugging, the adb and driver path, below adb or unknown from that moment's adb list and Windows device list before the Disconnected press, then records whether the press brought Cable back, whether Play then reaches the Quest and what Wi-Fi reads
+
+#### Scenario: The miss does not recur
+- **WHEN** Cable reads Connected after the Recovery step's Wi-Fi Play
+- **THEN** the results say the miss did not recur and its cause and recovery are unverified, and say when that Play found ADB over Wi-Fi already on so the leg that can cause the miss did not run
+
+### Requirement: The live Pointer and Input test changes settings while the headset app runs
+The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer and Live Input, each on a disposable Dev server copy over the cable. It SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and take a reading of the page's input counts and controller diagnostic. One report SHALL hold every answer and reading.
+
+#### Scenario: Realistic models from three heights
+- **WHEN** the Realistic models step runs with Controllers only and Realistic models
+- **THEN** it asks whether the models are in the hands and their trigger and buttons move, and whether the dot is round and on top from waist, chest and eye height, recording model load state, dot hit and dot-to-aim with each answer
+
+#### Scenario: Pointer changes without Stop
+- **WHEN** the Live Pointer step runs
+- **THEN** it changes Controller models to Off, Simple ray and Realistic, Hand ray off and on, the ray Colour, the ray Dot off and on, and the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
+
+#### Scenario: Saved values after Stop
+- **WHEN** the Live Pointer step stops its run
+- **THEN** it reads back the saved Input, Controller models, Hand ray and Pointer values, reports any that differ from those it launched with, and reports whether the run's temporary settings are gone
+
+#### Scenario: Input changes without Stop
+- **WHEN** the Live Input step runs from Controllers only with Realistic models
+- **THEN** it adds Hands, then removes and adds back Controllers while the app runs, asking what the wearer sees and recording the hands and controllers counts after each answer
+
+#### Scenario: A step selected by itself
+- **WHEN** Live Input is selected before any other step
+- **THEN** the test prepares its own copy and launch and runs only that step

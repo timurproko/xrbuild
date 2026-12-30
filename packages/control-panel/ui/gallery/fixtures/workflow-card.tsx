@@ -6,7 +6,7 @@ import { installDropdowns, installIcons, installNumberSteppers, installRanges, i
 import { showBuilds, showWorkflowCard } from '/features/apps/workflow-card.tsx';
 import { CONNECTION_KEY, markHeadsetToolsInstalling, refreshHeadsetStatus, type HeadsetStatus } from '../../features/apps/headset-link.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_ANDROID_TOOLS_SETUP, HEADSET_BROWSER_UNAVAILABLE, HEADSET_CABLE_FIRST, HEADSET_MULTIPLE,
-  HEADSET_WIFI_FIRST, headsetDebugging } from '../../shared/headset-notices.ts';
+  HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING, headsetDebugging } from '../../shared/models/headset-notices.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? 'run';
 const surface = state.startsWith('publish') ? 'publish' : state.startsWith('build') || state.startsWith('locked') ? 'build' : 'display';
@@ -19,7 +19,7 @@ const note = (name: string) => () => { pressed.push(name); document.documentElem
 const actions = {
   selectSurface: note('selectSurface'), choosePlatform: note('choosePlatform'), openTools: note('openTools'), wirePlatform: () => {}, wireForm: () => {},
   embed: note('embed'), build: note('build'), setup: note('setup'), publish: note('publish'), activate: note('activate'),
-  unpublish: note('unpublish'), installHeadsetTools: note('installHeadsetTools'), installHeadsetRuntime: note('installHeadsetRuntime'), removeHeadsetRuntime: note('removeHeadsetRuntime'), animateHeights: (render: () => void) => render(), animating: () => {},
+  unpublish: note('unpublish'), installHeadsetTools: note('installHeadsetTools'), installHeadsetRuntime: note('installHeadsetRuntime'), removeHeadsetRuntime: note('removeHeadsetRuntime'), retryHeadsetRun: note('retryHeadsetRun'), animateHeights: (render: () => void) => render(), animating: () => {},
 };
 const text = (label: string, name: string, value: string, extra: object = {}) => ({ label, name, value, ...extra });
 const dropdown = (label: string, name: string, value: string, options: string[], labels: Record<string, string>, extra: object = {}) => ({ label, name, value, options, labels, raw: true, ...extra });
@@ -33,8 +33,10 @@ const noTools = { tools: false, quest: null, reason: HEADSET_ANDROID_TOOLS_SETUP
 const adbSetup = { ...noTools, reason: HEADSET_ANDROID_TOOLS, setup: { label: 'Android platform-tools (adb)', termsUrl: 'https://developer.android.com/studio/terms' } };
 const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset': connected,
+  'run-headset-asleep': { ...connected, quest: { ...connected.quest, asleep: true } },
   'run-headset-cable': { ...disconnected, reason: HEADSET_CABLE_FIRST },
   'run-headset-wifi': { ...disconnected, reason: HEADSET_WIFI_FIRST },
+  'run-headset-wifi-waiting': { ...disconnected, reason: HEADSET_WIFI_WAITING, waiting: true },
   'run-headset-adb': adbSetup,
   'run-headset-adb-unavailable': noTools,
   'run-headset-debugging': { ...disconnected, reason: headsetDebugging('unauthorized'), problem: true },
@@ -42,7 +44,7 @@ const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset-browser-missing': { ...connected, reason: HEADSET_BROWSER_UNAVAILABLE, problem: true },
   'run-headset-adb-installing': adbSetup,
 };
-localStorage.setItem(CONNECTION_KEY, state === 'run-headset-wifi' ? 'wifi' : 'cable');
+localStorage.setItem(CONNECTION_KEY, state.startsWith('run-headset-wifi') ? 'wifi' : 'cable');
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -107,7 +109,8 @@ const models: Record<string, object> = {
   'locked-run': { ...build, lock: 'run' },
   // A Build started over out-of-date components prepares in its own job: no dialog, the step shows after the button.
   'build-preparing': { ...build, action: { button: { id: 'act-package', label: 'Build', disabled: true, busy: true }, spinner: 'Building' } },
-  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' }, toggles: [], build: null, action: null,
+  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' }, toggles: [],
+    packageMode: { embedded: false, busy: false }, build: null, action: null,
     buildPublicationText: 'Publish this app before building for Headset.' },
   'manifest-errors': { ...base, manifest: false, tabs: null, notices: { tags: [], errors: [{ field: 'name', message: 'is required' }] } },
 };

@@ -22,7 +22,7 @@ export interface ControllerModelInput {
   profiles: readonly string[];
   grip: { position: Vec3; orientation: readonly [number, number, number, number] } | null;
   gamepad: ControllerGamepad | null;
-  /** true: this controller's model is not drawn this frame (a hand of its side is tracked); its slot and loaded model stay */
+  /** true: this controller's model is not drawn this frame (a hand of its side is drawn); its slot and loaded model stay */
   hidden?: boolean;
 }
 
@@ -200,6 +200,11 @@ export class ControllerModels extends THREE.Group {
    * and never while it stays off. Turned off, every shown model hides and the loaded ones stay for the next time.
    */
   setEnabled(on: boolean): void { this.enabled = on; }
+
+  loadState(id: number) {
+    const slot = this.slots.get(id);
+    return !this.enabled ? 'off' : slot?.shown ? 'loaded' : this.unavailable || slot?.none ? 'failed' : 'pending';
+  }
 
   /** True while at least one model is shown. */
   get showing(): boolean {

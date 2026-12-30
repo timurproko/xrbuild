@@ -69,14 +69,18 @@ export function buildWorkflowModel(p, rp, surface) {
   model.scope = scope;
   model.generalError = workflowGeneralError ?? state.fieldErrors[''] ?? '';
   const run = state.run;
-  if (displaySurface && run?.projectId === p.id && run.headset && run.phase !== 'idle') {
-    if (run.warning?.startsWith('XR Build Dev could not start')) model.headsetRuntimeMessage = run.warning;
-    if (run.headset.mrFallback) model.headsetModeMessage = MR_UNAVAILABLE;
+  if (displaySurface && run?.projectId === p.id) {
+    if (run.phase === 'idle') model.headsetLaunchError = run.headsetLaunchError;
+    else if (run.headset) {
+      if (run.warning?.startsWith('XR Build Dev could not start')) model.headsetRuntimeMessage = run.warning;
+      if (run.headset.mrFallback) model.headsetModeMessage = MR_UNAVAILABLE;
+    }
   }
-  // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.
   if (displaySurface) model.toggles = runRowToggles(rp);
   else if (buildSurface && p.packaging?.available && !p.packaging.publishedOnly) {
-    model.toggles = [{ id: 'act-embed', label: 'Embedded', checked: !!shownPackageEmbed(p, m), busy: !!embedSaving(p),
+    const embedded = shownPackageEmbed(p, m), busy = !!embedSaving(p);
+    if (model.platform?.selected === 'webxr:headset') model.packageMode = { embedded, busy };
+    else model.toggles = [{ id: 'act-embed', label: 'Embedded', checked: embedded, busy,
       tooltip: 'Include the built app for offline use. Uncheck to open its published address.' }];
   }
   let packageForm = null;

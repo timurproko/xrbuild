@@ -144,10 +144,6 @@ shared/controller-art.js
 shared/extension-availability.js
 shared/icon-crop.js
 shared/icon-upload.js
-shared/models/headset-inputs.js
-shared/models/package-embed.js
-shared/models/portable-run-adapter.js
-shared/models/render-settings.js
 shared/models/run-declaration.js
 shared/panel-api-error.js
 shared/panel-format.js

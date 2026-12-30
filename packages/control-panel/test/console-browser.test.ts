@@ -503,7 +503,7 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
 
 // More groups the visibility checkboxes under Panels, separated from the maintenance actions.
 // Every tab starts shown and the choice is kept across reloads.
-test('More\'s checkboxes show or hide each console tab in the status bar, kept across reloads and pages', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('More\'s checkboxes keep tab visibility across pages and follow a drag without reopening', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     const shownReady = `!!document.xrbConsole && !!document.querySelector('.ds-status-bar [data-console-item="log"]') && !!document.querySelector('.ds-status-bar [data-console-item="screenshots"]')`;
@@ -547,16 +547,25 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
       assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:false', 'Logs:true', 'Debug:false', 'Screenshots:true', 'Recordings:true', '---', 'Rebuild', 'Restart'], `${page}: More shows the kept choice`);
       await evaluate(`document.body.click()`);
     }
-    // A tab ticked again returns to its place in the dragged order, and More lists the tabs in that order.
     await evaluate(`window.recordings.dispose();true`);
     await openMore();
     await tick('jobs'); await tick('debug');
-    await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
-      from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
-    assert.equal(await evaluate(bar), 'log,debug,jobs,screenshots');
-    await evaluate(`document.body.click()`);
-    await openMore();
-    assert.deepEqual(await evaluate(menu), ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', 'Screenshots:true', '---', 'Rebuild', 'Restart']);
+    const afterDrop = await evaluate(`(() => {
+      const from = document.querySelector('#activity-jobs-tab'), to = document.querySelector('#activity-debug-tab');
+      const rect = to.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: rect.right - 2, clientY: rect.top + 4 };
+      from.dispatchEvent(new DragEvent('dragstart', at));
+      to.dispatchEvent(new DragEvent('dragover', at));
+      to.dispatchEvent(new DragEvent('drop', at));
+      const result = { open: !document.querySelector('.ds-status-more-menu').hidden, bar: ${bar}, menu: ${menu} };
+      from.dispatchEvent(new DragEvent('dragend', at));
+      return result;
+    })()`);
+    assert.deepEqual(afterDrop, {
+      open: true,
+      bar: 'log,debug,jobs,screenshots',
+      menu: ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', 'Screenshots:true', '---', 'Rebuild', 'Restart'],
+    }, 'the reported stale order is gone at drop, without closing More');
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,jobs,screenshots');
     await tick('debug');
@@ -584,16 +593,22 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
 test('opening and closing the console leaves the side panel in place on Apps, Plugins, Settings, Hands and Debug', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     const sidePanel = `(async()=>{const find=()=>document.querySelector('#projects, #plugin-nav, #settings-nav, .hands-panel, #debug-sidebar');for(let i=0;i<250&&!(find()?.getBoundingClientRect().height>0);i++)await new Promise(r=>setTimeout(r,20));const e=find();const r=e.getBoundingClientRect();return {id:e.id,top:Math.round(r.top),left:Math.round(r.left)}})()`;
     const toggleLog = `document.querySelector('[data-console-item="log"]').click()`;
     const settled = (open: boolean) => `(async()=>{for(let i=0;i<100&&document.body.classList.contains('ds-console-open')!==${open};i++)await new Promise(r=>setTimeout(r,20));await new Promise(requestAnimationFrame);return ${sidePanel}})()`;
-    for (const page of ['/', '/plugins/', '/settings/', '/hands/', '/debug/']) {
+    const views = ['/', '/plugins/', '/settings/', '/hands/', '/debug/'].map(page => ({ page, width: 1280 }));
+    views.push({ page: '/debug/', width: 1920 });
+    for (const { page, width } of views) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
       const closed = await evaluate(sidePanel);
       await evaluate(toggleLog);
       const opened = await evaluate(settled(true));
       const isOpen = await evaluate(`document.body.classList.contains('ds-console-open')`);
+      if (page === '/debug/') {
+        const gutters = await evaluate(`(()=>{const r=document.querySelector('#debug-root').getBoundingClientRect();return [r.left,innerWidth-r.right]})()`);
+        assert.deepEqual(gutters, [0, 0], `${width}px: the open console leaves both window edges inside the Overlay scrollport`);
+      }
       await evaluate(toggleLog);
       const closedAgain = await evaluate(settled(false));
       assert.ok(closed.id, `${page}: a side panel is on the page`);

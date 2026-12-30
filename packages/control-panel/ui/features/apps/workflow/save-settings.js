@@ -1,7 +1,7 @@
 import { projectRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected } from '../detail.js';
 import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, headsetUnsavedRender, headsetRender, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
 import { shownSettings, api, settingsWriter, busyFields, renderSettingsStatus, ask, action } from '../api.js';
-import { patchSavedRender } from '../../../shared/models/render-settings.js';
+import { patchSavedRender } from '../../../shared/models/render-settings.ts';
 import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.ts';
 import { projectUrl, state, $ } from '../core.js';
 import { loadProjects, allProjects } from '../loading.js';
@@ -52,6 +52,11 @@ export async function saveSettings(p, form, changedName, field = null) {
   const previousPublication = p.publication;
   // Each form saves only its own fields. The other card, project name, scripts and versions stay intact.
   let m = structuredClone(p.manifest);
+  if (changedName === 'domain') {
+    const domain = get('domain');
+    if (domain) m.domain = domain; else delete m.domain;
+    return queueAppManifest(p, previousManifest, m);
+  }
   if (changedName === 'handPreset') {
     if (projectRunning(p) || !get('handPreset')) return;
     await saveAppHandPreset(p.id, get('handPreset'), 'handPreset'); return;

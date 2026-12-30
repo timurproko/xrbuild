@@ -5,7 +5,7 @@ const unused = async () => assert.fail('route inventory and policy tests must no
 
 export function testPanelFeaturePorts(): PanelFeaturePorts {
   return {
-    debug: { status: unused, topics: unused, session: unused, overlay: unused, tools: unused },
+    debug: { status: unused, topics: unused, tests: unused, session: unused, overlay: unused, tools: unused },
     calibration: { status: unused, handle: unused },
     panelExtensions: { handle: unused },
     browserPolicy: { openPolicy: unused, status: unused, allow: unused, disallow: unused },
@@ -14,6 +14,13 @@ export function testPanelFeaturePorts(): PanelFeaturePorts {
     workspace: {
       info: unused, monitors: unused, openFolder: unused, create: unused, createProject: unused, createManifest: unused,
       platformSlots: unused, updatePlatformSlots: unused, updateLayout: unused, portablePresets: unused,
+    },
+    projects: {
+      list: unused, detail: unused, resolve: unused, refuseIfBusy: unused, assertProjectIdle: unused, prepareProject: unused, openInShell: unused,
+      getPackagers: () => assert.fail('route inventory and policy tests must not invoke feature ports'), projectCatalog: unused,
+      copyProject: unused, duplicateProject: unused, saveManifest: unused, readIcon: unused, saveIcon: unused, deleteIcon: unused,
+      projectsChanged: unused, log: unused, deleteProject: unused, moveProject: unused, migrateRuntime: unused, handTimeline: unused,
+      reviewCache: unused, cleanupCache: unused, route: unused,
     },
   };
 }

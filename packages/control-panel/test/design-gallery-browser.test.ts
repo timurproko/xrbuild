@@ -735,6 +735,18 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);
 
     }
+    await navigate(`${f.url}design?page=debug-test`,frameReady);
+    const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
+    for (const [name,heading,badges] of [['Blocked preparation','Prepare test',[['Running',true],['Done',false],['Not ready',true]]],['Observation','Open from library',[['Running',false]]]] as const) {
+      const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
+      assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
+      assert.deepEqual(await evaluate(`Array.from(${doc}.querySelectorAll('dialog .state'),b=>[b.textContent,b.classList.contains('busy')])`),badges);
+    }
+    const blocked=sample('Blocked preparation');
+    await evaluate(`Array.from(${blocked}.querySelectorAll('button')).find(b=>b.textContent==='Retry preparation').click()`);
+    await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='First launch: is the app immersive with hands?'`);
+    await evaluate(`${blocked}.querySelector('.ds-dialog-corner-actions button').click()`);
+    await until(evaluate,`!${blocked}.querySelector('dialog[open]')`);
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');
   });
@@ -755,7 +767,7 @@ test('Plugin icon specimens use shared sizing, tint and disabled treatment', {sk
         return [e.dataset.specimen,svg?.dataset.pluginArtwork ?? ink.textContent,svg?.getBoundingClientRect().width ?? parseFloat(getComputedStyle(ink).fontSize),getComputedStyle(well).opacity,getComputedStyle(ink).filter];
       });
     })()`);
-    assert.deepEqual(measured.map((row: string[])=>row[1]),['👋','tv','monitor','visor','cloud','globe','joystick','🧩','🤖','〽️','cloud','★']);
+    assert.deepEqual(measured.map((row: string[])=>row[1]),['👋','sunglasses','monitor','visor','cloud','globe','joystick','🧩','🤖','〽️','cloud','★']);
     assert.ok(measured.every((row: unknown[])=>row[2]===24));
     assert.equal(new Set(measured.filter((row: string[])=>row[0]!=='AI').map((row: string[])=>row[4])).size,1);
     assert.equal(measured[10][3],'0.45');
@@ -1375,12 +1387,14 @@ test('Workflow gallery previews each Headset Run state without device or restart
   await withBrowser(async({navigate,evaluate})=>{
     const states = [
       ['run-headset', null, 'Connected', 'Meta Quest 3', null, false, 'Cable'],
-      ['run-headset-cable', null, 'Disconnected', 'Plug in the Quest with a USB cable and turn on Developer Mode', null, false, 'Cable'],
+      ['run-headset-asleep', null, 'Asleep', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-cable', null, 'Disconnected', 'Refresh USB connection', null, false, 'Cable'],
       ['run-headset-wifi', null, 'Disconnected', 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi', null, false, 'WiFi'],
+      ['run-headset-wifi-waiting', null, 'Disconnected', 'The Quest is not answering over Wi-Fi. Play waits for it; keep it on the same network as this PC', null, false, 'WiFi'],
       ['run-headset-adb', 'Install Android tools on this PC to use a headset.', null, null, 'Install', false, null],
       ['run-headset-adb-unavailable', 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).', null, null, null, false, null],
-      ['run-headset-debugging', 'Put the headset on and allow USB debugging (it shows unauthorized)', 'Disconnected', 'Put the headset on and allow USB debugging (it shows unauthorized)', null, false, 'Cable'],
-      ['run-headset-multiple', 'More than one Quest is connected; unplug the ones you do not want to run on', 'Disconnected', 'More than one Quest is connected; unplug the ones you do not want to run on', null, false, 'Cable'],
+      ['run-headset-debugging', 'Put the headset on and allow USB debugging (it shows unauthorized)', 'Disconnected', 'Refresh USB connection', null, false, 'Cable'],
+      ['run-headset-multiple', 'More than one Quest is connected; unplug the ones you do not want to run on', 'Disconnected', 'Refresh USB connection', null, false, 'Cable'],
       ['run-headset-browser-missing', 'Meta Browser is not available on the selected headset', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-adb-installing', 'Install Android tools on this PC to use a headset.', null, null, 'Install', true, null],
     ] as const;

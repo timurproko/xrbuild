@@ -3,7 +3,7 @@
 // plugins) without the panel. It finds CMake (on PATH, else the one bundled with any installed Visual Studio)
 // and the newest Visual Studio generator by itself. `pnpm host` (XRB_HOME, else ~/.xrbuild) or `pnpm host:repo`
 // (this checkout's .xrbuild). Host output is user-cached; --core-only skips plugins; --plugins-only skips the host;
-// --include-disabled explicitly builds disabled plugins; --tests also runs host-tests.
+// --include-disabled includes disabled plugins; --tests runs host-tests and package-storage-tests.
 import path from 'node:path';
 import { REPO, WORKSPACE, workspaceFromArgs } from './env.ts';
 import { rebuildHost } from './host-build.ts';
@@ -25,7 +25,7 @@ try {
   console.log(freshness.outdated ? `host build remains stale: ${freshness.hostProblem ?? freshness.newestSource ?? 'selected sources/plugins'}` : `host up to date: ${freshness.exe}`);
   if (args.includes('--tests')) {
     if (!freshness.exists) throw new Error(freshness.hostProblem ?? 'No usable host runtime for tests');
-    await ctx.run(path.join(freshness.runtimeDir, 'host-tests.exe'), []);
+    for (const test of ['host-tests.exe', 'package-storage-tests.exe']) await ctx.run(path.join(freshness.runtimeDir, test), []);
   }
 } catch (e) {
   console.error(`rebuild failed: ${(e as Error).message}`);

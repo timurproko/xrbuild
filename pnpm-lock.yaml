@@ -42,6 +42,9 @@ importers:
       '@xr-build/panel-bootstrap':
         specifier: workspace:*
         version: link:../../tools/panel-bootstrap
+      '@xr-build/pc-checks':
+        specifier: workspace:*
+        version: link:../../tools/pc-checks
       '@xr-build/vendored':
         specifier: workspace:*
         version: link:../../tools/vendored

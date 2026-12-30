@@ -11,6 +11,7 @@ export default definePage({
     { label: 'Danger', node: <Button variant="danger">Danger</Button> },
     { label: 'Ghost', node: <Button variant="ghost">Ghost</Button> },
     { label: 'Small', node: <Button size="sm">Small</Button> },
+    { label: 'Large', node: <Button size="lg">Large</Button> },
     { label: 'Disabled', node: <Button disabled>Disabled</Button> },
     { label: 'Action', node: <Flex><Button action>Cancel</Button><Button action variant="primary">Publish</Button></Flex> },
     { label: 'Busy', node: <Flex><Button action aria-busy disabled>Publish</Button><BusyMark label="Publishing…" /></Flex> },

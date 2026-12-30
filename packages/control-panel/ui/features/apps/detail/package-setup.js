@@ -1,3 +1,4 @@
+import { positionActionPill } from '../../../design-system/enhancers/job-log.js';
 import { state, projectUrl } from '../core.js';
 import { nextPublicationVersion, bumpPackageVersion } from '../../../shared/models/package-version.ts';
 import { defaultProjectSlug } from '../../../shared/models/project-workflow.ts';
@@ -7,7 +8,7 @@ import { renderDetail } from '../workflow.js';
 import { servicesWait, quietJobs } from '../loading.js';
 import { preparationStepText } from '../../../shared/models/job-lines.ts';
 import { handBuildReason } from '../../../shared/models/hand-package-support.ts';
-import { packageNeedsPublication, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.js';
+import { packageNeedsPublication, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.ts';
 import { publisherDisplayName, effectivePublicationStatus, activePublicationJob, releasesOf, effectiveReleases, ACTION_LABELS, releaseLabel, publicationKey } from './publication.js';
 import { dropdownModel, textModel } from './platform-slots.js';
 import { packageSetupSettledStatus, packageSetupSettled, platformFlow, actionPills, actionPillTimers, handPresetStatus } from '../detail.js';
@@ -189,7 +190,6 @@ export function restoreActionPills() {
 export function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
   const host = button.parentElement;
   if (!host) return;
-  host.classList.add('ds-action-pill-host');
   let pill = host.querySelector(':scope > .ds-action-pill');
   if (!pill) {
     pill = document.createElement('span');
@@ -197,8 +197,7 @@ export function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
     pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
     host.append(pill);
   }
-  const box = button.getBoundingClientRect(), hostBox = host.getBoundingClientRect();
-  pill.style.left = `${box.left - hostBox.left - 6}px`; pill.style.top = `${box.top - hostBox.top + box.height / 2}px`;
+  positionActionPill(button,pill);
   pill.textContent = text;
   pill.classList.toggle('neutral', ok); pill.classList.toggle('err', !ok);
   pill.classList.add('is-shown');

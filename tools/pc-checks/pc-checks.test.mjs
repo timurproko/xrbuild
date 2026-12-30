@@ -1,5 +1,5 @@
 // The ask behind these tests: one standard script for PC checks, where the person picks a check by an argument or a
-// menu number, the script starts the app, and every log lands in the script's own folder to send back.
+// menu number, the script starts the app, and every log lands in the script's own folder for local inspection.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -37,10 +37,13 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), .*19 \(installed-package\)\./);
-  assert.throws(() => parseCommand(['99']), /There is no check 99\..*16 \(headset-package\)/);
+  assert.throws(() => parseCommand(['22']), /There is no check 22\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\), 20 \(handlook\), 21 \(launch\)\./);
+  assert.throws(() => parseCommand(['99']), /There is no check 99\..*15 \(wake\), 16 \(headset-package\)/);
+  // Live Pointer and Input needs a wearer's answers, so only Debug Tests offers it.
+  assert.throws(() => parseCommand(['pointer-input']), /There is no check pointer-input\./);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
+  assert.equal(parseCommand(['15']).check, 'wake');
   assert.equal(parseCommand(['17']).check, 'mode');
   assert.equal(parseCommand(['18']).check, 'inputs');
   assert.equal(parseCommand(['16']).check, 'headset-package');
@@ -169,7 +172,7 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   const text = fs.readFileSync(path.join(out, logs[0]), 'utf8');
   assert.match(text, /Step 1 of 5: finding the XR Build control panel/);
   assert.match(text, new RegExp(`Stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.`));
-  assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nSend this file to the agent; it keeps everything up to the stop:\\n`));
+  assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nLocal file saved up to the stop:\\n`));
   assert.match(stdout, /Stopped: No XR Build panel answers/);
 });
 
@@ -198,7 +201,7 @@ test('the turn results give the table, each run with its turn wait totals, and t
   ];
   const lines = turnResults({ recording: { folder: 'D:\\pc-checks\\pc-check-turn-x-recording', files: 3, bytes: 2.1e9 }, table: TURN_TABLE, runs, saved: 'D:\\bench\\results\\turn-2026-12-23-pc-check-x.json' });
   assert.deepEqual(lines, [
-    'Recording: D:\\pc-checks\\pc-check-turn-x-recording (3 files, 2.10 GB). It holds camera images and stays on this PC: send only this log.',
+    'Recording: D:\\pc-checks\\pc-check-turn-x-recording (3 files, 2.10 GB). It holds camera images and stays on this PC: keep the raw files local.',
     "bench:hands turn replayed it with Sync render with tracking on, once per engine with the tracker's turn wait off and once on:",
     ...TURN_TABLE,
     '',
@@ -305,7 +308,23 @@ test('the turn check records, replays with bench:hands turn and writes the table
   assert.match(results, /CUDA, turn wait on: tracking 38\.6 fps, page 44\.9 fps, Sync render on \| turn wait: 2290 passes waited, 64 timed out, mean 5\.8 ms \| host followed tracking in 88% of its pacing reports/);
   assert.match(results, /Verdict, does the turn wait help:\r?\nTensorRT: yes\r?\nCUDA: no: tracking does not rise beyond 5% \(0\.6 fps\), page fps -0\.2\r?\n/);
   assert.match(results, new RegExp(`bench:hands report of turn-cuda-wait-on-pc-check-${stamp}:\\r?\\n# Hand-load benchmark: turn-cuda-wait-on-pc-check-${stamp}`));
-  assert.match(results, /Finished\. Send this file to the agent:/);
+  assert.match(results, /Finished\. Saved locally:/);
+});
+
+// Debug Test must attribute each replay of the same recording, whether it runs all steps or just one later part.
+for (const [check, part, expected] of [
+  ['turn','all',['capture','trt','cuda']], ['turn','cuda',['cuda']],
+  ['tune','all',['capture','0-tensorrt','0-cuda','1-tensorrt','1-cuda','2-tensorrt','2-cuda']], ['tune','2-cuda',['2-cuda']],
+]) test(`Debug Test begins and measures ${check} / ${part} in order`, windowsOnly, async t => {
+  const workspace = await standInWorkspace(t), out = await temporaryDirectory(t,{prefix:'pc-checks-selection'});
+  const port = await standInPanel(t,{workspace,host:{...currentTracker,exe:path.join(workspace,'host','app-host.exe')}});
+  const starts=[], completed=[], measured=new Set();
+  await executeCheck(parseCommand([check,'--part',part,'--port',String(port),'--out',out,'--seconds','10']), {
+    part:id=>starts.push(id), completed:id=>completed.push(id),
+    reading:(row,id)=>{ if (row.label==='Benchmark replay' && Number.isFinite(row.trackingRate)) measured.add(id); },
+  });
+  assert.deepEqual(starts,expected); assert.deepEqual(completed,expected);
+  assert.deepEqual([...measured],expected.filter(id=>id!=='capture'));
 });
 
 test('the turn check stops before recording when the host or the hand tracker needs Rebuild', windowsOnly, async t => {
@@ -794,7 +813,7 @@ test('a panel that does not switch the Run platform stops the check with its ans
   await assert.rejects(check(), /^Error: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop \(PUT \/api\/projects\/apps\/ascendis\/active-run-slot answered 404: no \/api\/projects\/apps\/ascendis\/active-run-slot\)\. Set it to Desktop in the panel, then run this again\.$/);
   assert.equal(requests.some(({ route }) => route.endsWith('/run')), false);
   // The window ends with the reason, so it is the last thing the person reads before Enter opens Explorer.
-  assert.match(log(), /The check stopped: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop .*\nSend this file to the agent; it keeps everything up to the stop:\n {2}.+pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt\n$/);
+  assert.match(log(), /The check stopped: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop .*\nLocal file saved up to the stop:\n {2}.+pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt\n$/);
 });
 
 // The ask: bench:hands record needs the tracker's input-tracker-bench.exe, so a check that records stops before asking
@@ -833,7 +852,7 @@ test('the turn check records with the bench exe that XRB_TRACKER_BENCH_EXE names
   assert.equal(code, 0, log);
   assert.match(log, new RegExp(`Camera recorder: ${escape(benchExe)}`));
   assert.equal(names.filter(name => name.endsWith('-recording')).length, 1);
-  assert.match(log, /Finished\. Send this file to the agent:/);
+  assert.match(log, /Finished\. Saved locally:/);
 });
 
 // The ask for the scene check: run the app at Scene detail High, Medium and Low for 40 s each while a hand moves, and
@@ -1246,7 +1265,7 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
       const reloadStep = reloading ? reloadPoll++ : -1;
       const sameDocumentReentry = reloadStep === 0;
       const newDocument = reloadStep >= 2;
-      const frameReady = reloading ? sameDocumentReentry || newDocument : automatic || firstPoll++ > 0;
+      const frameReady = reloading ? sameDocumentReentry || newDocument : automatic || phase === 'running' && firstPoll++ > 0;
       if (reloading && frameReady) {
         log.push(marker); // Both same-document re-entry and a new draw may have the same log marker.
         if (phase === 'running') requests.push(`read ${connection} ${newDocument ? 'reload' : 'same-document re-entry'}`);
@@ -1385,7 +1404,7 @@ test('headset Render check records startup 0, live 1, live 0 and a fresh startup
     const body = async () => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString()); };
     switch (`${req.method} ${req.url}`) {
       case 'GET /api/run/state': return send({ phase, projectId: 'ui-kit', startedMs });
-      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true } } });
+      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true, frameDocument: `document-${startedMs}` } } });
       case 'GET /api/projects/ui-kit/portable-run': return send({ platform: 'headset', workingRevision: 'render-variant', receipt: {} });
       case 'PUT /api/projects/ui-kit/portable-run': saved = (await body()).values.render.foveation; return send({});
       case 'GET /api/headset/device?connection=cable': return send({ quest: { transport: 'usb' } });
@@ -1512,4 +1531,442 @@ test('the handpresets check stops before starting the app when fewer than two Ha
   t.after(() => server.close());
   const run = await runUnattended(t, ['handpresets', '--app', 'Launcher', '--port', String(server.address().port)]);
   assert.match(run.log, /Stopped: XR Build lists one Hands preset, and this check runs the app with the first two\./);
+});
+
+// The captain's ask on XR2-763 part g-wake-on-play: a check that lets the headset sleep, presses Play and reports whether it woke.
+// The run log lines are the panel's own (HeadsetRunTiming through HostRunner.note, with HeadsetWake's labels), in the order a
+// cable Play on a sleeping Quest writes them with XR Build Dev installed.
+const wakeTiming = (label, ms) => `[panel] [Headset timing] ${label} +${ms}ms from click`;
+const WOKEN_RUN = [
+  '[panel] [Headset timing] click → request 41ms', wakeTiming('runner reserved', 52), `${wakeTiming('Quest connection check', 310)} (240ms)`,
+  wakeTiming('headset power asleep/sleep', 702), wakeTiming('headset asleep, put-on simulated', 731), wakeTiming('headset power awake/standby', 1745),
+  wakeTiming('headset power awake/running', 3760), wakeTiming('headset awake', 3760), wakeTiming('VIEW sent', 3912), wakeTiming('loaded', 6120),
+  wakeTiming('proximity sensor handed back', 6305), wakeTiming('xr-requested', 6410), wakeTiming('session', 6650), wakeTiming('first immersive frame', 6801),
+  '[panel] Headset app drew its first immersive frame (XR Build Dev: first immersive frame after 2.9s (0.2s since progress))',
+];
+// `ends`: 'before-draw' ends the run before any draw, 'during-wait' after its draw, 'after-observation' once the check has
+// read the run after the wait.
+async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, afterStop = [], panel = false } = {}) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-wake' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  let phase = 'idle', connection, copy, id, runReads = 0, stopped = false;
+  const readings = [], requests = [], receipt = { platform: 'headset', revision: 'r'.repeat(64) };
+  const gone = () => ends === 'before-draw' || ends === 'during-wait' && runReads >= 1 || ends === 'after-observation' && runReads >= 2;
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: {} });
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', workingRevision: receipt.revision, receipt });
+    if (route?.startsWith('/api/headset/device')) return send({ quest: route.endsWith('cable') ? { name: 'Meta Quest 3', transport: 'usb' } : null, reason: null });
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      requests.push(`start ${body.connection}`); connection = body.connection; phase = 'running';
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    if (route === '/api/run/state') return send({ phase: gone() ? 'idle' : phase, projectId: id, startedMs: connection ? 1 : null });
+    if (route === '/api/run') {
+      const ended = gone() || phase === 'idle';
+      runReads++;
+      const state = ended ? { phase: 'idle', projectId: id, startedMs: connection ? 1 : null } : { phase, projectId: id, startedMs: 1, headset: { automatic: lane === 'XR Build Dev', frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } };
+      return send({ state, log: stopped ? [...log, ...afterStop] : log });
+    }
+    if (route === '/api/run/stop-owned' && (body.projectId !== id || body.startedMs !== 1)) return send({error:'Wrong run'},409);
+    if (route === (panel ? '/api/run/stop-owned' : '/api/run/stop')) { requests.push(`stop ${connection}`); phase = 'idle'; stopped = true; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const waits = { ...WAKE_WAIT_S };
+  t.after(() => Object.assign(WAKE_WAIT_S, waits));
+  Object.assign(WAKE_WAIT_S, { asleep: 0, again: 0 });
+  const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
+  const options = { ...parseCommand(['wake', '--app', 'launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 };
+  const [file] = await (panel ? executeCheck({ ...options, id:'wake-selection', part:'cable', platform:'headset' }, {
+    ownedOnly: true, answer: async (_question, choices) => choices[0], reading: row => readings.push(row),
+  }) : runCheck(options))
+    .catch(error => { if (!error.logged) throw error; return error.files; });
+  return { readings, requests, log: fs.readFileSync(file, 'utf8'), copy };
+}
+
+test('the wake check qualifies one attempt from the first reading through the admitted page and hand-back, and reports entry and draw apart', async t => {
+  const { requests, log, copy } = await wakeCheck(t);
+  assert.deepEqual(requests, ['start cable', 'stop cable']);
+  assert.match(log, /Leave the headset asleep: Play wakes it/);
+  assert.match(log, /Step 5 of 5: results/);
+  assert.match(log, /Cable: Meta Quest 3\. First power reading at Play: asleep\/sleep, which the panel read as asleep\./);
+  assert.match(log, /Wake attempt: qualified\. In one attempt the headset was read as asleep, acknowledged the put-on \(a command reply, not proof it woke\), was then read as awake, one launch was sent, its page was admitted and the proximity sensor was handed back, in that order, before the check stopped the run\./);
+  assert.match(log, /Page admission: the panel admitted the XR Build Dev page\./);
+  assert.match(log, /Manual Enter: not needed\. The XR Build Dev page requested XR by itself\./);
+  assert.match(log, /Draw: the panel confirmed an immersive draw in XR Build Dev, and the log holds a first immersive frame after the admitted page\./);
+  assert.match(log, /cable: \[panel\] \[Headset timing\] headset asleep, put-on simulated \+731ms from click/);
+  assert.equal(fs.existsSync(copy), false, 'the disposable copy is removed');
+});
+
+test('the survival result gives the timed wait and the panel\'s lease, never a second sleep or a drawing app', async t => {
+  const { log } = await wakeCheck(t);
+  assert.match(log, /After the 0-minute wait the panel shows the run running with its frame lease current; the check does not know whether the headset slept\./);
+  assert.match(log, /Survival after hand-back: after a timed 0-minute wait with the app open \(the check does not know whether the headset slept again\), the panel's run was running and its frame lease was current \(the page still renewed it; this is not a view of the headset\); no wearer answered\./);
+  assert.doesNotMatch(log, /slept again the panel|still drawing/);
+});
+
+test('the wake check does not claim a wake when the headset was never read as asleep, and reports a Meta Browser Enter as manual', async t => {
+  const { log } = await wakeCheck(t, { lane: 'Meta Browser', log: [wakeTiming('headset power awake/running', 702), wakeTiming('VIEW sent', 760),
+    wakeTiming('manual page ready', 2900), wakeTiming('first immersive frame', 9400)] });
+  assert.match(log, /First power reading at Play: awake\/running\./);
+  assert.match(log, /Wake attempt: not exercised: the panel did not read the headset as asleep at Play, so there was nothing to wake\./);
+  assert.match(log, /Manual Enter: needed\. The Meta Browser page waited for Enter, so Play alone did not enter XR\./);
+  assert.match(log, /Survival \(Play took no proximity sensor\): /);
+});
+
+test('a hand-back that only the check\'s own Stop caused does not qualify the attempt', async t => {
+  const { log } = await wakeCheck(t, { log: WOKEN_RUN.filter(line => !line.includes('proximity sensor handed back')), afterStop: [wakeTiming('proximity sensor handed back', 9210)] });
+  assert.match(log, /Wake attempt: not qualified: no hand-back followed the admitted page before the check stopped the run; the sensor was handed back only once the check stopped the run\./);
+  assert.match(log, /Survival \(no hand-back was logged before the observation\): /);
+});
+
+test('a run that ends during the survival wait gives an explicit not-measured result', async t => {
+  const { log } = await wakeCheck(t, { ends: 'during-wait' });
+  assert.match(log, /Survival after hand-back: not measured: the run ended \(idle\) by the end of the 0-minute wait, before the observation\./);
+});
+
+test('a run that ends after the survival observation keeps that observation and says when it ended', async t => {
+  const { log } = await wakeCheck(t, { ends: 'after-observation' });
+  assert.match(log, /Survival after hand-back: after a timed 0-minute wait .*the panel's run was running and its frame lease was current .*; no wearer answered; the run ended later \(idle\), after this observation\./);
+  assert.match(log, /Wake attempt: qualified\./);
+});
+
+test('a cable run that ends before a draw stops the check with the attempt unqualified and survival not measured', async t => {
+  const { requests, log } = await wakeCheck(t, { ends: 'before-draw', log: WOKEN_RUN.slice(0, WOKEN_RUN.indexOf(wakeTiming('loaded', 6120))) });
+  assert.deepEqual(requests, ['start cable']);
+  assert.match(log, /Stopped: Cable failed: Dev server did not confirm an immersive draw over cable\. Results so far: /);
+  assert.match(log, /Wake attempt: not qualified: no page was admitted after the awake reading\./);
+  assert.match(log, /Page admission: no admitted page was logged\./);
+  assert.match(log, /Survival after hand-back: not measured: the check stopped before the survival wait\./);
+});
+
+// Debug Test and the CLI must qualify the same logged attempt, including a hand-back that only Stop caused.
+test('the selected cable part records an ordered wake and keeps the wearer answer when the run ends later', async t => {
+  const { readings, log } = await wakeCheck(t, { panel: true, ends: 'after-observation' });
+  assert.deepEqual(readings.find(row => row.label === 'Wake on Play'), {
+    label: 'Wake on Play', lane: 'XR Build Dev', asleep: true, woke: true, handedBack: true,
+    page: 'XR Build Dev', entry: 'automatic', drew: true, lease: true, wearer: true,
+  });
+  assert.match(log, /the wearer saw the app drawing; the run ended later \(idle\), after this observation/);
+});
+
+test('the selected cable part does not credit Play with the hand-back caused by its own Stop', async t => {
+  const { readings, requests } = await wakeCheck(t, { panel: true,
+    log: WOKEN_RUN.filter(line => !line.includes('proximity sensor handed back')), afterStop: [wakeTiming('proximity sensor handed back', 9210)] });
+  assert.deepEqual(requests, ['start cable','stop cable']);
+  const observation = readings.find(row => row.label === 'Wake on Play');
+  assert.equal(observation.woke, false);
+  assert.equal(observation.handedBack, false);
+});
+
+// XR2-984 found that Hand appearance (handlook) looked up workspace Hands presets named Meta OS, Skeleton and Off, which
+// nothing creates, so it stopped at its first step. It must run the copy with the preset the app's Headset Hands tab shows.
+// `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice.
+async function handlookCheck(t, { presets, chosen }) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-handlook' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  const headset = { general: { mode: 'mr', inputs: ['hand', 'controller'] }, ...(chosen ? { hands: { presetId: chosen } } : {}) };
+  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' };
+  const launches = [], readings = [], questions = [];
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/hands/presets') return send({ presets, selected: 'default', revision: 'h1' });
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: headset });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') {
+      if (body.revision !== saved.revision) return send({ error: 'stale' }, 409);
+      saved = { values: body.values, revision: `${saved.revision}+` }; return send({});
+    }
+    if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      launches.push(structuredClone(saved.values)); phase = 'running'; startedMs++;
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
+    if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `document-${startedMs}` } }, log: [] });
+    if (route === '/api/run/stop-owned' && body.projectId === id && body.startedMs === startedMs) { phase = 'idle'; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
+  const options = parseCommand(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
+  await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, {
+    ownedOnly: true, answer: async (question, choices) => { questions.push(question); return choices[0]; }, reading: row => readings.push(row),
+  });
+  return { launches, readings, questions, copy };
+}
+
+test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, and logs its name', async t => {
+  const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }] });
+  assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'vr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
+  assert.deepEqual(none.launches.map(values => values.hands), [undefined, undefined], 'no preset is named, so the run uses the base default');
+  assert.deepEqual(none.readings.map(row => [row.mode, row.presetName]), [['vr', 'Default'], ['mr', 'Default']]);
+  assert.ok(!fs.existsSync(none.copy), 'the disposable copy is removed');
+  const reference = 'Look at your hands in the headset system menu. Bend your fingers and inspect the wrist edge, then return.';
+  assert.deepEqual(none.questions, ['VR', 'MR'].flatMap(mode => [reference,
+    `Hands in ${mode}: bend your fingers. How do they look next to the Quest's own hands?`,
+    'Look at the wrist edge. How does it look next to the Quest\'s own hands?',
+    'Touch a button with your left hand. Did it respond?', 'Touch a button with your right hand. Did it respond?']));
+
+  const listed = [{ id: 'default', name: 'Default' }, { id: 'p-studio', name: 'Studio' }, { id: 'p-lab', name: 'Lab' }];
+  const first = await handlookCheck(t, { presets: listed });
+  assert.deepEqual(first.launches.map(values => values.hands), [undefined, undefined]);
+  assert.deepEqual(first.readings.map(row => row.presetName), ['Studio', 'Studio'], 'with no choice saved, the run uses the first listed preset');
+
+  const picked = await handlookCheck(t, { presets: listed, chosen: 'p-lab' });
+  assert.deepEqual(picked.launches.map(values => values.hands), [{ presetId: 'p-lab' }, { presetId: 'p-lab' }]);
+  assert.deepEqual(picked.readings.map(row => row.presetName), ['Lab', 'Lab']);
+});
+
+// XR2-993: a headset test that waits for the app's first immersive frame said "Opening the prepared app" from launch to the frame
+// and showed the same general reason when the launch ended. The dialog must say what the person does or what the panel waits for,
+// show the panel's own failure reason, and let the person end the wait with Next.
+// `states`: what GET /api/run answers, one entry per poll, the last repeated; `launch`: how XR Build Dev's headset-run request ends.
+async function questPanel(t, { states, launch }) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-quest-wait' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, release = () => {};
+  const open = new Promise(resolve => { release = resolve; });
+  const sockets = new Set();
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/hands/presets') return send({ presets: [], selected: 'default', revision: 'h1' });
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: { general: { mode: 'mr', inputs: ['hand', 'controller'] } } });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = { values: body.values, revision: `${saved.revision}+` }; return send({}); }
+    if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      launched = true;
+      if (launch === 'open-until-frame') { await open; return send({ url: 'http://127.0.0.1:5321/' }); }
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    const snapshot = () => (stopped ? { phase: 'idle' } : states[Math.min(polls, states.length - 1)]);
+    if (route === '/api/run/state') return send({ projectId: id, startedMs: 1, ...(launched ? snapshot() : { phase: 'idle' }) });
+    if (route === '/api/run') {
+      const now = snapshot(); polls++;
+      if (polls >= states.length) release();
+      return send({ state: { projectId: id, startedMs: 1, ...now }, log: [] });
+    }
+    if (route === '/api/run/stop-owned' && body.projectId === id) { stopped = true; release(); return send({ phase: 'idle' }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
+  const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
+  const options = parseCommand(['inputs', '--part', 'hands', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
+  return { run: io => executeCheck({ ...options, id: 'quest-wait', part: 'hands', platform: 'headset' }, { ownedOnly: true, ...io }) };
+}
+const QUEST_OPENING = { phase: 'starting', headset: { stage: 'opening', pageLoaded: false, frameReady: false, automatic: true } };
+const QUEST_LOADED = { phase: 'running', headset: { stage: 'opening', pageLoaded: true, frameReady: false, automatic: true } };
+const QUEST_DRAWN = { phase: 'running', headset: { stage: 'immersive', pageLoaded: true, frameReady: true, automatic: true, frameDocument: 'document-1', inputs: { hands: 1, controllers: 0, tracked: 0 }, diagnostic: 'diagnostic:7:atxx:realistic:loaded:1:12' } };
+
+test('while XR Build Dev has not drawn, the dialog names each stage, ending with the app open and the headset to put on', async t => {
+  const panel = await questPanel(t, { launch: 'open-until-frame', states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
+  const said = [], questions = [];
+  await panel.run({ instruction: text => said.push(text), answer: async (question, choices) => { questions.push(question); return choices[0]; }, reading: () => {} });
+  const at = pattern => said.findIndex(text => pattern.test(text));
+  assert.ok(at(/Preparing the app copy/) >= 0, said.join(' | '));
+  assert.ok(at(/Starting the Dev server/) > at(/Preparing the app copy/));
+  assert.ok(at(/Waking the headset if it is asleep, then opening the app/) > at(/Starting the Dev server/));
+  assert.ok(at(/open on the headset but has not drawn an immersive frame yet\. Put on the headset/) > at(/Waking the headset/));
+  assert.equal(questions.length, 1);
+});
+
+test('when the launch ends, the recovery question shows the panel\'s own reason, not the general one', async t => {
+  const reason = 'XR Build Dev could not start immersive mode (XR Build Dev stopped making startup progress). Quest is offline.';
+  const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_OPENING, { phase: 'idle', warning: reason }] });
+  const asked = [];
+  await assert.rejects(panel.run({ instruction: () => {}, recover: async text => { asked.push(text); return false; }, answer: async () => 'x', reading: () => {} }), error => error.message === reason);
+  assert.deepEqual(asked, [reason]);
+});
+
+test('Next ends the wait before a frame: the step still asks its questions and its reading is marked moved on with what is missing', async t => {
+  const panel = await questPanel(t, { launch: 'open-until-frame', states: [{ phase: 'idle' }, QUEST_OPENING, QUEST_LOADED, QUEST_LOADED, QUEST_LOADED, QUEST_LOADED, QUEST_LOADED] });
+  const press = new AbortController(), questions = [], readings = [];
+  await panel.run({
+    instruction: text => { if (/Put on the headset/.test(text)) press.abort(); },
+    advance: () => ({ signal: press.signal, end() {} }),
+    answer: async (question, choices) => { questions.push(question); return choices[0]; },
+    reading: row => readings.push(row),
+  });
+  assert.deepEqual(questions, ['Raise your hands, then press a controller trigger. What worked?']);
+  assert.equal(readings.length, 1);
+  assert.equal(readings[0].movedOn, true);
+  assert.equal(readings[0].document, null);
+  assert.equal(readings[0].hands, null);
+  assert.equal(readings[0].diagnostic, null);
+});
+
+test('Next while measuring keeps the readings taken and still marks the step moved on', async t => {
+  const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN] });
+  const press = new AbortController(), readings = [];
+  await panel.run({
+    instruction: text => { if (/Measuring/.test(text)) press.abort(); },
+    advance: () => ({ signal: press.signal, end() {} }),
+    answer: async (question, choices) => choices[0], reading: row => readings.push(row),
+  });
+  assert.equal(readings[0].movedOn, true);
+  assert.equal(readings[0].hands, 1);
+});
+
+// The ask behind the live Pointer and Input tests: one Headset test in Debug Tests that shows realistic controller models
+// and the dot from three heights, then changes Controller models, Hand ray, the pointer's look and Input while the app
+// runs, asks the wearer after each change and reads back after Stop that the saved Run settings did not change.
+// `leaky` stands for a panel that writes a live change into the saved settings and keeps it after Stop.
+async function liveCheck(t, { part = 'all', leaky = false } = {}) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-live' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  const receipt = { platform: 'headset', revision: 'r'.repeat(64) };
+  let id, copy, phase = 'idle', startedMs = 0, frames = 0, saved = {}, layer = {};
+  const starts = [], puts = [], events = [], readings = [];
+  // What the page reports (packages/runtime/src/index.ts): input counts always, the controller diagnostic only with the
+  // app-input-diagnostics tag in its index.html.
+  const head = () => {
+    const hands = layer.hands ?? saved.general.inputs.includes('hand'), controllers = layer.controllers ?? saved.general.inputs.includes('controller');
+    const models = layer.controllerModels ?? saved.general.controllerModels;
+    const tagged = fs.readFileSync(copy, 'utf8').includes('<meta name="app-input-diagnostics" content="counts">');
+    const diagnostic = `diagnostic:${++frames}:${hands ? 'aa' : 'xx'}${controllers ? 'aa' : 'xx'}:${models}:${controllers ? models === 'realistic' ? 'loaded' : 'off' : 'none'}:${controllers ? '1:4' : '0:-1'}`;
+    return { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `doc-${startedMs}`, inputs: { hands: hands ? 2 : 0, controllers: controllers ? 2 : 0, tracked: 0 }, ...(tagged ? { diagnostic } : {}) };
+  };
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: { general: { inputs: ['hand'], mode: 'mr' } } });
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = structuredClone(body.values); return send({ ok: true }); }
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', workingRevision: receipt.revision, receipt, values: saved });
+    if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      starts.push(structuredClone(saved)); startedMs++; phase = 'running'; layer = {};
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    if (route === `/api/projects/${id}/runtime-settings` && req.method === 'PUT') {
+      if (phase !== 'running' || body.run !== startedMs) return send({ error: 'That run has ended.' }, 409);
+      puts.push(body); events.push(`put ${JSON.stringify(body.headset)}`);
+      layer = { ...layer, ...body.headset };
+      if (leaky && body.headset.pointer) saved = { ...saved, pointer: { ...saved.pointer, ...body.headset.pointer } };
+      return send({ ok: true });
+    }
+    if (route === `/api/projects/${id}/runtime-settings`) return send(phase === 'running' || leaky ? { run: startedMs, headset: layer } : {});
+    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
+    if (route === '/api/run') return send({ state: phase === 'idle' ? { phase, projectId: id, startedMs } : { phase, projectId: id, startedMs, headset: head() }, log: [] });
+    if (route === '/api/run/stop-owned' && (body.projectId !== id || body.startedMs !== startedMs)) return send({ error: 'Wrong run' }, 409);
+    if (route === '/api/run/stop-owned') { phase = 'idle'; if (!leaky) layer = {}; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const out = await temporaryDirectory(t, { prefix: 'pc-live-log' });
+  // The options Debug Tests passes (packages/control-panel/src/debug-tests.ts): the console does not offer this test.
+  const options = { check: 'pointer-input', id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
+  const [file] = await executeCheck(options, {
+    ownedOnly: true, reading: row => readings.push(row),
+    answer: async (question, choices) => { events.push(`ask ${question}`); return choices[0]; },
+  });
+  return { starts, puts, events, readings, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
+}
+
+test('All steps start each step on its own run and change the running app before each question about the change', async t => {
+  const { starts, puts, events, readings, log, copyLeft } = await liveCheck(t);
+  assert.deepEqual(starts.map(values => [values.general.inputs, values.general.controllerModels, values.general.handRay ?? null]), [
+    [['controller'], 'realistic', null], [['hand','controller'], 'realistic', true], [['controller'], 'realistic', false],
+  ]);
+  assert.deepEqual(starts[1].pointer, { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' });
+  const changes = [
+    [{ controllerModels: 'off' }, 'Controller models Off'], [{ controllerModels: 'simple' }, 'Controller models Simple ray'],
+    [{ controllerModels: 'realistic' }, 'Controller models Realistic'], [{ handRay: false }, 'Hand ray Off'], [{ handRay: true }, 'Hand ray On'],
+    [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { rayDot: false } }, 'Ray Dot Off'], [{ pointer: { rayDot: true } }, 'Ray Dot On'],
+    [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'], [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'],
+    [{ hands: true }, 'Hands are now on'], [{ controllers: false }, 'Controllers are now off'], [{ controllers: true }, 'Controllers are on again'],
+  ];
+  assert.deepEqual(puts, changes.map(([headset], i) => ({ run: i < 11 ? 2 : 3, headset })));
+  for (const [headset, words] of changes) {
+    const at = events.indexOf(`put ${JSON.stringify(headset)}`);
+    assert.ok(events[at + 1].startsWith(`ask ${words}`), `${words} is asked right after its change: ${events[at + 1]}`);
+  }
+  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 14 + 5);
+  assert.deepEqual(readings.filter(row => !row.saved).slice(-5).map(row => [row.label, row.hands, row.controllers]), [
+    ['Controllers only', 0, 2], ['Hands added', 2, 2], ['Picked up', 2, 2], ['Controllers removed', 2, 0], ['Controllers back', 2, 2],
+  ]);
+  assert.deepEqual(readings.find(row => row.saved), { label: 'Saved after Stop', saved: { changed: [], temporaryCleared: true } });
+  assert.match(log, /Waist aim: 0:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim/);
+  assert.match(log, /Controller models Off: 2:2:0 \(hands:controllers:tracked\), page models off, model off/);
+  assert.match(log, /Saved after Stop: saved Input, Controller models, Hand ray and Pointer unchanged; the run's temporary settings are gone/);
+  assert.equal(copyLeft, false);
+});
+
+test('Live Pointer reports a live change that reached the saved settings or outlived Stop', async t => {
+  const { starts, readings, log } = await liveCheck(t, { part: 'pointer', leaky: true });
+  assert.equal(starts.length, 1);
+  assert.deepEqual(readings.find(row => row.saved).saved, { changed: ['pointer.rayColor', 'pointer.dotStyle', 'pointer.dotScale', 'pointer.dotColor'], temporaryCleared: false });
+  assert.match(log, /Saved after Stop: WRONG: the saved pointer\.rayColor, pointer\.dotStyle, pointer\.dotScale, pointer\.dotColor changed; the run's temporary settings are still held \(WRONG\)/);
+});
+
+test('Live Input selected by itself starts one run and makes only its own changes', async t => {
+  const { starts, puts, readings } = await liveCheck(t, { part: 'input' });
+  assert.deepEqual(starts.map(values => values.general.inputs), [['controller']]);
+  assert.deepEqual(puts.map(body => body.headset), [{ hands: true }, { controllers: false }, { controllers: true }]);
+  assert.equal(readings.some(row => row.saved), false);
 });

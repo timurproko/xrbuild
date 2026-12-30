@@ -4,6 +4,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createServer } from '@xr-build/control-panel/dev';
 import { REPO } from '../src/env.ts';
+import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { freePort } from '../src/host-runner.ts';
 import { navigationItems, managedToolDestination } from '../ui/features/shell/navigation.js';
 import { validateToolLinks } from '../src/navigation.ts';
@@ -58,6 +59,33 @@ test('shared capture exclusion blocks competing tools, setup and app preparation
       await assert.rejects(app.panel.preview(bundled, 'built', 'token', { clientPort: 1234 }, prepared), /owns capture/);
     } finally { panel.refuseIfBusy = refuseIfBusy; }
     release(); release(); const next = app.panel.acquireCapture('Other'); next();
+  });
+});
+test('Debug Test: only the current capture owner can reach run and preview admission', async t => {
+  await fixture(t, false, async (_base, workspace, { panel, port }) => {
+    const catalog = await discoverProjectCatalog(REPO, workspace, workspace);
+    const project = catalog.projects.find(entry => entry.key === 'bundled:ui-kit')?.project;
+    assert.ok(project);
+    // Both PC launches must reach platform validation for the owner, without starting an app or touching a device.
+    const slot = await panel.runSettings.slot(project);
+    await panel.runSettings.saveSlot(project, { platform: 'headset', revision: slot.revision });
+    const run = () => panel.run(project, 'built');
+    const preview = () => panel.preview(project, 'built', 'preview', { clientPort: port });
+    const held = /Debug Test owns capture/, admitted = /The app's Run platform is Headset/;
+    const first = panel.acquireTestCapture();
+    try {
+      for (const launch of [run, preview]) {
+        await assert.rejects(launch, held);
+        await assert.rejects(panel.withTestCapture(async () => { await Promise.resolve(); await launch(); }), admitted);
+      }
+    } finally { first(); }
+    assert.throws(() => panel.withTestCapture(run), /Test ownership ended/);
+    const second = panel.acquireTestCapture();
+    try {
+      first();
+      await assert.rejects(run, held);
+      await assert.rejects(panel.withTestCapture(run), admitted);
+    } finally { second(); }
   });
 });
 test('missing calibration contribution does not remove the page or silently start setup', async t => {

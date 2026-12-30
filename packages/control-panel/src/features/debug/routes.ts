@@ -3,6 +3,7 @@ import { defineFeature, type RouteContext } from '../../platform/routes.ts';
 
 export interface DebugRoutePorts {
   status(): Promise<unknown>;
+  tests(context: RouteContext): Promise<boolean>;
   topics(): Promise<unknown>;
   session(context: RouteContext): Promise<boolean>;
   overlay(context: RouteContext): Promise<boolean>;
@@ -21,6 +22,8 @@ export const debug = defineFeature<DebugRoutePorts>('debug', (debug, route) => {
   return [
     route('GET', 'debug', 'independent', false, async () => ({ status: 200, body: await debug.status() })),
     ...methods.flatMap(method => [
+      handleRoute(method, 'debug/tests', debug.tests),
+      handleRoute(method, 'debug/tests/:operation', debug.tests),
       handleRoute(method, 'debug/session', debug.session),
       handleRoute(method, 'debug/session/:session*', debug.session),
       handleRoute(method, 'debug/overlay', debug.overlay),

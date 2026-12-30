@@ -133,8 +133,33 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       assert.ok(app.panel.activity.list().some(entry => entry.source === 'hands' && entry.text.includes('confidence-range; joint 8; count')));
       await fs.writeFile(path.join(proof, 'hands-rejection-diagnostic.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       await sleep(1200); assert.equal(await evaluate('livePage.session.active'), true, 'healthy frames reset transient rejection rate');
-      await evaluate(`document.querySelector('#hands-start-stop').click()`); await wait(`document.querySelector('#hands-start-stop').textContent==='Start' && !document.querySelector('#hands-start-stop').disabled`);
-      stream = 'stall-recover'; await evaluate(`document.querySelector('#hands-start-stop').click()`);
+      // Restart regression: let a real page refresh finish after the new session submits its profile but before the viewport paints it.
+      await evaluate(`(()=>{
+        const view = livePage.view, apply = view.setProfile, frame = window.requestAnimationFrame, held = [];
+        window.requestAnimationFrame = callback => frame.call(window, () => held.push(callback));
+        view.setProfile = function(profile, options) {
+          const applied = apply.call(view, profile, options);
+          if (Object.hasOwn(options, 'correction') && !window.restartProfile) {
+            window.restartSnapshot = livePage.snapshot;
+            window.restartProfile = applied;
+          }
+          return applied;
+        };
+        window.resumeRestartFrames = () => {
+          window.requestAnimationFrame = frame;
+          view.setProfile = apply;
+          for (const callback of held) frame.call(window, callback);
+        };
+        document.querySelector('#hands-start-stop').click();
+      })()`);
+      try {
+        await wait(`document.querySelector('#hands-start-stop').textContent==='Start' && !document.querySelector('#hands-start-stop').disabled`);
+        stream = 'stall-recover'; await evaluate(`document.querySelector('#hands-start-stop').click()`);
+        await wait('!!window.restartProfile');
+        app.panel.events.emit('plugins-changed', {});
+        await wait('livePage.snapshot !== window.restartSnapshot');
+      } finally { await evaluate('window.resumeRestartFrames()'); }
+      assert.equal(await evaluate('window.restartProfile'), true, 'the refresh must not displace the restarted session’s first profile');
       await wait(`document.querySelector('#hands-live-state').textContent==='Running'`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Running' && document.querySelector('#hands-display-choices .hands-display-state')?.textContent==='Stalled'`);
       assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), IDLE_RATE);

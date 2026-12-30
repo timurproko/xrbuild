@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
+import type { Job } from '../src/jobs.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -63,7 +64,10 @@ test('published host app uses Unpublish and locked destination across stale pack
       assert.equal(removals, 1);
       assert.deepEqual(await fields(), { slug: false, publisher: false });
       const pressed = requests.length;
+      // Its admission and build take seconds on a loaded runner, so the button's wait starts when the publish job ends.
+      const published = new Promise<Job>(resolve => panel.panel.jobs.on('end', (job: Job) => { if (job.kind === 'publication' && job.operation === 'publish') resolve(job); }));
       await evaluate(`document.querySelector('#act-publish').click()`);
+      assert.equal((await published).state, 'done');
       await until(`!!document.querySelector('#publication-live-list .publication-live-unpublish:not(:disabled)')`);
       // A second refresh and project read before the request made this button come back after the wait above on CI.
       const sent = requests.indexOf('POST /api/projects/sample/publish', pressed);

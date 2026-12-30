@@ -77,7 +77,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
       initialCheck.resolve();
       await until(`document.querySelector('[data-package-publication-text] .item-message')?.textContent === ${JSON.stringify(UNPUBLISHED)}`);
       assert.equal(await evaluate(`!!document.querySelector('#act-package')`), false, 'known unpublished shows the notice instead of Build');
-      assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'the selected published mode remains editable');
+      assert.equal(await evaluate(`document.querySelector('button#act-embed:enabled .ds-option-label')?.textContent`), 'Published', 'the saved unchecked mode is editable as Published');
       const spacing = await evaluate(`(() => { const notice = document.querySelector('[data-package-publication-text]'), toolbar = document.querySelector('#settings .settings-toolbar'), card = toolbar.closest('.project-hero');
         const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect();
         return [n.top - toolbar.getBoundingClientRect().bottom, c.bottom - n.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)]; })()`);

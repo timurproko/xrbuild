@@ -6,9 +6,9 @@ import { ApiError } from '../../shared/panel-api-error.js';
 import { openPackageSetupChecklist } from '../console/package-setup.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
 import { resumeAnimations, stabilizePanelHeight, transitionPanelHeight } from '../../design-system/design-system.js';
-import { packageEmbedded, withPackageEmbed } from '../../shared/models/package-embed.js';
+import { packageEmbedded, withPackageEmbed } from '../../shared/models/package-embed.ts';
 import { runFieldValues, runGroupValues } from '../../shared/models/run-settings-state.ts';
-import { patchSavedRender } from '../../shared/models/render-settings.js';
+import { patchSavedRender } from '../../shared/models/render-settings.ts';
 import { GOVERNOR_TUNING, governorTuningPosition } from '../../shared/models/frame-governor-tuning.ts';
 import { versionFieldProblem } from '../../shared/models/package-version.ts';
 import { $, projectUrl, state } from './core.js';
@@ -22,7 +22,7 @@ import { mergeJobSnapshot, sameJobInstance } from '../../shared/models/job-lines
 import { awaitRuntimeJob } from './runtime-job-wait.js';
 import { beginHeadsetRuntimeInstall, finishHeadsetRuntimeInstall, headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
-import { syncRunDock } from './run-dock.js';
+import { pressRunDock, syncRunDock } from './run-dock.js';
 import { maintenanceRunning } from './live-events.js';
 import { refreshBuilds } from './debug.js';
 import { renderDetail, refreshWorkflow, animateDetailHeights } from './workflow/card.js';
@@ -69,6 +69,10 @@ wiredForms = new WeakSet();
 
 /** What the card's controls ask of the page. The card keeps one reference to it, so its handlers are wired once per element. */
 workflowActions = {
+  retryHeadsetRun: action(async () => {
+    const run = state.run;
+    if (run?.phase === 'idle' && run.headsetLaunchError && run.projectId === workflowCtx.p?.id) await pressRunDock();
+  }),
   selectSurface: action(async (surface) => { await selectProjectSurface(workflowCtx.p, surface); }),
   choosePlatform: action(async (choice) => { await choosePlatform(workflowCtx.p, workflowCtx.surface, choice); }),
   openTools: (button) => openProjectTools(button, workflowCtx.p),
@@ -106,13 +110,16 @@ workflowActions = {
       await saveSettings(p, new FormData(event.currentTarget), input.name);
     }));
   },
-  embed: action(async (input) => {
-    const p = workflowCtx.p, platform = p.packaging.platform, checked = input.checked;
-    // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
-    if (state.embedSaving) { input.checked = !checked; return; }
+  embed: action(async (embedded, undo) => {
+    const p = workflowCtx.p, platform = p.packaging.platform;
+    // One save at a time: if the control changed while a save was already in flight, show its previous value.
+    if (state.embedSaving) { if (undo) undo(); else renderDetail(true); return; }
     const busy = state.embedSaving = { projectId: p.id, platform, key: 'embed' };
-    try { await saveEmbed(p, platform, checked); }
-    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+    try {
+      const saving = saveEmbed(p, platform, embedded);
+      if (state.queuedEmbed && !undo) refreshWorkflow();
+      await saving;
+    } finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }),
   build: action(async () => {
     const p = workflowCtx.p;
@@ -241,7 +248,10 @@ workflowActions = {
         }
       }
       finishRuntimeInstall(latest);
-    } finally { await finishHeadsetRuntimeInstall(ticket); }
+    } finally {
+      await finishHeadsetRuntimeInstall(ticket);
+      renderProgressDialog();
+    }
   }),
   publish: action(async (operation) => { await publishFromPage(workflowCtx.p, operation); }),
   activate: action(async () => {

@@ -94,6 +94,18 @@ trademarks. Approval covers this panel controller-input reference only, not a ge
 customer-app payload. No original reference-pack files, private history or binaries are imported. This is an
 explicitly reviewed adaptation, not a vendored third-party package; naming and integrity checks remain unchanged.
 
+## Commit addresses
+
+- A commit names people only by GitHub no-reply addresses (`<id>+<login>@users.noreply.github.com`, shown under
+  Emails in your GitHub settings): as author, as committer, and in trailers such as `Co-authored-by` or
+  `Signed-off-by`. A personal or work address never goes into a commit, its message or its files, because commits
+  stay readable by their ID even after a branch is deleted.
+- Set the address for this repository with `git config user.email <id>+<login>@users.noreply.github.com`.
+  `GIT_AUTHOR_EMAIL` and `GIT_COMMITTER_EMAIL`, where an environment sets them, win over that setting.
+- The shared pre-push check (run by `.githooks/pre-push` through `tools/workflow-bootstrap`; rule and repair steps in
+  `docs/commit-addresses.md` of timurproko/MyWorkflows) refuses a push whose new commits break this rule. Its start
+  date is set there; older commits do not hold a push.
+
 ## Local signing identities
 
 Per-app headset signing storage under `config/plugins/platform-headset/signing/` is private machine state, including operation controls and temporary generations. Explicit Build creates an absent identity automatically with current-user permissions; existing/partial files are never replaced. Before writing secrets, Build establishes the workspace ignore entry and refuses already tracked signing paths. Never force-add signing material. Development snapshot copying inventories only metadata (device/file ID and link count) under signing storage; it never reads its file contents. A neutral-named hardlink to any protected identity is refused before copying, even inside dependency/runtime folders. Normal non-signing hardlinks can be copied independently into development snapshots, including pnpm's default external-store links; the signing file-ID check always runs first, even inside dependency trees. Source/package delivery inputs separately retain their strict ownership checks and the narrow audited source-mirror exception. Every snapshot audit and copy, including reuse, checks one combined protected file-ID set from the source workspace, runtime storage and the existing snapshot, so a snapshot file aliasing the source's identity is refused; snapshots made before this isolation require explicit refresh/new storage because independent copies no longer retain their original file identity. Refresh preserves the old snapshot's development identities in the private development identity store and keeps the old snapshot as one backup until the next successful start; it never copies credentials into the new workspace. Package and source gates refuse signing material. Keep both identity files in a private encrypted backup outside Git and snapshots. These are local-development identities, not release signing; losing the original key prevents updates to installed apps.

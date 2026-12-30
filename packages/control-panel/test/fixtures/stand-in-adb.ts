@@ -22,6 +22,8 @@ export class StandInAdb {
   quest: StandInQuest = { cable: '2G0YC1ZF8K03EY', state: 'device', model: 'Quest_3', wifiIp: '192.168.1.42', listening: false };
   /** The Wi-Fi link adb holds: its serial, or null. */
   wifiLink: string | null = null;
+  /** How adb lists the Wi-Fi link when it differs from the Quest's own state, such as `offline` while the Quest sleeps. */
+  wifiState: string | null = null;
   readonly reversed = new Set<number>();
   readonly remapped = new Map<number, number>();
   readonly forwarded = new Set<number>();
@@ -44,6 +46,16 @@ export class StandInAdb {
       'java.lang.RuntimeException: Unable to destroy activity {com.oculus.browser/com.oculus.browser.WebXRCustomTabActivity}: fixture failure',
     ].map(line => `${epoch.toFixed(3)}  5252  5252 E AndroidRuntime: ${line}\r\n`).join('');
   }
+  /** What `dumpsys power` shows until the headset is told it is worn; `unreadable` makes the call fail. */
+  power: 'awake' | 'asleep' | 'standby' | 'unreadable' = 'awake';
+  /** Readings that follow `prox_close`, one per read; the last one stays. Empty: the headset wakes at once. */
+  wakeReadings: Array<'awake' | 'asleep' | 'standby' | 'unreadable'> = [];
+  refuseProximity = false;
+  /** What the Quest's own `ro.serialno` says, the same over cable and Wi-Fi. */
+  hardwareSerial = 'QUESTSERIAL0001';
+  /** Proximity broadcast actions, in the order the headset received them. */
+  readonly proximity: string[] = [];
+  private woken = false;
   launchGate?: Promise<void>;
   holder?: ChildProcess;
   readonly holdSerials: string[] = [];
@@ -72,9 +84,10 @@ export class StandInAdb {
   // adb lists product, model and device only for a device that allows USB debugging: it learns them from the device's
   // own reply, which an unauthorized or offline device does not send.
   private line(serial: string, usb: boolean) {
-    const identity = this.quest.state === 'device' ? `product:eureka model:${this.quest.model} device:eureka ` : '';
-    return `${serial.padEnd(22)}${this.quest.state} ${usb ? 'usb:1-1 ' : ''}${identity}transport_id:${usb ? 1 : 2}`;
+    const state = this.stateOf(usb), identity = state === 'device' ? `product:eureka model:${this.quest.model} device:eureka ` : '';
+    return `${serial.padEnd(22)}${state} ${usb ? 'usb:1-1 ' : ''}${identity}transport_id:${usb ? 1 : 2}`;
   }
+  private stateOf(usb: boolean) { return usb ? this.quest.state : this.wifiState ?? this.quest.state; }
   private get runtimePath() { return `/data/app/~~sample==/${HEADSET_RUNTIME_ID}-${this.runtimeSigner}==/base.apk`; }
 
   private answer(args: string[]): AdbResult {
@@ -83,6 +96,9 @@ export class StandInAdb {
     const [verb, ...tail] = rest;
     const usb = Date.now() >= this.restartingUntil ? this.quest.cable : null;
     if (serial && serial !== usb && serial !== this.wifiLink) return fail(`error: device '${serial}' not found`);
+    // adb refuses a command for a device that is listed but not ready, as it does for a sleeping Quest's dropped Wi-Fi link.
+    const listed = serial && this.stateOf(serial === usb);
+    if (listed && listed !== 'device') return fail(listed === 'unauthorized' ? 'error: device unauthorized.' : `error: device ${listed}`);
     if (verb === 'devices') {
       const lines = ['List of devices attached'];
       if (usb) lines.push(this.line(usb, true));
@@ -138,6 +154,22 @@ export class StandInAdb {
       if (program === 'am' && flags[0] === 'force-stop' && flags[1] === HEADSET_RUNTIME_ID) {
         if (this.activity?.hostname === 'localhost') this.activity = null;
         return ok();
+      }
+      if (program === 'getprop' && flags[0] === 'ro.serialno') return ok(`${this.hardwareSerial}\r\n`);
+      if (program === 'dumpsys' && flags[0] === 'power') {
+        if (this.woken && this.wakeReadings.length) this.power = this.wakeReadings.length > 1 ? this.wakeReadings.shift()! : this.wakeReadings[0];
+        if (this.power === 'unreadable') return fail('Can\'t find service: power');
+        const words = { awake: 'mWakefulness=Awake\r\n', asleep: 'mWakefulness=Asleep\r\n', standby: 'mWakefulness=Awake\r\n  VrPowerState: STANDBY\r\n' };
+        return ok(`POWER MANAGER (dumpsys power)\r\n${words[this.power]}`);
+      }
+      if (program === 'am' && flags[0] === 'broadcast' && flags[1] === '-a') {
+        if (this.refuseProximity) return fail('Error: Broadcast not permitted');
+        this.proximity.push(flags[2]);
+        if (flags[2].endsWith('.prox_close')) {
+          this.woken = true;
+          if (!this.wakeReadings.length) this.power = 'awake';
+        } else this.woken = false;
+        return ok('Broadcasting: Intent { act=' + flags[2] + ' }\r\nBroadcast completed: result=0\r\n');
       }
       if (program === 'date' && flags[0] === '+%s.%N') return ok(`${(Date.now() / 1000).toFixed(3)}\r\n`);
       if (program === 'ip') {

@@ -1,6 +1,6 @@
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { isHeadset, runOverrides, projectRunning } from '../detail.js';
-import { renderIntent, renderValues, renderForRuntime, matchingQuality, headsetRendering, HEADSET_ANTIALIAS_MODES } from '../../../shared/models/render-settings.js';
+import { renderIntent, renderValues, renderForRuntime, matchingQuality, headsetRendering, HEADSET_ANTIALIAS_MODES } from '../../../shared/models/render-settings.ts';
 import { report } from '../api.js';
 import { state } from '../core.js';
 import { projectRunView, selectModel } from './run-fields.js';

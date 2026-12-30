@@ -66,11 +66,11 @@ test('an Update that changes plugin files raises no plugin-services toast before
     assert.equal(app.panel.pluginServiceStatus().waiting, true, 'the panel defers loading the changed plugin files');
     await sleep(1000);
     // A restart begins when the panel is idle; the warm replacement then prepares for a few seconds.
-    (app.panel as unknown as { restartPreparing: boolean }).restartPreparing = true;
+    app.panel.restartPreparing = true;
     update.resolve(); await app.panel.jobs.wait(updateJob);
     await sleep(3500);
     const before = await evaluate('window.__log');
-    (app.panel as unknown as { restartPreparing: boolean }).restartPreparing = false;
+    app.panel.restartPreparing = false;
     // The new panel starts with its services loaded from the updated files: nothing pending.
     await app.panel.synchronizePluginServices(true).catch(() => {});
     await sleep(600);

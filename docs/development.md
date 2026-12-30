@@ -824,11 +824,17 @@ background at most once a minute); background rebuilds bring them up to date. Fo
 
 ### Local Headset Run
 
-With Headset selected, use **Cable** or **WiFi** and enable **Dev server** for source edits. A fresh device read or a transport change shows **Refreshing** and disables Play until the selected headset answers. Set up XR Build's Android platform-tools and authorize USB debugging first. **Built** reuses current app output and prepares it when stale; neither path publishes or builds an APK for your app.
+With Headset selected, use **Cable** or **WiFi** and enable **Dev server** for source edits. The initial check or a transport change shows **Refreshing** and disables Play until the panel reads the selected connection's status. Set up XR Build's Android platform-tools and authorize USB debugging first. **Built** reuses current app output and prepares it when stale; neither path publishes or builds an APK for your app.
 
-Play opens a scoped top-level app page in **Meta Browser** unless this PC's optional **XR Build Dev** launcher is verified on the headset. In the browser, press **Enter** on the app page. The panel's **Running** label can mean the page has loaded; the first immersive frame has its own log line. With XR Build Dev, Play attempts automatic immersion and falls back to Meta Browser if it cannot start. Dev in-place updates keep the session where supported; a full reload uses a fresh draw, with Enter again on the manual path. **Stop** revokes the page's launch permission, asks it to leave XR, closes the owned tab when it can, and releases only this run's mappings and server. It never force-stops Meta Browser.
+With **Cable** chosen, the panel confirms a brief missed reading before showing **Disconnected**. An attached headset that reports sleep shows **Asleep** in yellow; this does not change what Play does.
 
-**Install** is optional. It uses the provisioned Headset Build toolchain after you accept the **Meta Platform Technologies SDK License Agreement**, verifies the pinned Android Browser Helper, and builds the separate launcher offline. The launcher is signed for this PC; a copy signed by another PC is not replaced. See [Headset packager setup](../embedded/plugins/platform-headset/README.md#local-headset-run) for key storage and licence details. The first Play with XR Build Dev can fail while the headset is asleep because Meta Browser can crash. A confirmed fresh crash before the document loads can trigger one retry, then fallback. This cannot dismiss the system crash dialog; the sleeping-headset failure is planned separately.
+With **WiFi** chosen, a Quest this PC reached over Wi-Fi before reads **Disconnected** while it does not answer, yet Play stays on and there is no runtime Install offer. Play then waits for that same Quest, checked by its fingerprint, and tries it again about once a second until Stop while its link is offline, not ready yet, or drops before the run holds it. A refused authorization, any other error or a different Quest at the address ends Play at once, and another Quest is never used instead.
+
+Play opens a scoped top-level app page in **Meta Browser** unless this PC's optional **XR Build Dev** launcher is verified on the headset. In the browser, press **Enter** on the app page. The panel's **Running** label can mean the page has loaded; the first immersive frame has its own log line. With XR Build Dev, Play attempts automatic immersion and falls back to Meta Browser if it cannot start. If Android accepts the browser launch but the page does not finish starting within 30 seconds (45 with Dev server), the panel releases the failed run and shows the reason under the Headset controls. **Retry** starts a fresh Run with the current settings. A loaded page can wait for Enter without this deadline. **Logs** shows the stages each path reached, including browser launch acceptance, page readiness, and the final failure or first immersive frame. Dev in-place updates keep the session where supported; a full reload uses a fresh draw, with Enter again on the manual path. **Stop** revokes the page's launch permission, asks it to leave XR, closes the owned tab when it can, and releases only this run's mappings and server. It never force-stops Meta Browser.
+
+Over the cable or Wi-Fi, Play reads the headset's power over adb first; over Wi-Fi it does so once the Quest answers. Opening the page on a sleeping headset was observed to crash Meta's browser, so Play sends Meta's simulated put-on, waits until the headset is awake and opens the app once; an awake or unreadable headset starts at once, and Stop while waiting opens nothing. Play hands the proximity sensor back once the app's page has loaded, at Stop and after a failed start; if the headset could not be reached then, it is handed back at the next headset connect or panel start, and a launch that never loads a page hands it back after 60 s. One owner per Quest holds the sensor, through the existing cross-process lock. See [PC checks](pc-checks.md) for the `wake` check.
+
+**Install** is optional. It uses the provisioned Headset Build toolchain after you accept the **Meta Platform Technologies SDK License Agreement**, verifies the pinned Android Browser Helper, and builds the separate launcher offline. The launcher is signed for this PC; a copy signed by another PC is not replaced. See [Headset packager setup](../embedded/plugins/platform-headset/README.md#local-headset-run) for key storage and licence details. Play wakes a sleeping headset before opening the app, over either connection (see above). A confirmed fresh crash before the document loads can trigger one retry, then fallback. This cannot dismiss the system crash dialog.
 
 To reduce startup work, the panel can prepare a dormant panel-owned worker and reserve a local gateway while the app is selected. The worker does not listen or execute the app's Vite config, dependencies or startup hooks until Play. Play rechecks ownership, the selected connection and the current app settings; starting Vite overlaps the headset transport checks. Current Built output uses its admitted document; Dev can bundle watched SDK entry points, and the local gateway negotiates gzip for eligible assets. Startup logs show the milestones, and `%LOCALAPPDATA%/XRBuild/headset-startup-timings-<panel-port>.json` keeps up to 20 summaries per port (mode, transport, outcome, durations and transfer counters), without launch URLs, device IDs or receipts. These are local diagnostics, not package-launch or simultaneous-input acceptance.
 
@@ -995,11 +1001,20 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
 Logs: when the panel runs the host it passes `APP_HOST_DATA_DIR` (`%LOCALAPPDATA%\XRBuild`, where the browser cache stays) and
 `APP_HOST_LOG_DIR`, the workspace's `logs\apps\<app id>`, so each app keeps its own `host.log` and `cef.log`; the panel's own
-log is `logs\panel\control-panel.log` there. A packaged app keeps its logs and browser cache in
-`%LOCALAPPDATA%\<shared folder>\<package ID>`. The shared folder is one workspace setting (Settings, Apps, Shared data
-folder; blank is `Apps`) checked at Build and written into the package's `app.json` as `dataFolder`. The host reads that one
-key before anything else, because it opens its log first, and moves the app's earlier `%LOCALAPPDATA%\<package ID>` folder
-in whole: an existing target or a failed move leaves the earlier folder untouched, and a package without `dataFolder` keeps it.
+log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain from App General and its
+package ID. An unassigned package uses `%LOCALAPPDATA%\Apps\<package ID>`; a package assigned a domain uses
+`%LOCALAPPDATA%\..\LocalLow\<domain>\<package ID>`. Windows resolves both known folders directly; the `..` notation is
+only a convenient way to show their relationship on a standard profile. A bare standalone host uses
+`%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles
+and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build reports the title when it rejects one.
+
+No other root is copied, moved, deleted or used as a fallback. For an unassigned app, an existing unmarked destination
+with a host cache or logs is reused in place; the reserved standalone Host is not adopted this way. An assigned app can
+also use an existing Unity folder containing `Player.log`, adding its own files beside Unity's. An empty destination,
+or an interrupted ownership marker in an otherwise claimable destination, can be recovered on the next start. The host refuses
+mismatched ownership markers, other unmarked data, inaccessible destinations and unsafe paths. Existing packages retain
+their frozen `dataFolder` behavior, including its legacy migration; the old workspace setting remains saved but no longer
+controls new Windows packages. Domain names must not contain Cyrillic letters.
 
 The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
 After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads and Stop do

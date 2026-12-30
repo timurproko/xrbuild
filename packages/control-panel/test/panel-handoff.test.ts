@@ -2,11 +2,32 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { createHandoffSupervisor } from '../src/panel-handoff.ts';
 import { waitForRestart } from '../ui/features/shell/restart-wait.js';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+
+// One ping in flight, the next sent 20 ms after the answer. Pings sent on a timer pile up on a slow old worker, which then
+// never answers every request within the switch's drain window: the switch waits forever and the backlog answers 502.
+function pollPings(t: TestContext, origin: string) {
+  const observations: Array<number | string> = [];
+  const abort = new AbortController();
+  let polling = true;
+  const loop = (async () => {
+    while (polling) {
+      try {
+        const response = await fetch(`${origin}/api/ping`, { signal: abort.signal });
+        observations.push(response.status);
+        await response.arrayBuffer();
+      } catch (error) { if (!abort.signal.aborted) observations.push(String(error)); }
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  })();
+  // A failed or timed-out case never calls stop; without this the loop keeps the file running to the runner's file limit.
+  onTeardown(t, () => { polling = false; abort.abort(); return loop; });
+  return { observations, stop: () => { polling = false; return loop; } };
+}
 
 test('approved warm handoff preserves requests and transfers a single plugin service', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'panel-handoff' });
@@ -25,13 +46,8 @@ test('approved warm handoff preserves requests and transfers a single plugin ser
   const switched = once(supervisor.events, 'switched');
   const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(restart.status, 200);
-  const observations: Array<number | string> = [];
-  const pending = new Set<Promise<void>>();
-  const timer = setInterval(() => {
-    const request = fetch(`${origin}/api/ping`).then(response => { observations.push(response.status); }, error => { observations.push(String(error)); }).finally(() => pending.delete(request));
-    pending.add(request);
-  }, 20);
-  try { await switched; } finally { clearInterval(timer); await Promise.all(pending); }
+  const { observations, stop } = pollPings(t, origin);
+  try { await switched; } finally { await stop(); }
   const after = await fetch(`${origin}/api/ping`).then(response => response.json());
   assert.notEqual(after.instanceId, before.instanceId);
   assert.ok(observations.length > 0);
@@ -90,14 +106,9 @@ export async function createPackager() {
   const outcome = Promise.race([once(supervisor.events, 'fatal').then(() => 'fatal'), once(supervisor.events, 'switched').then(() => 'switched'), once(supervisor.events, 'recovered').then(([reason]) => reason)]);
   const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(restart.status, 200);
-  const observations: Array<number | string> = [];
-  const pending = new Set<Promise<void>>();
-  const timer = setInterval(() => {
-    const request = fetch(`${origin}/api/ping`).then(response => { observations.push(response.status); }, error => { observations.push(String(error)); }).finally(() => pending.delete(request));
-    pending.add(request);
-  }, 20);
+  const { observations, stop } = pollPings(t, origin);
   let reason: unknown;
-  try { reason = await outcome; } finally { clearInterval(timer); await Promise.all(pending); }
+  try { reason = await outcome; } finally { await stop(); }
   assert.equal(reason, 'Panel worker did not release its services: packager station (Station fixture) did not close: Cannot release service');
   assert.ok(observations.length > 0);
   assert.ok(observations.every(status => status === 200), JSON.stringify(observations));

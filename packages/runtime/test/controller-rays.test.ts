@@ -6,6 +6,7 @@ import { PokeTarget } from '../src/interaction/core/targets.ts';
 import { ControllerRays, CONTROLLER_RAY_LOOK } from '../src/xr-controller-rays.ts';
 import { RING_HOVER_SCALE } from '../src/interaction/core/cursor-drawing.ts';
 import { DEFAULT_POINTER_LOOK } from '../src/pointer-look.ts';
+import { rigMatrix, VirtualPanel } from '../src/webxr.ts';
 
 const ID = FIRST_CONTROLLER_ID;
 const ray = (x: number) => new THREE.Ray(new THREE.Vector3(x, 0, 0.3), new THREE.Vector3(0, 0, -1));
@@ -40,6 +41,14 @@ test('controller rays: without a hit the beam has a fixed length and no cursor; 
   assert.ok(rays.showing);
 });
 
+test('Debug Test distinguishes an actual dot offset in millimetres from a missing dot', () => {
+  const {ix,rays}=setup(), input={id:ID,ray:ray(0)};
+  ix.rayMove(ID,input.ray); ix.update([],1); rays.update([input],ix,1);
+  assert.deepEqual(rays.diagnostic(input,1),{hit:true,offsetMm:0});
+  assert.deepEqual(rays.diagnostic({id:ID,ray:ray(0.012)},2),{hit:true,offsetMm:6});
+  rays.clearRays(); assert.deepEqual(rays.diagnostic(input,1),{hit:false,offsetMm:null});
+});
+
 test('controller rays: hidden without a pose, removed when the controller is gone', () => {
   const { ix, rays } = setup();
   rays.update([{ id: ID, ray: ray(0) }, { id: ID - 1, ray: ray(0.5) }], ix, 1);
@@ -68,6 +77,32 @@ test('approved headset dot faces each eye and draws without depth occlusion', ()
   assert.equal(cursor.material.depthWrite, false);
   assert.equal(cursor.scale.x, 0.005 * RING_HOVER_SCALE, 'tightened over a target');
   assert.ok(writeEnabled && cleared);
+});
+
+// The reported bug: in a headset the dot was drawn away from the tip of its ray. three draws the dot with each eye
+// camera of its XR camera; that camera has no parent, and WebXRManager.updateCamera sets its matrixWorld to the rig
+// (the app camera's parent) times the eye pose, the way this test builds it.
+test('headset dot faces the eye where the rig puts it and keeps the view three draws it with', () => {
+  const { ix, rays } = setup();
+  ix.rayMove(ID, ray(0)); ix.update([], 1);
+  rays.update([{ id: ID, ray: ray(0) }], ix, 1);
+  const cursor = rays.children[1] as THREE.Mesh;
+  // UI Kit's mapping: scene units are panel metres from the panel centre, anchored in front of the first head pose.
+  const panel = new VirtualPanel({ distanceM: 0.45, dropM: 0.15 });
+  panel.anchor(new THREE.Vector3(0, 1.6, 0), new THREE.Quaternion());
+  const rig = rigMatrix(new THREE.Matrix4(), panel);
+  // The left eye, with the head 25 cm behind where the session started.
+  const eyeCamera = new THREE.PerspectiveCamera();
+  eyeCamera.position.set(-0.032, 1.6, 0.25); eyeCamera.updateMatrix();
+  eyeCamera.matrixWorld.multiplyMatrices(rig, eyeCamera.matrix);
+  eyeCamera.matrixWorldInverse.copy(eyeCamera.matrixWorld).invert();
+  const view = eyeCamera.matrixWorldInverse.clone();
+  const renderer = { state: { buffers: { depth: { setMask: () => {} } } }, clearDepth: () => {} };
+  (cursor.onBeforeRender as Function)(renderer, new THREE.Scene(), eyeCamera, cursor.geometry, cursor.material, null);
+  assert.ok(eyeCamera.matrixWorldInverse.equals(view), 'the eye camera keeps the rig in the view the dot is drawn with');
+  const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(cursor.quaternion);
+  const eyeInScene = new THREE.Vector3(-0.032, 0.15, 0.7);  // 15 cm above the panel centre, 0.45 + 0.25 m in front
+  assert.ok(normal.distanceTo(eyeInScene.sub(cursor.position).normalize()) < 1e-9, 'the dot faces the rigged eye');
 });
 
 // XR2-806: the Pointer tab's ray and dot settings reach every pointer drawn in the headset.

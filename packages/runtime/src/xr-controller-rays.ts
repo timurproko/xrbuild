@@ -19,6 +19,7 @@ export interface ControllerRayInput {
 }
 
 interface Drawn {
+  hit: boolean;
   beam: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
   cursor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 }
@@ -65,9 +66,10 @@ export class ControllerRays extends THREE.Group {
     for (const c of controllers) {
       present.add(c.id);
       const d = this.drawnOf(c.id);
-      if (!c.ray) { d.beam.visible = d.cursor.visible = false; continue; }
+      if (!c.ray) { d.hit = false; d.beam.visible = d.cursor.visible = false; continue; }
       const pointer = interaction.rayPointer(c.id), onTarget = !!pointer?.target, beam = c.beam !== false;
       const hit = pointer?.hit ?? interaction.surfaceUnder(c.ray);
+      d.hit = !!hit;
       const length = hit ? hit.distanceTo(c.ray.origin) : CONTROLLER_RAY_LOOK.length * unitsPerMetre;
       const r = CONTROLLER_RAY_LOOK.beamRadius * unitsPerMetre;
       d.beam.visible = beam;
@@ -88,6 +90,12 @@ export class ControllerRays extends THREE.Group {
     for (const [id, d] of [...this.drawn]) if (!present.has(id)) this.drop(id, d);
   }
 
+  diagnostic(input: ControllerRayInput, unitsPerMetre: number) {
+    const drawn = this.drawn.get(input.id);
+    return { hit: !!drawn?.hit, offsetMm: drawn?.cursor.visible && input.ray && unitsPerMetre > 0
+      ? Math.round(input.ray.distanceToPoint(drawn.cursor.position) / unitsPerMetre * 1000) : null };
+  }
+
   /** Removes every ray. */
   clearRays(): void {
     for (const [id, d] of [...this.drawn]) this.drop(id, d);
@@ -103,12 +111,15 @@ export class ControllerRays extends THREE.Group {
     let d = this.drawn.get(id);
     if (!d) {
       const look = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
-      d = { beam: new THREE.Mesh(this.beamGeometry, look(this.look.rayColor, BEAM_OPACITY)), cursor: new THREE.Mesh(this.dotGeometries[this.look.dotStyle], look(this.look.dotColor, DOT_OPACITY)) };
+      d = { hit: false, beam: new THREE.Mesh(this.beamGeometry, look(this.look.rayColor, BEAM_OPACITY)), cursor: new THREE.Mesh(this.dotGeometries[this.look.dotStyle], look(this.look.dotColor, DOT_OPACITY)) };
       for (const m of [d.beam, d.cursor]) { m.raycast = () => {}; m.renderOrder = 1001; m.visible = false; m.name = `controller-${id}`; }
       d.cursor.material.depthTest = false;
       d.cursor.renderOrder = 1002;
       d.cursor.onBeforeRender = (renderer, _scene, camera) => {
-        d!.cursor.lookAt(camera.getWorldPosition(eye));
+        // Not camera.getWorldPosition: a headset eye camera has no parent, and three's WebXRManager writes the XR rig
+        // into its matrixWorld; getWorldPosition rebuilds that matrix from the eye pose alone and drops the rig, so
+        // the dot would be drawn through a view without it, away from the ray's tip.
+        d!.cursor.lookAt(eye.setFromMatrixPosition(camera.matrixWorld));
         d!.cursor.updateMatrixWorld(true);
         clearOverlayDepth(renderer);
       };
