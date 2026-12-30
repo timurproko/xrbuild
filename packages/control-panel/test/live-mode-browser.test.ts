@@ -63,11 +63,12 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await capture('mode-refreshing.png');
       const firstRequest = held.mode.requestId;
       await withBrowser(async ({ navigate: navigateSecond, evaluate: evaluateSecond, send: sendSecond }) => {
-        await sendSecond('Page.addScriptToEvaluateOnNewDocument', { source: `const read=fetch;window.fetch=async(...args)=>{const response=await read(...args);if(args[1]?.method==='GET'&&String(args[0]).endsWith('/runtime-settings')&&response.ok){const data=await response.clone().json();if(data.headset?.mode?.requestId==='${firstRequest}')window.__sawPending=true;}if(String(args[0]).endsWith('/api/plugins')&&response.ok)return Response.json({...await response.json(),standaloneTargets:['webxr']});return response;};` });
+        await sendSecond('Page.addScriptToEvaluateOnNewDocument', { source: `const read=fetch;window.fetch=async(...args)=>{const response=await read(...args);if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.modeProbe)window.__secondProbeWrites=(window.__secondProbeWrites||0)+1;if(args[1]?.method==='GET'&&String(args[0]).endsWith('/runtime-settings')&&response.ok){const data=await response.clone().json();if(data.headset?.mode?.requestId==='${firstRequest}'){window.__sawPending=true;setTimeout(()=>window.__secondReadSettled=true,0)}}if(String(args[0]).endsWith('/api/plugins')&&response.ok)return Response.json({...await response.json(),standaloneTargets:['webxr']});return response;};` });
         const untilSecond = async (expr: string) => { for (let i = 0; i < 160; i++) { if (await evaluateSecond(expr)) return; await sleep(50); } assert.fail(`Second panel: ${expr}`); };
         await navigateSecond(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
         await evaluateSecond(`document.querySelector('button.proj[data-id="launcher"]').click()`);
-        await untilSecond(`window.__sawPending && !!${field} && ${button}.disabled`);
+        await untilSecond(`window.__sawPending && window.__secondReadSettled && !!${field} && ${button}.disabled`);
+        assert.equal(await evaluateSecond(`window.__secondProbeWrites||0`), 0, 'a second panel observes a pending switch without probing');
         assert.equal((await settings()).mode?.requestId, firstRequest, 'opening another panel does not cancel the pending switch');
         await report(`mode:mr:${firstRequest}`);
         assert.equal(await evaluate(`${field}.value==='mr' && ${button}.disabled`), true);
