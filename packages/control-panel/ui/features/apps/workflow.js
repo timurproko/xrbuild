@@ -22,7 +22,7 @@ import { mergeJobSnapshot, sameJobInstance } from '../../shared/models/job-lines
 import { awaitRuntimeJob } from './runtime-job-wait.js';
 import { beginHeadsetRuntimeInstall, finishHeadsetRuntimeInstall, headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
-import { syncRunDock } from './run-dock.js';
+import { pressRunDock, syncRunDock } from './run-dock.js';
 import { maintenanceRunning } from './live-events.js';
 import { refreshBuilds } from './debug.js';
 import { renderDetail, refreshWorkflow, animateDetailHeights } from './workflow/card.js';
@@ -69,6 +69,10 @@ wiredForms = new WeakSet();
 
 /** What the card's controls ask of the page. The card keeps one reference to it, so its handlers are wired once per element. */
 workflowActions = {
+  retryHeadsetRun: action(async () => {
+    const run = state.run;
+    if (run?.phase === 'idle' && run.headsetLaunchError && run.projectId === workflowCtx.p?.id) await pressRunDock();
+  }),
   selectSurface: action(async (surface) => { await selectProjectSurface(workflowCtx.p, surface); }),
   choosePlatform: action(async (choice) => { await choosePlatform(workflowCtx.p, workflowCtx.surface, choice); }),
   openTools: (button) => openProjectTools(button, workflowCtx.p),

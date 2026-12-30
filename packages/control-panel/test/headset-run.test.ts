@@ -1,5 +1,6 @@
 // Local Headset Run uses stand-in adb and WebXR; no phone, Quest or running panel is touched.
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { cp, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import fs from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -76,10 +77,11 @@ async function until(check: () => Promise<unknown>, message: string, attempts = 
   for (let i = 0; i < attempts; i++) { if (await check()) return; await sleep(50); }
   assert.fail(message);
 }
-async function proof(send: (method: string, params?: object) => Promise<any>, name: string) {
-  if (!process.env.XRB_HEADSET_PROOF) return;
+async function proof(send: (method: string, params?: object) => Promise<any>, name: string, folder = process.env.XRB_HEADSET_PROOF) {
+  if (!folder) return;
+  await mkdir(folder, { recursive: true });
   const image = await send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(path.join(process.env.XRB_HEADSET_PROOF, `${process.env.XRB_HEADSET_PROOF_PREFIX ?? '129c'}-${name}.png`), Buffer.from(image.data, 'base64'));
+  await writeFile(path.join(folder, `${process.env.XRB_HEADSET_PROOF_PREFIX ?? '129c'}-${name}.png`), Buffer.from(image.data, 'base64'));
 }
 
 const readyQuest = { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false };
@@ -326,9 +328,7 @@ test('Headset prepares a dormant worker and reverse; only Play loads the app con
   await withRuntime(f);
   panel.ensureDevInstalled = async () => {};
   const local = f.f.local;
-  await mkdir(path.join(local, 'node_modules'));
-  await symlink(await realpath(fileURLToPath(new URL('../node_modules/vite', import.meta.url))), path.join(local, 'node_modules/vite'), 'junction');
-  await writeFile(path.join(local, 'package.json'), JSON.stringify({ type: 'module', scripts: { dev: 'vite' } }));
+  await installFixtureVite(local);
   const marker = path.join(local, 'vite-configure-marker');
   await writeFile(path.join(local, 'vite.config.mjs'), `import { appendFileSync } from 'node:fs';
     export default { plugins: [{ name: 'configure-marker', configureServer() { appendFileSync('vite-configure-marker', 'ran\\n'); } }] };`);
@@ -377,13 +377,17 @@ test('Headset prepares a dormant worker and reverse; only Play loads the app con
   assert.equal(launches(adb).length, 1);
 });
 
-/** A Vite app on disk whose config is `config`; its server hook appends to `marker` each time it runs. */
-async function viteApp(t: test.TestContext, prefix: string, config: string) {
-  const dir = await realpath(await temporaryDirectory(t, { prefix }));
+async function installFixtureVite(dir: string) {
   await mkdir(path.join(dir, 'node_modules/.bin'), { recursive: true });
   await symlink(await realpath(fileURLToPath(new URL('../node_modules/vite', import.meta.url))), path.join(dir, 'node_modules/vite'), 'junction');
   await writeFile(path.join(dir, 'node_modules/.bin/vite.cmd'), '@node "%~dp0..\\vite\\bin\\vite.js" %*\r\n');
   await writeFile(path.join(dir, 'package.json'), JSON.stringify({ type: 'module', scripts: { dev: 'vite' } }));
+}
+
+/** A Vite app on disk whose config is `config`; its server hook appends to `marker` each time it runs. */
+async function viteApp(t: test.TestContext, prefix: string, config: string) {
+  const dir = await realpath(await temporaryDirectory(t, { prefix }));
+  await installFixtureVite(dir);
   await writeFile(path.join(dir, 'index.html'), '<!doctype html><title>Fixture</title>');
   await writeFile(path.join(dir, 'vite.config.mjs'), config);
   return { dir, marker: path.join(dir, 'marker') };
@@ -949,13 +953,16 @@ test('old Headset launch preferences in the manifest, working settings and prese
   assert.deepEqual((await client.view('launcher')).values.general, { handRay: true });
 });
 
-test('manual startup has load/frame deadlines but no deadline for Enter, and reload fences old documents', async () => {
+test('manual startup has load/frame deadlines but no deadline for Enter, and reload fences old documents', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const states: string[] = [], problems: string[] = [], doc = randomUUID(), next = randomUUID();
   const startup = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => states.push(s.stage), s => problems.push(s), 40);
+  onTeardown(t, () => startup.revoke());
   const report = (stage: string, document = doc, previous?: string) => startup.receive(startup.address.origin, { token: startup.token, stage, document, previous });
+  startup.browserLaunchAccepted('Meta Browser');
   assert.equal(report('boot'), 204);
   assert.equal(report('loaded'), 204);
-  await sleep(80);
+  t.mock.timers.tick(80);
   assert.deepEqual(problems, []);
   assert.equal(states.at(-1), 'enter');
   assert.equal(report('loaded', next, doc), 409);
@@ -963,14 +970,31 @@ test('manual startup has load/frame deadlines but no deadline for Enter, and rel
   assert.equal(report('loaded', next, doc), 204);
   assert.equal(report('session'), 404);
   assert.equal(report('session', next), 204);
-  await sleep(80);
+  t.mock.timers.tick(80);
   assert.match(problems[0]!, /entered XR but the app did not draw a frame/);
-  startup.revoke();
-  const load = new ManualHeadsetStartup('http://127.0.0.1:15620/', () => {}, s => problems.push(s), 40);
-  assert.equal(load.receive(load.address.origin, { token: load.token, stage: 'boot' }), 204);
-  await sleep(80);
-  assert.match(problems[1]!, /did not load with a compatible runtime/);
-  load.revoke();
+});
+
+// The accepted deadline is not extended by a late boot report. The message reflects what the page actually reported.
+test('Headset Run times out a silent browser or an incomplete page and cancels the deadline on Stop', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const attempt = () => {
+    const problems: string[] = [];
+    const startup = new ManualHeadsetStartup('http://127.0.0.1:15620/', () => {}, message => problems.push(message), 40);
+    onTeardown(t, () => startup.revoke());
+    startup.browserLaunchAccepted('Meta Browser');
+    const boot = () => startup.receive(startup.address.origin, { token: startup.token, stage: 'boot' });
+    return { startup, problems, boot };
+  };
+  const silent = attempt(), incomplete = attempt(), stopped = attempt();
+  t.mock.timers.tick(39);
+  assert.deepEqual(silent.problems, []);
+  assert.equal(incomplete.boot(), 204);
+  stopped.startup.revoke();
+  assert.equal(stopped.boot(), 404);
+  t.mock.timers.tick(1);
+  assert.deepEqual(silent.problems, ['The headset accepted the launch, but Meta Browser did not report loading the app.']);
+  assert.deepEqual(incomplete.problems, ['The headset browser started loading the app, but the app did not finish starting.']);
+  assert.deepEqual(stopped.problems, []);
 });
 
 // A saved MR that runs in VR is the page's report for this run: it shows while that run lasts and no earlier run can change it.
@@ -1672,6 +1696,64 @@ test('acceptance run-waits-then-launches: Run stays starting while the Quest sle
   assert.equal(launches(adb).length, 1, 'one Android launch request, without a rerun');
   await stop(fixture);
 });
+
+// The reported cable Dev run stayed dark and Launching. The approved fix makes an unanswered fallback retryable.
+test('a silent Headset Dev fallback ends with its failed stage and Retry starts a fresh Run',
+  { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 80_000 }, async t => {
+    const fixture = await headsetFixture(t), { f, panel, adb } = fixture;
+    await withRuntime(fixture);
+    adb.rejectRuntimeLaunch = true;
+    panel.ensureDevInstalled = async () => {};
+    await installFixtureVite(f.local);
+    const proofFolder = process.env.XRB_HEADSET_PROOF || process.env.XRB_PROOF_DIR;
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1906, deviceScaleFactor: 1, mobile: false });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'launcher'); localStorage.setItem('panel.dev.launcher','1');` });
+      const dock = `document.querySelector('#run-dock button')`, label = `document.querySelector('#run-state')`;
+      const notice = `document.querySelector('[data-headset-launch-error]')`, retry = `${notice}?.querySelector('button')`;
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status][data-connected]') && !${dock}?.disabled`);
+      await until(async () => !!panel.headsetWarm?.dev, 'the selected Dev app has a prepared worker');
+      const browserLaunches = new EventEmitter<{ launch: [URL] }>();
+      adb.onLaunch = page => { browserLaunches.emit('launch', page); };
+      // Retry can start a cold Dev worker before Android receives the intent.
+      const clickToLaunch = async (control: string): Promise<URL> => {
+        const [[page]] = await Promise.all([
+          once(browserLaunches, 'launch', { signal: t.signal }),
+          evaluate(`${control}.click()`),
+        ]);
+        return page;
+      };
+      const stalledPage = await clickToLaunch(dock);
+      assert.equal(stalledPage.searchParams.get('app-headset-entry'), 'manual');
+      assert.equal(stalledPage.searchParams.get('app-resume'), '1');
+      await until(() => evaluate(`${label}.textContent === 'Launching'`), 'the unanswered fallback is Launching');
+      await proof(send, 'headset-fallback-launching', proofFolder);
+      await until(() => evaluate(`!!${notice} && !(${retry})?.disabled`), 'the silent browser fallback ends and enables Retry', 1_100);
+      assert.equal(await evaluate(`(${retry}).textContent`), 'Retry');
+      assert.match(await evaluate(`${notice}.textContent`), /The headset accepted the launch, but Meta Browser did not report loading the app\./);
+      assert.equal(await evaluate(`${label}.textContent`), 'Stopped');
+      assert.equal(adb.reversed.has(Number(stalledPage.port)), false, 'the failed Dev route is no longer mapped');
+      await until(async () => !await fetch(new URL('/', stalledPage), { signal: AbortSignal.timeout(1_000) }).then(r => r.arrayBuffer()).then(() => true, () => false), 'the failed Dev worker stops serving');
+      const lines = (await f.request('GET', '/api/run')).json.log.join('\n');
+      assert.match(lines, /XR Build Dev launch: Android launch requested[\s\S]*XR Build Dev fallback: Android did not open XR Build Dev[\s\S]*Meta Browser launch: Android accepted the launch[\s\S]*Meta Browser launch failed: The headset accepted the launch, but Meta Browser did not report loading the app\./);
+      assert.ok(!lines.includes(stalledPage.searchParams.get('app-immersive-run')!), 'the launch token is not logged');
+      await proof(send, 'headset-fallback-retry', proofFolder);
+
+      const page = await clickToLaunch(`(${retry})`), doc = randomUUID();
+      assert.notEqual(page.searchParams.get('app-immersive-run'), stalledPage.searchParams.get('app-immersive-run'));
+      assert.equal((await frame(fixture, stalledPage, 'loaded', randomUUID())).status, 404);
+      assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
+      await until(() => evaluate(`${label}.textContent === 'Running' && !${notice}`), 'the retry reaches the page and clears its failure');
+      assert.equal((await frame(fixture, page, 'session', doc)).status, 204);
+      assert.equal((await frame(fixture, page, 'frame', doc)).status, 204);
+      assert.equal((await state(fixture)).headset.frameReady, true);
+      await proof(send, 'headset-fallback-recovered', proofFolder);
+      const stopping = stop(fixture);
+      await until(async () => (await frame(fixture, page, 'lease', doc)).status === 404, 'Stop retires the retry');
+      await frame(fixture, page, 'left', doc);
+      assert.equal((await stopping).json.phase, 'idle');
+    });
+  });
 
 // Asked for: "headset gets hands tab with presets that other platforms get ... so i can apply presets for headset apps for hands".
 // The page a headset opens carries the profile of the Hands preset the app chose, in Built and in Dev.
