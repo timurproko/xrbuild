@@ -43,7 +43,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
         const image = await send('Page.captureScreenshot', { format: 'png' });
         await writeFile(path.join(process.env.XRB_MODE_EVIDENCE_DIRECTORY, name), Buffer.from(image.data, 'base64'));
       };
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: `const read=fetch, Source=EventSource;window.__runEvents=0;window.__modeErrors=[];addEventListener('error',e=>window.__modeErrors.push(String(e.error||e.message)));window.EventSource=class extends Source{addEventListener(type,fn,...rest){return super.addEventListener(type,type==='run'?e=>{try{fn(e)}finally{window.__runEvents++}}:fn,...rest)}};window.fetch=async(...args)=>{if(window.__holdModeRead&&args[1]?.method==='GET'&&String(args[0]).endsWith('/runtime-settings')){window.__holdModeRead=false;await new Promise(resolve=>{window.__releaseModeRead=resolve})}if(window.__rejectProbe&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.modeProbe){window.__probeWrites=(window.__probeWrites||0)+1;const body=JSON.parse(args[1].body);body.headset.modeProbe.document='00000000-0000-4000-8000-000000000000';args[1]={...args[1],body:JSON.stringify(body)};}if(window.__rejectMode&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.mode){window.__rejectMode=false;const body=JSON.parse(args[1].body);body.headset.mode.generation='00000000-0000-4000-8000-000000000000';args[1]={...args[1],body:JSON.stringify(body)};}const response=await read(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok)return Response.json({...await response.json(),standaloneTargets:['webxr']});return response;};` });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `const read=fetch, Source=EventSource;window.__runEvents=0;window.__modeErrors=[];addEventListener('error',e=>window.__modeErrors.push(String(e.error||e.message)));window.EventSource=class extends Source{addEventListener(type,fn,...rest){return super.addEventListener(type,type==='run'?e=>{try{fn(e)}finally{window.__runEvents++}}:fn,...rest)}};window.fetch=async(...args)=>{if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.modeProbe)window.__allProbeWrites=(window.__allProbeWrites||0)+1;if(window.__holdModeRead&&args[1]?.method==='GET'&&String(args[0]).endsWith('/runtime-settings')){window.__holdModeRead=false;await new Promise(resolve=>{window.__releaseModeRead=resolve})}if(window.__rejectProbe&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.modeProbe){window.__probeWrites=(window.__probeWrites||0)+1;const body=JSON.parse(args[1].body);body.headset.modeProbe.document='00000000-0000-4000-8000-000000000000';args[1]={...args[1],body:JSON.stringify(body)};}if(window.__rejectMode&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.mode){window.__rejectMode=false;const body=JSON.parse(args[1].body);body.headset.mode.generation='00000000-0000-4000-8000-000000000000';args[1]={...args[1],body:JSON.stringify(body)};}const response=await read(...args);if(window.__expectedPending&&args[1]?.method==='GET'&&String(args[0]).endsWith('/runtime-settings')&&response.ok){const data=await response.clone().json();if(data.headset?.mode?.requestId===window.__expectedPending){window.__sawPending=true;setTimeout(()=>window.__secondReadSettled=true,0)}}if(String(args[0]).endsWith('/api/plugins')&&response.ok)return Response.json({...await response.json(),standaloneTargets:['webxr']});return response;};` });
       const until = async (expr: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${expr}\n${await evaluate(`document.querySelector('#detail')?.innerText`)}`); };
       const field = `document.querySelector('[name="headsetMode"]')`, button = `${field}.closest('.dropdown').querySelector('.dropdown-btn')`;
       const select = async (value: string) => { await evaluate(`${button}.click()`); await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(e=>e.textContent.trim()==='${value}').click()`); };
@@ -55,14 +55,27 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await report(`mode:mr:${held.modeProbe.requestId}`);
       await until(`${field}.value==='mr' && !${button}.disabled`);
       await capture('mode-ready.png');
-      await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]')`);
+      await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]'); true`);
       await select('VR');
       held = await untilSettings(value => value?.mode?.mode === 'vr');
       await until(`${field}.value==='mr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && ${button}.getAttribute('aria-busy')==='true'`);
       assert.equal(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').disabled`), false);
       await capture('mode-refreshing.png');
       const firstRequest = held.mode.requestId;
-      await withBrowser(async ({ navigate: navigateSecond, evaluate: evaluateSecond, send: sendSecond }) => {
+      if (process.env.XRB_MODE_SINGLE_PAGE_CONTROL) {
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__expectedPending='${firstRequest}'` });
+        await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+        await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+        await until(`window.__sawPending && window.__secondReadSettled && !!${field} && ${button}.disabled`);
+        assert.equal(await evaluate(`window.__allProbeWrites||0`), 0, 'a second panel observes a pending switch without probing');
+        assert.equal((await settings()).mode?.requestId, firstRequest, 'opening another panel does not cancel the pending switch');
+        await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]'); true`);
+        await report(`mode:mr:${firstRequest}`);
+        assert.equal(await evaluate(`${field}.value==='mr' && ${button}.disabled`), true);
+        await report(`mode:vr:${firstRequest}`);
+        await until(`${field}.value==='vr' && !${button}.disabled`);
+        assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]')`), true, 'Mode control and status nodes remain stable across confirmation');
+      } else await withBrowser(async ({ navigate: navigateSecond, evaluate: evaluateSecond, send: sendSecond }) => {
         await sendSecond('Page.addScriptToEvaluateOnNewDocument', { source: `const read=fetch;window.fetch=async(...args)=>{const response=await read(...args);if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.modeProbe)window.__secondProbeWrites=(window.__secondProbeWrites||0)+1;if(args[1]?.method==='GET'&&String(args[0]).endsWith('/runtime-settings')&&response.ok){const data=await response.clone().json();if(data.headset?.mode?.requestId==='${firstRequest}'){window.__sawPending=true;setTimeout(()=>window.__secondReadSettled=true,0)}}if(String(args[0]).endsWith('/api/plugins')&&response.ok)return Response.json({...await response.json(),standaloneTargets:['webxr']});return response;};` });
         const untilSecond = async (expr: string) => { for (let i = 0; i < 160; i++) { if (await evaluateSecond(expr)) return; await sleep(50); } assert.fail(`Second panel: ${expr}`); };
         await navigateSecond(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
@@ -113,7 +126,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await report(`mode:vr:${held.modeProbe.requestId}`);
       await until(`${field}.value==='vr' && !${button}.disabled`);
       clearInterval(lease);
-      await evaluate(`window.__holdModeRead=true;window.__rejectProbe=true;window.__probeWrites=0;window.__modeErrors=[]`);
+      await evaluate(`window.__holdModeRead=true;window.__rejectProbe=true;window.__probeWrites=0;window.__modeErrors=[];true`);
       const previous = document;
       await report('left');
       document = randomUUID();
