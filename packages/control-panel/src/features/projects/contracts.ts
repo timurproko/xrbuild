@@ -12,6 +12,7 @@ export interface ProjectManifestWriteBody {
 }
 
 export interface ProjectRouteResult { status: number; body: unknown }
+export interface ProjectRouteTrace { projectLookup: number; projectResolved: number }
 
 export interface ProjectRoutePort {
   list(discoveryPending: boolean): Promise<unknown>;
@@ -37,5 +38,5 @@ export interface ProjectRoutePort {
   handTimeline(projectId: string, runId: string): unknown | null;
   reviewCache(project: Project): Promise<unknown>;
   cleanupCache(project: Project, body: { revision?: unknown; generations?: unknown; confirm?: unknown }): Job;
-  route(method: string, project: Project, rest: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean>;
+  route(method: string, project: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: ProjectRouteTrace): Promise<boolean>;
 }

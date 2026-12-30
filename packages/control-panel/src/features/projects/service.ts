@@ -41,6 +41,7 @@ const RECYCLE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 
 export function openInShell(target: string): void {
   log(`[panel] open ${target}`);
+  // Explorer opens the window reliably when started directly; the helper then only waits for it and brings it to the front.
   spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref();
   spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', OPEN_FOLDER, '-Path', target, '-FocusOnly'],
     { detached: true, stdio: 'ignore', windowsHide: true }).unref();

@@ -725,6 +725,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     validateComponentSettings: (project, values) => projectComponentErrors(core, workspace, projects, { ...project.manifest!, componentSettings: values as Manifest['componentSettings'] }, project.manifest),
     assertCursorWritable: project => assertWritablePath(core, projectWritableRoot(projects, project), path.join(project.dir, projectManifest(project))),
   });
+  const projectRequestTiming = new WeakMap<IncomingMessage, { received: number; wall: number; backgroundThrough: number }>();
   const featurePorts: PanelFeaturePorts = {
     debug: debugRoutePort,
     calibration: calibrationRoutePort,
@@ -810,10 +811,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       handTimeline: (projectId, runId) => panel.runner.handTimelines.download(projectId, runId),
       reviewCache: project => reviewWorkingCache({ core, workspace, project }),
       cleanupCache: (project, body) => panel.cleanupWorkingCache(project, body),
-      route: async (method, project, rest, req, res) => {
+      route: async (method, project, rest, req, res, projectTrace) => {
         if (await runSettingsProjectRoute(settingsPort, method, project, rest, () => readJson(req), res)) return true;
         if (await projectSettingsRoute(settingsPort, method, project, rest, () => readJson(req), res)) return true;
-        return panel.projectRoute(method, project, rest, req, res);
+        const requestTrace = projectRequestTiming.get(req);
+        const trace = projectTrace && requestTrace ? { ...requestTrace, ...projectTrace } : undefined;
+        return panel.projectRoute(method, project, rest, req, res, trace);
       },
     },
     settings: settingsPort,
@@ -832,6 +835,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const received = performance.now(), receivedWall = Date.now();
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
     // Files under /rev/<revision>/ are the ordinary routes below with immutable caching. A path of another revision is gone:
@@ -878,6 +882,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.once('close', done);
       if (!/^\/api\/jobs\/[1-9]\d*\/cancel$/.test(url.pathname)) await panel.yieldBackground();
     }
+    projectRequestTiming.set(req, { received, wall: receivedWall, backgroundThrough: performance.now() });
 
     if (headsetReport) {
       const origin = managedAppOrigin(req.headers.origin);

@@ -906,6 +906,32 @@ test('archived projects are full projects under "archive/<id>"; archive and unar
   await write('projects/Tests/old-check/xrb-project.json', JSON.stringify({ name: 'New check', kind: 'test', entry: '.' }));
   assert.equal((await request('POST', '/api/projects/archive/old-check/unarchive', { body: '{}' })).status, 409);
   assert.equal((await request('GET', '/api/projects')).json.projects.find((p: any) => p.id === 'old-check').manifest.name, 'New check');
+
+  await write('projects/archive/archive/xrb-project.json', JSON.stringify({ name: 'Archived archive', kind: 'test', entry: '.' }));
+  const nestedArchive = await request('GET', '/api/projects/archive/archive');
+  assert.equal(nestedArchive.status, 200, nestedArchive.body);
+  assert.equal(nestedArchive.json.id, 'archive/archive');
+});
+
+test('headset project routing preserves request and project-resolution timings', async () => {
+  const original = panel.panel.projectRoute;
+  let trace: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number } | undefined;
+  panel.panel.projectRoute = async (_method, _project, _rest, _req, res, receivedTrace) => {
+    trace = receivedTrace;
+    res.writeHead(204).end();
+    return true;
+  };
+  try {
+    const response = await request('POST', '/api/projects/rig-check/headset-run', { body: JSON.stringify({ mode: 'built', connection: 'cable' }) });
+    assert.equal(response.status, 204, response.body);
+    assert.ok(trace);
+    assert.ok(Number.isFinite(trace.wall));
+    assert.ok(trace.received <= trace.backgroundThrough);
+    assert.ok(trace.backgroundThrough <= trace.projectLookup);
+    assert.ok(trace.projectLookup <= trace.projectResolved);
+  } finally {
+    panel.panel.projectRoute = original;
+  }
 });
 
 test('Plugins Manager and Settings have stable standalone routes', async () => {

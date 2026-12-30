@@ -16,12 +16,11 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
     const rest = params.rest ? params.rest.split('/') : [];
     const routeSegments = requestPath.split('/');
     const archivePrefix = decodeURIComponent(routeSegments[1] ?? '');
-    if (/^(?:bundled:|workspace:)?archive$/.test(archivePrefix)) {
-      if (params.project === archivePrefix) id = `${archivePrefix}/${rest.shift() ?? ''}`;
-      else id = `${archivePrefix}/${id}`;
-    }
+    if (routeSegments.length >= 3 && /^(?:bundled:|workspace:)?archive$/.test(archivePrefix)) id = `${archivePrefix}/${id}`;
     const scoped = method === 'POST' && rest[0] === 'headset-run';
+    const projectLookup = scoped ? performance.now() : undefined;
     let project = await service.resolve(id, method, rest, scoped);
+    const projectResolved = scoped ? performance.now() : undefined;
     if (project.origin === 'bundled' && ['PUT', 'DELETE'].includes(method) && rest.length === 1 && rest[0] === 'icon') {
       service.assertProjectIdle(project);
       project = await service.prepareProject(project);
@@ -146,7 +145,8 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
           throw new HttpError(410, 'Project sources now update automatically; reload the panel.');
       }
     }
-    return await service.route(method, project, rest, req, res) ? { handled: true as const } : undefined;
+    const trace = projectLookup === undefined || projectResolved === undefined ? undefined : { projectLookup, projectResolved };
+    return await service.route(method, project, rest, req, res, trace) ? { handled: true as const } : undefined;
   };
   const routes = [
     route('GET', 'projects/:project', 'wait', false, handle),
