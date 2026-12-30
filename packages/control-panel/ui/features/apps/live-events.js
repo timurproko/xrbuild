@@ -48,14 +48,17 @@ function connect() {
     // A new run starts from blank meters: nothing from the previous run, and no warm-up values (see statsSettled).
     if (r.phase === 'starting' && r.startedMs !== state.run?.startedMs) { state.status = null; state.statsSince = null; }
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
-    const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
+    const previous = state.run;
+    const toggled = (previous?.phase === 'idle') !== (r.phase === 'idle') || previous?.startedMs !== r.startedMs;
+    const withoutMode = run => ({ ...run, headset: run?.headset && { ...run.headset, mode: undefined } });
+    const modeOnly = !toggled && r.platform === 'headset' && previous?.headset && r.headset && JSON.stringify(withoutMode(previous)) === JSON.stringify(withoutMode(r));
     state.run = r;
     observeLiveMode(r);
     settleRunValues(r);
     void hydrateRunOverrides();
     if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (platformFlow.pinned()) void releaseRunSurfacePins().catch(report); }
     renderRun();
-    renderDetail(toggled);
+    renderDetail(toggled, { preserveSettings: !!modeOnly });
     // Whatever the render kept, the saved-settings lock follows the run state.
     if (toggled) redrawSettingsCard();
     lockSavedSettingsWhileRunning(selected());

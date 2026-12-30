@@ -240,14 +240,14 @@ export function hideWorkflow() {
 }
 
 /**
- * Draws the selected app's view. The Settings controls are remounted; the Workflow card's controls stay in place
- * unless `force` is set. `animate` eases the card from the height it has now to its new one.
+ * Draws the selected app's view. Settings controls normally remount; a live Mode redraw keeps them in place.
+ * Workflow controls stay in place unless `force` is set. `animate` eases the card from its current height.
  */
-export function renderDetail(force = false, { animate = false } = {}) {
+export function renderDetail(force = false, { animate = false, preserveSettings = false } = {}) {
   // Focus can be restored to a new checkbox, but its native Space activation belongs to the node that got keydown.
   // A forced render (such as Stop or selecting another app) may still replace the switch and cancel the gesture.
   if (pointerPressed || (!force && projectionPressed && projectionPressed === document.activeElement)) {
-    afterPress = { force: force || !!afterPress?.force, animate: animate || !!afterPress?.animate };
+    afterPress = { force: force || !!afterPress?.force, animate: animate || !!afterPress?.animate, preserveSettings: preserveSettings && (afterPress?.preserveSettings ?? true) };
     return;
   }
   const p = selected();
@@ -287,11 +287,11 @@ export function renderDetail(force = false, { animate = false } = {}) {
   workflowGeneralError = null;
   workflowHost ??= Object.assign(document.createElement('div'), { className: 'workflow-host' });
   if (el.firstElementChild !== workflowHost) el.prepend(workflowHost);
-  // A redraw makes the Settings controls again: read the focus before anything changes and give it back after.
+  // Read focus before a redraw so a remount can restore it within the same settings scope.
   const focused = settingsFocus();
   // The Builds rows are in place before the card draws, so its height transition measures the final layout.
   refreshBuilds();
-  if (m?.kind === 'app') showSettings(el, p, runProject(p), focused); else dropSettings();
+  if (m?.kind === 'app') showSettings(el, p, runProject(p), focused, preserveSettings); else dropSettings();
   publishWorkflow(p, { remount: force, animateFrom });
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
@@ -336,7 +336,7 @@ function redrawAfterPress() {
   if (afterPress) setTimeout(() => {
     const asked = afterPress;
     afterPress = null;
-    if (asked) renderDetail(asked.force, { animate: asked.animate });
+    if (asked) renderDetail(asked.force, { animate: asked.animate, preserveSettings: asked.preserveSettings });
   });
 }
 
