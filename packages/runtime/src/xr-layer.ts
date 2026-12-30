@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { getHostInfo } from './host.ts';
+import type { RenderingSettings } from './rendering-settings.ts';
 
 /** What a headset session's drawing layer is made with: pixels per pixel of each eye, and 4 samples per pixel or none. */
 export interface XrLayerValues { scale: number; antialias: boolean }
@@ -14,6 +16,9 @@ const REMAKE_WARNINGS = new Set([
   'THREE.WebXRManager: Cannot change framebuffer scale while presenting.',
   'THREE.WebGLRenderer: Can\'t change size while VR device is presenting.',
 ]);
+
+/** Whether the browser multisamples a context or headset layer for this Anti-aliasing (4 samples per pixel). */
+export const multisamples = (antialias: RenderingSettings['antialias']) => antialias === 'on' || (antialias === 'auto' && !getHostInfo()?.stereo);
 
 const same = (a: XrLayerValues | null, b: XrLayerValues) => !!a && a.scale === b.scale && a.antialias === b.antialias;
 
@@ -50,26 +55,29 @@ export class XrLayerBinding {
   private retiring: { target: XrTarget; layer: XRWebGLLayer | XRProjectionLayer; session: XRSession } | null = null;
   private setTextures: SetTextures | null = null;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly wanted: () => XrLayerValues;
+  private readonly rendering: () => Pick<RenderingSettings, 'renderScale' | 'antialias'>;
 
-  constructor(renderer: THREE.WebGLRenderer, wanted: () => XrLayerValues) {
+  constructor(renderer: THREE.WebGLRenderer, rendering: () => Pick<RenderingSettings, 'renderScale' | 'antialias'>) {
     this.renderer = renderer;
-    this.wanted = wanted;
+    this.rendering = rendering;
   }
 
-  /** What the session's layer was made with; null before it has one. */
-  get values(): XrLayerValues | null { return this.built; }
+  private wanted(): XrLayerValues {
+    const { renderScale, antialias } = this.rendering();
+    return { scale: renderScale, antialias: multisamples(antialias) };
+  }
 
   /** true while the open session's layer is being made again */
   get busy(): boolean { return this.pending !== null; }
 
   /**
-   * Whether the session's layer draws with multisampling, as the browser reports it: an XRWebGLLayer's own `antialias`,
-   * or the samples of the target three.js draws a projection layer through. Null until that target first draws.
+   * The readback's view of the session's layer: the Render scale it was made with, and whether it draws with
+   * multisampling as the browser reports it, an XRWebGLLayer's own `antialias` or the samples of the target three.js
+   * draws a projection layer through. Each is left out until known.
    */
-  drawnAntialias(layer: XRWebGLLayer | XRProjectionLayer): boolean | null {
-    if ('textureWidth' in layer) return this.current ? this.current.samples > 0 : null;
-    return typeof layer.antialias === 'boolean' ? layer.antialias : null;
+  reading(layer: XRWebGLLayer | XRProjectionLayer): { framebufferScale?: number; layerAntialias?: boolean } {
+    const layerAntialias = 'textureWidth' in layer ? this.current && this.current.samples > 0 : layer.antialias;
+    return { ...(this.built ? { framebufferScale: this.built.scale } : {}), ...(typeof layerAntialias === 'boolean' ? { layerAntialias } : {}) };
   }
 
   /** Starts `session` with a layer made from the current values. */

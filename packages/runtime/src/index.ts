@@ -49,7 +49,7 @@ import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS, handSampleTarget } from './displa
 import { HandToDisplay, HandDrops } from './hand-display-timing.ts';
 import { EyePredictor } from './eye-prediction.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
-import { XrLayerBinding, type XrLayerValues } from './xr-layer.ts';
+import { XrLayerBinding, multisamples } from './xr-layer.ts';
 import { connectNativeRecordedInput } from './recorded-input-native.ts';
 import { createNativeHandsAdapter } from './recorded-hands-native.ts';
 import { createNativeMouseAdapter } from './recorded-mouse-native.ts';
@@ -202,9 +202,6 @@ export function pageRendering(fallback?: RenderingOption): RenderingSettings {
 export function rendererOptions(rendering?: RenderingOption): THREE.WebGLRendererParameters {
   return { antialias: multisamples(pageRendering(rendering).antialias), powerPreference: 'high-performance' };
 }
-
-/** Whether the browser multisamples a context or headset layer for this Anti-aliasing (4 samples per pixel). */
-const multisamples = (antialias: RenderingSettings['antialias']) => antialias === 'on' || (antialias === 'auto' && !getHostInfo()?.stereo);
 
 /** The page's view: 3D (two eyes side by side, woven by the display) or 2D (one view, a plain picture). */
 export interface RuntimeView {
@@ -421,7 +418,7 @@ export class Runtime {
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
-    this.xrLayer = new XrLayerBinding(renderer, () => this.xrLayerValues());
+    this.xrLayer = new XrLayerBinding(renderer, () => this._rendering);
     this.handShaders = new HandVisualPrecompile(renderer, this.handsObject);
     // A right click is app input: the browser's context menu never opens over the app (browser, desktop and 3D display).
     this.restoreContextMenu = suppressContextMenu(renderer.domElement.ownerDocument);
@@ -1496,11 +1493,6 @@ export class Runtime {
     this.xrReadbackPending = true;
   }
 
-  /** The headset layer's Render scale and multisampling for the chosen values. */
-  private xrLayerValues(): XrLayerValues {
-    return { scale: this._rendering.renderScale, antialias: multisamples(this._rendering.antialias) };
-  }
-
   private reportDrawnXrRendering(): void {
     if (!this.xrReadbackPending || this.xrLayer.busy) return;
     const layer = this.renderer.xr.getBaseLayer();
@@ -1509,12 +1501,10 @@ export class Runtime {
     const projection = 'textureWidth' in layer;
     if (projection ? !state.layers?.includes(layer) : state.baseLayer !== layer) return;
     const foveation = typeof layer.fixedFoveation === 'number' ? layer.fixedFoveation : null;
-    const layerAntialias = this.xrLayer.drawnAntialias(layer);
     const readback: XrReadback = {
       contextAntialias: this.renderer.getContextAttributes?.()?.antialias ?? false, layer: projection ? 'projection' : 'base',
       width: projection ? layer.textureWidth : layer.framebufferWidth, height: projection ? layer.textureHeight : layer.framebufferHeight,
-      foveation, foveationSupported: foveation !== null, framebufferScale: this.xrLayer.values?.scale ?? this._rendering.renderScale,
-      ...(layerAntialias === null ? {} : { layerAntialias }),
+      foveation, foveationSupported: foveation !== null, framebufferScale: this._rendering.renderScale, ...this.xrLayer.reading(layer),
       chosen: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale, foveation: this._rendering.foveation },
     };
     this.xrReadbackPending = false;
