@@ -26,7 +26,7 @@ import type { PackagingDeliveryAdmission, PackagingDeliveryInputs, PackagingDeli
 import type { Job } from '../../jobs.ts';
 import { throwIfJobCancelled } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
-import { checkedPackageStorage, checkedWindowsPackageTitle } from '../../package-storage.ts';
+import { checkedDomain, checkedPackageStorage, checkedWindowsPackageTitle } from '../../package-storage.ts';
 import { handPackageSupport } from '../../hand-package-support.ts';
 import type { PluginCatalog } from '../../extension-catalog.ts';
 
@@ -207,6 +207,10 @@ export function renderIcon(port: PackagingIconPort, project: Project): Job {
 export async function packageBuild(port: PackagingBuildPort, project: Project, body: PackageBuildRequest): Promise<Job> {
   const waiting = port.jobs.active().some(job => job.kind === 'host-rebuild');
   if (!waiting && (port.servicesChanging() || port.preparingRebuild())) throw port.servicesRefusal('Plugin services are changing; retry after the update');
+  const domainError = project.errors.find(error => error.field === 'domain');
+  if (domainError) throw new HttpError(400, domainError.message);
+  try { checkedDomain(project.manifest?.domain); }
+  catch (error) { throw new HttpError(400, (error as Error).message); }
   const admission = await admitDelivery(port.delivery, project, 'build', body), { settings } = admission;
   const manifest = projectRunOperation(port.delivery.manifestOf(project), settings);
   await port.checkHandPackageSupport(settings);

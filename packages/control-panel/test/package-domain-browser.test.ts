@@ -10,7 +10,13 @@ test('approved app domain field persists on an app without declared settings', {
   fixture.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   fixture.server.panel.packagers = { found: [{ dir: fixture.core, packager }], problems: [] };
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await navigate(`${fixture.server.url}?project=launcher`, `!!document.querySelector('[name="domain"]') && document.body.dataset.panelLoaded !== undefined`);
+    await navigate(`${fixture.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]') && document.body.dataset.panelLoaded !== undefined`);
+    await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+    await evaluate(`new Promise((resolve, reject) => {
+      const finish = () => { if (!document.querySelector('[name="domain"]')?.closest('.ds-field-label')?.textContent.includes('Apps\\\\Showroom')) return; observer.disconnect(); clearTimeout(timer); resolve(true); };
+      const observer = new MutationObserver(finish); observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Showroom package hint did not load')); }, 10000); finish();
+    })`);
     assert.equal(await evaluate(`document.querySelector('[name="domain"]').value`), '');
     assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\Apps\\Showroom/);
     await evaluate(`document.querySelector('[name="domain"]').focus()`);

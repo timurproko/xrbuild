@@ -94,7 +94,7 @@ int main() {
     check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Empty", &chosen, &error), "approved recovery claims an empty folder");
     check(std::filesystem::is_regular_file(local / L"Apps" / L"Empty" / L".app-storage-owner"), "recovered empty root marked");
     std::filesystem::create_directories(local / L"Apps" / L"Interrupted");
-    std::ofstream(local / L"Apps" / L"Interrupted" / L".app-storage-owner") << "app-storage-v1\nApps\nInter";
+    std::ofstream(local / L"Apps" / L"Interrupted" / L".app-storage-owner", std::ios::binary) << "app-storage-v1\nApps\nInter";
     check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Interrupted", &chosen, &error), "approved recovery repairs a truncated marker");
     std::filesystem::create_directories(local / L"Apps" / L"InterruptedEmpty");
     std::ofstream(local / L"Apps" / L"InterruptedEmpty" / L".app-storage-owner");
@@ -115,7 +115,7 @@ int main() {
     std::filesystem::create_directories(local / L"Apps" / L"Logged" / L"logs");
     check(logx::ownedStorageDir(local.wstring(), L"Apps", L"Logged", &chosen, &error, true), "approved upgrade reuses an existing app log folder");
     std::filesystem::create_directories(local / L"Apps" / L"PartialForeign");
-    std::ofstream(local / L"Apps" / L"PartialForeign" / L".app-storage-owner") << "app-storage-v1\nApps\nPartial";
+    std::ofstream(local / L"Apps" / L"PartialForeign" / L".app-storage-owner", std::ios::binary) << "app-storage-v1\nApps\nPartial";
     std::ofstream(local / L"Apps" / L"PartialForeign" / L"foreign") << "keep";
     check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"PartialForeign", &chosen, &error), "partial marker with other data refused");
     const auto otherLocal = root / L"OtherLocal";
@@ -124,7 +124,7 @@ int main() {
     std::ofstream(otherLocal / L"Apps" / L"Host" / L".app-storage-owner");
     check(!logx::ownedStorageDir(otherLocal.wstring(), L"Apps", L"Host", &chosen, &error, true), "reserved host refuses a broken marker beside logs");
     std::filesystem::create_directories(local / L"Apps" / L"Intruder" / L"cef_cache");
-    std::ofstream(local / L"Apps" / L"Intruder" / L".app-storage-owner") << "app-storage-v1\nApps\nAnotherApp\n";
+    std::ofstream(local / L"Apps" / L"Intruder" / L".app-storage-owner", std::ios::binary) << "app-storage-v1\nApps\nAnotherApp\n";
     check(!logx::ownedStorageDir(local.wstring(), L"Apps", L"Intruder", &chosen, &error, true), "mismatched owner refused even beside cache");
     std::filesystem::create_directories(local / L"Apps" / L"Linked");
     const auto sourceMarker = root / L"linked-marker";
