@@ -314,7 +314,7 @@ discardRetiredRunChoices(globalThis.localStorage);
 
 const settingsChanged = (id) => {
   if (selected()?.id === id) runSettings.prefetch(id);
-  const key = JSON.stringify([runSettings.view(id), runSettings.previewViews(id), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
+  const key = JSON.stringify([runSettings.view(id, allProjects().find(p => p.id === id)?.runSettingsPlatform), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
   representProject(id);
