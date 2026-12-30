@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { adbInterface, adbServerPid, adbVersion, badgeOf, classifyMiss, connectionVerdicts, describeInventory, describePnp, drops, powerWords, readInventory, readPnp, transportSteps, PLUGGED_LEGS, WORN_LEGS } from './connection-evidence.mjs';
+import { movable } from './next.mjs';
 import { wakeAttempt } from './wake-evidence.mjs';
 
 const exec = promisify(execFile);
@@ -94,14 +95,20 @@ class Readings {
     })();
   }
   async stop() { this.halt?.abort(); await this.loop; }
-  async hold(leg, seconds, connection) { this.set(leg, connection); await delay(seconds * 1000, undefined, { signal: this.signal }); }
+  /** Waits `ms`, or less when the person pressed Next for the step being run (`this.next`); resolves to whether they did. */
+  async pause(ms) {
+    if (this.next) return this.next.pause(ms);
+    await delay(ms, undefined, { signal: this.signal });
+    return false;
+  }
+  async hold(leg, seconds, connection) { this.set(leg, connection); await this.pause(seconds * 1000); }
   /** The first read from now on that passes `test`, or null after `seconds`. */
   async until(test, seconds) {
     const from = this.samples.length, end = Date.now() + seconds * 1000;
     for (;;) {
       const hit = this.samples.slice(from).find(test);
-      if (hit || Date.now() > end) return hit ?? null;
-      await delay(250, undefined, { signal: this.signal });
+      if (hit || Date.now() > end || this.next?.moved()) return hit ?? null;
+      await this.pause(250);
     }
   }
 }
@@ -120,7 +127,8 @@ async function tryPlay({ run, api, readings, times }, connection, holdS = 0) {
   try {
     const job = await api(run.port, 'POST', `/api/projects/${run.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
     run.started = true; run.startedMs = null;
-    for (const end = Date.now() + times.playAnswerS * 1000; ; await delay(500, undefined, { signal: readings.signal })) {
+    for (const end = Date.now() + times.playAnswerS * 1000; ; await readings.pause(500)) {
+      if (readings.next?.moved()) { outcome.reason = 'the person moved on before the panel reached the Quest'; break; }
       const { state, log } = await api(run.port, 'GET', '/api/run');
       if (ours(state)) { run.startedMs = state.startedMs; outcome.lines = log; }
       if (ours(state) && transportSteps(log).reached?.over === connection) { outcome.admitted = true; break; }
@@ -131,7 +139,7 @@ async function tryPlay({ run, api, readings, times }, connection, holdS = 0) {
       }
       if (Date.now() > end) { outcome.reason = `the panel neither reached the Quest nor gave a reason within ${times.playAnswerS} s`; break; }
     }
-    for (const end = Date.now() + holdS * 1000; outcome.admitted && Date.now() < end; await delay(1000, undefined, { signal: readings.signal })) {
+    for (const end = Date.now() + holdS * 1000; outcome.admitted && Date.now() < end && !readings.next?.moved(); await readings.pause(1000)) {
       const { state, log } = await api(run.port, 'GET', '/api/run');
       outcome.lines = ours(state) ? log : outcome.lines;
       if (!ours(state) || state.phase === 'idle') { outcome.ended = state.warning ?? 'ended'; break; }
@@ -245,7 +253,7 @@ async function wifiStep(ctx) {
     const result = await run.runOnHeadset('wifi', times.legS, run.headsetSource, async () => {
       wearer = await ask('Put the headset on. Is the app open and drawing?', ['Yes', 'No', 'Could not tell']);
     }, {
-      reload: false, tolerateEnd: true, waiting: true, evidence: drawn => { evidence = drawn; },
+      reload: false, tolerateEnd: true, waiting: true, next: readings.next ?? undefined, evidence: drawn => { evidence = drawn; },
       beforeStart: async () => {
         readings.set('wifi asleep', 'wifi');
         await ask('Unplug the USB cable, take the headset off and set it down. Do not touch it again until asked. Continue when its screen is dark.', ['Screen is dark']);
@@ -336,22 +344,31 @@ async function recoveryStep(ctx) {
 }
 
 /** The check's runner: `begin(part)` says whether the person chose that part, and marks where it starts. */
-export async function connectionCheck(run, { step, api, ask: answer, reading, begin, instruction, signal }, { readers = null, times = TIMES } = {}) {
+export async function connectionCheck(run, { step, api, ask: answer, reading, begin, instruction, signal, advance }, { readers = null, times = TIMES } = {}) {
   const adb = readers ? null : await panelAdb(run.workspace);
   if (!readers && !adb) throw new Error('The workspace has no Android tools from Headset Setup. Finish Headset Setup in the panel, then run this test again.');
   readers ??= machineReaders(adb);
-  const readings = new Readings(run, { api, readers, signal, times }), stops = [];
+  const readings = new Readings(run, { api, readers, signal, times }), stops = [], moves = [];
   const ctx = { run, api, readers, readings, step, ask: answer, reading, instruction, signal, times };
   const found = { samples: readings.samples, plays: {}, wifi: null, recovery: null };
   readings.start();
   const part = async (id, name, work) => {
     if (!begin(id)) return;
+    // Next cuts short every wait of this step, Play waits included; its questions are still asked.
+    const next = readings.next = movable(advance, signal);
     try { await work(); }
     catch (error) {
       if (signal?.aborted) throw error;
       stops.push(`${name} stopped: ${error.message}`);
       readings.record(`${name} stopped: ${error.message}`);
       reading({ label: 'Quest connection', step: id, stopped: true });
+    } finally {
+      next.end(); readings.next = null;
+      if (next.moved()) {
+        moves.push(`${name} moved on by the person: its readings are partial, not a measured pass.`);
+        readings.record(`${name} moved on by the person.`);
+        reading({ label: 'Quest connection', step: id, movedOn: true });
+      }
     }
   };
   try {
@@ -359,5 +376,5 @@ export async function connectionCheck(run, { step, api, ask: answer, reading, be
     await part('wifi', 'Wi-Fi', async () => { found.wifi = await wifiStep(ctx); });
     await part('recovery', 'Recovery', async () => { found.recovery = await recoveryStep(ctx); });
   } finally { await readings.stop(); }
-  return { phases: [], results: [...connectionVerdicts(found).lines, ...stops] };
+  return { phases: [], results: [...connectionVerdicts(found).lines, ...stops, ...moves] };
 }

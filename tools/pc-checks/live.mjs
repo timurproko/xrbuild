@@ -52,17 +52,19 @@ const valueAt = (values, field) => JSON.stringify(field.split('.').reduce((value
 
 /** One step of the test on its own run of the disposable copy. */
 export async function collectLive(run, part, io) {
-  const { step, api, sleep, ask, reading, relaunch } = io;
+  const { step, api, sleep, ask, reading, relaunch, advance } = io;
   const rows = [], record = row => { rows.push(row); reading(row); }, settings = `/api/projects/${run.id}/portable-run`;
   let launched = null;
-  await relaunch(() => observeHeadset(run, LIVE_START[part], api, sleep, step, async (read, { lane, mode, document }) => {
+  await relaunch(() => observeHeadset(run, LIVE_START[part], api, sleep, step, async (read, { lane, mode, document }, stop) => {
     launched = (await api(run.port, 'GET', settings)).values;
     for (const { label, headset, question, choices } of LIVE_STEPS[part]) {
-      if (headset) await api(run.port, 'PUT', `/api/projects/${run.id}/runtime-settings`, { run: run.startedMs, headset });
+      // A live change needs the running app; moved on before it drew, the step only asks and records what is missing.
+      if (headset && !stop.noFrame) await api(run.port, 'PUT', `/api/projects/${run.id}/runtime-settings`, { run: run.startedMs, headset });
       await ask(question, choices);
-      record({ lane, mode, document, label, ...(headset ? { live: headset } : {}), ...await nextReading(read, sleep) });
+      const moved = stop.moved();
+      record({ lane, mode, document, label, ...(headset ? { live: headset } : {}), ...await nextReading(read, sleep, stop.moved), ...(moved || stop.moved() ? { movedOn: true } : {}) });
     }
-  }));
+  }, advance));
   if (part !== 'pointer') return rows;
   // observeHeadset has stopped the run by now, so its temporary choices must be gone and the saved values as launched.
   const saved = (await api(run.port, 'GET', settings)).values, layer = await api(run.port, 'GET', `/api/projects/${run.id}/runtime-settings`);
