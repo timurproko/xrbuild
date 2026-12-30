@@ -86,13 +86,15 @@ import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.t
 import type { ScreenshotRecord } from './screenshots.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
+import { UpdateFeature } from './features/update/service.ts';
+import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
 import { admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite } from './features/jobs/service.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
+import { fastForward, fetchUpdateSources, loadedUpdateRevisions, runGit, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult } from './update.ts';
 import { readBackupDiff, readHeldDiff, readHeldReview } from './update-held-review.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
@@ -559,9 +561,8 @@ export class Panel {
   /** Test seams for Update (a stubbed Git runner or rebuild); production uses Git and rebuildHost. */
   updateDeps: Partial<UpdateDeps> = {};
   readonly remoteUpdates: RemoteUpdates;
-  private updateLast: UpdateStatus | null = null;
-  /** A status read already in flight must drain before the reserved Update starts Git mutations. */
-  private updateStatusRead: Promise<UpdateStatus> | null = null;
+  readonly updateFeature: UpdateFeature;
+  get updateRoutePort(): UpdateRoutePort { return this.updateFeature; }
   readonly packages: PackageList;
   readonly hub: EventHub;
   readonly events: EventBus;
@@ -626,8 +627,9 @@ export class Panel {
   private stagingRecovery = true;
   /** Opaque identity for this running panel instance; restart recovery waits for it to change. */
   readonly instanceId = randomUUID();
-  private pendingUpdateActivation: { jobId: number; message: string; notBefore: number } | null = null;
-  private updateActivationTimer: ReturnType<typeof setTimeout> | null = null;
+  get pendingUpdateActivation(): { jobId: number; message: string; notBefore: number } | null { return this.updateFeature.pendingActivation; }
+  get updateQueued(): boolean { return this.updateFeature.updateQueued; }
+  get finishingUpdatePlugins(): boolean { return this.updateFeature.finishingPlugins; }
   private restartRequestedMs = 0;
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
   panelUrl: string | null = null;
@@ -732,6 +734,23 @@ export class Panel {
       } });
     this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
       status => events.emit('remote-update', status));
+    this.updateFeature = new UpdateFeature({
+      repo, workspace, deps: () => this.updateDeps,
+      panelOrigin: () => this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin } : undefined,
+      instanceId: () => this.instanceId, remoteStatus: () => this.remoteUpdates.status,
+      activationState: () => ({ restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure, restartFailureCode: this.warmRestartFailureCode, appRun: this.runner.busy ? this.runner.state().startedMs : null }),
+      maintenanceActivity: () => this.maintenanceActivity(), beginRestart: () => this.beginRestart(),
+      emit: (type, payload) => this.events.emit(type, payload as never),
+      startJob: (...args) => this.startJob(...args), jobs: this.jobs,
+      isDisposing: () => this.disposing,
+      waitForServices: async () => { await this.servicesSync?.work; },
+      checkServices: async () => { await this.checkPluginServices(true)?.work; },
+      refuseCaptureConflict: () => this.refuseCaptureConflict(), restartPending: () => this.restartPending,
+      restartPreparing: () => this.restartPreparing, handsBusy: () => this.handSessions.busy,
+      appHoldsHost: () => this.appHoldsHost(), quitPending: () => this.quitPending,
+      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
+      log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
+    });
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
@@ -1105,56 +1124,10 @@ export class Panel {
     ].filter(Boolean);
   }
 
-  private updateStartup: Promise<LoadedUpdateRevisions> | null = null;
-
-  rememberUpdateStartup(): Promise<LoadedUpdateRevisions> {
-    return this.updateStartup ??= loadedUpdateRevisions(this.repo, this.workspace, this.updateDeps.git);
-  }
-
-  private async updateActivationOrigin() {
-    return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin, loaded: await this.rememberUpdateStartup() } : undefined;
-  }
-
-  finishingUpdatePlugins = false;
-
-  async resumeActivatedWorkspace(): Promise<void> {
-    const replacement = await this.updateActivationOrigin();
-    if (!replacement) return;
-    const work = await pendingUpdateWorkspace(this.repo, this.workspace, replacement, this.updateDeps);
-    if (!work) return;
-    const job = this.startJob('update', null, 'Finish workspace plugins after Update', work);
-    this.finishingUpdatePlugins = true;
-    void this.jobs.wait(job).then(async result => {
-      if (result.state !== 'done' || this.disposing) return;
-      // A scan started during the job can only report the loaded generation. Check again after the outputs are committed.
-      await this.servicesSync?.work;
-      await this.checkPluginServices(true)?.work;
-    }).finally(() => { this.finishingUpdatePlugins = false; });
-  }
-
-  /** Only this panel instance can activate its completed Update; a page is just an observer. */
-  updateActivation() {
-    const pending = this.pendingUpdateActivation;
-    if (!pending) return null;
-    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure, restartFailureCode: this.warmRestartFailureCode,
-      appRun: this.runner.busy ? this.runner.state().startedMs : null };
-  }
-
-  private queueUpdateActivation(jobId: number, result: UpdateResult): void {
-    if (this.restartPending) return;
-    const changed = result.repositories.flatMap(repo => repo.updateFrom && repo.to && repo.updateFrom !== repo.to
-      ? [`${repo.role === 'core' ? 'core' : 'workspace'} ${repo.updateFrom.slice(0, 7)} → ${repo.to.slice(0, 7)}`] : []);
-    this.pendingUpdateActivation = { jobId, message: changed.length ? `Updated ${changed.join(' and ')}.` : 'Update installed.', notBefore: Date.now() + 900 };
-    this.events.emit('update-activation', this.updateActivation());
-    if (this.updateActivationTimer) return;
-    const check = () => {
-      this.updateActivationTimer = null;
-      if (this.restartPending || this.restartPreparing || !this.pendingUpdateActivation) return;
-      if (Date.now() >= this.pendingUpdateActivation.notBefore && !this.maintenanceActivity().length) this.beginRestart();
-      else this.updateActivationTimer = setTimeout(check, 250).unref();
-    };
-    this.updateActivationTimer = setTimeout(check, 250).unref();
-  }
+  rememberUpdateStartup(): Promise<LoadedUpdateRevisions> { return this.updateFeature.rememberUpdateStartup(); }
+  async resumeActivatedWorkspace(): Promise<void> { await this.updateFeature.resumeActivatedWorkspace(); }
+  updateActivation() { return this.updateFeature.updateActivation(); }
+  private queueUpdateActivation(jobId: number, result: UpdateResult): void { this.updateFeature.queueUpdateActivation(jobId, result); }
 
   private beginRestart(retry = false, confirmed = false, confirmedRun: number | null = null): void {
     this.clearHeadsetWarm();
@@ -1558,68 +1531,31 @@ export class Panel {
     return runCancellableLaunch(ctx, launch, stop);
   }
 
-  /** An Update pressed while an app ran: accepted, fetched at once, and started by itself when the app stops. */
-  private updateQueued = false;
-  private queuedHeldReview: string | null = null;
-  private heldReviewReads = new Set<Promise<unknown>>();
-
   /** An app that is starting or running holds the host and workspace plugin files an Update replaces. */
   private appHoldsHost(): boolean { return this.preparingNativeRun || this.preparingPreview || this.runner.busy; }
 
-  private startUpdateJob(heldReviewToken?: string): Job {
-    return this.startJob('update', null, 'Update', async ctx => {
-      await this.updateStatusRead?.catch(() => {});
-      await Promise.allSettled([...this.heldReviewReads]);
-      return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin(), heldReviewToken });
-    });
-  }
+  private startUpdateJob(heldReviewToken?: string): Job { return this.updateFeature.startUpdateJob(heldReviewToken); }
 
   private async readUpdateReview<T>(read: () => Promise<T>): Promise<T> {
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'Wait for Update to finish before reviewing conflicts');
     const reading = read();
-    this.heldReviewReads.add(reading);
-    try { return await reading; }
-    finally { this.heldReviewReads.delete(reading); }
+    this.updateFeature.trackHeldRead(reading);
+    return reading;
   }
 
-  private setUpdateQueued(queued: boolean): void {
-    if (this.updateQueued === queued) return;
-    this.updateQueued = queued;
-    this.events.emit('update-queued', { queued });
-  }
+  private setUpdateQueued(queued: boolean): void { this.updateFeature.setUpdateQueued(queued); }
 
   /**
    * Fetch now; checkout, dependency setup, native rebuild and the panel restart wait for the app to stop. Capture and other
    * maintenance keep their own refusals, so a press they would refuse is refused here too.
    */
-  private queueUpdate(heldReviewToken?: string): { queued: true } {
-    this.refuseCaptureConflict();
-    if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
-    if (this.handSessions.busy) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
-    if (this.updateQueued) {
-      if (heldReviewToken && heldReviewToken !== this.queuedHeldReview) throw new HttpError(409, 'A different Update is already queued');
-      return { queued: true };
-    }
-    this.queuedHeldReview = heldReviewToken ?? null;
-    this.setUpdateQueued(true);
-    void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git });
-    return { queued: true };
-  }
+  private queueUpdate(heldReviewToken?: string): { queued: true } { return this.updateFeature.queueUpdate(heldReviewToken); }
 
   /**
    * Runs a queued Update once nothing holds the host; a refusal keeps it queued for the next idle moment. Quit and
    * shutdown stop the app themselves after cancelling jobs: that stop must not start an Update the closing panel drops.
    */
-  private startQueuedUpdate(): void {
-    if (!this.updateQueued || this.appHoldsHost() || this.restartPending || this.quitPending || this.disposing) return;
-    try { this.startUpdateJob(this.queuedHeldReview ?? undefined); this.setUpdateQueued(false); this.queuedHeldReview = null; }
-    catch (error) {
-      // A job or setting write that is still ending refuses this moment; nothing else signals when it clears.
-      log(`[update] queued Update waits: ${(error as Error).message}`);
-      this.queuedUpdateRetry ??= setTimeout(() => { this.queuedUpdateRetry = null; this.startQueuedUpdate(); }, QUEUED_UPDATE_RETRY_MS).unref();
-    }
-  }
-  private queuedUpdateRetry: NodeJS.Timeout | null = null;
+  private startQueuedUpdate(): void { this.updateFeature.startQueuedUpdate(); }
 
   private startJob(...args: Parameters<JobRunner['start']>): Job {
     return this.startPreparedJob(jobPreparation(args[0]), ...args);
@@ -5664,20 +5600,6 @@ ${target.identity.slug}`;
           return { ...await resolvedHostFreshness(this.repo, this.workspace), apps };
         })));
         return true;
-      case 'GET update/available':
-        sendJson(res, 200, this.remoteUpdates.status); return true;
-      case 'GET update': {
-        // While an update job runs Git in the clones, answer from the last status instead of running Git beside it.
-        const updating = this.jobs.active().some(job => job.kind === 'update');
-        if (!updating) {
-          const scan = this.updateStatusRead ??= updateStatus(this.repo, this.workspace, this.updateDeps.git);
-          try { this.updateLast = await scan; }
-          finally { if (this.updateStatusRead === scan) this.updateStatusRead = null; }
-        }
-        // Before the first completed scan, only updating=true is available; never start another Git read beside it.
-        sendJson(res, 200, { ...this.updateLast, updating: this.jobs.active().some(job => job.kind === 'update'), queued: this.updateQueued });
-        return true;
-      }
       case 'GET update/conflict': {
         try {
           res.setHeader('cache-control', 'no-store');
@@ -5720,15 +5642,6 @@ ${target.identity.slug}`;
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
         if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate(token)); return true; }
         sendJson(res, 202, jobSummary(this.startUpdateJob(token)));
-        return true;
-      }
-      case 'POST update': {
-        if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
-        // A running or starting app loads files Update replaces, so Update waits for it to stop instead of being refused.
-        if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate()); return true; }
-        // startJob revalidates launch/mutation guards and reserves Update synchronously after this last await.
-        // Repository eligibility belongs inside the job, never in a global workspace or plugin-services preflight.
-        sendJson(res, 202, jobSummary(this.startUpdateJob()));
         return true;
       }
       case 'GET preview/hands': {
@@ -5921,9 +5834,7 @@ ${target.identity.slug}`;
 
   async dispose(): Promise<void> {
     this.beginDisposal();
-    if (this.updateActivationTimer) clearTimeout(this.updateActivationTimer);
-    this.updateActivationTimer = null;
-    this.pendingUpdateActivation = null;
+    this.updateFeature.disposeActivation();
     // A passive scan cannot publish after disposal begins. Only a service change already in flight needs draining.
     const serviceChange = this.servicesSync?.serviceChange;
     const discoveryFailure = serviceChange
@@ -5951,7 +5862,7 @@ ${target.identity.slug}`;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
-    await Promise.all([hands, mesh, extensions, recorded, this.updateStatusRead?.catch(() => {}), ...[...this.heldReviewReads].map(read => read.catch(() => {}))]);
+    await Promise.all([hands, mesh, extensions, recorded, this.updateFeature.waitForReads()]);
     const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
     await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);

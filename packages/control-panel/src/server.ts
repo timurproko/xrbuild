@@ -66,6 +66,7 @@ import type { ProviderSettingsOptions } from './project-provider-settings.ts';
 import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
+import { developmentSnapshotRefusal } from './features/update/routes.ts';
 import { createDispatcher, isPassiveRequest, type RouteContext } from './platform/routes.ts';
 import { EventBus } from './platform/events.ts';
 import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
@@ -723,6 +724,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     workspace: workspaceRoutePort,
     screenshots: panel.screenshotService,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
+    update: panel.updateRoutePort,
   };
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
@@ -763,6 +765,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('connection', 'close');
       return sendJson(res, 503, { error: 'The panel is restarting' });
     }
+    const updateSnapshotRefusal = developmentSnapshotRefusal(method, url.pathname, opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT);
+    if (updateSnapshotRefusal) return sendJson(res, updateSnapshotRefusal.status, updateSnapshotRefusal.body);
     // A person's action is never refused or delayed by background rebuilds: they stop first, and the request counts as
     // not idle until it is answered. Pressing Cancel on a background job in Jobs is that action itself, so it skips the
     // stop (the route would find the job already gone). Reports from pages and running apps are no action.
@@ -1014,11 +1018,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const api = parts.slice(1).map(decodeURIComponent);
     const is = (m: string, ...segs: string[]) => method === m && api.length === segs.length && segs.every((s, i) => s === '*' || s === api[i]);
 
-    const devSnapshot = opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT;
-    // A development snapshot never updates in place, so it never offers Update: the status bar and Apps stay quiet.
-    if (devSnapshot && is('GET', 'update', 'available')) return sendJson(res, 200, { available: false, devSnapshot: true });
-    if (method === 'POST' && api[0] === 'update' && devSnapshot)
-      throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartPreparing: panel.restartPreparing, restarting: panel.restartPending, restartFailure: panel.warmRestartFailure, restartFailureCode: panel.warmRestartFailureCode, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
       ready: panel.pluginDiscoveryReady(), finishingUpdatePlugins: panel.finishingUpdatePlugins, uiRevision: currentUiRevision() });

@@ -54,7 +54,7 @@ async function activationFixture(t: TestContext, { coreAdvances = true, prepareR
       await original.close();
       replacement = make(); replacement.panel.onRestart = () => { replacementRestarts++; };
       await prepareReplacement?.(replacement, f.workspace.checkout);
-      await replacement.panel.resumeActivatedWorkspace();
+      await replacement.panel.updateFeature.resumeActivatedWorkspace();
       await listen(replacement);
     })();
   }
