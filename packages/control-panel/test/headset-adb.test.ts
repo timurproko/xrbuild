@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { execAdb, HeadsetError, HeadsetLink, HeadsetUnreachable, headsetUnreachable, isHeadsetLaunchCrash, parseDevices, pinnedAdb, RuntimePackageLookupError, type AdbResult } from '../src/headset-adb.ts';
-import { HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING } from '../ui/shared/headset-notices.ts';
+import { HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING } from '../ui/shared/models/headset-notices.ts';
 import { HEADSET_RUNTIME_ID } from '../src/headset-runtime-gateway.ts';
 import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 
