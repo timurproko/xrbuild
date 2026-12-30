@@ -504,7 +504,11 @@ test('the files lane stops each test file at the control-panel groups\' per-file
 test('the files lane gives embedded plugin tests the checkout as core and its plugin API entry', () => {
   const filesStep = lanes.slice(lanes.indexOf('      - name: Run the named test files back to back\n'));
   const root = fileURLToPath(new URL('../../', import.meta.url));
-  const value = name => path.resolve(filesStep.match(new RegExp(`^ {10}${name}: (.+)$`, 'm'))[1].replace('${{ github.workspace }}', root));
+  const value = name => {
+    const line = filesStep.match(new RegExp(`^ {10}${name}: (.+)$`, 'm'));
+    assert.ok(line, `the files step sets ${name}`);
+    return path.resolve(line[1].replace('${{ github.workspace }}', root));
+  };
   assert.equal(value('XRB_CORE'), path.resolve(root));
   const api = value('XRB_PLUGIN_API'), owner = path.join(root, 'packages/plugin-api');
   const { exports } = JSON.parse(readFileSync(path.join(owner, 'package.json'), 'utf8'));
