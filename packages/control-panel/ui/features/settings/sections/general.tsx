@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
-import { Field, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Fragment, useLayoutEffect, useRef } from 'react';
+import { Alert, Field, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { RunSwitchModel } from '../../../state/types.ts';
 
@@ -25,10 +25,11 @@ export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boole
  * (Fullscreen and Camera share one).
  */
 function General({ model }: SectionProps) {
-  const { dropdowns, switches } = model.general!;
+  const { dropdowns, switches, modeWarning } = model.general!;
   return (
     <div className="settings-grid ds-field-grid inline runtime-settings">
-      {dropdowns.map(dropdown => <SelectField key={dropdown.name} {...dropdown} />)}
+      {dropdowns.map(({ modeStatus, modeAnnouncement, ...dropdown }) => <Fragment key={dropdown.name === 'headsetMode' ? `${dropdown.name}:${dropdown.value}` : dropdown.name}><SelectField {...dropdown} hint={modeStatus || undefined} />{dropdown.name === 'headsetMode' ? <span role="status" className="ds-visually-hidden">{modeStatus || modeAnnouncement}</span> : null}</Fragment>)}
+      {modeWarning ? <Alert className="runtime-switches" role="status">{modeWarning}</Alert> : null}
       {switches.length ? <div className="runtime-switches">{packFields(switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })))}</div> : null}
     </div>
   );

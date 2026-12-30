@@ -12,6 +12,7 @@ import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.js';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
 import { redrawSettingsCard, settleRunValues } from './run-params.js';
+import { observeLiveMode } from './detail/live-mode.js';
 import { loadDebug, renderJobsSoon } from './debug.js';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
 
@@ -49,6 +50,7 @@ function connect() {
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
+    observeLiveMode(r);
     settleRunValues(r);
     void hydrateRunOverrides();
     if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (platformFlow.pinned()) void releaseRunSurfacePins().catch(report); }

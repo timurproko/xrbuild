@@ -112,7 +112,7 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       assert.deepEqual(restored, { inputs: ['hand', 'controller'], ray: true, models: 'Off', top: [] }, 'the choices survive a reload');
       t.diagnostic(`After Build's saved view: ${JSON.stringify(restored)}`);
       assert.equal(await evaluate(`${mode}.textContent.trim()`), 'VR', 'the Mode survives a reload');
-      // A running app locks Mode; a Mode of MR that runs in VR says so in a blue notice, not an error, and MR working or Stop removes it.
+      // Before an immersive frame Mode is unavailable; an MR-to-VR fallback keeps its informational notice until MR works or Stop.
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true' && ${idle('#component-settings [name="headsetMode"]')}`);
       const notice = `document.querySelector('[data-headset-mode-fallback]')`;
@@ -123,7 +123,7 @@ test('Headset General offers Hands and Controllers, Hand ray off and Realistic m
       const entered = { stage: 'enter', pageLoaded: true, frameReady: false };
       show({ ...entered, mrFallback: true });
       await until(`${notice}?.textContent.trim() === "Mixed reality isn't available in this browser. Running in VR."`);
-      assert.equal(await evaluate(`${mode}.disabled`), true, 'Mode is locked while the app runs');
+      assert.equal(await evaluate(`${mode}.disabled`), true, 'Mode is unavailable before an immersive frame');
       assert.equal(await evaluate(`${notice}.classList.contains('tone-info')`), true, 'the notice is blue information, not a warning or an error');
       show(entered);
       await until(`!${notice}`);

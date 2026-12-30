@@ -10,12 +10,17 @@ export interface RuntimeSettings {
   rendering?: RenderIntent;
   renderingBaseline?: RenderBaseline;
   cursor?: { cursor?: string; cursorScale?: number };
-  headset?: { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook>; mode?: HeadsetModeRequest; confirmedMode?: HeadsetModeRequest };
+  headset?: { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook>; mode?: HeadsetModeRequest; modeProbe?: HeadsetModeProbe; modeGeneration?: string; confirmedMode?: HeadsetModeProbe & { mode: 'mr' | 'vr' } };
 }
 
-export interface HeadsetModeRequest {
+export interface HeadsetModeProbe {
   requestId: string;
+  document: string;
+}
+
+export interface HeadsetModeRequest extends HeadsetModeProbe {
   mode: 'mr' | 'vr';
+  generation: string;
 }
 
 export interface RuntimeSettingsRun {

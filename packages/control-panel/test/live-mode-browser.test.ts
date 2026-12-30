@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { DEFAULT_POINTER_LOOK } from '@app/runtime';
+import { ManualHeadsetStartup } from '../src/headset-startup.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+
+// The approved live Mode flow keeps the confirmed selection until a headset frame, including after a timeout.
+test('Headset Run Mode follows confirmed frames and recovers after timeout and reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await componentSettingsFixture(t), panel = f.server.panel as any, client = runSettingsClient(f.server.url);
+  panel.packagers = { found: [{ dir: f.core, run: HEADSET_DECLARATION, packager: { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds'); } } }], problems: [] };
+  panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await client.platform('launcher', 'headset');
+  const idle = panel.runner.state(), run = Date.now(), origin = 'http://localhost:4321';
+  panel.runner.s = { ...idle, projectId: 'launcher', platform: 'headset', phase: 'running', startedMs: run };
+  panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher', headset: { inputs: { hands: true, controllers: true, controllerModels: 'realistic', handRay: false, pointer: DEFAULT_POINTER_LOOK } } };
+  const startup = new ManualHeadsetStartup(`${origin}/app?app-headset-entry=manual`, status => panel.runner.set({ headset: status }), () => {});
+  panel.headsetStartup = startup;
+  let document = randomUUID();
+  const report = async (stage: string, previous?: string) => {
+    const response = await fetch(new URL('/api/headset/frame', f.server.url), { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ token: startup.token, document, stage, previous }) });
+    assert.equal(response.status, 204, stage);
+  };
+  const settings = async () => (await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset;
+  const untilSettings = async (condition: (value: any) => boolean) => {
+    for (let i = 0; i < 160; i++) { const value = await settings(); if (condition(value)) return value; await sleep(50); }
+    assert.fail('Mode settings did not settle');
+  };
+  let lease: ReturnType<typeof setInterval> | undefined;
+  try {
+    for (const stage of ['loaded', 'session', 'mode-available', 'frame']) await report(stage);
+    lease = setInterval(() => { void report('lease'); }, 1000);
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1900, deviceScaleFactor: 1, mobile: false });
+      const capture = async (name: string) => {
+        if (!process.env.XRB_MODE_EVIDENCE_DIRECTORY) return;
+        const image = await send('Page.captureScreenshot', { format: 'png' });
+        await writeFile(path.join(process.env.XRB_MODE_EVIDENCE_DIRECTORY, name), Buffer.from(image.data, 'base64'));
+      };
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `const read=fetch;window.fetch=async(...args)=>{if(window.__rejectMode&&args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.mode){window.__rejectMode=false;return Response.json({error:'Mode refused by headset'},{status:409});}const response=await read(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok)return Response.json({...await response.json(),standaloneTargets:['webxr']});return response;};` });
+      const until = async (expr: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${expr}\n${await evaluate(`document.querySelector('#detail')?.innerText`)}`); };
+      const field = `document.querySelector('[name="headsetMode"]')`, button = `${field}.closest('.dropdown').querySelector('.dropdown-btn')`;
+      const select = async (value: string) => { await evaluate(`${button}.click()`); await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(e=>e.textContent.trim()==='${value}').click()`); };
+      await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+      await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+      await until(`${runSettingsRead('launcher')} && !!${field}`);
+      let held = await untilSettings(value => !!value?.modeProbe);
+      await report(`mode:mr:${held.modeProbe.requestId}`);
+      await until(`${field}.value==='mr' && !${button}.disabled`);
+      await capture('mode-ready.png');
+      await select('VR');
+      held = await untilSettings(value => value?.mode?.mode === 'vr');
+      await until(`${field}.value==='mr' && ${button}.disabled && document.querySelector('.runtime-settings').textContent.includes('Refreshing')`);
+      assert.equal(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').disabled`), false);
+      await capture('mode-refreshing.png');
+      await report(`mode:mr:${held.mode.requestId}`);
+      assert.equal(await evaluate(`${field}.value==='mr' && ${button}.disabled`), true);
+      await report(`mode:vr:${held.mode.requestId}`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      await evaluate(`window.__rejectMode=true`);
+      await select('MR');
+      held = await untilSettings(value => !!value?.modeProbe);
+      await until(`${field}.value==='vr' && ${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Mode refused by headset')`);
+      await report(`mode:vr:${held.modeProbe.requestId}`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      await select('MR');
+      held = await untilSettings(value => value?.mode?.mode === 'mr');
+      const expired = held.mode.requestId;
+      held = await untilSettings(value => !!value?.modeProbe);
+      await until(`${field}.value==='vr' && ${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Mode')`);
+      await capture('mode-timeout.png');
+      await report(`mode:mr:${expired}`);
+      assert.equal(await evaluate(`${field}.value`), 'vr');
+      await report(`mode:mr:${held.modeProbe.requestId}`);
+      await until(`${field}.value==='mr' && !${button}.disabled`);
+      await select('VR');
+      held = await untilSettings(value => value?.mode?.mode === 'vr');
+      await report(`mode:vr:${held.mode.requestId}`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      await navigate(f.server.url, `!!document.querySelector('[name="headsetMode"]')`);
+      held = await untilSettings(value => !!value?.modeProbe);
+      await report(`mode:vr:${held.modeProbe.requestId}`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      clearInterval(lease);
+      const previous = document;
+      await report('left');
+      document = randomUUID();
+      await report('loaded', previous);
+      for (const stage of ['session', 'mode-available', 'frame']) await report(stage);
+      lease = setInterval(() => { void report('lease'); }, 1000);
+      held = await untilSettings(value => !!value?.modeProbe);
+      await report(`mode:mr:${held.modeProbe.requestId}`);
+      held = await untilSettings(value => value?.mode?.mode === 'vr' && value.mode.document !== undefined);
+      await report(`mode:vr:${held.mode.requestId}`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      await report('mode-no-ar');
+      await until(`${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Mixed reality is not available')`);
+      await report('mode-opt-out');
+      await until(`${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('does not allow passthrough')`);
+      await report('vr-recovery');
+      await until(`document.querySelector('.runtime-settings .warning')?.textContent.includes('Press Enter VR')`);
+      clearInterval(lease);
+      panel.runner.set({ phase: 'idle', projectId: null, startedMs: null, headset: undefined });
+      await until(`${field}.value==='mr' && !${button}.disabled`);
+      assert.equal((await f.get('launcher')).manifest.headset?.mode, undefined);
+    });
+  } finally { clearInterval(lease); startup.revoke(); panel.headsetStartup = null; panel.previewProjection = null; panel.runner.s = idle; }
+});

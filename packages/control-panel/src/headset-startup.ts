@@ -8,7 +8,7 @@ const PAGE_NOT_READY = 'The headset browser started loading the app, but the app
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
 /** `mrFallback`: the saved Mode is MR, the browser has no mixed reality, and the page runs in VR. Per run, never saved. */
-export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; vrRecovery?: boolean }
+export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean }
 /** What the page's session reports of its input sources: hands drawn, active controllers, controllers only tracked. Per run, never saved. */
 export interface HeadsetInputsSeen { hands: number; controllers: number; tracked: number }
 export interface HeadsetReport { token?: unknown; stage?: unknown; document?: unknown; previous?: unknown }
@@ -26,6 +26,7 @@ export class ManualHeadsetStartup {
   private inputs: HeadsetInputsSeen | null = null;
   private mode: HeadsetReadiness['mode'];
   private modeAvailable: boolean | undefined;
+  private modeUnavailableReason: 'opt-out' | 'no-ar' | 'recovery' | undefined;
   private vrRecovery = false;
   private deadline?: ReturnType<typeof setTimeout>;
   private leaseTimer?: ReturnType<typeof setTimeout>;
@@ -50,12 +51,12 @@ export class ManualHeadsetStartup {
     clearTimeout(this.leaseTimer);
     if (this.stopped) return;
     const frameDocument = this.phase === 'immersive' ? this.owner?.receipt : undefined;
-    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
+    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
     if (!this.owner || (this.phase !== 'session' && this.phase !== 'immersive')) return;
     // Lease expiry retires frame readiness, not the loaded page. Resume the frame deadline on the next lease.
     this.leaseTimer = setTimeout(() => {
       if (this.phase === 'session') { clearTimeout(this.deadline); this.deadline = undefined; }
-      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
+      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
     }, Math.max(0, this.owner.until - Date.now()));
     this.leaseTimer.unref();
   }
@@ -117,6 +118,7 @@ export class ManualHeadsetStartup {
         this.owner = { id, receipt: randomUUID(), until: now + LEASE_MS, left: false };
         this.mode = undefined;
         this.modeAvailable = undefined;
+        this.modeUnavailableReason = undefined;
         this.vrRecovery = false;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
@@ -176,9 +178,11 @@ export class ManualHeadsetStartup {
       case 'vr-recovery':
         this.vrRecovery = true;
         this.modeAvailable = false;
+        this.modeUnavailableReason = 'recovery';
         break;
-      case 'mode-available': case 'mode-unavailable':
+      case 'mode-available': case 'mode-opt-out': case 'mode-no-ar':
         this.modeAvailable = input.stage === 'mode-available';
+        this.modeUnavailableReason = input.stage === 'mode-opt-out' ? 'opt-out' : input.stage === 'mode-no-ar' ? 'no-ar' : undefined;
         break;
       case 'mr-fallback': case 'mr-active':
         this.mrFallback = input.stage === 'mr-fallback';

@@ -31,11 +31,14 @@ test('live Mode renders the current background in both eyes without another sess
     assert.equal(proof.confirmedBeforeDraw, false);
     for (let eye = 0; eye < 2; eye++) {
       assert.deepEqual(proof.first[eye], [50, 100, 151, 255]);
+      assert.deepEqual(proof.reconciled[eye], proof.first[eye]);
       assert.equal(proof.mr[eye][3], 0);
       assert.deepEqual(proof.vr[eye], proof.first[eye]);
       assert.deepEqual(proof.textured[eye], [220, 80, 20, 255]);
       assert.deepEqual(proof.fallback[eye], [22, 43, 64, 255]);
     }
+    assert.ok(proof.reports.includes('mode:vr:33333333-3333-4333-8333-333333333333'));
+    assert.equal(proof.reports.includes('mode:mr:44444444-4444-4444-8444-444444444444'), false);
     assert.ok(proof.reports.indexOf('frame') < proof.reports.indexOf('mode:mr:11111111-1111-4111-8111-111111111111'));
     assert.ok(proof.reports.includes('mode:vr:22222222-2222-4222-8222-222222222222'));
   });
@@ -69,7 +72,7 @@ test('live entry retains opt-outs and offers deliberate native VR recovery', { s
         assert.equal(proof.selected, 'immersive-vr');
         assert.deepEqual(proof.requests, ['immersive-vr']);
         assert.equal(proof.recoveryButton, false);
-        if (scenario !== 'published') assert.ok(proof.reports.includes('mode-unavailable'));
+        if (scenario !== 'published') assert.ok(proof.reports.includes(scenario === 'optout' ? 'mode-opt-out' : 'mode-no-ar'));
       }
       assert.equal(proof.currentMode, 'immersive-vr');
     }

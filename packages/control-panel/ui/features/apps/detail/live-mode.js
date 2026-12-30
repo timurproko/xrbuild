@@ -1,0 +1,122 @@
+import { state, projectUrl } from '../core.js';
+import { api } from '../api.js';
+import { renderDetail } from '../workflow.js';
+
+const CONFIRM_MS = 5000;
+let current = null;
+
+const active = (entry) => current === entry && state.run?.projectId === entry.projectId && state.run?.startedMs === entry.startedMs && state.run?.phase === 'running';
+const redraw = () => renderDetail(true);
+
+function sendProbe(entry, warning = null) {
+  if (!active(entry) || !entry.document) return;
+  clearTimeout(entry.timer);
+  const requestId = crypto.randomUUID();
+  entry.pending = { requestId, kind: 'probe' };
+  entry.generation = requestId;
+  entry.warning = warning;
+  redraw();
+  entry.timer = setTimeout(() => {
+    if (!active(entry) || entry.pending?.requestId !== requestId) return;
+    sendProbe(entry, 'Could not confirm Mode');
+  }, CONFIRM_MS);
+  void api('PUT', `${projectUrl(entry.projectId)}/runtime-settings`, { run: entry.startedMs, headset: { modeProbe: { requestId, document: entry.document } } }).catch(() => {
+    if (!active(entry) || entry.pending?.requestId !== requestId) return;
+    entry.warning = 'Could not confirm Mode';
+    redraw();
+  });
+}
+
+function reconcileDocument(entry) {
+  const document = entry.document, marker = { kind: 'reading' };
+  entry.pending = marker;
+  redraw();
+  entry.timer = setTimeout(() => {
+    if (!active(entry) || entry.document !== document || entry.pending !== marker) return;
+    entry.warning = 'Could not confirm Mode';
+    reconcileDocument(entry);
+  }, CONFIRM_MS);
+  void api('GET', `${projectUrl(entry.projectId)}/runtime-settings`).then(settings => {
+    if (!active(entry) || entry.document !== document || entry.pending !== marker) return;
+    const confirmed = settings?.headset?.confirmedMode;
+    if (!entry.restoreMode && confirmed?.document !== document && ['mr', 'vr'].includes(confirmed?.mode)) entry.restoreMode = confirmed.mode;
+    sendProbe(entry);
+  }).catch(() => {
+    if (!active(entry) || entry.document !== document || entry.pending !== marker) return;
+    clearTimeout(entry.timer);
+    entry.warning = 'Could not confirm Mode';
+    redraw();
+    entry.timer = setTimeout(() => { if (active(entry) && entry.document === document && entry.pending === marker) reconcileDocument(entry); }, CONFIRM_MS);
+  });
+}
+
+export function observeLiveMode(run) {
+  if (!run || run.phase === 'idle' || run.platform !== 'headset' || !run.projectId || !run.startedMs) {
+    if (current) clearTimeout(current.timer);
+    current = null;
+    return;
+  }
+  if (!current || current.projectId !== run.projectId || current.startedMs !== run.startedMs) {
+    if (current) clearTimeout(current.timer);
+    current = { projectId: run.projectId, startedMs: run.startedMs, document: null, confirmed: null, pending: null, warning: null };
+  }
+  const entry = current, headset = run.headset;
+  if (run.phase === 'stopping') { clearTimeout(entry.timer); entry.pending = null; entry.document = null; return; }
+  if (!headset?.frameReady || !headset.frameDocument) {
+    if (entry.document) { clearTimeout(entry.timer); entry.document = null; entry.pending = null; }
+    return;
+  }
+  if (headset.modeAvailable === false) {
+    clearTimeout(entry.timer); entry.document = null; entry.pending = null;
+    if (headset.modeUnavailableReason === 'no-ar' || headset.modeUnavailableReason === 'recovery') entry.confirmed = 'vr';
+    return;
+  }
+  if (headset.modeAvailable !== true) return;
+  if (entry.document !== headset.frameDocument) {
+    entry.restoreMode = entry.lastDocument && entry.lastDocument !== headset.frameDocument ? entry.confirmed : null;
+    entry.lastDocument = headset.frameDocument;
+    entry.document = headset.frameDocument;
+    reconcileDocument(entry);
+    return;
+  }
+  if (entry.pending && headset.mode?.requestId === entry.pending.requestId && (entry.pending.kind !== 'request' || headset.mode.mode === entry.pending.mode)) {
+    clearTimeout(entry.timer);
+    const kind = entry.pending.kind, actual = headset.mode.mode, restore = entry.restoreMode;
+    entry.pending = null;
+    entry.restoreMode = null;
+    if (kind === 'probe' && restore && restore !== actual) {
+      entry.confirmed = restore;
+      void changeLiveMode({ id: entry.projectId }, restore, entry.startedMs, entry.document, true);
+      return;
+    }
+    entry.confirmed = actual;
+    entry.announcement = kind === 'request' ? `Mode changed to ${actual.toUpperCase()}` : '';
+  }
+}
+
+export function liveModeView(p) {
+  if (!current || current.projectId !== p.id || current.startedMs !== state.run?.startedMs || state.run?.phase === 'idle') return null;
+  const headset = state.run?.headset;
+  const available = state.run?.phase === 'running' && headset?.frameReady && headset?.modeAvailable === true && current.document === headset.frameDocument;
+  const reason = headset?.vrRecovery ? 'Press Enter VR in the headset.' : headset?.modeUnavailableReason === 'no-ar' ? 'Mixed reality is not available in this browser.' : headset?.modeUnavailableReason === 'opt-out' ? 'This app does not allow passthrough background switching.' : headset?.modeUnavailableReason === 'recovery' ? 'Mode switching is unavailable after VR recovery. Stop and restart to use MR.' : null;
+  return { confirmed: current.confirmed, disabled: !available || !!current.pending, refreshing: !!current.pending || !headset?.frameReady, announcement: current.announcement, warning: reason ?? current.warning, document: current.document, startedMs: current.startedMs };
+}
+
+export async function changeLiveMode(p, mode, startedMs, document, restore = false) {
+  const entry = current;
+  if (!entry || !active(entry) || entry.startedMs !== startedMs || entry.document !== document || entry.pending || state.run?.headset?.modeAvailable !== true || !state.run.headset.frameReady || state.run.headset.frameDocument !== document || !['mr', 'vr'].includes(mode)) return;
+  if (!restore && entry.confirmed === mode) return;
+  const requestId = crypto.randomUUID();
+  entry.pending = { requestId, kind: 'request', mode };
+  entry.warning = null;
+  entry.announcement = '';
+  redraw();
+  entry.timer = setTimeout(() => {
+    if (active(entry) && entry.pending?.requestId === requestId) sendProbe(entry, 'Could not confirm Mode');
+  }, CONFIRM_MS);
+  try {
+    await api('PUT', `${projectUrl(p.id)}/runtime-settings`, { run: startedMs, headset: { mode: { mode, requestId, document, generation: entry.generation } } });
+  } catch (error) {
+    if (active(entry) && entry.pending?.requestId === requestId) sendProbe(entry, `Mode was not applied: ${error.message}`);
+  }
+}

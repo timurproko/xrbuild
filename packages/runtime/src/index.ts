@@ -416,6 +416,7 @@ export class Runtime {
   private readonly xrOpaqueBackground = new XrOpaqueBackground();
   private xrAppearance: 'mr' | 'vr' = 'mr';
   private xrModeRequest: HeadsetPointerChoice['mode'];
+  private xrModeProbe: HeadsetPointerChoice['modeProbe'];
   private xrReportedMode = '';
   private xrSwitchable = false;
   private _controllerSchema: BakedControllerSchema | null = null;
@@ -901,7 +902,7 @@ export class Runtime {
     if (preview) {
       if (this.xrMode && managed === 'mr') preview.report(fellBack ? 'mr-fallback' : 'mr-active');
       if (this.xrSwitchable && this.xrMode !== 'immersive-ar') { this.xrSwitchable = false; this.xrAppearance = 'vr'; }
-      if (this.xrInputs.live && !this.xrSwitchable) preview.report('mode-unavailable');
+      if (this.xrInputs.live && !this.xrSwitchable) preview.report(this.xrOptions.passthroughBackground === false ? 'mode-opt-out' : 'mode-no-ar');
       if (this.xrMode) {
         if (preview.automatic) enterAutomatic();
         else this.addXrButton();
@@ -1002,7 +1003,8 @@ export class Runtime {
    */
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
-    if (this.xrSwitchable && choice.mode) this.xrModeRequest = choice.mode;
+    if (this.xrSwitchable && choice.mode) { this.xrModeRequest = choice.mode; this.xrModeProbe = undefined; }
+    if (this.xrSwitchable && choice.modeProbe) { this.xrModeRequest = undefined; this.xrModeProbe = choice.modeProbe; }
     const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
     const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;
     // A deliberate switch off is not tracking loss: it releases touch holds and hand pointers now, not after the dropout grace.
@@ -1423,6 +1425,11 @@ export class Runtime {
       if (this.xrSwitchable && request && request.mode === this.xrAppearance && request.requestId !== this.xrReportedMode) {
         this.immersiveRun?.report(`mode:${request.mode}:${request.requestId}`);
         this.xrReportedMode = request.requestId;
+      }
+      const probe = this.xrModeProbe;
+      if (this.xrSwitchable && probe && probe.requestId !== this.xrReportedMode) {
+        this.immersiveRun?.report(`mode:${this.xrAppearance}:${probe.requestId}`);
+        this.xrReportedMode = probe.requestId;
       }
     }
     const drawEnd = performance.now();

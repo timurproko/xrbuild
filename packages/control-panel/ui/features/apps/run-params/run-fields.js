@@ -9,6 +9,7 @@ import { buildsForHeadset } from './settings-models.js';
 import { devPreference } from './preferences.js';
 import { handsProblem, withHeadsetInput } from '../../../shared/models/headset-inputs.ts';
 import { pendingRunValues } from '../run-params.js';
+import { liveModeView } from '../detail/live-mode.js';
 
 // ---- Run parameters: one renderer for every platform's declaration (run-page-model.js decides, this draws) ----
 
@@ -56,6 +57,8 @@ export function projectRunView(p, m = p?.manifest) {
   // Input changes while a headset app runs: its field and the tabs it shows follow this run's choice over the saved one.
   const live = headsetRunning(p) ? runOverrides(p)?.headset : undefined;
   if (live) for (const [key, on] of [['hands', live.hands], ['controllers', live.controllers]]) if (typeof on === 'boolean') m = withHeadsetInput(m, key, on);
+  const mode = headsetRunning(p) && projectSurface(p) === 'display' ? liveModeView(p)?.confirmed : null;
+  if (mode) m = { ...m, headset: { ...m.headset, mode } };
   const registry = panelRunRegistry(), facts = runFacts(p, m);
   const entry = runEntryFor(registry, m);
   if (!entry) return null;

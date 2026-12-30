@@ -4,7 +4,6 @@
 import { admitRunDeclaration, type CheckedRunDeclarationV1 } from '../../src/run-declarations.ts';
 import { runRegistryOf } from '../../src/run-declarations.ts';
 
-const RUNNING = [{ when: { equals: [{ fact: 'running' }, true] }, reason: 'Stop the app to change its Run values.' }];
 const HANDS = { includes: [{ param: 'inputs' }, 'hand'] }, CONTROLLERS = { includes: [{ param: 'inputs' }, 'controller'] };
 export const HEADSET_RUN = {
   version: 1, platform: 'headset',
@@ -15,7 +14,7 @@ export const HEADSET_RUN = {
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
-    { id: 'mode', label: 'Mode', control: 'dropdown', default: 'mr', disabledWhen: RUNNING,
+    { id: 'mode', label: 'Mode', control: 'dropdown', default: 'mr',
       tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
       options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
       binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
