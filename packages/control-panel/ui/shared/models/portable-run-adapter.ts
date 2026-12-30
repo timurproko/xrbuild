@@ -24,6 +24,7 @@ export interface PortableManifest extends PlatformManifest, RenderManifest {
   handPreset?: string;
   cursor?: string;
   cursorScale?: number;
+  domain?: string;
   display?: string;
   plugins?: Record<string, Record<string, unknown>>;
 }
@@ -90,9 +91,16 @@ export function effectivePortableValues<T extends PortableRunValues | undefined>
   if (!known || !ids || ids.every(id => known.includes(id))) return values;
   return { ...values, debug: { layoutIds: ids.filter(id => known.includes(id)) } } as T;
 }
+/** Save preset stores the Domain shown even when empty, so for matching an empty Domain is none. */
+function withoutEmptyDomain<T extends PortableRunValues>(values: T): T {
+  const main = (values as PortableRunValues<'desktop'>).main;
+  if (main?.domain !== '') return values;
+  const { main: _main, ...rest } = values as PortableRunValues<'desktop'>, { domain: _domain, ...kept } = main;
+  return (Object.keys(kept).length ? { ...rest, main: kept } : rest) as T;
+}
 /** Whether two stored values mean the same choice. An explicit choice differs from an unset one even at the same result. */
 export const samePortableValues = (a: PortableRunValues | undefined, b: PortableRunValues | undefined, known: readonly string[] | null = null): boolean =>
-  JSON.stringify(stable(effectivePortableValues(a ?? {}, known))) === JSON.stringify(stable(effectivePortableValues(b ?? {}, known)));
+  JSON.stringify(stable(withoutEmptyDomain(effectivePortableValues(a ?? {}, known)))) === JSON.stringify(stable(withoutEmptyDomain(effectivePortableValues(b ?? {}, known))));
 /** Among equal presets prefer the last chosen one, then the original match order (independent of menu order). */
 export function matchingPortablePreset<T extends { id: string; values: PortableRunValues }>(list: readonly T[] | undefined, values: PortableRunValues, previousId?: string, known: readonly string[] | null = null, matchOrder: readonly string[] = []): T | null {
   const matches = new Map((list ?? []).filter(preset => samePortableValues(preset.values, values, known)).map(preset => [preset.id, preset]));
@@ -124,7 +132,7 @@ export function headsetValues(manifest: Pick<PortableManifest, 'headset'> | null
  */
 export function projectPortableValues<M extends PortableManifest>(platform: RunPlatform, manifest: M, values: PortableRunValues = {}, { displayNames = [] }: { displayNames?: readonly string[] } = {}): { manifest: M; flat: boolean | undefined; fullscreen: boolean | undefined } {
   let next: M = { ...manifest };
-  const { general = {}, mouse = {}, hands, render } = values as PortableRunValues<'desktop'>;
+  const { main, general = {}, mouse = {}, hands, render } = values as PortableRunValues<'desktop'>;
   const { pointer } = values as PortableRunValues<'headset'>;
   if (platform === 'headset') {
     const headset = headsetValues(next, general as HeadsetGeneral, pointer);
@@ -136,6 +144,7 @@ export function projectPortableValues<M extends PortableManifest>(platform: RunP
   }
   if (general.inputs) { next.inputs = [...general.inputs]; delete next.input; }
   if (platform === 'desktop' && general.display) next.display = displayNameOf(general.display, displayNames);
+  if (platform === 'desktop' && main?.domain !== undefined) { if (main.domain) next.domain = main.domain; else delete next.domain; }
   if (mouse.cursor !== undefined) next.cursor = mouse.cursor;
   if (mouse.cursorScale !== undefined) next.cursorScale = mouse.cursorScale;
   if (hands) next.handPreset = hands.presetId; else delete next.handPreset;

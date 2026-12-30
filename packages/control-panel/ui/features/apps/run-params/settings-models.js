@@ -101,7 +101,7 @@ export function pointerModel(p, rp) {
  * The app's own settings as APPLICATION tabs: General (the settings no section names), then the sections its app.json
  * declares in `appSettingSections` (Sound), each with its controls.
  */
-export function appOwnSections(rp, project = rp) {
+export function appOwnSections(rp) {
   const settings = rp.manifest?.appSettings ?? [];
   if (rp.manifest?.kind !== 'app' && !settings.length) return [];
   const values = { ...rp.manifest.appSettingValues, ...runOverrides(rp)?.appSettings };
@@ -118,17 +118,20 @@ export function appOwnSections(rp, project = rp) {
     return { kind: 'number', label, name, value, ...bounds, error: state.fieldErrors[name] ?? null };
   };
   const sections = appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) }));
-  if (rp.manifest?.kind === 'app') {
-    const packaging = rp.manifest.target !== 'webxr' && project.packaging?.packageId ? project.packaging : project.packagingChoices?.['host:'];
-    const id = packaging?.packageId;
-    const domain = rp.manifest.domain ?? '';
-    const target = id && (domain ? `%LOCALAPPDATA%\\..\\LocalLow\\${domain}\\${id}` : `%LOCALAPPDATA%\\Apps\\${id}`);
-    const domainControl = { kind: 'text', label: 'Domain', name: 'domain', value: domain, hint: target || undefined, hintAsWritten: true, error: state.fieldErrors.domain ?? null, maxLength: 64, url: false };
-    const general = sections.find(section => section.key === 'general');
-    if (general) general.controls.unshift(domainControl);
-    else sections.unshift({ key: 'general', title: 'General', controls: [domainControl] });
-  }
   return sections;
+}
+
+/**
+ * The MAIN section's Domain: where a built Windows package keeps its data. It is a Desktop Run value, so a preset saves it and
+ * Station, which builds from Desktop's values, shares it. The hint is the folder alone, written as it is.
+ */
+export function mainModel(p, rp) {
+  if (rp.manifest?.kind !== 'app' || rp.runSettingsPlatform !== 'desktop') return null;
+  const packaging = rp.manifest.target !== 'webxr' && p.packaging?.packageId ? p.packaging : p.packagingChoices?.['host:'];
+  const id = packaging?.packageId, domain = rp.manifest.domain ?? '';
+  const target = id && (domain ? `%LOCALAPPDATA%\\..\\LocalLow\\${domain}\\${id}` : `%LOCALAPPDATA%\\Apps\\${id}`);
+  return { kind: 'text', label: 'Domain', name: 'domain', value: domain, hint: target || undefined, hintAsWritten: true, error: state.fieldErrors.domain ?? null, maxLength: 64, url: false,
+    disabled: projectRunning(p), title: projectRunning(p) ? 'Stop the app to change its Domain' : undefined };
 }
 
 /**
@@ -152,7 +155,7 @@ export function appModel(p, rp, hands) {
         : { kind: 'select', select: { label: parameter.label, ...selectModel(full, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true }) } };
     }) };
   });
-  return { own: appOwnSections(rp, p), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
+  return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
 }
 
 /** What a Hands preset holds that a headset cannot use, as the status pill of its Hands tab says it. */
@@ -285,6 +288,7 @@ export function buildSettingsModel(p, rp) {
   const render = renderModel(rp);
   return {
     ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
+    main: features.includes('main') ? mainModel(p, rp) : null,
     general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, pointer: features.includes('pointer') ? pointerModel(p, rp) : null, hands: handsPart,
     debug: features.includes('debug') ? debugModel(rp) : null,
     // The App card's AI tab draws with the card's other sections, run entry or not. If it waited for the entry (a Headset app before

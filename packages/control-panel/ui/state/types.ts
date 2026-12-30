@@ -132,6 +132,8 @@ export interface SettingsModel {
   features: string[];
   recovery: Recovery | null;
   presetsMenu: boolean;
+  /** The Domain field, on Desktop's Main tab; null where the platform has no Main. */
+  main: Extract<AppControl, { kind: 'text' }> | null;
   general: GeneralModel | null;
   mouse: MouseModel | null;
   pointer: PointerModel | null;

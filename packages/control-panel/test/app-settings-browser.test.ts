@@ -67,7 +67,7 @@ test('generated App controls save idle values and overlay only the active run', 
     assert.deepEqual((await f.get()).manifest.appSettingValues, { palette: 'cool' });
 
     await open('plain');
-    await until(`!!${card} && JSON.stringify([...document.querySelectorAll('#app-sections > section')].map(s => s.dataset.appSection)) === '["general","ai"]' && !!document.querySelector('[name="domain"]') && !document.querySelector('[data-settings-key="app"] .settings-empty, [data-settings-key="app"] [name^="appSettings."]')`, 'an App without declared settings shows Domain and AI');
+    await until(`!!${card} && JSON.stringify([...document.querySelectorAll('#app-sections > section')].map(s => s.dataset.appSection)) === '["ai"]' && !document.querySelector('[data-settings-key="app"] [name="domain"]') && !document.querySelector('[data-settings-key="app"] .settings-empty, [data-settings-key="app"] [name^="appSettings."]')`, 'an App without declared settings shows AI alone: Domain lives in Main');
     await open('bundled:launcher');
     await until(`!!${card} && ${field('volume')}?.disabled === false`, 'embedded App controls are editable');
     assert.equal(await evaluate(`${field('palette')}.parentElement.querySelector('button').disabled || ${field('music')}.disabled`), false);
@@ -461,7 +461,7 @@ test('a Runtime heading button focused while the panel is still loading keeps it
 
     await focusThenRedraw(collapse, { collapsed: false });
     await tab();
-    assert.equal(await evaluate(`document.activeElement.closest('.dropdown')?.querySelector('input[name]')?.name`), 'display', 'Tab goes on to Display, the first control below the heading');
+    assert.equal(await evaluate(`document.activeElement.name`), 'domain', 'Tab goes on to Domain, the first control below the heading, in the Main tab');
 
     await focusThenRedraw(presets, { collapsed: false });
     await tab();

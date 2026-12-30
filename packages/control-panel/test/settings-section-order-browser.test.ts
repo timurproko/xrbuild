@@ -49,52 +49,52 @@ test('reordering the Settings tabs reorders the stacked sections; App stays sepa
     await evaluate(`localStorage.setItem('xrb.tabOrder./|Settings sections', JSON.stringify(['render', 'run', 'library:bundled:ui-kit', 'left', 'mouse', 'mouse', 42]))`);
     await open();
     await toggle(false);
-    assert.deepEqual((await view()).tabs, ['render', 'general', 'mouse', 'hands'], 'an old order migrates: RUN is GENERAL, library and controller tabs are gone');
-    assert.deepEqual(await saved(), ['render', 'general', 'mouse', 'pointer', 'hands', 'debug', 'controllers']);
+    assert.deepEqual((await view()).tabs, ['main', 'render', 'general', 'mouse', 'hands'], 'an old order migrates: RUN is GENERAL, library and controller tabs are gone');
+    assert.deepEqual(await saved(), ['main', 'render', 'general', 'mouse', 'pointer', 'hands', 'debug', 'controllers']);
     await evaluate(`Object.keys(localStorage).filter(k => k.startsWith('xrb.tabOrder.')).forEach(k => localStorage.removeItem(k))`);
     await open();
-    assert.deepEqual(await view(), { collapsed: false, tabs: ['general', 'mouse', 'hands', 'render'], sections: ['general', 'mouse', 'hands', 'render'], borders: divided(4) }, 'the default order');
+    assert.deepEqual(await view(), { collapsed: false, tabs: ['main', 'general', 'mouse', 'hands', 'render'], sections: ['main', 'general', 'mouse', 'hands', 'render'], borders: divided(5) }, 'the default order');
 
     // Compact: GENERAL dragged after HANDS, as the person did.
     await toggle(true);
     assert.equal(await drag('general', 'hands', 'right'), true);
-    assert.deepEqual((await view()).tabs, ['mouse', 'hands', 'general', 'render'], 'the tabs moved');
+    assert.deepEqual((await view()).tabs, ['main', 'mouse', 'hands', 'general', 'render'], 'the tabs moved');
     await toggle(false);
-    assert.deepEqual(await view(), { collapsed: false, tabs: ['mouse', 'hands', 'general', 'render'], sections: ['mouse', 'hands', 'general', 'render'], borders: divided(4) }, 'stacked: the tab order, dividers between');
+    assert.deepEqual(await view(), { collapsed: false, tabs: ['main', 'mouse', 'hands', 'general', 'render'], sections: ['main', 'mouse', 'hands', 'general', 'render'], borders: divided(5) }, 'stacked: the tab order, dividers between');
 
     await toggle(true);
     await drag('mouse', 'render', 'right');
-    const ordered = { collapsed: true, tabs: ['hands', 'general', 'render', 'mouse'] };
+    const ordered = { collapsed: true, tabs: ['main', 'hands', 'general', 'render', 'mouse'] };
     assert.deepEqual({ collapsed: (await view()).collapsed, tabs: (await view()).tabs }, ordered, 'Mouse can move to the end');
     assert.equal(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card').draggable`), false);
 
     // Alt+Left/Right move the focused tab among the visible sections.
     await evaluate(`document.querySelector('.settings-section-tabs [data-tab="mouse"]').click(); document.querySelector('.settings-section-tabs [data-tab="mouse"]').focus()`);
     await key('ArrowRight', 39, true);
-    assert.deepEqual((await view()).tabs, ['hands', 'general', 'render', 'mouse'], 'Alt+Right on the last tab stays put');
+    assert.deepEqual((await view()).tabs, ['main', 'hands', 'general', 'render', 'mouse'], 'Alt+Right on the last tab stays put');
     await key('ArrowLeft', 37, true);
-    assert.deepEqual((await view()).tabs, ['hands', 'general', 'mouse', 'render'], 'Alt+Left moves Mouse before Render');
+    assert.deepEqual((await view()).tabs, ['main', 'hands', 'general', 'mouse', 'render'], 'Alt+Left moves Mouse before Render');
     assert.equal(await evaluate(`document.activeElement?.dataset.tab`), 'mouse', 'focus stays on the moved tab');
     // Debug, which this platform does not show, keeps its saved place among the others.
-    assert.deepEqual(await saved(), ['hands', 'general', 'pointer', 'mouse', 'debug', 'render', 'controllers']);
+    assert.deepEqual(await saved(), ['main', 'hands', 'general', 'pointer', 'mouse', 'debug', 'render', 'controllers']);
 
     // A reload keeps the order in both views.
     await open();
-    assert.deepEqual((await view()).tabs, ['hands', 'general', 'mouse', 'render'], 'after a reload, the tabs');
+    assert.deepEqual((await view()).tabs, ['main', 'hands', 'general', 'mouse', 'render'], 'after a reload, the tabs');
     await toggle(false);
-    assert.deepEqual((await view()).sections, ['hands', 'general', 'mouse', 'render'], 'after a reload, stacked');
+    assert.deepEqual((await view()).sections, ['main', 'hands', 'general', 'mouse', 'render'], 'after a reload, stacked');
 
     // Hands disappears when Hand input is taken away (here by another client; this fixture offers no hand provider, so the
     // page itself keeps a saved Hand); moving Render first meanwhile keeps Hands' saved place, where it returns.
     await toggle(true);
     await inputs(f, ['mouse', 'keyboard']);
     await open();
-    assert.deepEqual((await view()).tabs, ['general', 'mouse', 'render'], 'Hands goes with Hand input');
+    assert.deepEqual((await view()).tabs, ['main', 'general', 'mouse', 'render'], 'Hands goes with Hand input');
     await drag('render', 'general');
-    assert.deepEqual(await saved(), ['hands', 'render', 'pointer', 'general', 'debug', 'mouse', 'controllers']);
+    assert.deepEqual(await saved(), ['main', 'hands', 'render', 'pointer', 'general', 'debug', 'mouse', 'controllers']);
     await inputs(f, ['mouse', 'keyboard', 'hand']);
     await open();
-    assert.deepEqual((await view()).tabs, ['hands', 'render', 'general', 'mouse'], 'Hands is back in its saved place');
+    assert.deepEqual((await view()).tabs, ['main', 'hands', 'render', 'general', 'mouse'], 'Hands is back in its saved place');
   });
 });
 
@@ -114,11 +114,11 @@ test('the compact selection falls back to the first remaining section when the o
     };
     await inputs(f, ['mouse']);
     await reopen();
-    assert.equal(await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab`), 'general', 'General shows when Hands goes');
-    assert.equal(await evaluate(`localStorage.getItem('panel.appSettingsTab')`), 'general');
+    assert.equal(await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab`), 'main', 'Main shows when Hands goes');
+    assert.equal(await evaluate(`localStorage.getItem('panel.appSettingsTab')`), 'main');
     await inputs(f, ['mouse', 'hand']);
     await reopen();
     assert.ok(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].some(t => t.dataset.tab === 'hands')`), 'Hands is back');
-    assert.equal(await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab`), 'general', 'the old selection does not come back');
+    assert.equal(await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab`), 'main', 'the old selection does not come back');
   });
 });
