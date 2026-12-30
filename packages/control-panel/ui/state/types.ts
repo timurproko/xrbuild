@@ -104,8 +104,8 @@ export interface Recovery {
 }
 
 export interface SettingsActions {
-  /** Runs `render` between measuring the card's height and animating to its new one. */
-  animateHeights(render: () => void): void;
+  /** Runs `render` between measuring `card`'s height and easing it to its new one; without `card`, the whole project column eases. */
+  animateHeights(render: () => void, card?: HTMLElement): void;
   /** Mounts or refreshes the Run presets menu in `slot`, or closes it when the app has none (`slot` null). */
   syncRunPresets(slot: HTMLElement | null): void;
   /** The Run presets menu's own element, kept between redraws; the card places it in its heading. */
