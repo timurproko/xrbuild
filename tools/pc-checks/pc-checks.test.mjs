@@ -1444,6 +1444,7 @@ test('mode results name the session each Mode got and the lane, and ask for the 
   assert.match(both, /MR saved: MR, started through XR Build Dev/);
   assert.match(both, /again with XR Build Dev removed/);
   assert.match(text([{ ...MODE_VARIANTS[1], reading: reading({ fellBack: true, lane: 'Meta Browser' }) }]), /MR saved: VR \(MR was not available, the blue notice shows\), started through Meta Browser[\s\S]*again with XR Build Dev installed/);
+  assert.match(text([{ ...MODE_VARIANTS[0], reading: reading({ unavailableReason: 'no-ar' }) }]), /Live switches not tested: Mixed reality is not available in this browser\./);
   assert.match(text([{ ...MODE_VARIANTS[0], reading: reading({ drawn: false }) }]), /no immersive frame was drawn/);
   assert.match(text([{ ...MODE_VARIANTS[1], reading: null }]), /MR: no reading/);
 });

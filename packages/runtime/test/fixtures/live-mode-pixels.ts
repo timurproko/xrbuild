@@ -3,28 +3,49 @@ import { createApp, rendererOptions } from '../../src/index.ts';
 import { DEFAULT_POINTER_LOOK } from '../../src/pointer-look.ts';
 import { PixelLayer, PixelSession } from './pixel-session.ts';
 
-export async function connectedMode() {
+export async function connectedMode(options: { noAr?: boolean; nonAlpha?: boolean; rejectAr?: boolean; optOut?: boolean; mode?: 'mr' | 'vr' } = {}) {
   const session = new PixelSession();
-  Object.assign(session, { environmentBlendMode: 'alpha-blend' });
+  Object.assign(session, { environmentBlendMode: options.nonAlpha ? 'opaque' : 'alpha-blend' });
   let requests = 0;
   Object.defineProperty(globalThis, 'XRWebGLBinding', { value: undefined, configurable: true });
   Object.defineProperty(globalThis, 'XRWebGLLayer', { value: PixelLayer, configurable: true });
-  Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async () => true, requestSession: async () => { requests++; return session; } }, configurable: true });
-  Object.assign(globalThis, { __APP_HAND_POLICY__: 'webxr', __APP_XR_INPUTS__: { hands: false, controllers: false, live: true, mode: 'vr' } });
+  Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async (mode: string) => !(options.noAr && mode === 'immersive-ar'), requestSession: async (mode: string) => { requests++; if (options.rejectAr && mode === 'immersive-ar') throw new Error('AR session refused'); return session; } }, configurable: true });
+  Object.assign(globalThis, { __APP_HAND_POLICY__: 'webxr', __APP_XR_INPUTS__: { hands: false, controllers: false, live: true, mode: options.mode ?? 'vr' } });
+  const originalFetch = globalThis.fetch;
+  const reports: string[] = [], receipts: { stage: string; status: number }[] = [];
+  let holdNext = false, release: (() => void) | undefined, held: string | undefined, claimed = false;
+  globalThis.fetch = async (target, init) => {
+    const frame = new URL(String(target), location.href).pathname === '/api/headset/frame';
+    const body = frame ? String(init?.body) : '';
+    if (frame) {
+      reports.push(body);
+      if (holdNext && JSON.parse(body).stage.startsWith('mode:')) {
+        holdNext = false; held = body;
+        await new Promise<void>(resolve => { release = resolve; });
+      }
+    }
+    const response = await originalFetch(target, init);
+    if (frame) {
+      const stage = JSON.parse(body).stage;
+      if (stage === 'loaded' && response.ok) claimed = true;
+      if (!['loaded', 'lease', 'left'].includes(stage)) receipts.push({ stage, status: response.status });
+    }
+    return response;
+  };
   const renderer = new THREE.WebGLRenderer(rendererOptions());
   document.body.append(renderer.domElement);
   Object.defineProperty(renderer.getContext(), 'makeXRCompatible', { value: async () => {} });
-  const app = createApp(renderer, { handVisual: false, runtime: { mouse: false, xr: { button: false } } });
+  const app = createApp(renderer, { handVisual: false, runtime: { mouse: false, xr: { button: false, passthroughBackground: !options.optOut } } });
   app.scene.background = new THREE.Color('#326497');
   for (let n = 0; n < 200; n++) {
     const state = await fetch('/api/run/state').then(response => response.json());
-    if (app.runtime.xrMode && state.headset?.pageLoaded) break;
+    if (app.runtime.xrMode && claimed && state.headset?.pageLoaded) break;
     await new Promise(resolve => setTimeout(resolve, 25));
   }
-  await app.runtime.enterXR();
+  try { await app.runtime.enterXR(); } catch (error) { if (!options.rejectAr) throw error; }
   let drawing = true;
   const timer = setInterval(() => { if (drawing) session.frame(); }, 40);
-  return { pause: () => { drawing = false; }, requests: () => requests, close: async () => { clearInterval(timer); await app.runtime.exitXR(); app.dispose(); renderer.dispose(); } };
+  return { pause: () => { drawing = false; }, resume: () => { drawing = true; }, reports: () => reports, receipts: () => receipts, holdNext: () => { held = undefined; holdNext = true; }, held: () => held, release: () => { release?.(); release = undefined; }, requests: () => requests, close: async () => { release?.(); clearInterval(timer); await app.runtime.exitXR(); app.dispose(); renderer.dispose(); globalThis.fetch = originalFetch; } };
 }
 
 export default async function liveModePixels() {

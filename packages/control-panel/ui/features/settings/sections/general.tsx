@@ -28,7 +28,7 @@ function General({ model, epoch }: SectionProps) {
   const { dropdowns, switches, modeWarning } = model.general!;
   return (
     <div className="settings-grid ds-field-grid inline runtime-settings">
-      {dropdowns.map(({ modeStatus, modeAnnouncement, ...dropdown }) => <Fragment key={dropdown.name === 'headsetMode' ? `${model.scope}:${dropdown.name}` : `${dropdown.name}:${epoch}`}><SelectField {...dropdown} />{dropdown.name === 'headsetMode' ? <span role="status" className="ds-visually-hidden">{modeStatus || modeAnnouncement}</span> : null}</Fragment>)}
+      {dropdowns.map(({ modeStatus, modeAnnouncement, ...dropdown }) => <Fragment key={dropdown.name === 'headsetMode' ? `${model.scope}:${dropdown.name}` : `${dropdown.name}:${epoch}`}><SelectField {...dropdown} restoreFocusAfterRefresh={dropdown.name === 'headsetMode' && dropdown.attributes?.['data-mode-run'] !== undefined} />{dropdown.name === 'headsetMode' ? <span role="status" className="ds-visually-hidden">{modeStatus || modeAnnouncement}</span> : null}</Fragment>)}
       {modeWarning ? <Alert className="runtime-switches" role="status">{modeWarning}</Alert> : null}
       {switches.length ? <div key={epoch} className="runtime-switches">{packFields(switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })))}</div> : null}
     </div>
