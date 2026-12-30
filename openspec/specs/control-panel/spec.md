@@ -109,12 +109,12 @@ Update SHALL fetch origin's default into the current branch, keeping local work 
 
 ### Requirement: Update does not overlap a run or a rebuild
 
-The control panel SHALL refuse to start Update while desktop setup is busy, Hands capture or other runtime-file maintenance is active, or a rebuild or another update is active, and SHALL refuse a run or a rebuild while an update is active. Update pressed while a host or preview is running or starting SHALL be queued, not refused, and SHALL NOT open a dialog or an Update could not start notice.
+The control panel SHALL refuse to start Update while desktop setup is busy, Hands capture or other runtime-file maintenance is active, or a rebuild or another update is active, and SHALL refuse a run or a rebuild while an update is active. While a host or preview is running or starting, Update SHALL open its review as usual; the review's Update press SHALL be queued, not refused, SHALL close the review and SHALL NOT open a progress dialog or an Update could not start notice.
 
 #### Scenario: Host running
 
-- **WHEN** a host is running and the person starts Update
-- **THEN** the panel accepts the press, fetches origin at once and shows Update waiting in the status bar
+- **WHEN** a host is running and the person presses Update in its review
+- **THEN** the review closes, the panel accepts the press, fetches origin at once and shows Update waiting in the status bar, with no other dialog or notice
 - **AND** HEAD, index and files of the core and workspace stay as they were until the app stops
 - **AND** when the app stops, checkout, dependency setup, native rebuild and the panel restart run by themselves and the next Run uses the new core
 
@@ -6522,15 +6522,15 @@ A header run button that cannot act, whether disabled or waiting while the panel
 - **AND** once the panel is back, Play is blue again
 
 ### Requirement: A Debug test holds maintenance as a running app does
-From a Debug test's preparation to its end, failure or stop, the control panel SHALL treat it as a running app on every page. The status bar SHALL keep Restart and Rebuild unavailable with the reason Stop the running app first. Update SHALL be queued, not refused, SHALL open no dialog and SHALL run by itself once the test ends.
+From a Debug test's preparation to its end, failure or stop, the control panel SHALL treat it as a running app on every page. The status bar SHALL keep Restart and Rebuild unavailable with the reason Stop the running app first. Update SHALL open its review as usual; the review's Update press SHALL be queued, not refused, SHALL close the review with no progress dialog and SHALL run by itself once the test ends.
 
 #### Scenario: Test preparing
 - **WHEN** a Debug test prepares before its app launches and the person opens More on any page
 - **THEN** Restart and Rebuild are disabled with the reason Stop the running app first
 
 #### Scenario: Update during a test
-- **WHEN** a Debug test prepares or runs and the person starts Update
-- **THEN** the panel accepts the press without a dialog and moves neither repository while the test runs
+- **WHEN** a Debug test prepares or runs and the person presses Update in its review
+- **THEN** the review closes and the panel accepts the press with no other dialog, and moves neither repository while the test runs
 - **AND** when the test ends, fails or is stopped, Update runs by itself
 
 #### Scenario: Test ends
