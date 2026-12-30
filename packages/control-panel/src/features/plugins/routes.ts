@@ -20,7 +20,6 @@ import { PROJECTS } from '../../projects.ts';
 import type { Job } from '../../jobs.ts';
 import { defineFeature } from '../../platform/routes.ts';
 import type { EventBus } from '../../platform/events.ts';
-import type { HandsService } from '../hands/service.ts';
 import type { PluginServices } from './service.ts';
 import type { NativeProviders } from './contracts.ts';
 
@@ -34,13 +33,14 @@ export interface PluginRoutePort {
   readonly events: Pick<EventBus, 'emit'>;
   readonly services: PluginServices;
   nativeProviders(repo: string, workspace: string, presentation: boolean): Promise<NativeProviders>;
-  handsInUse(catalog: PluginCatalog): ReturnType<HandsService['handsInUse']>;
+  handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }>;
   runRegistry(): RunRegistry;
   openInShell(dir: string): void;
   debugShortcutChanged(): void;
   publisherSetup(pluginKey: string, name: string): Promise<Job>;
   publisherAccountAction(pluginKey: string, name: string, action: 'sign-in' | 'sign-out'): Promise<Job>;
   cleanupWorkingCache(body: Parameters<typeof cleanWorkingCache>[1]): Job;
+  setupBundledServices(): Job;
   withRestartFileWrite<T>(work: (check: () => void) => Promise<T>): Promise<T>;
 }
 
@@ -235,7 +235,7 @@ async function handlePluginRequest(port: PluginRoutePort, method: string, api: s
     case 'DELETE plugins/cache':
       sendJson(res, 202, jobSummary(port.cleanupWorkingCache(await readJson(req)))); return true;
     case 'POST plugins/setup-bundled':
-      sendJson(res, 202, jobSummary(services.setupBundledServices())); return true;
+      sendJson(res, 202, jobSummary(port.setupBundledServices())); return true;
     case 'GET plugins/runtime': {
       try { const runtime = await embeddedServiceRuntime(port.repo, port.workspace); sendJson(res, 200, { available: true, installed: runtime.installed, problem: null }); }
       catch (error) { sendJson(res, 200, { available: false, installed: true, problem: (error as Error).message }); }
@@ -251,12 +251,13 @@ async function handlePluginRequest(port: PluginRoutePort, method: string, api: s
 
 /**
  * The plugin routes. Each keeps the discovery policy the panel's gate gave it: the icon and the discovery probe answer
- * at once, a read waits for discovery (the manage list may answer from loaded services), and a change never waits for
- * a scan, since its own refresh loads the services it changes.
+ * at once, and a read waits for discovery (the manage list may answer from loaded services). A change is marked
+ * independent, which skips only the dispatcher's outer gate: a handler that changes services still synchronizes them
+ * inside its own work, such as config choices, which read the services they check.
  */
 export const plugins = defineFeature<PluginRoutePort>('plugins', (port, route) => {
   const handle = (method: string) => async ({ path: routePath, req, res }: { path: string; req: IncomingMessage; res: ServerResponse }) => {
-    const handled = await handlePluginRequest(port, method, routePath.split('/').filter(Boolean), req, res);
+    const handled = await handlePluginRequest(port, method, routePath.split('/').filter(Boolean).map(decodeURIComponent), req, res);
     return handled ? { handled: true as const } : undefined;
   };
   return [

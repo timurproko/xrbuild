@@ -17,6 +17,10 @@ export interface PluginsHost {
   readonly events: Pick<EventBus, 'emit'>;
   activeJobs(): Job[];
   startJob: StartPanelJob;
+  /** Built plugins by name; the panel's own member, so a test that overrides it on the panel still takes effect. */
+  pluginDirs(): Promise<Record<string, string>>;
+  /** The panel's native-provider seam, read at call time so a test that assigns it on the panel still takes effect. */
+  nativeProvidersSeam(): unknown;
   disposing(): boolean;
   restartPreparing(): boolean;
   restartPending(): boolean;

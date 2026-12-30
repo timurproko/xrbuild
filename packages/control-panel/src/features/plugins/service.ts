@@ -8,6 +8,7 @@ import { launchBlocker, PLUGINS_WAITING_MESSAGE } from '../../launch-blockers.ts
 import { clearProviderCache, resolvedHostFreshness } from '../../host-build.ts';
 import { closeServices, pluginReloadMode, STATUS_DRAIN_MS, within, type LoadedFrom, type LoadedService } from '../../plugin-reload.ts';
 import { embeddedServiceRuntime, ServiceRebuildRequired, setupEmbeddedServices, type ServiceReadiness } from '../../service-artifacts.ts';
+import type { RegistryPort } from '../../platform/context.ts';
 import { pluginDiscoverySnapshot, type DiscoverySnapshot } from '../../plugin-discovery.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from '../../plugin-manager.ts';
 import { normalizeConfigChoices, readUserPluginConfigState, type UserPluginConfigState } from '../../plugin-config.ts';
@@ -78,6 +79,11 @@ export class PluginServices {
 
   constructor(host: PluginsHost) {
     this.host = host;
+  }
+
+  /** The registry the platform context reads: packagers, publishers, native providers and retained services. */
+  get registry(): RegistryPort {
+    return { packagers: () => this.packagers, publishers: () => this.publishers, nativeProviders: () => this.host.nativeProvidersSeam(), pluginServices: () => this.retainedServices };
   }
 
   get packagers(): PackagerDiscovery { return this.packagerState; }
@@ -432,7 +438,7 @@ export class PluginServices {
 
   /** Selected plugins the host does not find (not built in the workspace). */
   async missingPlugins(names: string[]): Promise<string[]> {
-    const dirs = await this.pluginDirs();
+    const dirs = await this.host.pluginDirs();
     return names.filter((n) => !dirs[n]);
   }
 

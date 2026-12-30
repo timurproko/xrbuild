@@ -607,7 +607,7 @@ export class Panel {
       events: { events },
       projects: { root: this.projects },
       runner: { runner: this.runner },
-      registry: { packagers: () => this.packagers, publishers: () => this.publishers, nativeProviders: () => this.nativeProviders, pluginServices: () => this.retainedServices },
+      registry: this.plugins.registry,
       paths: { repository: this.repo, workspace: this.workspace, projects: this.projects },
       log: { write: line => log(line) },
     };
@@ -1046,6 +1046,8 @@ export class Panel {
       clearFreshness: () => { this.freshness = null; },
       clearHeadsetStatus: () => this.clearHeadsetStatus(),
       settingInUse: key => this.settingsInUse.get(key) ?? null,
+      pluginDirs: () => this.pluginDirs(),
+      nativeProvidersSeam: () => this.nativeProviders,
       nativeProviders: (repo, workspace, presentation) => this.nativeProviders(repo, workspace, presentation),
     };
   }
@@ -1056,7 +1058,7 @@ export class Panel {
       get repo() { return panel.repo; },
       get workspace() { return panel.workspace; },
       get projects() { return panel.projects; },
-      events: this.events,
+      get events() { return panel.events; },
       services: this.plugins,
       nativeProviders: (repo, workspace, presentation) => this.nativeProviders(repo, workspace, presentation),
       handsInUse: catalog => this.handsInUse(catalog),
@@ -1066,6 +1068,7 @@ export class Panel {
       publisherSetup: (pluginKey, name) => this.publisherSetup(pluginKey, name),
       publisherAccountAction: (pluginKey, name, action) => this.publisherAccountAction(pluginKey, name, action),
       cleanupWorkingCache: body => this.cleanupWorkingCache(undefined, body),
+      setupBundledServices: () => this.setupBundledServices(),
       withRestartFileWrite: work => this.withRestartFileWrite(work),
     };
   }
