@@ -80,6 +80,14 @@ function agentsKey(replace: boolean, hasKeyPage: boolean) {
     submit={async () => ({ ok: true })} onClose={() => {}} />);
 }
 
+function debugTestWaiting() {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const part = { id: 'hands', name: 'Hands only' }, spec = { title: 'Headset Hands and Controllers', parts: [part] };
+  const close = () => root.render(<Button onClick={debugTestWaiting}>Reopen sample</Button>);
+  const run = { part: part.id, current: part.id, canAdvance: true, prompt: null, instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' };
+  root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
+}
+
 function debugTest(initiallyBlocked: boolean) {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const part = { id: 'library', name: 'Open from library' }, spec = { title: 'Embedded Headset package', parts: [part] };
@@ -89,7 +97,7 @@ function debugTest(initiallyBlocked: boolean) {
     const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Retry preparation','Save failure'] : ['Yes','No','Could not tell'] };
     const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt,
       preparation: { steps: ['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 1 } };
-    root.render(<RunModal spec={spec} run={run} pending={false} stop={close} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
+    root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
   };
   open(initiallyBlocked);
 }
@@ -135,6 +143,8 @@ try {
     await presetSave(state === 'preset-save' ? 'custom' : 'studio');
   } else if (state === 'icon-studio') {
     iconStudio();
+  } else if (state === 'test-waiting') {
+    debugTestWaiting();
   } else if (state === 'test-preparation' || state === 'test-observation') {
     debugTest(state === 'test-preparation');
   } else if (state === 'widget-items') {

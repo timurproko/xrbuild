@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <algorithm>
 
 namespace hostcfg {
@@ -37,6 +38,26 @@ std::string earlyDataFolder(const std::wstring& path, bool* rejected) {
   if (name.empty()) return "";
   if (!logx::validDataFolder(name)) { if (rejected) *rejected = true; return ""; }
   return name;
+}
+
+PackageStorage readPackageStorage(const nlohmann::json& file) {
+  PackageStorage result;
+  if (!file.is_object() || !file.contains("packageStorage")) return result;
+  result.present = true;
+  const auto& storage = file["packageStorage"];
+  if (!storage.is_object() || file.contains("dataFolder") || !storage.contains("version") ||
+      !storage["version"].is_number_integer() || storage["version"] != 1 ||
+      !storage.contains("domain") || !storage.contains("packageId") || !storage["packageId"].is_string()) return result;
+  if (!storage["domain"].is_null() && !storage["domain"].is_string()) return result;
+  result.packageId = storage["packageId"].get<std::string>();
+  if (storage["domain"].is_string()) {
+    result.domain = storage["domain"].get<std::string>();
+    if (!logx::validDataFolder(result.domain)) return result;
+  }
+  if (!logx::validDataFolder(result.packageId)) return result;
+  if (result.domain.empty() && _stricmp(result.packageId.c_str(), "host") == 0) return result;
+  result.valid = true;
+  return result;
 }
 
 static std::string stringAt(const nlohmann::json& j, const char* key) { return jsonOr(j, key, ""); }

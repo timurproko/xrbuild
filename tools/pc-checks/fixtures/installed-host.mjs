@@ -11,7 +11,10 @@ if (state === 'exit') {
   process.exitCode = 1;
 } else {
   const config = JSON.parse(fs.readFileSync('app.json', 'utf8'));
-  const data = path.join(process.env.LOCALAPPDATA, config.dataFolder, path.basename(process.execPath, '.exe'));
+  const storage = config.packageStorage;
+  const data = storage
+    ? path.join(storage.domain === null ? process.env.LOCALAPPDATA : process.env.TEST_LOCALLOW, storage.domain ?? 'Apps', storage.packageId)
+    : path.join(process.env.LOCALAPPDATA, config.dataFolder, path.basename(process.execPath, '.exe'));
   const dir = path.join(data, 'logs'), file = path.join(dir, 'host.log');
   const lines = [
     `    0.001 [host] app-host start, exe dir ${process.cwd()}`,

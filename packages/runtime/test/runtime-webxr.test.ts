@@ -1146,10 +1146,11 @@ test('a lost hand ends its ray hold as lost, and a hand ray and a controller hol
 // ---- controller models ------------------------------------------------------------------------
 
 /** A headset page stamped with `controllerModels`, its model files faked in memory (made-up profile, one trigger). */
-async function modelSession(t: { after(fn: () => void): void }, controllerModels: 'realistic' | 'simple' | 'off', ticks = { hands: true, controllers: true }) {
+async function modelSession(t: { after(fn: () => void): void }, controllerModels: 'realistic' | 'simple' | 'off', ticks: { hands: boolean; controllers: boolean; handRay?: boolean } = { hands: true, controllers: true },
+  options: ConstructorParameters<typeof Runtime>[1] = {}) {
   g.__APP_XR_INPUTS__ = { ...ticks, controllerModels };
   t.after(() => { delete g.__APP_XR_INPUTS__; });
-  const s = await controllerSession();
+  const s = await controllerSession(options);
   const fetched: string[] = [];
   const models = s.runtime.controllerModelsObject;
   if (models) {
@@ -1212,8 +1213,11 @@ test('realistic: the model shows at the grip in the controller pass, moves its t
   other.set(false); s.frame(); s.frame();
   assert.ok(s.models!.showing, 'a hand on the other side leaves the model drawn');
   s.remove(other.source);
+  // Put down: the controller is only tracked and its side's hand is the input.
+  s.remove(c.source); s.session.trackedSources.push(c.source);
   const h = s.hand(0.3, 0.1, 0.1, 'right');
-  h.set(false); s.frame(); s.frame();
+  h.set(false);
+  for (let i = 0; i < 30 && s.models!.showing; i++) s.frame();
   assert.equal(s.models!.showing, false, 'a tracked hand of its own side hides the model');
   s.remove(h.source);
   for (let i = 0; i < 30 && !s.models!.showing; i++) { await new Promise((res) => setTimeout(res, 50)); s.frame(); }
@@ -1565,12 +1569,70 @@ test('a hand drawn next to a controller on the other side leaves that controller
   left.aim(-0.1); right.aim(0.1);
   s.frame(); await s.settle(); await s.settle();
   assert.equal(shownModels(s.models!), 2, 'both controllers are drawn');
+  // The left controller is put down: only tracked, and the left hand is that side's input.
+  s.remove(left.source); s.session.trackedSources.push(left.source);
   const h = s.hand(-0.3, 0.1, 0.1, 'left');
-  h.set(false); s.frame(); s.frame();
+  h.set(false);
+  for (let i = 0; i < 30 && shownModels(s.models!) > 1; i++) s.frame();
   assert.equal(shownModels(s.models!), 1, 'the left hand hides only the left controller');
   s.remove(h.source);
   for (let i = 0; i < 40 && shownModels(s.models!) < 2; i++) { await wait(50); s.frame(); }
   assert.equal(shownModels(s.models!), 2, 'drawn again once the hand is gone');
+  await s.runtime.exitXR();
+});
+
+// Source: Quest report (UI Kit in MR, Realistic, Hand ray on): a held controller showed no model, the hand skeleton was drawn
+// over it and two rays left that hand. Meta's browser keeps the hand around a held controller in trackedSources.
+test('a held controller hides its own hand, hand ray and touch and shows its model; the other hand stays; put down, the hand returns', async t => {
+  const s = await modelSession(t, 'realistic', { hands: true, controllers: true, handRay: true }, { hands: { smoothing: false, prediction: false } });
+  const button = s.place(new Button({ title: 'b', shape: 'pill', text: 'Go' }), 0);
+  const got: string[] = [];
+  button.on('click', (d) => got.push(`click:${d.source}`));
+  const sides = () => s.runtime.currentHands.map(h => h.handedness).sort();
+  const settle = (n = 6) => { for (let i = 0; i < n; i++) s.frame(); };
+  // Both controllers lie on the table: each hand is its side's input and each controller is only tracked.
+  const leftPad = s.modelController('left'), pad = s.modelController('right');
+  for (const c of [leftPad, pad]) { s.remove(c.source); s.session.trackedSources.push(c.source); }
+  leftPad.aim(-0.2); pad.aim(0.005);
+  const left = s.hand(-0.2, 0.1, 0.3, 'left'), right = s.hand(0.005, 0, 0.3, 'right');
+  left.aim(-0.2, 0.1); right.aim(0.005);
+  left.set(false); right.set(false);
+  s.frame(); await s.settle(); await s.settle();
+  await wait(HAND_RAY.resumeS * 1000 + 20); settle(2);
+  assert.deepEqual(sides(), ['left', 'right'], 'controllers lying down hide no hand');
+  assert.equal(handRayPointers(s).length, 2, 'both hands point');
+  assert.equal(shownModels(s.models!), 0, 'a controller lying down is not drawn under its own hand');
+  // Picked up in the right hand: the controller is the right input and the hand around it is only tracked.
+  s.remove(right.source); s.session.trackedSources.splice(s.session.trackedSources.indexOf(pad.source), 1, right.source); s.session.inputSources.push(pad.source);
+  s.frame();
+  assert.deepEqual(sides(), ['left'], 'the holding hand is not drawn from the first frame');
+  assert.equal(handRayPointers(s).length, 1, 'only the free hand points');
+  assert.equal(shownModels(s.models!), 1, 'the held controller is drawn');
+  // One press: the hand around the controller pinches with its ray on the Button while the trigger clicks it.
+  right.set(true); pad.press(0, true); settle(3);
+  right.set(false); pad.press(0, false); settle(3);
+  assert.deepEqual(got, ['click:controller'], 'one press is one click');
+  // The holding hand's fingertip pokes through the Button: no touch.
+  right.moveTo(0.005, 0, 0.03); settle();
+  right.moveTo(0.005, 0, -0.004); settle();
+  right.moveTo(0.005, 0, 0.04); settle();
+  assert.deepEqual(got, ['click:controller'], 'the holding hand touches nothing');
+  // Put down: the controller is only tracked again and the hand is the input; it comes back and hides the controller.
+  right.moveTo(0.005, 0, 0.3);
+  s.remove(pad.source); s.session.trackedSources.splice(s.session.trackedSources.indexOf(right.source), 1, pad.source); s.session.inputSources.push(right.source);
+  for (let i = 0; i < 30 && sides().length < 2; i++) s.frame();
+  assert.deepEqual(sides(), ['left', 'right'], 'the hand comes back');
+  assert.equal(shownModels(s.models!), 0, 'and the controller it put down is not drawn under it');
+  await s.runtime.exitXR();
+});
+
+test('with Hands only, a controller held in the hand leaves that hand drawn', async t => {
+  const s = await modelSession(t, 'realistic', { hands: true, controllers: false });
+  const pad = s.controller('right'); pad.aim(0.005);
+  const right = s.hand(0.005, 0, 0.3, 'right');
+  s.remove(right.source); s.session.trackedSources.push(right.source);
+  right.set(false); s.frame(); s.frame();
+  assert.deepEqual(s.runtime.currentHands.map(h => h.handedness), ['right']);
   await s.runtime.exitXR();
 });
 

@@ -299,6 +299,55 @@ test('the build job runs the packager with the app, identity, selection and the 
   assert.deepEqual(m.plugins.fake, { code: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'version raised after the package');
 });
 
+for (const domain of [undefined, 'Example Company']) {
+  test(`approved Windows package Build freezes ${domain ? 'assigned' : 'unassigned'} storage identity`, async t => {
+    const { panel, projects } = await fixture(t, true);
+    const fake = panel.packagers.found.find(item => item.packager.name === 'fake')!;
+    fake.packager.identityFields = [
+      { key: 'code', label: 'Code', kind: 'text', required: true },
+      { key: 'id', label: 'Package ID', kind: 'text', required: true },
+      { key: 'version', label: 'Version', kind: 'version', required: true },
+    ];
+    const project = projects.demo;
+    project.manifest = { ...project.manifest!, ...(domain ? { domain } : {}), plugins: { fake: { code: 'D1', id: 'Showroom', version: '1.0.0' } } };
+    const done = await finished(panel, (await panel.packageBuild(project, {})).id);
+    assert.equal(done.state, 'done', done.error ?? '');
+    const artifact = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));
+    const config = JSON.parse(Buffer.from(artifact.payload['config.json'], 'base64').toString());
+    assert.deepEqual(config.packageStorage, { version: 1, domain: domain ?? null, packageId: 'Showroom' });
+    assert.equal('dataFolder' in config, false);
+  });
+}
+
+test('captain decision rejects Cyrillic and overlong Windows package titles or identifiers at Build', async t => {
+  const { panel, projects } = await fixture(t, true);
+  const fake = panel.packagers.found.find(item => item.packager.name === 'fake')!;
+  fake.packager.identityFields = [
+    { key: 'code', label: 'Code', kind: 'text', required: true },
+    { key: 'id', label: 'Package ID', kind: 'text', required: true },
+    { key: 'title', label: 'Title', kind: 'text', required: true },
+    { key: 'version', label: 'Version', kind: 'version', required: true },
+  ];
+  const project = projects.demo;
+  for (const [title, id] of [['Шоурум', 'Showroom'], ['Showroom', 'Шоурум'], ['A'.repeat(65), 'Showroom'], ['Showroom', 'A'.repeat(65)]]) {
+    project.manifest = { ...project.manifest!, plugins: { fake: { code: 'D1', id, title, version: '1.0.0' } } };
+    await assert.rejects(panel.packageBuild(project, {}), (error: any) => error.status === 400 && /Package title/.test(error.message));
+  }
+});
+
+test('captain decision rejects a Cyrillic Domain at package Build', async t => {
+  const { panel, projects } = await fixture(t, true);
+  const fake = panel.packagers.found.find(item => item.packager.name === 'fake')!;
+  fake.packager.identityFields = [
+    { key: 'code', label: 'Code', kind: 'text', required: true },
+    { key: 'id', label: 'Package ID', kind: 'text', required: true },
+    { key: 'version', label: 'Version', kind: 'version', required: true },
+  ];
+  const project = projects.demo;
+  project.manifest = { ...project.manifest!, domain: 'Америя', plugins: { fake: { code: 'D1', id: 'Showroom', version: '1.0.0' } } };
+  await assert.rejects(panel.packageBuild(project, {}), /Domain.*Cyrillic/);
+});
+
 test('a package opens fullscreen when its platform fixes it, else as chosen for that platform, windowed by default', async t => {
   const { repo, panel, projects } = await fixture(t, true);
   const fake = panel.packagers.found.find((f) => f.packager.name === 'fake')!, original = fake.packager.build;

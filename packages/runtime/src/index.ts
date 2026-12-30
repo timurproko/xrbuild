@@ -75,7 +75,7 @@ import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
 import { immersivePreview } from './immersive-preview.ts';
-import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
+import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, HeldControllers, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSide, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
 import { bakedControllerSchema, type BakedControllerSchema } from './controller-schemas.ts';
@@ -360,6 +360,9 @@ export class Runtime {
   private readonly xrHands = new XrHands();
   private readonly xrControllers = new XrControllers();
   private xrControllerStates: XrControllerState[] = [];
+  private readonly heldControllers = new HeldControllers();
+  /** Sides whose controller is held this frame (Hands and Controllers both on): their hand is neither read nor drawn. */
+  private heldSides: ReadonlySet<XrSide> = new Set();
   /** the input summary last sent to the panel's run report, so only a change is sent */
   private reportedInputs = '';
   private readonly diagnosticInputs = typeof document !== 'undefined' && !!document.querySelector?.('meta[name=app-input-diagnostics]');
@@ -928,6 +931,7 @@ export class Runtime {
     this.handIngress.reset();
     this.xrControllers.detach();
     this.xrControllerStates = [];
+    this.heldControllers.reset(); this.heldSides = new Set();
     this.reportedInputs = '';
     this.controllerFrameList = [];
     this.controllerActions.reset();
@@ -1294,7 +1298,10 @@ export class Runtime {
     this.handIngress.displayLeadMs = handTarget.leadMs;
     if (this.timeline && !this.timeline.active()) this.timeline = null;
     const trace = this.timeline?.sample(replayHands || xr ? null : handTargetMs, !replayHands && !xr && !corrected && this.handIngress.policy === 'native');
-    const hands = replayHands ? replayHands.sample() : this.handIngress.sample(handTargetMs, trace?.observe);
+    const sampled = replayHands ? replayHands.sample() : this.handIngress.sample(handTargetMs, trace?.observe);
+    // The headset hand holding a controller is no longer read; this also drops its copy coasting through the hand
+    // input's dropout grace, so it stops drawing, touching and pointing on the frame the controller is picked up.
+    const hands = !replayHands && this.heldSides.size ? sampled.filter(h => !this.heldSides.has(h.handedness as XrSide)) : sampled;
     const debugInputBlocked = this.closeInputBlocked;
     this.currentHands = debugInputBlocked ? [] : hands;
     const handSampleMs = replayHands ? replayHands.source.inputTime : handTargetMs;
@@ -1327,8 +1334,8 @@ export class Runtime {
     // Controller models `off`: no beam for controllers, only the cursor where they point.
     const controllerRays = this.xrInputs.controllerModels === 'off' ? this.controllerFrameList.map((c) => ({ id: c.id, ray: c.ray, beam: false })) : this.controllerFrameList;
     this.controllersObject.update(handRayList.length ? [...controllerRays, ...handRayList] : controllerRays, this.interaction, this.metre);
-    // Models follow the grip. One hides only where a hand of its own side is tracked (the headset switched that hand to
-    // hands), so a hand on one side leaves the other side's controller drawn.
+    // Models follow the grip. One hides only where a hand of its own side is drawn: that controller is put down and the
+    // hand is the side's input. A held controller's hand is not drawn, so its model shows, and the other side keeps its own.
     const handSides = new Set(this.currentHands.map(h => h.handedness));
     this.controllerModelsObject?.update(xr ? this.xrControllerStates.map(c => ({ ...c, hidden: handSides.has(c.handedness as 'left' | 'right') })) : [], this.view.panel.toWorld);
     if (trackedXrFrame && this.diagnosticInputs && this.immersiveRun && now - this.diagnosticAt >= 1000) {
@@ -1666,9 +1673,10 @@ export class Runtime {
     }
     if (!this.xrPanel.anchored) return false;
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
-    if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands), now);
+    const held = this.heldSides = this.heldControllers.update(frame.session, now, !this.disposed && this.xrInputs.hands && this.xrInputs.controllers);
+    if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands, held), now);
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
-    this.xrHandRayStates = this.disposed || !this.xrInputs.handRay ? [] : this.xrHands.readRays(frame, space, this.xrPanel);
+    this.xrHandRayStates = this.disposed || !this.xrInputs.handRay ? [] : this.xrHands.readRays(frame, space, this.xrPanel, held);
     return !!pose?.views.length;
   }
 

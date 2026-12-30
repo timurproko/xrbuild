@@ -166,11 +166,42 @@ int main() {
   HANDLE handsLeaseCapability = CreateEventW(nullptr, TRUE, TRUE, L"Local\\XRHostRuntimeHandsLeaseV1");
   (void)handsLeaseCapability;  // Intentionally held until host process exit, like the full-host singleton.
   acquisition::Lease handAcquisition;
-  // The data folder is chosen before the log opens, so before app.json is read in full: only its `dataFolder` is read here.
+  const std::wstring manifestPath = exeDir() + L"\\app.json";
+  const DWORD manifestAttributes = GetFileAttributesW(manifestPath.c_str());
+  const DWORD manifestError = manifestAttributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+  const bool noManifest = manifestAttributes == INVALID_FILE_ATTRIBUTES &&
+      (manifestError == ERROR_FILE_NOT_FOUND || manifestError == ERROR_PATH_NOT_FOUND);
+  nlohmann::json earlyConfig;
+  std::string earlyError;
+  const bool manifestRead = !noManifest && hostcfg::loadFile(manifestPath, &earlyConfig, &earlyError);
+  const auto storage = manifestRead ? hostcfg::readPackageStorage(earlyConfig) : hostcfg::PackageStorage{};
+  const auto failStorage = [&](const std::string& reason) {
+    std::fprintf(stderr, "app storage: %s\n", reason.c_str());
+    const HostArgs early = parseArgs(argc, argv);
+    if (early.status != "stdout") MessageBoxW(nullptr, widen(reason).c_str(), L"App storage", MB_OK | MB_ICONERROR);
+    LocalFree(argv);
+    return 4;
+  };
+  if (!noManifest && !manifestRead) return failStorage("The package configuration is unreadable or invalid.");
+  if (storage.present && !storage.valid) return failStorage("The package storage identity is invalid.");
+  if (storage.present && CompareStringOrdinal(logx::executableStem().c_str(), -1, widen(storage.packageId).c_str(), -1, TRUE) != CSTR_EQUAL)
+    return failStorage("The package executable does not match its storage identity.");
   bool dataFolderRejected = false;
-  const std::wstring packageFolder = widen(hostcfg::earlyDataFolder(exeDir() + L"\\app.json", &dataFolderRejected));
+  const std::wstring packageFolder = widen(hostcfg::earlyDataFolder(manifestPath, &dataFolderRejected));
   logx::DataMove dataMove = logx::DataMove::None;
-  const std::wstring dataDir = logx::dataDir(packageFolder, &dataMove);
+  std::wstring dataDir;
+  const DWORD dataOverrideSize = GetEnvironmentVariableW(L"APP_HOST_DATA_DIR", nullptr, 0);
+  const bool dataOverride = dataOverrideSize > 0;
+  if ((storage.present || noManifest) && dataOverrideSize > MAX_PATH)
+    return failStorage("The panel data override is too long.");
+  if (dataOverride || (!storage.present && !noManifest)) dataDir = logx::dataDir(packageFolder, &dataMove);
+  else {
+    const bool low = storage.present && !storage.domain.empty();
+    const std::wstring group = low ? widen(storage.domain) : L"Apps";
+    const std::wstring id = storage.present ? widen(storage.packageId) : L"Host";
+    std::string error;
+    if (!logx::knownStorageDir(low, group, id, &dataDir, &error)) return failStorage(error);
+  }
   const std::wstring logDir = logx::logDir(dataDir);
   logx::open(logDir);
   SetUnhandledExceptionFilter(logCrash);

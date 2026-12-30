@@ -357,7 +357,7 @@ providers and plugin settings), else `<exe>\app.json` (a package has one), else 
 desktop display and no input. Stop a running host with `taskkill /PID <pid>` (never `/F`: it skips the
 providers' cleanup, and a 3D display may stay in 3D).
 
-Logs: the workspace's `logs\apps\<app id>` when the panel runs the host (`host.log`) and `logs\panel` for the panel; a packaged app uses `%LOCALAPPDATA%\<shared folder>\<package ID>\logs` (the shared folder is a Settings choice, `Apps` by default).
+Logs: the workspace's `logs\apps\<app id>` when the panel runs the host (`host.log`) and `logs\panel` for the panel. New Windows packages use `%LOCALAPPDATA%\Apps\<package ID>\logs`, or `%LOCALAPPDATA%\..\LocalLow\<domain>\<package ID>\logs` when Domain is set in App. A bare host uses `%LOCALAPPDATA%\Apps\Host\logs`. Existing packages retain their frozen layout.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/separator-dark.svg"><img src="docs/assets/readme/separator.svg" alt="" width="280"></picture></p>
 
@@ -425,8 +425,9 @@ Keep core paths and files neutral: no vendor, product, client or person names ou
 project samples, plugins and pinned LFS binaries; exclude it from any future public export. `pnpm check:names`
 enforces the core boundary. The banned names exist
 only as hashes (`tools/name-guard/banned.sha256`), never as a plain list. `pnpm names add <name>` bans one more
-(`--exact` for a name whose lower-case form is an ordinary word); commit the changed hash file. Installing
-dependencies enables the pre-commit check; to enable it by hand:
+(`--exact` for a name whose lower-case form is an ordinary word); commit the changed hash file. Commits name
+people only by GitHub no-reply addresses ([Commit addresses](docs/confidentiality.md#commit-addresses)). Installing
+dependencies enables the pre-commit name check and the pre-push address check; to enable them by hand:
 
 ```text
 pnpm hooks

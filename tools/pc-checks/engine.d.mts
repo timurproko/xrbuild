@@ -12,6 +12,8 @@ export interface CheckIO {
   part(id: string): void; instruction(text: string, preparation?: string): void;
   answer(question: string, choices: string[], signal: AbortSignal): Promise<string>;
   reading(value: Record<string, unknown>, part?: string): void;
+  /** Offers Next while a wait or measurement runs; `signal` aborts when the person presses it, `end` withdraws the offer. */
+  advance?(): { signal: AbortSignal; end(): void };
   createLog(file: string): { say(text?: string): void; record(text?: string): void; progress(text: string, keep: boolean): void; endProgress(): void; clearProgress(): void };
   measurements(outcome: { phases?: { name: string; samples: Record<string, unknown>[] }[] }): void;
 }

@@ -4,12 +4,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 const START = /^\s*\d+\.\d+ \[host\] app-host start, exe dir (.+)$/;
 const STORAGE = /^\s*\d+\.\d+ \[host\] data (.+), logs (.+)$/;
 const HANDS = /^\s*\d+\.\d+ \[hands\] (.+)$/;
 
-async function identifyPackage(selected, env, signal) {
+const execute = promisify(execFile);
+
+async function windowsKnownFolder(low, signal) {
+  const id = low ? 'A520A1A4-1780-4FF6-BD18-167343C5AF16' : 'F1B32785-6FBA-4FCF-9D55-7B8E7F157091';
+  const script = `$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false);\n` +
+    `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class KnownFolder { [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path); }';\n` +
+    `$id = [Guid]'${id}'; $ptr = [IntPtr]::Zero; $hr = [KnownFolder]::SHGetKnownFolderPath([ref]$id, 0, [IntPtr]::Zero, [ref]$ptr);\n` +
+    `if ($hr -ne 0) { throw "Windows known folder failed: $hr" }; try { [Console]::Out.Write([Runtime.InteropServices.Marshal]::PtrToStringUni($ptr)) } finally { [Runtime.InteropServices.Marshal]::FreeCoTaskMem($ptr) }`;
+  const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, signal, encoding: 'utf8' });
+  const folder = stdout.trim();
+  if (!path.isAbsolute(folder)) throw new Error('Windows app data known folder is unavailable.');
+  return folder;
+}
+
+const safeSegment = value => typeof value === 'string' && value.length > 0 && Buffer.byteLength(value, 'utf8') <= 64 &&
+  !/[\\/:*?"<>|\x00-\x1f]/.test(value) && !/^\.+$/.test(value) && !/[. ]$/.test(value) &&
+  !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(value);
+
+async function identifyPackage(selected, env, signal, knownFolder) {
   const exe = path.resolve(selected);
   if (path.extname(exe).toLowerCase() !== '.exe' || !fs.statSync(exe, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Not an installed package executable: ${exe}`);
@@ -20,12 +39,25 @@ async function identifyPackage(selected, env, signal) {
   try { config = JSON.parse(fs.readFileSync(manifest, 'utf8')); }
   catch (error) { throw new Error(`The installed executable needs a readable app.json beside it: ${error.message}`); }
   if (!config || Array.isArray(config) || typeof config !== 'object') throw new Error(`Expected a package configuration in ${manifest}.`);
-  const folder = config.dataFolder ?? '';
-  if (typeof folder !== 'string' || Buffer.byteLength(folder) > 64 || /[\/:*?"<>|\x00-\x1f]|[. ]$|^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(folder)) {
-    throw new Error(`The installed package declares an invalid dataFolder in ${manifest}.`);
+  const stem = path.basename(exe, path.extname(exe));
+  let data;
+  if (config.packageStorage !== undefined) {
+    const storage = config.packageStorage;
+    if (!storage || typeof storage !== 'object' || Array.isArray(storage) || storage.version !== 1 ||
+        !Object.hasOwn(storage, 'domain') || !(storage.domain === null || safeSegment(storage.domain)) ||
+        !safeSegment(storage.packageId) || storage.packageId.toLowerCase() !== stem.toLowerCase() ||
+        (storage.domain === null && storage.packageId.toLowerCase() === 'host') || config.dataFolder !== undefined) {
+      throw new Error(`The installed package declares an invalid storage identity in ${manifest}.`);
+    }
+    const base = await knownFolder(storage.domain !== null, signal);
+    if (!path.isAbsolute(base)) throw new Error('Windows app data known folder is unavailable.');
+    data = path.join(base, storage.domain ?? 'Apps', storage.packageId);
+  } else {
+    const folder = config.dataFolder ?? '';
+    if (folder !== '' && !safeSegment(folder)) throw new Error(`The installed package declares an invalid dataFolder in ${manifest}.`);
+    if (!env.LOCALAPPDATA || !path.isAbsolute(env.LOCALAPPDATA)) throw new Error('Windows Local AppData is not available in this session.');
+    data = path.join(env.LOCALAPPDATA, folder, stem);
   }
-  if (!env.LOCALAPPDATA || !path.isAbsolute(env.LOCALAPPDATA)) throw new Error('Windows Local AppData is not available in this session.');
-  const data = path.join(env.LOCALAPPDATA, folder, path.basename(exe, path.extname(exe)));
   const logDir = path.join(data, 'logs');
   const hash = createHash('sha256');
   for await (const chunk of fs.createReadStream(exe, { signal })) hash.update(chunk);
@@ -66,8 +98,8 @@ async function until(ms, ...events) {
 }
 
 export async function captureInstalledPackage(selected, { seconds, waitSeconds, signal, log, step, move, prepared, reading },
-    { env = process.env, launch = spawn, close = requestClose } = {}) {
-  const pkg = await identifyPackage(selected, env, signal);
+    { env = process.env, launch = spawn, close = requestClose, knownFolder = windowsKnownFolder } = {}) {
+  const pkg = await identifyPackage(selected, env, signal, knownFolder);
   prepared?.();
   log.record(`Installed executable: ${pkg.exe}\nExecutable SHA-256: ${pkg.sha256}`);
   if (typeof pkg.version === 'string') log.record(`Package manifest version: ${JSON.stringify(pkg.version)}`);

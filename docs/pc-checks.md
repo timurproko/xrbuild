@@ -2,7 +2,7 @@
 
 Open **Debug** and select **Test** at the right of the header. Search the catalog by check name, command ID, platform or part. Choose the platform, then the app (initially the selection from Apps). Changing it here does not change Apps. For Installed Windows package, select the local `.exe` instead. Review **Prerequisites**; an unsupported target stays selected until you change it.
 
-Select **All steps** for an automatic comparison, or any named step to run just that part. Press the header play button. Preparation runs first; for example, the offline package step still builds, installs and verifies its own package, but does not run the ten-minute step. Follow the instruction in the dialog. Use an answer button or **Other** for a short observation. **Stop** ends the run; refreshing the tab reconnects. A page load is not an immersive frame, and a frame is not proof of what the wearer saw.
+Select **All steps** for an automatic comparison, or any named step to run just that part. Press the header play button. Preparation runs first; for example, the offline package step still builds, installs and verifies its own package, but does not run the ten-minute step. Follow the instruction in the dialog. While a headset test waits for the app, the dialog names the stage from the panel's own run state: preparing the app copy, starting the Dev server, waking the headset and opening the app, the app open but not yet drawing (put on the headset), the switch from XR Build Dev to Meta Browser with its reason, and the prompt to press Enter in Meta Browser, shown again after a reload. When a launch ends, the recovery question gives the panel's own reason. After an answer the dialog says so instead of repeating the question. **Next** (beside **Stop test**) ends a wait or measurement the headset test is in: answer that step's questions as usual, and the step's answers are saved and the run goes on to the next step, or finishes after the last one. The report marks the step as moved on by the person, names the readings it lacks, and records the run as incomplete, never as a measured pass. Use an answer button or **Other** for a short observation. **Stop** ends the run; refreshing the tab reconnects. A page load is not an immersive frame, and a frame is not proof of what the wearer saw.
 
 **Done** means the run ended, not that it passed. **History** shows the recorded outcome and the files actually saved for this check. Expand a run, then the chevron beside a report. The row copy action copies the reference; the code block copies all text. The folder reveals that file. The tab strip's **Actions** menu offers **Copy local path** and **Open Logs**. Logs contains events, not files. Keep raw host logs, camera data and hand timelines on the PC. Debug retains at most 100 finalized runs for 30 days; expiring a run removes its report and private capture folder together. Console output is not part of this archive.
 
@@ -69,11 +69,13 @@ Every read is a log line with its time, leg, badge, adb rows and power state. Sn
 3. When prompted, move your hand in front of the cameras. The check waits up to six minutes for hand frames before a 60-second capture. Inspect the outcome and copy its report reference in History; keep the raw log on this PC.
 
 From Command Prompt, the same check is `pc-checks.cmd installed-package --exe "C:\Installed Apps\SampleStation\SampleStation.exe"`.
-The script does not use a panel or replace the package's data folder. With `dataFolder` set to `Apps` in the installed
-`app.json`, `SampleStation.exe` uses `%LOCALAPPDATA%\Apps\SampleStation\logs\host.log`. Older packages without
-`dataFolder` use `%LOCALAPPDATA%\SampleStation\logs\host.log`. The app uses its existing hand engine cache under `cache`
-as on a normal launch. If the check cannot match the log to this launch, it reports why and keeps any diagnostics from
-the child, not an earlier `host.log` or `host.log.prev`.
+The script does not use a panel or replace the package's data folder. A new unassigned package uses
+`%LOCALAPPDATA%\Apps\SampleStation\logs\host.log`; one assigned a domain uses
+`%LOCALAPPDATA%\..\LocalLow\<domain>\SampleStation\logs\host.log`. The check resolves the Windows known folder named by
+the frozen package contract. Older packages retain their `dataFolder` layout; a package without that setting uses
+`%LOCALAPPDATA%\SampleStation\logs\host.log`. The app uses the hand engine cache in its selected root as on a normal
+launch. If the check cannot match the log to this launch, it reports why and keeps any diagnostics from the child, not an
+earlier `host.log` or `host.log.prev`.
 
 The `shake` check sets the layers and Sync render's values for one run each: Sync render through the launch, its values and the skeleton layers through the settings the panel keeps for the running app, which the panel drops when the run ends and never saves. Smoothing runs alone at the Prediction named, its other settings at their defaults, and every other layer is off. A readings column reads the 50 s after the first 10 s of its run. Jitter is the root mean square distance of a wrist from the quadratic through the 7 around it, in mm, by the speed of that quadratic. Pose age is the sample's or the display target's time minus the capture time of the newest pose the page had admitted of the drawn hand. Hands lost counts as the page's Hand drops reading does ([Debug](debug.md#hand-to-display-and-hand-drops)): a hand missing from tracker results that kept arriving, back within 400 ms, is a drop; back after more, a lost hand.
 

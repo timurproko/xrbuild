@@ -116,7 +116,10 @@ export class ControllerRays extends THREE.Group {
       d.cursor.material.depthTest = false;
       d.cursor.renderOrder = 1002;
       d.cursor.onBeforeRender = (renderer, _scene, camera) => {
-        d!.cursor.lookAt(camera.getWorldPosition(eye));
+        // Not camera.getWorldPosition: a headset eye camera has no parent, and three's WebXRManager writes the XR rig
+        // into its matrixWorld; getWorldPosition rebuilds that matrix from the eye pose alone and drops the rig, so
+        // the dot would be drawn through a view without it, away from the ray's tip.
+        d!.cursor.lookAt(eye.setFromMatrixPosition(camera.matrixWorld));
         d!.cursor.updateMatrixWorld(true);
         clearOverlayDepth(renderer);
       };

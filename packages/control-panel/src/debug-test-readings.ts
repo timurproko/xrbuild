@@ -23,6 +23,20 @@ function savedReadback(value: unknown) {
   return { changed:Array.isArray(changed) ? changed.filter((field: unknown) => typeof field === 'string' && LIVE_SAVED_FIELDS.includes(field)) as string[] : null, temporaryCleared:flag(temporaryCleared) };
 }
 
+const INPUT_LABELS = ['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup'];
+/** The readings a step the person moved on from does not hold, so a report never reads it as a measured pass. */
+function missingReadings(row: Record<string, unknown>, diag: unknown) {
+  const missing: string[] = [];
+  if (typeof row.document !== 'string' || !row.document) missing.push('immersive frame');
+  if (INPUT_LABELS.includes(row.label as string)) {
+    if (count(row.hands) === null) missing.push('hands drawn');
+    if (count(row.controllers) === null) missing.push('active controllers');
+    if (count(row.tracked) === null) missing.push('controllers only tracked');
+    if (!diag) missing.push('input diagnostic');
+  }
+  return missing;
+}
+
 /** Project runtime evidence into the shareable vocabulary. Neither raw leases nor preset names leave this PC. */
 export function shareReading(row: Record<string, unknown>) {
   const diag = typeof row.diagnostic === 'string' ? /^diagnostic:(\d{1,12}):([atx]{4}):(off|simple|realistic):(off|loaded|failed|pending|none):([01]):(-1|\d{1,8})$/.exec(row.diagnostic) : null;
@@ -46,6 +60,7 @@ export function shareReading(row: Record<string, unknown>) {
     hands:count(row.hands),controllers:count(row.controllers),trackedControllers:count(row.tracked),
     diagnostic:diag ? {frame:Number(diag[1]),hands:byKind(0),controllers:byKind(2),effectiveControllerModels:diag[3],modelLoad:diag[4],hit:diag[5]==='1',dotToAimMm:diag[6]==='-1'?null:Number(diag[6])} : null,
     renderBefore:render(row.before),renderAfter:Array.isArray(row.after) ? row.after.map(render) : null, installedBuild:typeof row.executableSha256==='string' && /^[a-f0-9]{64}$/.test(row.executableSha256) ? row.executableSha256 : null,
+    movedOn:row.movedOn === true, missing:row.movedOn === true ? missingReadings(row,diag) : [],
     samples:count(row.samples), trackingSamples:count(row.trackingSamples), handSamples:count(row.handSamples) };
 }
 
@@ -55,11 +70,12 @@ export function stageOf(instruction: string) {
   if (/verifying the installed/i.test(instruction)) return 'verify-package';
   if (/building the embedded/i.test(instruction)) return 'build-package';
   if (/enter in meta browser/i.test(instruction)) return 'manual-enter';
+  if (/not drawn an immersive frame|first frame/i.test(instruction)) return 'immersive-frame';
   if (/fresh immersive|immersive draw/i.test(instruction)) return 'immersive-frame';
-  if (/record|capture/i.test(instruction)) return 'capture';
+  if (/record|capture|measuring/i.test(instruction)) return 'capture';
   if (/replay/i.test(instruction)) return 'replay';
   if (/unplug/i.test(instruction)) return 'disconnect-cable';
-  if (/clos|restor|clean/i.test(instruction)) return 'cleanup';
+  if (/clos|restor|clean|stopping/i.test(instruction)) return 'cleanup';
   if (/open|launch|starting/i.test(instruction)) return 'launch';
   if (/result/i.test(instruction)) return 'results';
   return 'prepare';

@@ -1,9 +1,9 @@
 // The global Settings page: a filter sidebar (All, Apps, then each plugin with settings) and the settings of what the
 // filter shows, with the Theme under Apps. features/plugins/plugin-manager.js publishes both views; saving stays with it.
-import { Fragment, type FormEvent } from 'react';
+import { Fragment } from 'react';
 import { flushSync } from 'react-dom';
 import type { Plugin } from '../../shared/models/plugin-model.ts';
-import { Field, Glyph, Input, SelectField } from '../../design-system/components/index.ts';
+import { Glyph, SelectField } from '../../design-system/components/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { panelStore } from '../../state/panel-store.ts';
 import { PluginIcon } from '../plugins/plugins-page.tsx';
@@ -39,18 +39,13 @@ function SettingsFilters() {
 
 const THEMES = ['system', 'light', 'dark'];
 
-function AppsSection({ theme, appDataFolder }: { theme: string; appDataFolder: string }) {
+function AppsSection({ theme }: { theme: string }) {
   return (
     <section className="settings-owner-section" data-settings-module="control-panel">
       <div className="card">
         <OwnerHeading id="control-panel" title="Apps" />
         <form id="panel-appearance" className="settings-card-fields">
           <SelectField label="Theme" name="theme" value={theme} options={THEMES} raw labels={{ system: 'System', light: 'Light', dark: 'Dark' }} />
-        </form>
-        <form id="panel-app-data" className="settings-card-fields" onSubmit={event => event.preventDefault()}>
-          <Field label="Shared data folder" hint={'Packaged apps keep their saved data in %LOCALAPPDATA%\\<this folder>\\<package ID>. Applies to the next build; blank is Apps.'}>
-            <Input name="appDataFolder" defaultValue={appDataFolder} placeholder="Apps" maxLength={64} autoComplete="off" spellCheck={false} />
-          </Field>
         </form>
       </div>
     </section>
@@ -60,9 +55,9 @@ function AppsSection({ theme, appDataFolder }: { theme: string; appDataFolder: s
 function SettingsContent() {
   const { model, epoch } = useStore(panelStore.settingsContent);
   if (!model) return null;
-  const { filter, plugins, theme, appDataFolder, ctx, onConfigSubmit } = model;
+  const { filter, plugins, theme, ctx, onConfigSubmit } = model;
   return <Fragment key={epoch}>
-    {['all', 'control-panel'].includes(filter) ? <AppsSection theme={theme} appDataFolder={appDataFolder} /> : null}
+    {['all', 'control-panel'].includes(filter) ? <AppsSection theme={theme} /> : null}
     {plugins.map(plugin => <PluginSettingsSection key={plugin.id} plugin={plugin} ctx={ctx} onConfigSubmit={onConfigSubmit} />)}
   </Fragment>;
 }

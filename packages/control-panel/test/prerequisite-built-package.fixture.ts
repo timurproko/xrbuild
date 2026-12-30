@@ -99,11 +99,30 @@ test('real built Desktop and station packages provision once, activate and recov
   const root = await temporaryDirectory(t, { prefix: 'built-prerequisite' });
   const childName = `SurfaceFixture${randomBytes(8).toString('hex')}`;
   const known = (await exec('powershell.exe', ['-NoProfile', '-Command', '[Environment]::GetFolderPath("LocalApplicationData")'])).stdout.trim();
+  const low = (await exec('powershell.exe', ['-NoProfile', '-Command', '(New-Object -ComObject Shell.Application).NameSpace("shell:LocalAppDataLow").Self.Path'])).stdout.trim();
+  assert.ok(path.isAbsolute(low), 'Windows LocalAppDataLow known folder is available');
   const store = path.join(known, childName), journal = path.join(known, `.prerequisite-${createHash('sha256').update(childName.toLowerCase()).digest('hex').slice(0,24)}`);
+  const domainRoot = path.join(low, childName);
+  assert.equal(await fs.stat(domainRoot).then(() => true, () => false), false, 'never adopt an existing Domain folder');
   assert.equal(await fs.stat(store).then(() => true, () => false), false, 'never adopt an existing personal store');
   assert.equal(await fs.stat(journal).then(() => true, () => false), false, 'never adopt an existing transaction');
-  const owned = new Set<() => Promise<void>>();
-  onTeardown(t, async () => { for (const stop of owned) await stop().catch(error => t.diagnostic(`Cleanup: ${error}`)); await fs.rm(store, { recursive: true, force: true }); await fs.rm(journal, { recursive: true, force: true }); });
+  const owned = new Set<() => Promise<void>>(), fixtureRoots = new Set<string>(), storageRoots: Array<{ folder: string; group: string; id: string }> = [];
+  onTeardown(t, async () => {
+    for (const stop of owned) await stop().catch(error => t.diagnostic(`Cleanup: ${error}`));
+    for (const { folder, group, id } of storageRoots) {
+      const marker = await fs.readFile(path.join(folder, '.app-storage-owner'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      if (marker === `app-storage-v1\n${group}\n${id}\n`) await fs.rm(folder, { recursive: true });
+      else if (marker === null && fixtureRoots.has(folder)) {
+        const entries = await fs.readdir(folder);
+        if (entries.length === 0 || (entries.length === 1 && entries[0] === 'Player.log' &&
+            await fs.readFile(path.join(folder, 'Player.log'), 'utf8') === 'Earlier player log\n')) await fs.rm(folder, { recursive: true });
+        else throw Error(`Refusing to remove unowned test storage: ${folder}`);
+      }
+      else if (marker !== null || await fs.stat(folder).then(() => true, () => false)) throw Error(`Refusing to remove unowned test storage: ${folder}`);
+    }
+    await fs.rmdir(domainRoot).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+    await fs.rm(store, { recursive: true, force: true }); await fs.rm(journal, { recursive: true, force: true });
+  });
   const key = path.join(root, 'key.pem'), cert = path.join(root, 'cert.pem');
   const openssl = path.join(process.env.ProgramFiles!, 'Git/usr/bin/openssl.exe');
   await exec(openssl, ['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost']);
@@ -147,8 +166,12 @@ test('real built Desktop and station packages provision once, activate and recov
   const localClosures: string[] = [];
   let previousPackage = false;
   for (const format of ['desktop','station'] as const) for (const embed of [true,false]) {
-    const id = `${format}-${embed?'embedded':'online'}`;
-    const options = { app, runtimeDir: hp.releaseDir, plugins: [], selection, config: { ...selection, plugins: {} }, handPolicy: 'native' as const, handProfile: handProfile(), embed, launchUrl, publication: { publisher: 'fixture', id: 'surface' },
+    const id = `${childName}-${format}-${embed?'embedded':'online'}`;
+    const domain = embed ? childName : null;
+    const group = domain ?? 'Apps', folder = path.join(domain ? low : known, group, id);
+    assert.equal(await fs.stat(folder).then(() => true, () => false), false, 'never adopt an existing package storage root');
+    storageRoots.push({ folder, group, id });
+    const options = { app, runtimeDir: hp.releaseDir, plugins: [], selection, config: { ...selection, plugins: {}, packageStorage: { version: 1, domain, packageId: id } }, handPolicy: 'native' as const, handProfile: handProfile(), embed, launchUrl, publication: { publisher: 'fixture', id: 'surface' },
       mesh: { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } },
       projectName: 'Prerequisite fixture', identity: { id, title: 'Prerequisite fixture', version: '1.0.0' }, out: path.join(root, id, 'out'), workDir: path.join(root, id, 'work'), log(message: string) { t.diagnostic(`${id}: ${message}`); } };
     const result = format === 'desktop' ? await packager.build(options) : await buildDelivery(station, options, path.join(root, id, 'inputs'));
@@ -157,11 +180,20 @@ test('real built Desktop and station packages provision once, activate and recov
     const installedRoot = format === 'desktop' ? extracted : path.join(extracted, 'Station/App');
     const config = JSON.parse(await fs.readFile(path.join(installedRoot, 'app.json'), 'utf8'));
     assert.ok(config.handMesh.prerequisite); assert.equal(await fs.stat(path.join(installedRoot,'app')).then(()=>true,()=>false), embed);
+    assert.deepEqual(config.packageStorage, { version: 1, domain, packageId: id });
+    assert.equal('dataFolder' in config, false);
+    const hostEnvironment = { ...process.env };
+    for (const key of Object.keys(hostEnvironment)) if (['APP_HOST_DATA_DIR', 'APP_HOST_LOG_DIR'].includes(key.toUpperCase())) delete hostEnvironment[key];
+    const wrongExe = path.join(installedRoot, `wrong-${id}.exe`);
+    await fs.copyFile(path.join(installedRoot, `${id}.exe`), wrongExe);
+    await assert.rejects(exec(wrongExe, ['--status=stdout'], { cwd: installedRoot, env: hostEnvironment, timeout: 30000, windowsHide: true }), (error: any) => error.code === 4);
+    assert.equal(await fs.stat(folder).then(() => true, () => false), false, 'identity mismatch did not create storage');
     const closure = await Promise.all(['hand-mesh/tool.exe','hand-mesh/processor.exe','hand-mesh/mesh.json','mesh-supervisor.exe', ...Object.keys((await buildPrerequisiteResources()).hashes).map(n=>`prerequisites/${n}`)].map(async name => [name,createHash('sha256').update(await fs.readFile(path.join(installedRoot,name))).digest('hex')]));
     localClosures.push(JSON.stringify(closure));
-    async function launch() {
+    async function launch(override?: { data: string; logs: string }) {
       const port = await freePort(), connections: Awaited<ReturnType<typeof cdp>>[] = [];
-      const proc = spawn(path.join(installedRoot,`${id}.exe`), [`--remote-debugging-port=${port}`,`--ignore-certificate-errors-spki-list=${spki}`,'--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--status=stdout','--gpu=0'], { cwd: installedRoot, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
+      const env = override ? { ...hostEnvironment, APP_HOST_DATA_DIR: override.data, APP_HOST_LOG_DIR: override.logs } : hostEnvironment;
+      const proc = spawn(path.join(installedRoot,`${id}.exe`), [`--remote-debugging-port=${port}`,`--ignore-certificate-errors-spki-list=${spki}`,'--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--status=stdout','--gpu=0'], { cwd: installedRoot, env, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
       let output = ''; proc.stdout.on('data',b=>output+=b);proc.stderr.on('data',b=>output+=b);proc.on('error',e=>output+=String(e));
       const ended = new Promise<void>(r=>proc.once('close',()=>r()));
       const targets = async () => { assert.equal(proc.exitCode,null,output); return await (await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(1000)})).json() as {url:string;webSocketDebuggerUrl:string}[]; };
@@ -188,9 +220,24 @@ test('real built Desktop and station packages provision once, activate and recov
         throw new Error(`${error}\nOwned host output: ${output}`);
       }
     }
+    const override = { data: path.join(root, id, 'panel-data'), logs: path.join(root, id, 'panel-logs') };
+    const panelRun = await launch(override);
+    try {
+      assert.equal(await fs.stat(folder).then(() => true, () => false), false, 'panel override does not create package storage');
+    } finally { await panelRun.stop(); }
+    const panelLog = await fs.readFile(path.join(override.logs, 'host.log'), 'utf8');
+    assert.ok(panelLog.includes(override.data), 'panel data override takes precedence over frozen package storage');
+    if (embed) {
+      await fs.mkdir(path.dirname(folder), { recursive: true });
+      await fs.mkdir(folder);
+      fixtureRoots.add(folder);
+      await fs.writeFile(path.join(folder, 'Player.log'), 'Earlier player log\n', { flag: 'wx' });
+    }
     if (previousPackage) { const reuse=await launch();try{await until(()=>reuse.page.evaluate('fixture.vertices===3'),'second app silent reuse');assert.equal((await reuse.targets()).some(x=>x.url.includes('prerequisite.local')),false);}finally{await reuse.stop();} }
     await fs.rm(store,{recursive:true,force:true});
     const first = await launch();let firstFailure=false;try {
+      assert.equal(await fs.readFile(path.join(folder, '.app-storage-owner'), 'utf8'), `app-storage-v1\n${group}\n${id}\n`);
+      if (embed) assert.equal(await fs.readFile(path.join(folder, 'Player.log'), 'utf8'), 'Earlier player log\n', 'assigned host preserves the existing player log');
       const view=await first.dialog();assert.equal(await view.evaluate('document.body.innerText.includes("XR Build")'),false);
       // Native child bounds plus actual raster pixels: no app can show around or through the host surface.
       for(const [size,args] of [['normal',['resize','1100','800']],['wide',['resize','1450','900']],['maximised',['maximise']]] as const){
@@ -225,6 +272,7 @@ test('real built Desktop and station packages provision once, activate and recov
       for(const [x,y] of [[2,2],[Math.floor(pixels.width/2),Math.floor(pixels.height/2)],[pixels.width-3,pixels.height-3]])assert.deepEqual(pixels.at(x,y).slice(0,3),colour,'no hand or mesh is drawn by the data-only fixture');
       await fs.writeFile(path.join(process.env.XRB_TEST_ROOT!,`plain-app-${id}.png`),plain);
     } catch(error) { firstFailure=true; throw error; } finally {try{await first.stop();}catch(error){if(!firstFailure)throw error;t.diagnostic(`Additional owner teardown failure: ${error}`);}}
+    assert.ok((await fs.readFile(path.join(folder, 'logs', 'host.log'), 'utf8')).includes(folder), 'real host uses its frozen known-folder root');
     t.diagnostic(`${id}: first install and acknowledged geometry passed`);
     const restarted=await launch();try{await until(()=>restarted.page.evaluate('fixture.vertices===3'),'restart silent reuse');assert.equal((await restarted.targets()).some(x=>x.url.includes('prerequisite.local')),false);}finally{await restarted.stop();}
     t.diagnostic(`${id}: silent restart passed`);
