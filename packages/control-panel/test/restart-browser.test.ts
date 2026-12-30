@@ -82,6 +82,8 @@ test('a restart whose panel does not return in 30 s turns the label into the rea
 test('typed restart refusals offer ordinary Rebuild only when it is needed', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'restart-rebuild' });
   const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
+  // The empty core already requires setup. Probing real Windows tools here blocks the test's CDP client.
+  panel.panel.desktopSetup.deps.tools = async () => ({ cmake: null, compiler: null, sdk: null, manager: null });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -106,7 +108,7 @@ test('typed restart refusals offer ordinary Rebuild only when it is needed', opt
       await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'133-after-rebuild-needed.png'),Buffer.from(png.data,'base64'));
     }
     await evaluate(`${notice}.querySelector('button.ds-toast-action.small:not(.primary)').click()`);
-    await until(evaluate, `!!document.querySelector('.ds-rebuild-dialog[open]')`);
+    await until(evaluate, `!!document.querySelector('dialog[data-desktop-setup][open]')`);
   });
 });
 
