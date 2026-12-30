@@ -418,13 +418,15 @@ export class AppRun {
       // A reload of an earlier Run, or of this Run before the edit, must never count as the draw that followed the edit.
       const waitForDraw = async (previousDocument, duration) => {
         const deadline = Date.now() + duration;
-        let shown = '';
+        let shown = '', prompted = false;
         do {
           if (startFailure) throw startFailure;
           if (started) jobId = typeof started.id === 'number' && started.kind ? started.id : null;
           const { state } = await api(this.port, 'GET', '/api/run');
           const text = headsetWaitText(state, this, !!jobId && state.phase === 'idle');
-          if (previousDocument === null && text !== shown) { shown = text; context().instruction?.(text); }
+          const manual = state.projectId === this.project.id && state.headset?.stage === 'enter' && !state.headset.automatic;
+          if ((previousDocument === null || manual) && text !== shown) { shown = text; context().instruction?.(text); }
+          if (manual && !prompted) { prompted = true; this.note('Press Enter in Meta Browser on the headset to continue the check.'); }
           if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
             if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
             const { frameReady, frameDocument, automatic } = state.headset ?? {};
