@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {addAbortListener} from 'node:events';
 import path from 'node:path';
 import {PANEL_DIR} from './env.ts';
 import {killTree} from './jobs.ts';
@@ -45,16 +46,16 @@ export function monitorNames(value: unknown): Monitor[] {
 
 export async function listMonitors(): Promise<Monitor[]> {
   if (process.platform !== 'win32') return [];
-  return readMonitorScript(path.join(PANEL_DIR, 'src/list-monitors.ps1'), 10_000);
+  return readMonitorScript(path.join(PANEL_DIR, 'src/list-monitors.ps1'), AbortSignal.timeout(10_000));
 }
 
-/** Runs a screen-listing PowerShell script and names its screens; a failed read, or one past `timeoutMs`, lists none. */
-export function readMonitorScript(script: string, timeoutMs: number): Promise<Monitor[]> {
+/** Runs a screen-listing PowerShell script and names its screens; a failed read, or one still running when `limit` aborts, lists none. */
+export function readMonitorScript(script: string, limit: AbortSignal): Promise<Monitor[]> {
   return new Promise(resolve => {
     let ending: Promise<void> | undefined;
     const child = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script],
       {windowsHide:true, maxBuffer:256 * 1024, encoding:'utf8'}, async (error, stdout) => {
-        clearTimeout(limit);
+        stopListening[Symbol.dispose]();
         await ending;
         if (error || ending) return resolve([]);
         try { resolve(monitorNames(JSON.parse(stdout.trim() || '[]'))); } catch { resolve([]); }
@@ -62,6 +63,6 @@ export function readMonitorScript(script: string, timeoutMs: number): Promise<Mo
     // Add-Type compiles list-monitors.ps1's C# with csc.exe, a child of PowerShell that keeps its .out/.err files in TEMP
     // open while it runs. Ending PowerShell alone (execFile's own timeout) would leave the compiler running and holding
     // them, and a test run's TEMP folder could not be removed (EBUSY). So the whole tree ends before the read answers.
-    const limit = setTimeout(() => { ending = killTree(child.pid); }, timeoutMs);
+    const stopListening = addAbortListener(limit, () => { ending = killTree(child.pid); });
   });
 }
