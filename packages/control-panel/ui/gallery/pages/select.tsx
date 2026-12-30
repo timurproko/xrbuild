@@ -10,7 +10,7 @@ export default definePage({
   description: 'A dropdown list with a label, status marks and compact sizes, or a pill beside actions. A usable choice accents the pill.',
   usedIn: 'Every settings form, Debug, Headset Run connection',
   variants: [
-    { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} /> },
+    { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'], { controlled: true })} /> },
     { label: 'Scrolling plain list', node: <SelectField label="Language" {...pick('sample-scroll-plain', 'option-1', Array.from({length:18}, (_, i) => `option-${i+1}`))} /> },
     { label: 'Scrolling pill', node: <Select pill name="sample-scroll-pill" value={examples[0]} options={examples} groups={modelGroups} raw /> },
     { label: 'Scrolling multi-select', node: <SelectField label="Models" name="sample-scroll-multi" value={[examples[0], examples[2]]} multiple options={examples} groups={modelGroups} raw /> },

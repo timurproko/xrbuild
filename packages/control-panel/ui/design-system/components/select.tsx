@@ -22,6 +22,8 @@ export interface SelectModel {
   markLabels?: Record<string, string>;
   details?: Record<string, string>;
   disabled?: boolean;
+  /** Keep the input synchronized to value when the parent reports a confirmed change. */
+  controlled?: boolean;
   title?: string;
   /** A list still loading keeps its value but shows this one label and cannot open. */
   busyLabel?: string | null;
@@ -70,6 +72,7 @@ export function Select(model: SelectModel) {
   const invalid = model.error ? true : undefined, variant = model.compact || model.pill || model.fitOptions || model.alignEnd;
   useLayoutEffect(() => {
     if (!owner.current || busyLabel) return;
+    if (model.controlled && input.current) input.current.value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
     const search = typeof model.searchable === 'object' ? model.searchable : {};
     drawDropdown(owner.current, model.searchable ? { empty: search.empty ?? 'No options found',
       mount(row: HTMLElement, listId: string, filter: (query: string) => void, clear: () => void) {

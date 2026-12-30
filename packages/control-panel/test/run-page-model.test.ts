@@ -109,7 +109,7 @@ test('Headset fields come from its declaration in its own namespace: Input and C
     ['mode', 'mr', { name: 'headsetDialogMode', attributes: {} }],
     ['handRay', true, { labelId: 'dialog-settings-headset-hand-ray-label', id: 'dialog-act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
   ]);
-  // The approved live Mode flow lets the panel gate this field on the current headset document instead of a declaration-wide lock.
+  // The panel gates Mode on the current headset document instead of a declaration-wide lock.
   assert.deepEqual(runFieldViews(view(HEADSET, { facts: { running: true } })).map(f => [f.id, f.disabled]), [['inputs', false], ['mode', false], ['handRay', false], ['controllerModels', false]]);
 });
 

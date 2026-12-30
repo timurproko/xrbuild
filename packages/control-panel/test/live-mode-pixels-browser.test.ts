@@ -6,7 +6,7 @@ import { build, type Rollup } from 'vite';
 import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-// The approved one-session plan requires a real opaque first VR frame in both eyes, and transparent MR without re-entering XR.
+// Both eyes need an opaque first VR frame and transparent MR without another session.
 test('live Mode renders the current background in both eyes without another session', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../runtime');
   const [bundle] = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, target: 'es2022', lib: { entry: path.join(root, 'test/fixtures/live-mode-pixels.ts'), name: 'liveModePixels', formats: ['iife'] }, minify: false } }) as Rollup.RollupOutput[];
@@ -44,7 +44,7 @@ test('live Mode renders the current background in both eyes without another sess
   });
 });
 
-// The approved one-session plan requires native VR only after an explicit recovery from refused or non-alpha AR.
+// Refused or non-alpha AR can enter native VR only after an explicit recovery.
 test('live entry retains opt-outs and offers deliberate native VR recovery', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../runtime');
   const [bundle] = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, target: 'es2022', lib: { entry: path.join(root, 'test/fixtures/live-mode-entry.ts'), name: 'liveModeEntry', formats: ['iife'] }, minify: false } }) as Rollup.RollupOutput[];

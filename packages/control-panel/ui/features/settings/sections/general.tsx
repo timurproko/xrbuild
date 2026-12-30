@@ -28,7 +28,7 @@ function General({ model }: SectionProps) {
   const { dropdowns, switches, modeWarning } = model.general!;
   return (
     <div className="settings-grid ds-field-grid inline runtime-settings">
-      {dropdowns.map(({ modeStatus, modeAnnouncement, ...dropdown }) => <Fragment key={dropdown.name === 'headsetMode' ? `${dropdown.name}:${dropdown.value}` : dropdown.name}><SelectField {...dropdown} />{dropdown.name === 'headsetMode' ? <span role="status" className="ds-visually-hidden">{modeStatus || modeAnnouncement}</span> : null}</Fragment>)}
+      {dropdowns.map(({ modeStatus, modeAnnouncement, ...dropdown }) => <Fragment key={dropdown.name}><SelectField {...dropdown} />{dropdown.name === 'headsetMode' ? <span role="status" className="ds-visually-hidden">{modeStatus || modeAnnouncement}</span> : null}</Fragment>)}
       {modeWarning ? <Alert className="runtime-switches" role="status">{modeWarning}</Alert> : null}
       {switches.length ? <div className="runtime-switches">{packFields(switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })))}</div> : null}
     </div>

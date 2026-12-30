@@ -47,7 +47,9 @@ test('live Mode expires old work and reconciles the owning document', async t =>
     assert.equal((await report(`mode:vr:${first}`)).status, 204);
     assert.deepEqual((await settings()).json.headset.confirmedMode, { mode: 'vr', requestId: first, document: owned });
     assert.equal((await put({ mode: 'mr', requestId: second, document: owned, generation: initial })).status, 200);
-    assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run, headset: { modeProbe: { requestId: probe, document: owned } } })).status, 200);
+    assert.equal((await put({ mode: 'vr', requestId: randomUUID(), document: owned, generation: initial })).status, 409);
+    assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run, headset: { modeProbe: { requestId: probe, document: owned } } })).status, 409);
+    assert.equal((await f.request('PUT', '/api/projects/launcher/runtime-settings', { run, headset: { modeProbe: { requestId: probe, document: owned, supersedes: second } } })).status, 200);
     assert.equal((await f.request('GET', scope)).json.mode, undefined);
     assert.equal((await put({ mode: 'mr', requestId: second, document: owned, generation: initial })).status, 409);
     assert.deepEqual((await f.request('GET', scope)).json.modeProbe, { requestId: probe });

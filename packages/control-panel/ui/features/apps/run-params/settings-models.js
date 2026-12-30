@@ -198,8 +198,9 @@ export function generalModel(rp, { renderShown = true } = {}) {
   const mode = projectSurface(rp) === 'display' ? liveModeView(rp) : null;
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f => {
     const field = runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f);
-    if (f.id !== 'mode' || !mode) return field;
-    return { ...field, disabled: field.disabled || mode.disabled, modeStatus: mode.refreshing ? 'Refreshing' : '', modeAnnouncement: mode.announcement ?? '',
+    if (f.id !== 'mode') return field;
+    if (!mode) return { ...field, controlled: true };
+    return { ...field, controlled: true, disabled: field.disabled || mode.disabled, modeStatus: mode.refreshing ? 'Refreshing' : '', modeAnnouncement: mode.announcement ?? '',
       details: mode.refreshing ? { [field.value]: 'Refreshing' } : undefined,
       buttonAttributes: { 'aria-busy': mode.refreshing ? 'true' : undefined },
       attributes: { ...field.attributes, 'data-mode-run': String(mode.startedMs), 'data-mode-document': mode.document ?? '' } };

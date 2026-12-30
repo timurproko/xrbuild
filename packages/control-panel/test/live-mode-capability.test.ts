@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { ManualHeadsetStartup, type HeadsetReadiness } from '../src/headset-startup.ts';
 
-// The approved Mode plan requires capability to follow the leased headset document, not a stale page.
+// Capability follows the leased headset document, not a stale page.
 test('live Mode capability belongs to the current headset document', () => {
   const states: HeadsetReadiness[] = [];
   const startup = new ManualHeadsetStartup('http://127.0.0.1:5182/app?app-headset-entry=manual', state => states.push(state), () => {});
