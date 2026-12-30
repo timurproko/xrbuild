@@ -10,6 +10,9 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Cover persistence, serialization, unsafe and foreign paths, legacy compatibility, host overrides and installed log attribution.
+- [x] 3.1 Cover persistence, serialization, unsafe and foreign paths, legacy compatibility, host overrides and installed log attribution.
+  - Hosted file and native tests cover the contracts and adverse cases; the real-package proof exercised standalone, legacy, assigned and unassigned storage and fresh capture.
 - [ ] 3.2 Review the committed change independently, run required checks and record live proof.
+  - Code review and scoped hosted proof are complete; the proof review and required pull request checks remain pending.
 - [ ] 3.3 Queue a disposable cold then warm hardware check through Debug Tests after CI and the Debug Tests build; leave the existing hardware baseline untouched.
+  - The disposable check is queued behind Debug Tests; required pull request checks have not yet passed.
