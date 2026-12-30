@@ -40,6 +40,9 @@ test('a live Pointer and Input reading carries its change, its page reading and 
   assert.equal(change.label, 'Dot Style Ring');
   assert.deepEqual(change.live, { dotStyle:'ring' });
   assert.deepEqual([change.hands, change.controllers, change.diagnostic?.modelLoad, change.diagnostic?.dotToAimMm], [2, 2, 'loaded', 4]);
+  // The page adds how far the dot is drawn from its ray's tip after the distance from the aim.
+  const onTip = shareReading({ lane:'XR Build Dev', mode:'mr', document:'doc-2', label:'Hand ray dot on tip', hands:2, controllers:0, tracked:2, diagnostic:'diagnostic:121:aatt:realistic:none:1:0:475' });
+  assert.deepEqual([onTip.label, onTip.diagnostic?.dotToAimMm, onTip.diagnostic?.dotToTipMm], ['Hand ray dot on tip', 0, 475]);
   const input = shareReading({ lane:'XR Build Dev', mode:'mr', document:'doc-3', label:'Controllers removed', live:{ controllers:false }, hands:2, controllers:0, tracked:0 });
   assert.deepEqual([input.label, input.live], ['Controllers removed', { controllers:false }]);
   const saved = shareReading({ label:'Saved after Stop', saved:{ changed:['pointer.rayColor'], temporaryCleared:false } });
