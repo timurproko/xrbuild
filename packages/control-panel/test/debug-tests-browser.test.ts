@@ -12,6 +12,8 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
   const workspace=await temporaryDirectory(t,{prefix:'debug-test-ui'});
   const panel=createServer({repo:REPO,workspace,diagnosticsDir:path.join(workspace,'diagnostics'),port:await freePort()});
   await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve));t.after(()=>panel.close());
+  // No Quest on the cable, whatever this computer has plugged in.
+  panel.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
   const wait=async(evaluate:(expression:string)=>Promise<unknown>,expression:string)=>{for(const end=Date.now()+20000;Date.now()<end;){if(await evaluate(expression))return;await sleep(50);}assert.fail(expression);};
   const resultTab=(label:string)=>`Array.from(document.querySelectorAll('[role=tablist][aria-label="Test results"] [role=tab]')).find(b=>b.firstChild?.textContent?.trim()===${JSON.stringify(label)})`;
   const button=(label:string)=>`Array.from(document.querySelectorAll('button')).find(b=>(b.getAttribute('aria-label')===${JSON.stringify(label)} || (b.firstChild?.textContent??'').trim()===${JSON.stringify(label)} || b.textContent.trim()===${JSON.stringify(label)}) && b.getClientRects().length)`;
@@ -39,6 +41,12 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await evaluate(`${resultTab('Results')}.click()`);await wait(evaluate,`!!document.querySelector('#test-results .empty-note')`);assert.equal(await evaluate(`document.querySelector('#test-results .empty-note').textContent`),'Run this test to see its results.');
     await evaluate(`${resultTab('Tests')}.click()`);
     await wait(evaluate,`!!${button('Open with Wi-Fi off')}`);
+    // The captain's ask: the headset's state shows once, in Prerequisites, and refreshes the USB connection there as the
+    // badge beside the Platform tabs did; the Platform field holds only the tabs.
+    const questRow=`document.querySelector('[aria-label="Before Play"] [data-headset-status]')`;
+    await wait(evaluate,`${questRow}?.textContent==='Disconnected'`);
+    assert.deepEqual(await evaluate(`[document.querySelectorAll('[data-headset-status],[data-headset-runtime]').length,${questRow}.tagName,${questRow}.getAttribute('aria-label'),[...document.querySelector('[aria-label="Platform"]').parentElement.children].map(e=>e.getAttribute('aria-label'))]`),
+      [1,'BUTTON','Disconnected. Refresh USB connection',['Platform']]);
     const layout = await evaluate(`(() => {
       const rect = el => el.getBoundingClientRect();
       const catalog = rect(document.querySelector('[aria-label="Case catalog"]'));
