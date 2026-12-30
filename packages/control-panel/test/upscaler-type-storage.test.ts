@@ -6,7 +6,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { resolveRendering } from '@app/runtime';
 import { parsePortableRunValues } from '../src/portable-run-values.ts';
 import { readProject } from '../src/projects.ts';
-import { renderForRuntime } from '../ui/shared/models/render-settings.js';
+import { renderForRuntime } from '../ui/shared/models/render-settings.ts';
 
 // Intent: the requested legacy saved Type reads as FSR1, while an app that actually chose Linear keeps Linear.
 test('a project reads the legacy Default upscaler as FSR1', async t => {

@@ -3,7 +3,7 @@ import { projectUrl, state } from '../core.js';
 import { ApiError } from '../../../shared/panel-api-error.js';
 import { platformFlow, selected } from '../detail.js';
 import { allProjects, loadProjects } from '../loading.js';
-import { packageEmbedded, withPackageEmbed } from '../../../shared/models/package-embed.js';
+import { packageEmbedded, withPackageEmbed } from '../../../shared/models/package-embed.ts';
 import { platformChoiceManifest, renderDetail } from './card.js';
 
 export async function rebasePlatformChoice(p, choice) {
