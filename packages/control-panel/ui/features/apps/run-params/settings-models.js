@@ -14,7 +14,7 @@ import { selectModel, projectRunView, runParameterFields, runDropdownModel, runS
 import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
-import { POINTER_DOT_SCALE, POINTER_DOT_STYLES, pointerLook } from '../../../shared/models/headset-pointer.ts';
+import { controllerChoice, controllerDotOn, handDotOn, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_INPUT_LABELS, POINTER_INPUTS, pointerLook } from '../../../shared/models/headset-pointer.ts';
 import { pointerFieldSaving } from './pointer-saves.ts';
 import { sharedRun } from './presets.js';
 
@@ -57,42 +57,61 @@ export function mouseModel(p) {
   };
 }
 
-/**
- * Controller models and Hand ray come from the Run declaration; the look is `headset.pointer`. While the app runs,
- * this run's temporary choices show over the saved ones. A group is null while nothing in it applies, and a group whose
- * switch is off shows no fields.
- */
-export function pointerModel(p, rp) {
+/** The inputs a stored Pointer choice holds, each read as the page draws it (`controllerChoice`, `handDotOn`). */
+export function pointerChoices(p, rp) {
   const view = projectRunView(rp);
   if (!view) return null;
   const live = runOverrides(p)?.headset ?? {};
   const fields = runParameterFields(rp, view).filter(f => f.group === 'pointer');
-  const modelsField = fields.find(f => f.id === 'controllerModels'), handRayField = fields.find(f => f.id === 'handRay');
-  const models = modelsField && live.controllerModels !== undefined ? { ...modelsField, value: live.controllerModels } : modelsField;
-  const handRay = handRayField && live.handRay !== undefined ? { ...handRayField, value: live.handRay } : handRayField;
+  const field = id => fields.find(f => f.id === id);
+  const value = id => live[id] !== undefined ? live[id] : field(id)?.value;
+  // Each declared field shows only while Input has its input, so they say which inputs each Mode offers.
+  const hands = !!field('handRay'), controllers = !!field('controllerModels');
+  const handRay = !!value('handRay'), controller = controllerChoice(value('controllerModels') ?? 'realistic', value('controllerRay'));
   const look = pointerLook(rp.manifest?.headset?.pointer, live.pointer);
-  const mode = models?.value ?? 'off';
+  return { hands, controllers, handRay, controller, look, handDot: handDotOn(look, handRay), controllerDot: controllerDotOn(look),
+    disabled: !!(field('handRay')?.disabled || field('controllerModels')?.disabled) };
+}
+
+/** Pictures of each dot style in the dot's colour, for the style item and its menu. */
+const DOT_SHAPES = {
+  dot: '<circle cx="12" cy="12" r="4.5" fill="{c}"/>',
+  ring: '<circle cx="12" cy="12" r="6.5" fill="none" stroke="{c}" stroke-width="2"/>',
+  'ring-dot': '<circle cx="12" cy="12" r="6.5" fill="none" stroke="{c}" stroke-width="2"/><circle cx="12" cy="12" r="2.5" fill="{c}"/>',
+};
+const dotPicture = (style, color) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${DOT_SHAPES[style].replaceAll('{c}', color)}</svg>`)}`;
+
+/**
+ * The Pointer tab: the Controller switch draws the model, Ray pointer's Mode the rays and Dot's Mode the dots, each Mode
+ * offering an input only while Input has it. Controller and the controller's ray come from the Run declaration, the look
+ * from `headset.pointer`; while the app runs, this run's temporary choices show over the saved ones.
+ */
+export function pointerModel(p, rp) {
+  const choices = pointerChoices(p, rp);
+  if (!choices) return null;
+  const { hands, controllers, handRay, controller, look, handDot, controllerDot } = choices;
   const saving = name => pointerFieldSaving(p.id, name);
-  const colour = (name, swatchLabel, value) => ({ name, label: 'Color', swatchLabel, value, disabled: saving(name) });
-  // Hand ray turns on the hand's ray only; a controller draws its own whenever its Style is Simple ray or Realistic.
-  const rays = !!handRay?.value || !!models && mode !== 'off';
+  const offered = POINTER_INPUTS.filter(input => input === 'hand' ? hands : controllers);
+  const mode = (name, chosen, title) => selectModel(name, offered.filter(input => chosen[input]), { multiple: true, raw: true, options: offered, labels: POINTER_INPUT_LABELS,
+    defaultLabel: 'None', title, disabled: choices.disabled || saving(name) });
+  const ray = mode('pointerMode', { hand: handRay, controller: controller.ray }, 'Which inputs draw a ray to point at controls out of reach. None draws no ray.');
+  const dot = mode('pointerDotMode', { hand: handDot, controller: controllerDot }, 'Which inputs draw a dot where they point at a control. None draws no dot.');
+  const colour = (name, swatchLabel, value, off) => ({ name, swatchLabel, value, disabled: off || saving(name) });
+  const dotOff = !dot.value.length, styleName = POINTER_DOT_STYLES.find(style => style.value === look.dotStyle)?.label ?? look.dotStyle;
   return {
-    // The group is CONTROLLER, so the declaration's Controller models reads Style here.
-    controller: models ? runDropdownModel({ ...models, label: 'Style', disabled: models.disabled || saving('controllerModels') }) : null,
-    ray: handRay || rays ? {
-      toggle: handRay ? runSwitchModel({ ...handRay, disabled: handRay.disabled || saving('handRay') }, false) : null,
-      colour: rays ? colour('pointerRayColor', 'Choose ray color', look.rayColor) : null,
-    } : null,
+    controller: controllers ? { label: 'Controller', checked: controller.drawn, disabled: choices.disabled || saving('pointerController'),
+      attributes: { id: 'settings-pointer-controller', name: 'pointerController' } } : null,
+    ray: { mode: ray, colour: colour('pointerRayColor', 'Choose ray color', look.rayColor, !ray.value.length) },
     dot: {
-      toggle: { label: 'Dot', labelId: 'settings-pointer-dot-label', checked: look.rayDot, disabled: saving('pointerRayDot'), inverted: false,
-        attributes: { id: 'settings-pointer-ray-dot', name: 'pointerRayDot' } },
-      fields: look.rayDot ? {
-        style: selectModel('pointerDotStyle', look.dotStyle, { disabled: saving('pointerDotStyle'), options: POINTER_DOT_STYLES.map(style => style.value), optionLabels: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, style.value === 'dot' ? 'Dot' : style.label])), raw: true }),
-        colour: colour('pointerDotColor', 'Choose dot color', look.dotColor),
-        scale: { name: 'pointerDotScale', disabled: saving('pointerDotScale'), value: look.dotScale, min: POINTER_DOT_SCALE.min, max: POINTER_DOT_SCALE.max, step: POINTER_DOT_SCALE.step },
-      } : null,
+      mode: dot,
+      style: { ...selectModel('pointerDotStyle', look.dotStyle, { disabled: dotOff || saving('pointerDotStyle'), options: POINTER_DOT_STYLES.map(style => style.value),
+        optionLabels: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, style.label])), raw: true, title: `Style: ${styleName}` }),
+        icons: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, dotPicture(style.value, look.dotColor)])), label: `Dot style, ${styleName}` },
+      colour: colour('pointerDotColor', 'Choose dot color', look.dotColor, dotOff),
+      scale: { name: 'pointerDotScale', disabled: dotOff || saving('pointerDotScale'), value: look.dotScale, min: POINTER_DOT_SCALE.min, max: POINTER_DOT_SCALE.max, step: POINTER_DOT_SCALE.step },
     },
-    preview: models || handRay ? { models: models ? mode : null, hands: !!handRay, handRay: !!handRay?.value, look } : null,
+    preview: { models: controllers ? controller.drawn ? 'realistic' : controller.ray ? 'simple' : 'off' : null, hands,
+      handRay: hands && handRay, controllerRay: controllers && controller.ray, handDot: hands && handDot, controllerDot: controllers && controllerDot, look },
   };
 }
 

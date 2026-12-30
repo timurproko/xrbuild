@@ -2,11 +2,11 @@
 
 ### Requirement: Headset Run has a Pointer tab
 
-Headset Run settings SHALL show Pointer when Hands or Controllers is on, settings left and preview right where two columns fit, in three groups: Controller, a heading switch shown while Input has Controllers; Ray pointer, a Mode multi-select with an unlabelled colour circle at the row's end; and Dot, a Mode multi-select, an unlabelled round style item and colour circle at the row's end, then Scale. Display SHALL keep Input.
+Headset Run settings SHALL show Pointer when Hands or Controllers is on, settings left and preview right where two columns fit, in three groups: Controller, a heading switch shown while Input has Controllers; Ray pointer, a Mode multi-select and an unlabelled colour circle; and Dot, a Mode multi-select, an unlabelled colour circle and round style item, then Scale. Both Modes SHALL end at one edge, their colour circles in one column. Display SHALL keep Input.
 
 #### Scenario: Controllers and Hands on
 - **WHEN** Hands and Controllers are on
-- **THEN** Pointer shows the Controller switch, Ray pointer's Mode with its colour circle, and Dot's Mode with the style item, colour circle and Scale, and no other switch
+- **THEN** Pointer shows the Controller switch, Ray pointer's Mode with its colour circle, and Dot's Mode with the colour circle, style item and Scale, and no other switch
 
 #### Scenario: Mode choices
 - **WHEN** a person opens Ray pointer's or Dot's Mode

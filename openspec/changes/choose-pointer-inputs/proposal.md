@@ -5,9 +5,9 @@ A Headset app's Pointer tab decides whether the controller is drawn and whether 
 ## What Changes
 
 - Pointer opens with a Controller switch, shown while Input has Controllers: on draws the realistic controller, off draws none.
-- Ray pointer has a Mode multi-select of Hands and Controllers, each offered only while Input has it, with its colour circle at the row's end; None draws no ray and disables the colour.
-- Dot has its own Mode of Hands and Controllers in place of its switch, then a round style item that shows the dot's style and opens a menu of styles, then its colour circle, then Scale. A hand's dot shows with or without its ray, like a controller's.
-- The colour circles and the style item have no labels; Ray pointer's Mode and Dot's Mode fill their rows.
+- Ray pointer has a Mode multi-select of Hands and Controllers, each offered only while Input has it, followed by its colour circle; None draws no ray and disables the colour.
+- Dot has its own Mode of Hands and Controllers in place of its switch, then its colour circle, then a round style item that shows the dot's style and opens a menu of styles, then Scale. A hand's dot shows with or without its ray, like a controller's.
+- The colour circles and the style item have no labels. Ray pointer's Mode and Dot's Mode fill their rows and end at one edge, so the two colour circles sit in one column; Ray pointer leaves the style item's place empty.
 - The preview follows every choice, drawing the hand smaller.
 - Saved apps and presets keep how they look: `headset.controllerModels`, `headset.handRay` and `headset.pointer.rayDot` stay the stored keys. Two new values are stored only for new combinations: `headset.controllerRay: false` for a controller drawn without its ray, and `headset.pointer.handDot` and `controllerDot` for a dot on one input only.
 - The Runtime card's Controllers section, its heading and tab, reads Controller.

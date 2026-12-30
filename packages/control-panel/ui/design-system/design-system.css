@@ -817,6 +817,14 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-select-pill > .dropdown-btn::after { border-color: currentColor; }
 .ds-select-pill > .dropdown-btn:not(:disabled):is(:hover, [aria-expanded="true"])::after { border-color: currentColor; }
 .ds-select-pill > .dropdown-btn[data-has-choice]:not(:disabled):is(:focus-visible, [aria-expanded="true"]) { border-color: var(--ds-interactive); }
+/* A round item the size of a colour swatch: the chosen option's icon alone, without label or chevron, on the dropdown's
+   fill; hover, open and focus mark its edge as a colour swatch's are marked. */
+.ds-select-swatch { flex: none; width: 24px; }
+.ds-select-swatch > .dropdown-btn { display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: var(--ds-radius-round); }
+.ds-select-swatch > .dropdown-btn::after, .ds-select-swatch > .dropdown-btn .ds-option-label { display: none; }
+.ds-select-swatch > .dropdown-btn .ds-option-icon { width: 18px; height: 18px; margin: 0; }
+.ds-select-swatch > .dropdown-btn:hover:not(:disabled) { outline: 1px solid var(--ds-border-hover); outline-offset: -1px; }
+.ds-select-swatch > .dropdown-btn:is([aria-expanded="true"], :focus-visible), .ds-select-swatch > .dropdown-btn:hover:not(:disabled):is([aria-expanded="true"], :focus-visible) { box-shadow: none; outline: 2px solid var(--ds-interactive); outline-offset: -2px; }
 .ds-select-fit-options { width: max-content; max-width: 100%; }
 .ds-select-fit-options > .dropdown-btn { display: grid; align-items: center; grid-template-areas: "value"; grid-template-columns: minmax(0, 1fr); }
 .ds-select-fit-options > .dropdown-btn > :is(.ds-option-label, .ds-select-sizer) { grid-area: value; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -10,6 +10,7 @@
 - A hand whose dot is on points like one with its ray: the runtime aims and presses with the hand's target ray and a pinch, and draws the beam only with the hand ray. A controller dot no longer shows without a beam when the controller's dot is off.
 - Each Mode offers an input only while Input has it; a hidden input keeps its stored value. None disables the dependent colour, style and Scale without hiding them.
 - The round style item is the design system's dropdown with option pictures, drawn as a round item the size of a colour circle that shows only the chosen picture. It is a new `swatch` variant of `Select` with its own Design page entry, so the menu, keyboard and positioning stay the dropdown's own.
+- Each Mode's row ends with a colour circle and then a style-sized place: Dot's style item, or an empty place in Ray pointer. Both Modes then end at one edge and their colour circles share a column, as asked after approval.
 - The Controllers section is titled Controller, so its heading and its tab both read Controller, matching the approved page.
 
 ## Risks

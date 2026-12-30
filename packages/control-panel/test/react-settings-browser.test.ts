@@ -67,7 +67,7 @@ test('the Runtime card draws its tabs and panels from the registry, in order, wi
     // A section registered later adds its tab and its panel.
     await evaluate(`import('/features/settings/registry.ts').then(registry => registry.registerSection({ key: 'extra', title: 'Extra', when: () => true, Component: () => null }))`);
     await sleep(200);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.textContent.trim())`), ['Display', 'Mouse', 'Hands', 'Debug', 'Render', 'Controllers', 'Extra']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.textContent.trim())`), ['Display', 'Mouse', 'Hands', 'Debug', 'Render', 'Controller', 'Extra']);
     assert.equal(await evaluate(`document.querySelector('#settings-tab-extra').getAttribute('aria-controls')`), 'settings-section-extra');
     assert.equal(await evaluate(`!!document.querySelector('#settings-section-extra h2')`), true);
   });

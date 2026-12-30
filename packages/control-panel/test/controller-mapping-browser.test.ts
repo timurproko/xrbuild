@@ -118,7 +118,7 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       assert.deepEqual(await evaluate(handTabs), [['Left', 'true'], ['Right', 'false']], 'Left and Right are tabs of Controllers, Left chosen first');
       assert.deepEqual(await evaluate(handsShown), ['left'], 'only the chosen hand\'s bindings show');
       assert.equal(await evaluate(`${card}.querySelector('.controller-side-label')`), null, 'the tab names the hand, so its list has no heading of its own');
-      assert.equal(await evaluate(`${card}.querySelector('[data-settings-section="controllers"] > h2').textContent.trim()`), 'Controllers');
+      assert.equal(await evaluate(`${card}.querySelector('[data-settings-section="controllers"] > h2').textContent.trim()`), 'Controller', 'the section is titled Controller (rename asked on the approved Pointer design)');
       const handSlots = (hand: string) => ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze'].map(slot => `${hand}.${slot}`);
       for (const hand of ['left', 'right']) {
         if (hand === 'right') {

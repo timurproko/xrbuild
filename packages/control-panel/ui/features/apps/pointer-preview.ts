@@ -21,9 +21,10 @@ function drawDot(ctx: Context, size: number, style: PointerPreviewState['look'][
   ctx.fill(); ctx.restore();
 }
 
-// The hand is drawn at the controller's real-world scale: about as long as the controller, its palm a little wider than
-// the controller's head. Its ray leaves the middle fingertip, a point given in the hand's own units.
-const HAND = { x: 128, y: 336, angle: 0.35, scale: 2.1 }, HAND_RAY_FROM = { x: 6, y: -42 };
+// The hand is drawn the size of the controller, as when held: a little shorter than the controller, its palm as wide as
+// the controller's head, its middle level with the controller's. Its ray leaves the middle fingertip, a point given in
+// the hand's own units.
+const HAND = { x: 128, y: 312, angle: 0.35, scale: 1.7 }, HAND_RAY_FROM = { x: 6, y: -42 };
 const onHand = ({ x, y }: Point): Point => {
   const cos = Math.cos(HAND.angle), sin = Math.sin(HAND.angle);
   return { x: HAND.x + (x * cos - y * sin) * HAND.scale, y: HAND.y + (x * sin + y * cos) * HAND.scale };
@@ -89,7 +90,7 @@ export function createPointerPreview(canvas: HTMLCanvasElement, initial: Pointer
       ctx.fillStyle = down ? '#4d6bd6' : hover ? '#33405e' : '#283247'; rr(ctx, x, 124 + (down ? 2 : 0), 140, 44, 10); ctx.fill();
       ctx.fillStyle = '#e6ecf5'; ctx.font = '500 14px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(text, x + 70, 151 + (down ? 2 : 0)); ctx.textAlign = 'left';
     };
-    button(200, 'Start', state.handRay, false); button(380, 'Settings', ctl, ctl && pressed);
+    button(200, 'Start', state.handRay || state.handDot, false); button(380, 'Settings', ctl, ctl && pressed);
     // A faint shadow keeps a white beam readable on the light card.
     const beam = (a: Point, b: Point) => { ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 3; const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y); g.addColorStop(0, rgba(state.look.rayColor, 0.85)); g.addColorStop(1, rgba(state.look.rayColor, 0.55)); ctx.strokeStyle = g; ctx.lineCap = 'round'; ctx.lineWidth = 3.2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.restore(); };
     const dot = (at: Point, down: boolean) => {
@@ -101,17 +102,19 @@ export function createPointerPreview(canvas: HTMLCanvasElement, initial: Pointer
       // The right controller points at Settings; its ray leaves the front of the controller.
       const at = { x: 590, y: 270 }, angle = Math.atan2(rightHit.x - at.x, at.y - rightHit.y), front = 40;
       const tipAt = { x: at.x + Math.sin(angle) * front, y: at.y - Math.cos(angle) * front };
-      if (state.models !== 'off') beam(tipAt, rightHit);
+      if (state.controllerRay) beam(tipAt, rightHit);
       if (state.models === 'realistic') controller(ctx, at.x, at.y, angle, pressed);
       else if (state.models === 'simple') disc(ctx, tipAt.x, tipAt.y, 3, 'rgba(255,255,255,0.6)');
-      if (state.models === 'off' || state.look.rayDot) dot(rightHit, pressed);
+      if (state.controllerDot) dot(rightHit, pressed);
     }
-    if (state.hands && (state.handRay || state.models !== 'off')) {
+    if (state.hands) {
       ctx.save(); ctx.translate(HAND.x, HAND.y); ctx.rotate(HAND.angle); ctx.scale(HAND.scale, HAND.scale); ctx.fillStyle = 'rgba(222,196,170,0.75)';
       rr(ctx, -18, -10, 36, 40, 12); ctx.fill();
       for (const [x, y, len] of [[-14, -34, 26], [-5, -42, 34], [4, -40, 32], [13, -32, 24], [20, -2, 22]]) { rr(ctx, x - 4, y, 8, len, 4); ctx.fill(); }
       ctx.restore();
-      if (state.handRay) { beam(onHand(HAND_RAY_FROM), leftHit); if (state.look.rayDot) dot(leftHit, false); }
+      // A hand's dot shows with or without its ray: it points where the dot is either way.
+      if (state.handRay) beam(onHand(HAND_RAY_FROM), leftHit);
+      if (state.handDot) dot(leftHit, false);
     }
   };
   const press = (down: boolean) => { if (pressed !== down) { pressed = down; paint(); } };
