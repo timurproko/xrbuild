@@ -1,4 +1,3 @@
-import { listMonitors } from '../src/monitors.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -68,7 +67,7 @@ test('generated App controls save idle values and overlay only the active run', 
     assert.deepEqual((await f.get()).manifest.appSettingValues, { palette: 'cool' });
 
     await open('plain');
-    await until(`!!${card} && JSON.stringify([...document.querySelectorAll('#app-sections > section')].map(s => s.dataset.appSection)) === '["general","ai"]' && !!document.querySelector('[name="domain"]') && !document.querySelector('[data-settings-key="app"] .settings-empty, [data-settings-key="app"] [name^="appSettings."]')`, 'an App without declared settings shows Domain and AI');
+    await until(`!!${card} && JSON.stringify([...document.querySelectorAll('#app-sections > section')].map(s => s.dataset.appSection)) === '["ai"]' && !document.querySelector('[data-settings-key="app"] [name="domain"]') && !document.querySelector('[data-settings-key="app"] .settings-empty, [data-settings-key="app"] [name^="appSettings."]')`, 'an App without declared settings shows AI alone: Domain lives in Main');
     await open('bundled:launcher');
     await until(`!!${card} && ${field('volume')}?.disabled === false`, 'embedded App controls are editable');
     assert.equal(await evaluate(`${field('palette')}.parentElement.querySelector('button').disabled || ${field('music')}.disabled`), false);
@@ -427,9 +426,6 @@ test('a Runtime heading button focused while the panel is still loading keeps it
   // startup answer redraws the card, so the next Tab continues from it. The redraw used to drop focus from controls
   // with no id or name, and Tab then started again inside the new card.
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable' } });
-  // Tab must land on the Display dropdown below the heading; with the fixture's one-screen list Display is not drawn as one,
-  // so this test keeps the machine's own screen read.
-  f.server.panel.monitors = listMonitors;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (js: string, message: string) => {
       for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
@@ -456,13 +452,16 @@ test('a Runtime heading button focused while the panel is still loading keeps it
       await until(`!!${button} && !!window.releasePlugins`, 'the Runtime card is drawn while the plugin read is held');
       assert.equal(await evaluate('document.body.dataset.panelLoaded'), undefined, 'the startup reads have not finished');
       await evaluate(`window.card = document.querySelector('#component-settings'); ${button}.focus(); window.releasePlugins()`);
-      await until(`!window.card.isConnected && document.body.dataset.panelLoaded !== undefined`, 'a redraw replaced the cards and the startup reads finished');
+      // Display is disabled while it refreshes (its screens or the app's Run settings still loading), and Tab passes over a
+      // disabled control, so the checks start once no Runtime dropdown is refreshing.
+      await until(`!window.card.isConnected && document.body.dataset.panelLoaded !== undefined && !document.querySelector('#component-settings .dropdown-btn[aria-busy="true"]')`,
+        'a redraw replaced the cards, the startup reads finished and no Runtime dropdown is refreshing');
       assert.equal(await evaluate(`document.activeElement === ${button}`), true, 'the button in the redrawn card has focus');
     };
 
     await focusThenRedraw(collapse, { collapsed: false });
     await tab();
-    assert.equal(await evaluate(`document.activeElement.closest('.dropdown')?.querySelector('input[name]')?.name`), 'display', 'Tab goes on to Display, the first control below the heading');
+    assert.equal(await evaluate(`document.activeElement.name`), 'domain', 'Tab goes on to Domain, the first control below the heading, in the Main tab');
 
     await focusThenRedraw(presets, { collapsed: false });
     await tab();

@@ -7,7 +7,7 @@ export const RUN_DECLARATION_VERSION = 1;
 export const RUN_DECLARATION_LIMITS = Object.freeze({ parameters: 64, options: 200, tabs: 16, depth: 8, bytes: 64 * 1024 });
 export const RUN_PARAMETER_CONTROLS = Object.freeze(['dropdown', 'multi-select', 'switch']);
 /** Feature-owned settings sections a declaration may show; core registers their content. */
-export const RUN_FEATURE_TABS = Object.freeze(['mouse', 'pointer', 'hands', 'controller-left', 'controller-right', 'debug']);
+export const RUN_FEATURE_TABS = Object.freeze(['main', 'mouse', 'pointer', 'hands', 'controller-left', 'controller-right', 'debug']);
 /** Facts core observes and supplies to conditions; a declaration cannot invent one. */
 export const RUN_CONTEXT_FACTS = Object.freeze(['surface', 'running', 'busy', 'runReady', 'viewSwitchable', 'governorSwitchable', 'handsAvailable', 'handsRun', 'externalDisplay', 'displayUnavailable', 'handsPresetMissing', 'devAvailable', 'debugAvailable', 'buildsForHeadset', 'testProject']);
 /** Core-registered dynamic option lists and default sources. */

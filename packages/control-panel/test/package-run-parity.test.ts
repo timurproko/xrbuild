@@ -118,6 +118,16 @@ test('a Station build or export packages Desktop\'s values, whichever platform R
   assert.equal(JSON.parse(await fs.readFile(f.file, 'utf8')).target, 'webxr');
 });
 
+// Intent (XR2-1016): the Domain a package freezes is the one Desktop's Run values admit, for Desktop and Station alike.
+test('Build packages the Domain of the Desktop values it admitted over the app\'s own', async t => {
+  const f = await fixture(t, { domain: 'Old Company', inputs: ['mouse'] });
+  const domainOf = async (values: object) => { await f.client.choose('sample', values); return (await f.through('package')).m.domain; };
+  assert.equal(await domainOf({ general: { inputs: ['mouse'] } }), 'Old Company', 'values without a Domain keep the app\'s own');
+  assert.equal(await domainOf({ main: { domain: 'Example Company' } }), 'Example Company');
+  assert.equal(await domainOf({ main: { domain: '' } }), undefined, 'an empty Domain is no Domain');
+  assert.equal(JSON.parse(await fs.readFile(f.file, 'utf8')).domain, 'Old Company', 'the app\'s own Domain is not rewritten');
+});
+
 for (const wait of ['host rebuild', 'preparation'] as const) test(`a Build waiting for a ${wait} packages the settings it was accepted with`, async t => {
   const f = await fixture(t, { inputs: ['mouse'] }), gate = barrier(), { client, panel } = f; t.after(() => gate.open());
   const values = { general: { fullscreen: false, perspective: true, inputs: ['mouse'] } }, preset = await client.addPreset('sample', 'desktop', 'Desktop work', values);

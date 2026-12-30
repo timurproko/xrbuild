@@ -1213,6 +1213,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         ...seenJobs !== null ? panel.missedJobs(seenJobs).map(job => ({ type: 'job', data: job })) : [],
       ]);
       events.emit('run', panel.runner.state());
+      // A page loaded or reconnected during a Debug test, or after one ended while it was away, reads the hold as it reads the run.
+      events.emit('debug-test-hold', { held: panel.debugTestHeld });
       // A reloaded or reconnected page can observe an Update already waiting for idle without another request.
       const activation = panel.updateActivation();
       if (activation) events.emit('update-activation', activation);

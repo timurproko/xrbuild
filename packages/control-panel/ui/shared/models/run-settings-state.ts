@@ -9,7 +9,7 @@ import { isPluginDiscoveryPending } from './panel-availability.ts';
 type View = Record<string, any>;
 type Values = Record<string, any>;
 type LibraryEdit = Record<string, unknown>;
-type Group = 'mouse' | 'render' | 'hands' | 'debug' | 'general';
+type Group = 'main' | 'mouse' | 'render' | 'hands' | 'debug' | 'general';
 
 /** Browser choices of earlier versions: the chosen Run preset and Debug layout per app. Only their own keys are removed. */
 const RETIRED_CHOICES = ['panel.runPreset.', 'panel.debugPreset.', 'panel.debugLastPreset.'];

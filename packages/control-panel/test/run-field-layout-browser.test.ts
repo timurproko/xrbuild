@@ -28,7 +28,7 @@ test('General keeps half columns and a following switches line; busy ends at wri
       legacy:['.run-adjust-dialog','[data-run-adjust]','[data-settings-key="run"]','[data-settings-section="run"]','[name="runPreset"]','.run-chips','.runtime-settings .status-chips'].filter(q=>document.querySelector(q)),
       presets:document.querySelectorAll('[data-presets-button][aria-label*="Run presets"]').length,
       inHeader:!!card.querySelector('.settings-owner-heading [data-presets-button]')};})()`);
-    const inert = { topFields: [], generalFirst: 'general', display: true, legacy: [], presets: 1, inHeader: true };
+    const inert = { topFields: [], generalFirst: 'main', display: true, legacy: [], presets: 1, inHeader: true };
     assert.deepEqual(await structure(), inert, 'Run: inert structure');
     const desktop = await evaluate(`document.querySelector('#component-settings [name="display"]').closest('.dropdown').getBoundingClientRect().width`);
     // The Headset fields show while the platform is still being saved, and an edit made then waits for that save before it shows.
@@ -37,7 +37,7 @@ test('General keeps half columns and a following switches line; busy ends at wri
     // panel sends it. Polling the panel from the page instead would queue that read behind the poll in Chrome's cache.
     await evaluate(`window.__headsetViewRead=false;document.addEventListener('run-settings-shown',e=>{if(e.detail.id==='launcher')window.__headsetViewRead=true;});document.querySelector('[data-choice="webxr:headset"]').click()`);
     await until(`!!document.querySelector('#component-settings [name="headsetInputs"]')&&window.__headsetViewRead`);
-    assert.deepEqual(await structure(), { ...inert, display: false }, 'Headset: inert structure');
+    assert.deepEqual(await structure(), { ...inert, generalFirst: 'general', display: false }, 'Headset: inert structure');
     const geometry = () => evaluate(`(()=>{const root=document.querySelector('#component-settings'),input=root.querySelector('[name="headsetInputs"]').closest('.dropdown').getBoundingClientRect(),model=root.querySelector('[name="headsetControllerModels"]')?.closest('.dropdown').getBoundingClientRect(),ray=root.querySelector('[data-headset-input="handRay"]')?.closest('.ds-switch'),output=root.querySelector('[name="headsetMode"]').closest('.dropdown').getBoundingClientRect(),grid=root.querySelector('.runtime-settings').getBoundingClientRect();return {width:input.width,x:output.left-grid.left,inputBeside:Math.abs(input.top-output.top)<1&&input.left>output.right,model:!!model,ray:!!ray};})()`);
     for (const values of [[], ['hand'], ['controller'], ['hand','controller']]) {
       await evaluate(`(()=>{const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value=${JSON.stringify(JSON.stringify(values))};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -57,7 +57,7 @@ test('General keeps half columns and a following switches line; busy ends at wri
       // Build has its own platform, so it shows the Headset fields only once Headset is chosen there.
       if (surface === 'build') await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]').getAttribute('aria-selected')==='true'&&!!document.querySelector('#component-settings [name="headsetInputs"]')`);
-      assert.deepEqual(await structure(), { ...inert, display: false }, `${surface}: inert structure`);
+      assert.deepEqual(await structure(), { ...inert, generalFirst: 'general', display: false }, `${surface}: inert structure`);
       // The Headset fields paint from the platform preview before Build's platform write lands: wait for it to be saved.
       if (surface === 'build') await until(`fetch('/api/projects/launcher').then(r=>r.json()).then(saved=>saved.manifest?.platform==='headset')`);
     }

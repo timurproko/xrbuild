@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { endProfileProcesses } from './browser.mjs';
 import { recordRunProcess, withScratchRun } from './scratch.mjs';
 import { withFileWatchdog } from './file-watchdog.mjs';
 
@@ -61,13 +62,26 @@ export async function runInScratch(command, args, { env = process.env, keep = fa
     const forward = signal => () => { if (child.exitCode === null) child.kill(signal); };
     const onInt = forward('SIGINT'), onTerm = forward('SIGTERM');
     process.on('SIGINT', onInt); process.on('SIGTERM', onTerm);
+    const report = log ?? (line => console.error(line));
     try {
       // Explicit cleanup keeps the run while this child lives, even if the runner itself is killed first.
-      if (!context.nested && child.pid) await recordRunProcess(context.run, context.token, child.pid).catch(error => (log ?? (line => console.error(line)))(`[test-runner] Could not record test process ${child.pid} in ${context.run}: ${error.message}`));
-      return await exited;
+      if (!context.nested && child.pid) await recordRunProcess(context.run, context.token, child.pid).catch(error => report(`[test-runner] Could not record test process ${child.pid} in ${context.run}: ${error.message}`));
+      const status = await exited;
+      // A test file that passed ended its own browsers. One that failed or was stopped (a file deadline, an interrupt)
+      // may not have, and a browser ended from outside can leave a helper that never exits.
+      if (status !== 0 && !context.nested) await endRunBrowsers(context.run, report);
+      return status;
     } finally { process.off('SIGINT', onInt); process.off('SIGTERM', onTerm); }
   }, { env, keep, tail, ...(log ? { log } : {}) });
   return status === 0 && cleanup?.cleanupFailed ? 1 : status;
+}
+
+/** Ends every process still running with a browser profile inside the run, before the run is removed. */
+async function endRunBrowsers(run, report) {
+  try {
+    const ended = await endProfileProcesses({ within: run });
+    if (ended.length) report(`[test-runner] Ended ${ended.length} process(es) still using a browser profile in ${run}: ${ended.map(({ name, pid }) => `${name} ${pid}`).join(', ')}`);
+  } catch (error) { report(`[test-runner] Could not end processes using browser profiles in ${run}: ${error.message}`); }
 }
 
 /**

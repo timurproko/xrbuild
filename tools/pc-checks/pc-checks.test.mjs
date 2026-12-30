@@ -1998,10 +1998,11 @@ test("Next cuts a wait short once pressed, and the run's own Stop still ends it 
 });
 
 // The ask behind the live Pointer and Input tests: one Headset test in Debug Tests that shows realistic controller models
-// and the dot from three heights, then changes Controller models, Hand ray, the pointer's look and Input while the app
+// and the dot from three heights, then changes the Controller Style, Hand ray, the pointer's look and Input while the app
 // runs, asks the wearer after each change and reads back after Stop that the saved Run settings did not change.
-// `leaky` stands for a panel that writes a live change into the saved settings and keeps it after Stop.
-async function liveCheck(t, { part = 'all', leaky = false, press = null } = {}) {
+// `leaky` stands for a panel that writes a live change into the saved settings and keeps it after Stop. `strayDot` stands
+// for a page that draws the dot away from its ray's tip: 475 mm is what the runtime's stand-in of that fault reads.
+async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, press = null } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-live' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -2009,14 +2010,14 @@ async function liveCheck(t, { part = 'all', leaky = false, press = null } = {}) 
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
   const receipt = { platform: 'headset', revision: 'r'.repeat(64) };
   let id, copy, phase = 'idle', startedMs = 0, frames = 0, saved = {}, layer = {};
-  const starts = [], puts = [], events = [], readings = [];
+  const starts = [], puts = [], events = [], readings = [], choices = {};
   // What the page reports (packages/runtime/src/index.ts): input counts always, the controller diagnostic only with the
   // app-input-diagnostics tag in its index.html.
   const head = () => {
     const hands = layer.hands ?? saved.general.inputs.includes('hand'), controllers = layer.controllers ?? saved.general.inputs.includes('controller');
     const models = layer.controllerModels ?? saved.general.controllerModels;
     const tagged = fs.readFileSync(copy, 'utf8').includes('<meta name="app-input-diagnostics" content="counts">');
-    const diagnostic = `diagnostic:${++frames}:${hands ? 'aa' : 'xx'}${controllers ? 'aa' : 'xx'}:${models}:${controllers ? models === 'realistic' ? 'loaded' : 'off' : 'none'}:${controllers ? '1:4' : '0:-1'}`;
+    const diagnostic = `diagnostic:${++frames}:${hands ? 'aa' : 'xx'}${controllers ? 'aa' : 'xx'}:${models}:${controllers ? models === 'realistic' ? 'loaded' : 'off' : 'none'}:${controllers ? `1:4:${strayDot ? 475 : 1}` : '0:-1:-1'}`;
     return { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `doc-${startedMs}`, inputs: { hands: hands ? 2 : 0, controllers: controllers ? 2 : 0, tracked: 0 }, ...(tagged ? { diagnostic } : {}) };
   };
   const server = http.createServer(async (req, res) => {
@@ -2062,10 +2063,10 @@ async function liveCheck(t, { part = 'all', leaky = false, press = null } = {}) 
   const options = { check: 'pointer-input', id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
   const [file] = await executeCheck(options, {
     ownedOnly: true, reading: row => readings.push(row),
-    answer: async (question, choices) => { events.push(`ask ${question}`); press?.abort(); return choices[0]; },
+    answer: async (question, offered) => { events.push(`ask ${question}`); choices[question] = offered; press?.abort(); return offered[0]; },
     ...(press ? { advance: () => ({ signal: press.signal, end() {} }) } : {}),
   });
-  return { starts, puts, events, readings, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
+  return { starts, puts, events, readings, choices, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
 }
 
 test('All steps start each step on its own run and change the running app before each question about the change', async t => {
@@ -2075,8 +2076,8 @@ test('All steps start each step on its own run and change the running app before
   ]);
   assert.deepEqual(starts[1].pointer, { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' });
   const changes = [
-    [{ controllerModels: 'off' }, 'Controller models Off'], [{ controllerModels: 'simple' }, 'Controller models Simple ray'],
-    [{ controllerModels: 'realistic' }, 'Controller models Realistic'], [{ handRay: false }, 'Hand ray Off'], [{ handRay: true }, 'Hand ray On'],
+    [{ controllerModels: 'off' }, 'Controller Style Off'], [{ controllerModels: 'simple' }, 'Controller Style Simple ray'],
+    [{ controllerModels: 'realistic' }, 'Controller Style Realistic'], [{ handRay: false }, 'Hand ray Off'], [{ handRay: true }, 'Hand ray On'],
     [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { rayDot: false } }, 'Ray Dot Off'], [{ pointer: { rayDot: true } }, 'Ray Dot On'],
     [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'], [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'],
     [{ hands: true }, 'Hands are now on'], [{ controllers: false }, 'Controllers are now off'], [{ controllers: true }, 'Controllers are on again'],
@@ -2086,15 +2087,29 @@ test('All steps start each step on its own run and change the running app before
     const at = events.indexOf(`put ${JSON.stringify(headset)}`);
     assert.ok(events[at + 1].startsWith(`ask ${words}`), `${words} is asked right after its change: ${events[at + 1]}`);
   }
-  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 14 + 5);
+  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 16 + 5);
   assert.deepEqual(readings.filter(row => !row.saved).slice(-5).map(row => [row.label, row.hands, row.controllers]), [
     ['Controllers only', 0, 2], ['Hands added', 2, 2], ['Picked up', 2, 2], ['Controllers removed', 2, 0], ['Controllers back', 2, 2],
   ]);
   assert.deepEqual(readings.find(row => row.saved), { label: 'Saved after Stop', saved: { changed: [], temporaryCleared: true } });
   assert.match(log, /Waist aim: 0:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim/);
-  assert.match(log, /Controller models Off: 2:2:0 \(hands:controllers:tracked\), page models off, model off/);
-  assert.match(log, /Saved after Stop: saved Input, Controller models, Hand ray and Pointer unchanged; the run's temporary settings are gone/);
+  assert.match(log, /Controller Style Off: 2:2:0 \(hands:controllers:tracked\), page models off, model off/);
+  assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 1 mm from the ray's tip\r?\n/);
+  assert.match(log, /Saved after Stop: saved Input, Controller Style, Hand ray and Pointer unchanged; the run's temporary settings are gone/);
   assert.equal(copyLeft, false);
+});
+
+// The ask: Live Pointer asks, once for a hand ray and once for a controller ray, whether the dot is on the ray's tip
+// after leaning back, and its log flags a dot drawn away from the tip.
+test('Live Pointer asks whether the dot is on the tip of a hand ray and a controller ray, and flags a dot drawn away from it', async t => {
+  const { events, choices, log } = await liveCheck(t, { part: 'pointer', strayDot: true });
+  const asks = events.filter(line => line.startsWith('ask ')).map(line => line.slice(4));
+  const tip = ray => `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`;
+  assert.equal(asks[asks.indexOf('Put the controllers down and raise your hands. Is there a ray from each hand?') + 1], tip('hand'), 'asked while the hands\' rays are on');
+  assert.equal(asks[asks.indexOf('Pick up the controllers and point at a button on the panel.') + 1], tip('controller'));
+  for (const ray of ['hand', 'controller']) assert.deepEqual(choices[tip(ray)], ['On the tip', 'Away from the tip', 'No dot', 'Could not tell']);
+  assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
+  assert.match(log, /Controller ray dot on tip: .*, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
 });
 
 test('Live Pointer reports a live change that reached the saved settings or outlived Stop', async t => {

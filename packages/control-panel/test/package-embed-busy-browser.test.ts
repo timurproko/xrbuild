@@ -10,7 +10,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { choosePackageMode, PACKAGE_MODE, PACKAGE_MODE_BUSY, PACKAGE_MODE_LABEL, PACKAGE_MODE_READY } from './package-mode.fixture.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('the package mode dropdown spins while its choice saves and ignores presses until it is saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('the package mode dropdown spins in its chevron\'s place while its choice saves, keeps its width and ignores presses until it is saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'embed-busy-browser' });
   const project = path.join(workspace, 'projects/Apps/embed-busy');
@@ -42,12 +42,25 @@ test('the package mode dropdown spins while its choice saves and ignores presses
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Embed busy').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`${PACKAGE_MODE_LABEL} === 'Embedded' && ${PACKAGE_MODE_READY}`);
+      // The owner asked that the pill not grow while its choice saves: the spinner takes the chevron's place, and the
+      // chevron returns after. Centres are measured from the button's end edge, where both marks sit.
+      const pill = async () => evaluate(`(() => {
+        const button = ${PACKAGE_MODE}, chevron = getComputedStyle(button, '::after'), spinner = getComputedStyle(button, '::before');
+        return { width: button.getBoundingClientRect().width, chevron: chevron.visibility,
+          chevronCentre: parseFloat(chevron.right) + (parseFloat(chevron.width) + parseFloat(chevron.borderRightWidth)) / 2,
+          spinnerCentre: spinner.content === 'none' ? null : parseFloat(spinner.right) + parseFloat(spinner.width) / 2 };
+      })()`) as Promise<{ width: number; chevron: string; chevronCentre: number; spinnerCentre: number | null }>;
+      const idle = await pill();
+      assert.equal(idle.chevron, 'visible', 'the idle pill shows its chevron');
       await evaluate(`window.__holdNextManifest = true`);
       await choosePackageMode(evaluate, 'Published');
       await until(`!!window.__releaseManifest`);
       assert.equal(await evaluate(PACKAGE_MODE_BUSY), true, 'the dropdown is busy while its choice saves');
       assert.equal(await evaluate(`${PACKAGE_MODE}.disabled`), true, 'it takes no press while busy');
       assert.equal(await evaluate(`getComputedStyle(${PACKAGE_MODE}, '::before').animationName`), 'ds-spin', 'a spinner shows in the pill');
+      const saving = await pill();
+      assert.equal(saving.width, idle.width, 'the pill keeps its width while its choice saves');
+      assert.deepEqual([saving.chevron, saving.spinnerCentre], ['hidden', idle.chevronCentre], 'the spinner takes the chevron\'s place');
       assert.equal(await evaluate(PACKAGE_MODE_LABEL), 'Published', 'the new choice is shown at once');
       // A second press during the save opens no list, so it cannot choose again.
       await evaluate(`${PACKAGE_MODE}.click()`);
@@ -57,6 +70,8 @@ test('the package mode dropdown spins while its choice saves and ignores presses
       await until(`!${PACKAGE_MODE_BUSY}`);
       await sleep(300);
       assert.equal(await evaluate(PACKAGE_MODE_LABEL), 'Published', 'the saved choice stays');
+      const after = await pill();
+      assert.deepEqual([after.width, after.chevron], [idle.width, 'visible'], 'the chevron returns and the pill keeps its width after the save');
       assert.equal(await evaluate(`window.__manifestWrites.length`), 1, 'one press, one save');
       const saved = JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8'));
       assert.equal(saved.plugins?.['desktop-package']?.embed, 'false');
