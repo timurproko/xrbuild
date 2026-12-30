@@ -755,7 +755,7 @@ test('Plugin icon specimens use shared sizing, tint and disabled treatment', {sk
         return [e.dataset.specimen,svg?.dataset.pluginArtwork ?? ink.textContent,svg?.getBoundingClientRect().width ?? parseFloat(getComputedStyle(ink).fontSize),getComputedStyle(well).opacity,getComputedStyle(ink).filter];
       });
     })()`);
-    assert.deepEqual(measured.map((row: string[])=>row[1]),['👋','tv','monitor','visor','cloud','globe','joystick','🧩','🤖','〽️','cloud','★']);
+    assert.deepEqual(measured.map((row: string[])=>row[1]),['👋','sunglasses','monitor','visor','cloud','globe','joystick','🧩','🤖','〽️','cloud','★']);
     assert.ok(measured.every((row: unknown[])=>row[2]===24));
     assert.equal(new Set(measured.filter((row: string[])=>row[0]!=='AI').map((row: string[])=>row[4])).size,1);
     assert.equal(measured[10][3],'0.45');
