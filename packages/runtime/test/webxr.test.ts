@@ -5,7 +5,7 @@ import { HandInput, KP, type HandEvent } from '../src/hands.ts';
 import { PanelFrame } from '../src/stereo.ts';
 import { toSceneHand } from '../src/scene-hands.ts';
 import { DEFAULT_DISPLAY } from '../src/host.ts';
-import { classifySource, detectXrMode, eyesInPanel, sessionSources, xrSessionFeatures, rigMatrix, virtualDisplay, VirtualPanel, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DISTANCE_LIMITS, type XrFrameLike, type XrInputSource, type XrMode, type XrSystemLike } from '../src/webxr.ts';
+import { classifySource, detectXrMode, eyesInPanel, HELD_CONTROLLER_RELEASE_MS, HeldControllers, sessionSources, xrSessionFeatures, rigMatrix, virtualDisplay, VirtualPanel, XrControllers, XrHands, XR_JOINTS, XR_PANEL_DISTANCE_LIMITS, type XrFrameLike, type XrInputSource, type XrMode, type XrSystemLike } from '../src/webxr.ts';
 import { FIRST_CONTROLLER_ID } from '../src/interaction/core/interactor.ts';
 
 const near = (a: number[], b: number[], eps = 1e-9) => a.every((x, i) => Math.abs(x - b[i]) < eps);
@@ -320,4 +320,49 @@ test('Hands off: the session reports a hand and the frame carries none', () => {
   const withHand = frame([source('right', openHand([0, 1.3, -0.3]))]);
   assert.equal(new XrHands().read(withHand, null, anchored(), 0, false).hands.length, 0);
   assert.equal(new XrHands().read(withHand, null, anchored(), 0).hands.length, 1);
+});
+
+// Source: Quest report: with Hands and Controllers on, a held controller showed the hand over it and two rays. Meta's browser
+// makes a held controller its side's input source and keeps the hand around it in trackedSources.
+test('a side is held from the frame its controller is an input source until it has not been one for the release time', () => {
+  const pointer = (handedness: 'left' | 'right') => ({ handedness, targetRayMode: 'tracked-pointer', targetRaySpace: {}, gripSpace: {}, profiles: ['oculus-touch-v3'] }) as XrInputSource;
+  const leftPad = pointer('left'), rightPad = pointer('right');
+  const leftHand = source('left', openHand([-0.1, 1.3, -0.3])), rightHand = source('right', openHand([0.1, 1.3, -0.3]));
+  const session = Object.assign(new EventTarget(), { inputSources: [] as XrInputSource[], trackedSources: [] as XrInputSource[], end: async () => {} });
+  const put = (right: 'down' | 'held') => {
+    session.inputSources = [leftHand, right === 'held' ? rightPad : rightHand];
+    session.trackedSources = [leftPad, right === 'held' ? rightHand : rightPad];
+  };
+  const held = new HeldControllers();
+  const sides = (t: number, enabled = true) => [...held.update(session, t, enabled)];
+  put('down');
+  assert.deepEqual(sides(0), [], 'controllers lying down hold no side');
+  put('held');
+  assert.deepEqual(sides(16), ['right'], 'held from the first frame, the left side stays free');
+  // The headset flips back to the hand for a moment while it settles: the side stays held.
+  put('down');
+  assert.deepEqual(sides(116), ['right']);
+  put('held');
+  assert.deepEqual(sides(216), ['right']);
+  // Put down: held until the controller has not been the input for the release time.
+  put('down');
+  assert.deepEqual(sides(216 + HELD_CONTROLLER_RELEASE_MS - 1), ['right']);
+  assert.deepEqual(sides(216 + HELD_CONTROLLER_RELEASE_MS), []);
+  // Hands or Controllers unticked: nothing is held, and a hold from before is forgotten.
+  put('held');
+  assert.deepEqual(sides(1000, false), []);
+  put('down');
+  assert.deepEqual(sides(1016), []);
+});
+
+test('the hand of a held side is not read, neither its joints nor its ray', () => {
+  const panel = anchored();
+  const left = source('left', openHand([-0.1, 1.3, -0.3])), right = source('right', openHand([0.1, 1.3, -0.3]));
+  for (const s of [left, right]) Object.assign(s, { targetRayMode: 'tracked-pointer', targetRaySpace: { ray: s.handedness } });
+  const f = { ...frame([left, right]), getPose: () => ({ transform: { position: { x: 0, y: 1.3, z: -0.3 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } }) };
+  const hands = new XrHands();
+  assert.deepEqual(hands.read(f, null, panel, 0).hands.map(h => h.handedness), [0, 1], 'both hands while no controller is held');
+  assert.deepEqual(hands.readRays(f, null, panel).map(r => r.handedness), ['left', 'right']);
+  assert.deepEqual(hands.read(f, null, panel, 16, true, new Set(['right'])).hands.map(h => h.handedness), [0]);
+  assert.deepEqual(hands.readRays(f, null, panel, new Set(['right'])).map(r => r.handedness), ['left']);
 });
