@@ -354,7 +354,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // dropdown. No markers, text, imports or URLs change.
   // Segmented tabs in a labeled field take the field control height, and a header run button waiting on the panel is
   // grey with no hover or press fill; the setup view draws neither. No markers, text, imports or URLs change.
-  'design-system.css': ['8922975d509241595e4e6f89118890c9eee12ba2fed7f472da124620c0db2785', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // The round swatch dropdown (.ds-select-swatch) adds ds-prefixed layout, hover and focus rules for an icon-only select the
+  // size of a colour swatch; the setup view draws none. No markers, visible text, imports or URLs change.
+  'design-system.css': ['1e0de6e16370e4b7b6697efef5087268559c85353310e107d5fd869248babf4e', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
