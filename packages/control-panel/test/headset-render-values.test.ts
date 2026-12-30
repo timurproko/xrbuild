@@ -4,8 +4,8 @@ import { ANTIALIAS_MODES, FOVEATION, rendererOptions, renderingLaunchParameters 
 import { parsePortableRunValues } from '../src/portable-run-values.ts';
 import { PortableRunValueError } from '../src/portable-run-plugins.ts';
 import { validateManifest } from '../src/projects.ts';
-import { projectPortableValues } from '../ui/shared/models/portable-run-adapter.js';
-import { headsetRendering, patchSavedRender, renderForRuntime, UPSCALE_DEFAULTS } from '../ui/shared/models/render-settings.js';
+import { projectPortableValues } from '../ui/shared/models/portable-run-adapter.ts';
+import { headsetRendering, patchSavedRender, renderForRuntime, UPSCALE_DEFAULTS } from '../ui/shared/models/render-settings.ts';
 
 // The captain's ask (XR2-763, part f-headset-render): Anti-aliasing, Render scale and Foveation work in Run, presets and packages.
 const app = { name: 'Demo', kind: 'app', target: 'webxr', platform: 'headset' };

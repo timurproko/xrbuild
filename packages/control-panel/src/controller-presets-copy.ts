@@ -7,7 +7,7 @@ import { CONTROLLER_MAPPINGS_FILE, readControllerMappings } from './controller-m
 import { builtInRunPresets } from './portable-run-builtins.ts';
 import { readPortableFile, replacePortableFile, type PortableFile } from './portable-run-files.ts';
 import { mutatePortableRunLibrary, readPortableRunLibrary } from './portable-run-store.ts';
-import { samePortableValues } from '../ui/shared/models/portable-run-adapter.js';
+import { samePortableValues } from '../ui/shared/models/portable-run-adapter.ts';
 import { uniquePresetName } from '../ui/shared/models/run-preset-model.ts';
 
 /** The copy's record: present once it ran, so a copied preset the user deletes is not copied again. */

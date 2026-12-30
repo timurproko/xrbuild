@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { definePanelExtension, PANEL_EXTENSION_VERSION, RUN_DECLARATION_VERSION, validateRunDeclaration } from '../browser.js';
 
-const imports = (source: string) => [...source.matchAll(/(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]|require\(/g)].map(m => m[1] ?? m[2] ?? 'require');
+/** Runtime import specifiers: JSDoc type references are erased and never count. */
+const imports = (source: string) => [...source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').matchAll(/(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]|require\(/g)].map(m => m[1] ?? m[2] ?? 'require');
 
 test('browser entry is Node-free: its only import is the dependency-free Run declaration leaf', async () => {
   const source = await fs.readFile(new URL('../browser.js', import.meta.url), 'utf8');

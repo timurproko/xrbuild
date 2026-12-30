@@ -9,7 +9,7 @@ import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { StandInAdb } from './fixtures/stand-in-adb.ts';
 import { FOREIGN_RUNTIME, HeadsetLink } from '../src/headset-adb.ts';
-import { HEADSET_WIFI_WAITING } from '../ui/shared/headset-notices.ts';
+import { HEADSET_WIFI_WAITING } from '../ui/shared/models/headset-notices.ts';
 
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone: false,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in this fixture'); } });

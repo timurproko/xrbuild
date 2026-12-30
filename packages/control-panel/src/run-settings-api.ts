@@ -7,7 +7,7 @@ import type { HandRegistry } from './hand-providers.ts';
 import { HttpError } from './http.ts';
 import type { EventBus } from './platform/events.ts';
 import type { Monitor } from './monitors.ts';
-import { buildChoice, manifestOn } from '../ui/shared/models/portable-run-adapter.js';
+import { buildChoice, manifestOn } from '../ui/shared/models/portable-run-adapter.ts';
 import { isRunPlatform } from './portable-run-plugins.ts';
 import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunAppScope, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';

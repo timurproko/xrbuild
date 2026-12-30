@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { HeadsetStatus } from '../src/headset-adb.ts';
-import { HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING } from '../ui/shared/headset-notices.ts';
+import { HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING } from '../ui/shared/models/headset-notices.ts';
 
 const ready = (transport: 'usb' | 'wifi' = 'usb'): HeadsetStatus => ({ tools:true, quest:{name:'Quest',transport}, reason:null, problem:false });
 const toolsMissing: HeadsetStatus = { tools:false, quest:null, reason:'Install adb', problem:true, setup:{ label:'Android tools' } };
