@@ -692,11 +692,15 @@ With Headset selected, Run SHALL open the local app on one authorized headset ov
 
 ### Requirement: Headset Run offers Dev server and a connection choice
 
-The Headset Run tab SHALL show the connection's status and let the person pick Cable or WiFi and toggle Dev server. While the selected transport is unknown the status SHALL read Refreshing; Run stays off until a usable device is confirmed. A late reply for another selection SHALL NOT activate Run or display a runtime Install offer.
+The Headset Run tab SHALL show the connection's status and let the person pick Cable or WiFi and toggle Dev server. While the selected transport is unknown the status SHALL read Refreshing; Run stays off until a usable device is confirmed, except that Run stays on for a remembered Wi-Fi Quest that is not answering. A late reply for another selection SHALL NOT activate Run or display a runtime Install offer.
 
 #### Scenario: No Quest
-- **WHEN** no authorized headset is connected over the chosen connection
+- **WHEN** no authorized headset is connected over the chosen connection and, for WiFi, this PC has reached no Quest over Wi-Fi before
 - **THEN** the status reads Disconnected and Run is off with the reason in its tooltip
+
+#### Scenario: Remembered Wi-Fi Quest not answering
+- **WHEN** WiFi is chosen and the Quest this PC reached over Wi-Fi before does not answer
+- **THEN** the status reads Disconnected and names the wait in its tooltip, Run stays on, and no Runtime badge or runtime Install offer shows
 
 #### Scenario: Quest not plugged in
 - **WHEN** adb is installed and no headset is plugged in
