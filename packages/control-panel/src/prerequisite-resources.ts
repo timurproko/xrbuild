@@ -252,7 +252,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Shared copy feedback now positions pills outside copy blocks; setup's log stays inside its copy block. No new markers.
   // Re-pinned (dropdown option pictures and one-line options): the dropdown code is tree-shaken from setup. Only one
   // minified local name changes (J to U, six times); same 32,602-byte length, no marker, visible text, import or URL changes.
-  'setup.mjs': ['ce3370a3215fb2ced4e02ab3f796f88ea6d9fb631356db66dc0ea4d60475cb6f', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (floating dialog header band and kept page scrollbar layer): scrollbars.js, which the bundled setup view
+  // carries, starts a floating dialog's bar below its header band and keeps the page's own bar layer from install on. The
+  // setup view opens no floating dialog. 320 bytes added; no visible text, import, URL or marker (still none).
+  'setup.mjs': ['3c8e6b02d378f851701baca962769880a3742ffed534a7194a054619b02021e4', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -348,7 +351,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // one-line options add ds-prefixed and shared rules; setup draws none of them. No content, URL or marker changes.
   // Re-pinned (Update review): design-system.css adds the .ds-update-changes list area and its note and title rules. Only those
   // rules change: no markers (still none), visible text, imports or URLs. Setup draws no Update review.
-  'design-system.css': ['82d1a7f131e868d973532268337c81ecd367c039f038904af8426ccfb7563a76', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (test dialog header band and lone dropdowns): design-system.css adds the shared drag handle, the floating
+  // dialog's header band and backdrop inset, and a lone dropdown spanning its field-grid row. Setup draws no floating dialog,
+  // drag handle or field grid. Only those rules change: no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['0194cb4dd9fe3d644bcba4dbfa50c9696f0ce81bdab9ae4a6c1cf8986d808e88', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
