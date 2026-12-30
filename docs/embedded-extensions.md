@@ -186,6 +186,15 @@ manifest default) without coercion. After a successful save, the dependent field
 section. Hiding a field does not reset its preference or change what runs and builds receive. The plugin decides
 when to apply that preference. The config field's string form remains separate; `panel.settings` fields do not take a condition.
 
+To keep a manifest loadable by cores that predate `shownWhen`, put the whole dependent field in a top-level
+`conditionalSettings` list instead of `settings`. Older cores ignore the list and do not offer that field. Current
+core requires each entry to declare `shownWhen` on an ordinary runtime setting, inserts the field after its
+controller in the existing section, and saves it like any other runtime field. An omitted `section` inherits the
+controller's section; an explicit section must match it. Keys must be unique across runtime and panel fields, and
+the two runtime lists together allow at most 32 fields. Do not reference the new key from a declaration the older
+core needs to interpret. For an opt-in that needs different package files, keep the old graph's default and use
+[`deliveryVariants`](delivery-prerequisites.md#backward-compatible-payload-variants) to select a replacement.
+
 ## Target-machine runtime settings
 
 A plugin can annotate an existing text field in its runtime `settings` with `targetMachinePath: true`:

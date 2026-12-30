@@ -71,9 +71,9 @@ test('a run carries the manifest version of its Build platform; a package build 
   await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ ...app, plugins: { [platform]: { version: '0.1.6', id: 'sample', title: 'Sample' } } }));
   panel.packageSetupStatus = async () => ({ state: 'ready' });
   let config: any = null;
-  const shared = panel.deliveryInputs.bind(panel);
-  panel.deliveryInputs = async (...args: unknown[]) => { const result = await shared(...args); config = result.config; return result; };
-  await panel.preparePackageBuild(await project(), { version: '0.1.7' }, await panel.admitDelivery(await project(), 'build', {})).catch(() => {});
+  const runtimeConfig = panel.runtimeConfig.bind(panel);
+  panel.runtimeConfig = async (...args: unknown[]) => { config = await runtimeConfig(...args); return config; };
+  await panel.packageBuild(await project(), { version: '0.1.7' }).catch(() => {});
   assert.ok(config, 'the build resolved its configuration');
   assert.equal(config.appVersion, '0.1.7', 'a package carries the version it is built with');
   assert.equal((portableHostConfig({ plugins: [], selection: config, config } as any) as { appVersion?: string }).appVersion, '0.1.7');

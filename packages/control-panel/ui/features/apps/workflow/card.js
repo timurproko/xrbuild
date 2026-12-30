@@ -69,9 +69,12 @@ export function buildWorkflowModel(p, rp, surface) {
   model.scope = scope;
   model.generalError = workflowGeneralError ?? state.fieldErrors[''] ?? '';
   const run = state.run;
-  if (displaySurface && run?.projectId === p.id && run.headset && run.phase !== 'idle') {
-    if (run.warning?.startsWith('XR Build Dev could not start')) model.headsetRuntimeMessage = run.warning;
-    if (run.headset.mrFallback) model.headsetModeMessage = MR_UNAVAILABLE;
+  if (displaySurface && run?.projectId === p.id) {
+    if (run.phase === 'idle') model.headsetLaunchError = run.headsetLaunchError;
+    else if (run.headset) {
+      if (run.warning?.startsWith('XR Build Dev could not start')) model.headsetRuntimeMessage = run.warning;
+      if (run.headset.mrFallback) model.headsetModeMessage = MR_UNAVAILABLE;
+    }
   }
   // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.
   if (displaySurface) model.toggles = runRowToggles(rp);
@@ -187,6 +190,7 @@ export function wireComponentSettings(form) {
   }));
   form.addEventListener('keydown', event => {
     beginRange(event);
+    if (event.key === ' ' && !event.repeat && !event.defaultPrevented && event.target.matches('#act-flat:enabled')) projectionPressed = event.target;
     if (event.key !== 'Enter' || event.isComposing || !event.target.matches('[data-app-setting-text], :is(.cursor-scale-row, .app-setting-range-row) input[type="number"]')) return;
     event.preventDefault();
     event.target.blur(); // Native change-on-blur is the single commit path, including after Enter.
@@ -235,13 +239,16 @@ export function hideWorkflow() {
 }
 
 /**
- * Draws the selected app's view. A redraw from the state (`force`) makes the forms' controls again; any other redraw
- * updates the card where it stands, so a value being typed, the focused control and the tools button keep their place.
- * `animate` eases the card from the height it has now to its new one. One asked for during a mouse press waits for its
- * release (endPress).
+ * Draws the selected app's view. The Settings controls are remounted; the Workflow card's controls stay in place
+ * unless `force` is set. `animate` eases the card from the height it has now to its new one.
  */
 export function renderDetail(force = false, { animate = false } = {}) {
-  if (pointerPressed) { afterPress = { force: force || !!afterPress?.force, animate: animate || !!afterPress?.animate }; return; }
+  // Focus can be restored to a new checkbox, but its native Space activation belongs to the node that got keydown.
+  // A forced render (such as Stop or selecting another app) may still replace the switch and cancel the gesture.
+  if (pointerPressed || (!force && projectionPressed && projectionPressed === document.activeElement)) {
+    afterPress = { force: force || !!afterPress?.force, animate: animate || !!afterPress?.animate };
+    return;
+  }
   const p = selected();
   // Keep what is being typed in the Settings card: its redraw waits for the edit to end.
   const typing = document.activeElement;
@@ -321,19 +328,26 @@ export function animateDetailHeights(render) {
   if (duration) state.detailAnimationUntil = performance.now() + duration;
 }
 
-// A redraw makes the Settings card's controls again. One drawn between a mouse press and its release would replace the
-// pressed control, and the browser would drop its click: whatever asks for it then, such as a background load that
-// answers or a field that saves on blur when the next control is pressed, the redraw waits for the release. The asks
-// made during one press become one redraw, which runs after the click the release ends.
-let pointerPressed = false, afterPress = null;
+let pointerPressed = false, projectionPressed = null, afterPress = null;
 
-export function endPress() {
-  pointerPressed = false;
+// The release's native click runs first, whether the press came from the pointer or the Camera switch's Space key.
+function redrawAfterPress() {
   if (afterPress) setTimeout(() => {
     const asked = afterPress;
     afterPress = null;
     if (asked) renderDetail(asked.force, { animate: asked.animate });
   });
+}
+
+export function endPress() {
+  pointerPressed = false;
+  redrawAfterPress();
+}
+
+export function endProjectionPress(target = projectionPressed) {
+  if (!projectionPressed || target !== projectionPressed) return;
+  projectionPressed = null;
+  redrawAfterPress();
 }
 
 export const pressStarted = () => { pointerPressed = true; };

@@ -6,9 +6,9 @@ import { ApiError } from '../../shared/panel-api-error.js';
 import { openPackageSetupChecklist } from '../console/package-setup.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
 import { resumeAnimations, stabilizePanelHeight, transitionPanelHeight } from '../../design-system/design-system.js';
-import { packageEmbedded, withPackageEmbed } from '../../shared/models/package-embed.js';
+import { packageEmbedded, withPackageEmbed } from '../../shared/models/package-embed.ts';
 import { runFieldValues, runGroupValues } from '../../shared/models/run-settings-state.ts';
-import { patchSavedRender } from '../../shared/models/render-settings.js';
+import { patchSavedRender } from '../../shared/models/render-settings.ts';
 import { GOVERNOR_TUNING, governorTuningPosition } from '../../shared/models/frame-governor-tuning.ts';
 import { versionFieldProblem } from '../../shared/models/package-version.ts';
 import { $, projectUrl, state } from './core.js';
@@ -22,12 +22,12 @@ import { mergeJobSnapshot, sameJobInstance } from '../../shared/models/job-lines
 import { awaitRuntimeJob } from './runtime-job-wait.js';
 import { beginHeadsetRuntimeInstall, finishHeadsetRuntimeInstall, headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
-import { syncRunDock } from './run-dock.js';
+import { pressRunDock, syncRunDock } from './run-dock.js';
 import { maintenanceRunning } from './live-events.js';
 import { refreshBuilds } from './debug.js';
 import { renderDetail, refreshWorkflow, animateDetailHeights } from './workflow/card.js';
 import { showFieldErrors, saveSettings } from './workflow/save-settings.js';
-import { pressStarted, pointerIsPressed, endPress } from './workflow/card.js';
+import { pressStarted, pointerIsPressed, endPress, endProjectionPress } from './workflow/card.js';
 import { saveEmbed } from './workflow/platform-package.js';
 
 export let workflowCtx;
@@ -69,6 +69,10 @@ wiredForms = new WeakSet();
 
 /** What the card's controls ask of the page. The card keeps one reference to it, so its handlers are wired once per element. */
 workflowActions = {
+  retryHeadsetRun: action(async () => {
+    const run = state.run;
+    if (run?.phase === 'idle' && run.headsetLaunchError && run.projectId === workflowCtx.p?.id) await pressRunDock();
+  }),
   selectSurface: action(async (surface) => { await selectProjectSurface(workflowCtx.p, surface); }),
   choosePlatform: action(async (choice) => { await choosePlatform(workflowCtx.p, workflowCtx.surface, choice); }),
   openTools: (button) => openProjectTools(button, workflowCtx.p),
@@ -276,6 +280,9 @@ document.addEventListener('pointerdown', () => { pressStarted(); }, true);
 for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, endPress, true);
 // A release the page missed must not hold the redraws back: the next move with no button down ends the press.
 document.addEventListener('pointermove', (event) => { if (pointerIsPressed() && !event.buttons) endPress(); }, true);
+document.addEventListener('keyup', (event) => { if (event.key === ' ') endProjectionPress(); }, true);
+document.addEventListener('focusout', (event) => { endProjectionPress(event.target); }, true);
+window.addEventListener('blur', () => endProjectionPress());
 }
 
 export { settingsRefreshPending, refreshWorkflow, renderDetail, platformChoiceManifest, animateDetailHeights } from './workflow/card.js';

@@ -26,7 +26,8 @@ export class ScreenshotService implements ScreenshotRoutePort {
     if (run.phase !== 'running' || !run.projectId || !run.platform) throw new HttpError(409, 'Start an app first: there is nothing to capture');
     if (this.busy) throw new HttpError(409, 'A screenshot is being taken');
     this.busy = true;
-    const { platform } = run, app = run.projectId.replaceAll('/', '-');
+    const { platform } = run;
+    const app = run.projectId.replace(/^bundled:/, 'bundled-').replaceAll('/', '-');
     let target = '';
     try {
       const { id, target: file } = await this.store.begin(app, platform, platform === 'headset' ? 'jpg' : 'png');

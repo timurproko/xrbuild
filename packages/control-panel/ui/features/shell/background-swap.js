@@ -3,7 +3,7 @@
 // shows in between. The hidden page reports through localStorage (theme.js), because until it is shown its sessionStorage
 // is a copy and its BroadcastChannel messages do not arrive. Where the browser does not load it (another browser,
 // prerendering turned off, a background tab, DevTools attached), the caller reloads the held way (replacePanelDocument).
-import { BACKGROUND_SWAP_KEY, replacePanelDocument } from './page-loading.js';
+import { BACKGROUND_SWAP_KEY, UPDATE_SWAP_PREFIX, replacePanelDocument } from './page-loading.js';
 
 // From the rule to the hidden page's first script, which runs in well under a second on a working browser.
 export const BACKGROUND_START_MS = 3000;
@@ -77,7 +77,7 @@ export function swapInBackground(doc = document, { busy = () => pressing(doc), k
   const load = () => {
     stop();
     stage = 'loading';
-    nonce = view.crypto.randomUUID();
+    nonce = (kind === 'update' ? UPDATE_SWAP_PREFIX : '') + view.crypto.randomUUID();
     href = view.location.href;
     remember(nonce);
     // A rule removed and added back in one task keeps the page it had loaded: add the new one a task later.

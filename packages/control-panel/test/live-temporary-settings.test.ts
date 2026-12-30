@@ -113,5 +113,5 @@ test('a run starts from what was admitted; edits are its own until it ends, and 
   assert.deepEqual(await read(), admitted, 'the next run starts with the saved settings'); assert.equal((await edit(first, { rendering: { renderScale: 1 } })).status, 409);
   // A run that never came up leaves nothing behind either.
   f.idle(); const start = f.panel.runner.start; f.panel.runner.start = async () => { throw new Error('fixture start'); }; assert.notEqual((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); f.panel.runner.start = start;
-  assert.deepEqual([f.panel.activeRun, f.panel.runtime, f.panel.runHands, f.panel.previewProjection], [null, null, null, null]);
+  assert.deepEqual([f.panel.activeRun, f.panel.runtimeSettings('desk'), f.panel.runHands, f.panel.previewProjection], [null, null, null, null]);
 });

@@ -1,7 +1,7 @@
 import { projectRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected } from '../detail.js';
 import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, headsetUnsavedRender, headsetRender, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
 import { shownSettings, api, settingsWriter, busyFields, renderSettingsStatus, ask, action } from '../api.js';
-import { patchSavedRender } from '../../../shared/models/render-settings.js';
+import { patchSavedRender } from '../../../shared/models/render-settings.ts';
 import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.ts';
 import { projectUrl, state, $ } from '../core.js';
 import { loadProjects, allProjects } from '../loading.js';

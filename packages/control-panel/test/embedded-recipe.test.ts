@@ -61,7 +61,8 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // Bounded reads preserve source and installed receipt bytes; check-only HTML finalization emits nothing.
 // embedded-inputs.ts (screenshots) skips a workspace `screenshots` folder when hashing inputs, as it does `recordings`, so captures never change a fingerprint. No component keeps sources there, so built output cannot differ and the recipe stays 1.
 // plugin-manager.ts (conditional runtime settings) checks a visibility rule; effective build settings are unchanged.
-const RECORDED = { recipe: 1, files: 'e7e378944a4e0c0749047c99687147d9da50a35f59b2d6c38a4afc3ce5bf32c4' };
+// The additive runtime declarations affect delivery payloads, not the embedded component, app, or working-copy builds.
+const RECORDED = { recipe: 1, files: '310eaef8af1ea41af4ec10fe0ccefba5c256640631b07947f6fbae53d98d21eb' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

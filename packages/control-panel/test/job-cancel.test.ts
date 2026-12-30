@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { JobRunner, JobRefused, JOB_CANCEL_POLICY, publishCancelState } from '../src/jobs.ts';
+import { createDispatcher } from '../src/platform/routes.ts';
+import { panelFeatures } from '../src/features/index.ts';
 import { cancellableJob } from '../ui/features/console/rebuild-dialog.js';
 
 test('a running host rebuild can be cancelled: its process tree stops and the job becomes cancelled', async () => {
@@ -40,8 +42,9 @@ test('only cancellable jobs accept Cancel, and the rebuild dialog offers it whil
   assert.match(progress, /<Button className="action-button" disabled hidden=\{state !== 'running'\} \{\.\.\.\(parts\.cancel as object\)\}>Cancel</);
   assert.match(dialog, /const cancellable = presentation\.running && cancellableJob\(job\)/);
   assert.match(dialog, /\/api\/jobs\/\$\{id\}\/cancel/);
-  const panel = await fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8');
-  assert.match(panel, /api\[0\] === 'jobs' && api\[2\] === 'cancel'/);
+  const cancel = createDispatcher(panelFeatures.jobs.routes({ jobs, revision: () => 'panel:0' })).match('POST', 'jobs/1/cancel');
+  assert.equal(cancel?.route.feature, 'jobs');
+  assert.deepEqual(cancel?.params, { id: '1' });
 });
 
 test('core native-library setup can be cancelled; the elevated toolchain installer cannot', async () => {

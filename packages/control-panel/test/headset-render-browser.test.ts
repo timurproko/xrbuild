@@ -11,7 +11,7 @@ interface HeadsetRenderPage {
   evaluate(expression: string): Promise<any>;
   until(expression: string): Promise<void>;
   saved(expected: object | undefined): Promise<void>;
-  pick(field: string, value: string): Promise<unknown>;
+  pick(field: string, value: string): Promise<string[]>;
   type(field: string, value: string): Promise<unknown>;
 }
 
@@ -32,40 +32,37 @@ async function withHeadsetRender(t: TestContext, extra: object, run: (page: Head
       assert.deepEqual((await client.view('launcher')).values.render, expected);
     };
     const pick = async (field: string, value: string) => {
-      // A save is followed by a redraw of the settings, which closes a list opened meanwhile; open it once the page has been quiet.
-      await until(`performance.now() - window.__quiet > 600`);
-      // A dropdown with a save under way is disabled and busy, as the panel does for any saving field; open it once the save ends.
-      await until(`(() => { const b = document.querySelector('[name="rendering.${field}"]')?.closest('.dropdown')?.querySelector('button'); return !!b && !b.disabled && b.getAttribute('aria-busy') !== 'true'; })()`);
-      // Opening a list focuses an option, which scrolls a control that is partly out of view; the list closes on any page scroll.
-      await evaluate(`document.querySelector('[name="rendering.${field}"]').closest('.dropdown').scrollIntoView({ block: 'center', behavior: 'instant' })`);
-      await sleep(100);
-      await evaluate(`document.querySelector('[name="rendering.${field}"]').closest('.dropdown').querySelector('button').click()`);
-      await until(`!!document.querySelector('.dropdown-list [role="option"]')`);
-      return evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)})?.click()`);
+      const owner = `document.querySelector('[name="rendering.${field}"]')?.closest('.dropdown')`;
+      await until(`(() => { const d = ${owner}, b = d?.querySelector('button'); return !!b && !b.disabled && d.getAttribute('aria-busy') !== 'true'; })()`);
+      // Open and choose in one turn: a settings-card redraw or scroll event closes the floating list.
+      const { options, picked } = await evaluate(`(() => {
+        const dropdown = ${owner};
+        dropdown.scrollIntoView({ block: 'center', behavior: 'instant' });
+        dropdown.querySelector('button').click();
+        const entries = [...document.querySelectorAll('.dropdown-list [role="option"]')];
+        const choice = entries.find(o => o.textContent.trim() === ${JSON.stringify(value)});
+        choice?.click();
+        return { options: entries.map(o => o.textContent.trim()), picked: !!choice };
+      })()`);
+      assert.equal(picked, true, `${value} can be picked from ${field}`);
+      return options;
     };
     const type = (field: string, value: string) => evaluate(`{const n=document.querySelector('input[type="number"][name="rendering.${field}"]'); n.value=${JSON.stringify(value)}; n.dispatchEvent(new Event('change',{bubbles:true}))}`);
     await navigate(f.server.url, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
     await until(`!!document.querySelector('.settings-section-tabs [data-tab="render"]')`);
     await evaluate(`document.querySelector('.settings-section-tabs [data-tab="render"]').click()`);
-    await until(`!!document.querySelector('[name="rendering.antialias"]')`);
-    // The page redraws the settings once more as the project's runtime data arrives, which closes a list opened meanwhile.
-    await evaluate(`window.__quiet = performance.now(); new MutationObserver(() => { window.__quiet = performance.now(); }).observe(document.querySelector('#detail'), { childList: true, subtree: true })`);
-    await until(`performance.now() - window.__quiet > 600`);
+    await until(`document.querySelector('#detail [name="rendering.antialias"]')?.closest('.dropdown')?.querySelector('button')?.disabled === false`);
     await run({ evaluate, until, saved, pick, type });
   });
 }
 
 // The captain's ask (XR2-763, part f-headset-render): a Headset app gets the Render tab with only what a headset session takes.
 test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, and saves only what differs from their defaults', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
-  await withHeadsetRender(t, {}, async ({ evaluate, until, saved, pick, type }) => {
+  await withHeadsetRender(t, {}, async ({ evaluate, saved, pick, type }) => {
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).sort()`),
       ['rendering.antialias', 'rendering.foveation', 'rendering.renderScale'], 'no Quality, Ambient Occlusion, Eye width or Resolution controls');
-    await evaluate(`document.querySelector('[name="rendering.antialias"]').closest('.dropdown').querySelector('button').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o=>o.textContent.trim())`), ['Auto', 'On', 'Off']);
-    await evaluate(`document.querySelector('.dropdown-list [role="option"]').click()`);
-    await until(`!document.querySelector('.dropdown-list [role="option"]')`);
-    await pick('antialias', 'On');
+    assert.deepEqual(await pick('antialias', 'On'), ['Auto', 'On', 'Off']);
     await saved({ antialias: 'on' });
     await pick('antialias', 'Auto');
     await saved(undefined);
@@ -77,31 +74,61 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
     await saved({ foveation: 0.2 });
     await type('foveation', '0.5');
     await saved(undefined);
-    // The captain's ask (XR2-876, Render scale and Foveation preview): the preview shows Foveation's coarser edges and Render scale's frame.
-    const preview = (name: string, expression: string) => evaluate(`(() => { const c = document.querySelector('.render-preview .render-preview-canvas'), x = c.getContext('2d'), d = c.width / c.clientWidth;
-      const accent = (() => { const p = document.createElement('i'); p.style.color = 'var(--ds-interactive)'; document.body.append(p); const m = getComputedStyle(p).color.match(/\\d+/g).map(Number); p.remove(); return m; })();
-      const region = (rx, ry, rw, rh) => x.getImageData(Math.round(rx * d), Math.round(ry * d), Math.round(rw * d), Math.round(rh * d)).data;
-      const w = c.clientWidth, h = c.clientHeight, ${name} = ${expression}; return ${name}; })()`);
-    const edgeAndCentre = `[region(0, h / 2 - 8, 8, 16).join(), region(w / 2 - 8, h / 2 - 8, 16, 16).join()]`;
-    const accentPixels = (left: number) => `(() => { const px = region(${left}, 0, 3, h); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200 && Math.abs(px[i] - accent[0]) < 12 && Math.abs(px[i + 1] - accent[1]) < 12 && Math.abs(px[i + 2] - accent[2]) < 12) n++; return n; })()`;
-    const settle = () => until(`performance.now() - window.__quiet > 600`);
-    await evaluate(`(() => { const n = document.querySelector('input[type="number"][name="rendering.foveation"]'); n.value = '0'; n.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    const sharp = await preview('v', edgeAndCentre) as string[];
-    await evaluate(`(() => { const n = document.querySelector('input[type="number"][name="rendering.foveation"]'); n.value = '1'; n.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    const coarse = await preview('v', edgeAndCentre) as string[];
-    assert.notEqual(coarse[0], sharp[0], 'an edge tile is drawn coarser at Foveation 1 than at 0, before anything is saved');
-    assert.equal(coarse[1], sharp[1], 'the centre stays at full detail at Foveation 1');
-    await evaluate(`(() => { const n = document.querySelector('input[type="number"][name="rendering.foveation"]'); n.value = '0.5'; n.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await saved(undefined); await settle();
-    const full = await preview('v', `[${accentPixels(0)}, ${accentPixels('w * 0.25 - 1')}, region(w / 2 - 8, h / 2 - 8, 16, 16).join()]`) as [number, number, string];
-    assert.ok(full[0] > 5 * full[1], `at 100% the dashed frame is on the eye edge, not a quarter in: ${full[0]} against ${full[1]} accent pixels`);
-    await pick('renderScale', '50%');
-    await saved({ renderScale: 0.5 }); await settle();
-    const half = await preview('v', `[${accentPixels(0)}, ${accentPixels('w * 0.25 - 1')}, region(w / 2 - 8, h / 2 - 8, 16, 16).join()]`) as [number, number, string];
-    assert.ok(half[1] > 5 * half[0], `at 50% the frame moves in to a quarter of the width: ${half[1]} against ${half[0]} accent pixels`);
-    assert.equal(half[2], full[2], 'Render scale never changes the centre of the picture');
-    await pick('renderScale', '100%');
+  });
+});
+
+// XR2-876: the Headset preview reflects unsaved Foveation edits and marks the Render scale without resampling the room.
+test('the Headset preview coarsens only the edges during a live Foveation edit and moves only the Render scale frame', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
+  await withHeadsetRender(t, {}, async ({ evaluate, until, saved, pick }) => {
+    const canvas = `document.querySelector('.render-preview .render-preview-canvas')`;
+    const sample = (body: string) => `(() => {
+      const c = ${canvas}, x = c.getContext('2d'), w = c.clientWidth, h = c.clientHeight;
+      const sx = c.width / w, sy = c.height / h;
+      const region = (rx, ry, rw, rh) => x.getImageData(Math.round(rx * sx), Math.round(ry * sy), Math.round(rw * sx), Math.round(rh * sy)).data;
+      const centre = () => region(w / 2 - 8, h / 2 - 8, 16, 16).join();
+      ${body}
+    })()`;
+    await until(`(() => { const c = ${canvas}; return c?.clientWidth > 100 && c.clientHeight > 80 && c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 255; })()`);
+    // Compare the same mounted canvas in one turn so a card redraw cannot restore the saved value between an input and its readback.
+    const { sharp, coarse } = await evaluate(sample(`
+      const n = document.querySelector('input[type="number"][name="rendering.foveation"]');
+      const slider = n.closest('.ds-number-slider').querySelector('input[type="range"]');
+      const original = n.value;
+      const read = value => {
+        n.value = value;
+        n.dispatchEvent(new Event('input', { bubbles: true }));
+        const edge = region(8, h / 4, 16, 24);
+        const colours = new Set();
+        for (let i = 0; i < edge.length; i += 4) colours.add(edge[i] * 65536 + edge[i + 1] * 256 + edge[i + 2]);
+        return { colours: colours.size, centre: centre(), slider: slider.value };
+      };
+      try { return { sharp: read('0'), coarse: read('1') }; }
+      finally { read(original); }
+    `));
+    assert.equal(sharp.slider, '0', 'the slider reflects the typed 0 before save');
+    assert.equal(coarse.slider, '1', 'the slider reflects the typed 1 before save');
+    assert.ok(coarse.colours < sharp.colours, `the edge has fewer distinct colours at Foveation 1 than at 0 (${coarse.colours} vs ${sharp.colours})`);
+    assert.equal(coarse.centre, sharp.centre, 'the centre stays at full detail at Foveation 1');
     await saved(undefined);
+
+    const frame = sample(`
+      const p = document.createElement('i'); p.style.color = 'var(--ds-interactive)'; document.body.append(p);
+      const accent = getComputedStyle(p).color.match(/\\d+/g).map(Number); p.remove();
+      const accentPixels = left => {
+        const px = region(left, 0, 3, h);
+        let count = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200 && Math.abs(px[i] - accent[0]) < 12 && Math.abs(px[i + 1] - accent[1]) < 12 && Math.abs(px[i + 2] - accent[2]) < 12) count++;
+        return count;
+      };
+      return { outer: accentPixels(0), inset: accentPixels(w / 4 - 1), centre: centre() };
+    `);
+    const full = await evaluate(frame);
+    assert.ok(full.outer > 5 * full.inset, `at 100% the dashed frame is on the eye edge (${full.outer} vs ${full.inset} accent pixels)`);
+    await pick('renderScale', '50%');
+    await saved({ renderScale: 0.5 });
+    const half = await evaluate(frame);
+    assert.ok(half.inset > 5 * half.outer, `at 50% the dashed frame is a quarter of the width inward (${half.inset} vs ${half.outer} accent pixels)`);
+    assert.equal(half.centre, full.centre, 'Render scale never changes the centre of the picture');
   });
 });
 
@@ -109,15 +136,13 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
 // runs with, never an unlisted value, and a headset choice over it holds.
 test('a Headset app whose own Anti-aliasing is MSAA 4x shows Off, and Auto chosen over it is saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   await withHeadsetRender(t, { rendering: { antialias: 'msaa-4' } }, async ({ evaluate, until, saved, pick }) => {
-    const shown = () => evaluate(`document.querySelector('[name="rendering.antialias"]').closest('.dropdown').querySelector('button').textContent.trim()`);
-    assert.equal(await shown(), 'Off');
+    const shown = `document.querySelector('[name="rendering.antialias"]')?.closest('.dropdown')?.querySelector('button')?.textContent.trim()`;
+    assert.equal(await evaluate(shown), 'Off');
     await pick('antialias', 'Auto');
     await saved({ antialias: 'auto' });
-    await until(`performance.now() - window.__quiet > 600`);
-    assert.equal(await shown(), 'Auto');
+    await until(`${shown} === 'Auto'`);
     await pick('antialias', 'Off');
     await saved(undefined);
-    await until(`performance.now() - window.__quiet > 600`);
-    assert.equal(await shown(), 'Off');
+    await until(`${shown} === 'Off'`);
   });
 });

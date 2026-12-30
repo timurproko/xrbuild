@@ -10,12 +10,27 @@ const ID = 'dev.embeddedcheck.app';
 const port = 20000 + Number(BigInt('0x' + createHash('sha256').update(ID).digest('hex')) % 20000n);
 const within = (root, file) => { const rel = path.relative(root,file); return rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
 
+export async function headsetPackageAdb(workspace) {
+  const config = path.join(workspace, 'config', 'plugins', 'platform-headset');
+  const setup = 'In that panel, open Build → Headset → Setup, finish or repair Headset Setup, then rerun check 16.';
+  let record;
+  try { record = JSON.parse(await fs.readFile(path.join(config, 'installed.json'), 'utf8')); }
+  catch (error) {
+    const reason = error.code === 'ENOENT' ? 'is missing' : 'could not be read';
+    // Build also needs the recorded, verified Meta helper. An adb on PATH cannot stand in for the setup record.
+    throw new Error(`The selected workspace’s Headset Setup record ${reason}. ${setup}`, { cause: error });
+  }
+  const sdk = record?.androidSdk?.path;
+  for (const folder of [record?.platformTools?.path, typeof sdk === 'string' ? path.join(sdk, 'platform-tools') : null]) {
+    if (typeof folder !== 'string' || !path.isAbsolute(folder) || !within(config, folder)) continue;
+    const exe = path.join(folder, process.platform === 'win32' ? 'adb.exe' : 'adb');
+    if (await fs.stat(exe).then(stat => stat.isFile(), () => false)) return exe;
+  }
+  throw new Error(`The selected workspace has no recorded Android platform-tools. ${setup}`);
+}
+
 export async function headsetPackageCheck(run, step, api, sleep) {
-  const root = path.resolve(run.workspace), config = path.join(root,'config','plugins','platform-headset');
-  const record = JSON.parse(await fs.readFile(path.join(config,'installed.json'),'utf8'));
-  const tools = record.platformTools?.path ?? (record.androidSdk?.path && path.join(record.androidSdk.path,'platform-tools'));
-  if (!tools || !within(config,path.resolve(tools))) throw new Error('Headset Setup has no workspace-owned Android platform-tools.');
-  const adb = path.join(tools,process.platform === 'win32' ? 'adb.exe' : 'adb');
+  const root = run.workspace, adb = run.packageAdb;
   const status=await api(run.port,'GET','/api/headset/device?connection=cable');
   if(!status.quest || status.quest.transport!=='usb' || status.problem)throw new Error(status.reason ?? 'Connect one Quest by USB and allow debugging.');
   const listing=(await exec(adb,['devices','-l'],{timeout:10000,windowsHide:true})).stdout;

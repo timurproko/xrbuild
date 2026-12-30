@@ -14,7 +14,11 @@ async function until(predicate: () => unknown | Promise<unknown>, reason: string
   assert.fail(reason);
 }
 
-async function activationFixture(t: TestContext, { coreAdvances = true } = {}) {
+async function activationFixture(t: TestContext, { coreAdvances = true, prepareReplacement, finishWorkspace } : {
+  coreAdvances?: boolean;
+  prepareReplacement?(server: ReturnType<typeof createServer>, workspace: string): Promise<void>;
+  finishWorkspace?: Promise<void>;
+} = {}) {
   let close = async () => {};
   onTeardown(t, () => close());
   const f = await fixture(t), port = await freePort();
@@ -26,7 +30,10 @@ async function activationFixture(t: TestContext, { coreAdvances = true } = {}) {
     // The page's Update reads the desktop setup checklist first; a ready one lets it start.
     server.panel.desktopSetup = { isBusy: async () => false, check: async () => ({ canBuild: true }) } as never;
     server.panel.updateDeps = { git: f.runner, outputsReady: async scope => builds.includes(scope),
-      rebuild: async (_pluginsOnly, _ctx, scope) => { builds.push(scope!); return []; } };
+      rebuild: async (_pluginsOnly, _ctx, scope) => {
+        if (scope === 'workspace') await finishWorkspace;
+        builds.push(scope!); return [];
+      } };
     server.server.on('request', req => { if (req.method === 'POST' && req.url === '/api/restart') posts.push(server.panel.instanceId); });
     return server;
   };
@@ -46,7 +53,8 @@ async function activationFixture(t: TestContext, { coreAdvances = true } = {}) {
     return switching ??= (async () => {
       await original.close();
       replacement = make(); replacement.panel.onRestart = () => { replacementRestarts++; };
-      await replacement.panel.resumeActivatedWorkspace();
+      await prepareReplacement?.(replacement, f.workspace.checkout);
+      await replacement.panel.updateFeature.resumeActivatedWorkspace();
       await listen(replacement);
     })();
   }
@@ -189,6 +197,100 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
   } finally {
     t.signal.removeEventListener('abort', logInterrupted);
   }
+});
+
+async function writeWorkspaceFile(workspace: string, relative: string, content: string | object) {
+  const file = path.join(workspace, relative);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, typeof content === 'string' ? content : JSON.stringify(content));
+}
+
+// The reported Update gap is visible in Apps before its Publish tab and Headset option return.
+for (const freshDocument of [false, true]) test(`Update keeps Restarting through Apps readiness (${freshDocument ? 'fresh document' : 'same document'})`, options, async t => {
+  const workspaceBuild = Promise.withResolvers<void>(), hostRead = Promise.withResolvers<void>(), extensionRead = Promise.withResolvers<void>();
+  let hostRequested = false, extensionRequested = false;
+  const f = await activationFixture(t, {
+    finishWorkspace: workspaceBuild.promise,
+    async prepareReplacement(server, workspace) {
+      const plugin = 'plugins/headset';
+      await writeWorkspaceFile(workspace, `${plugin}/xrb-plugin.json`, { title: 'Headset', type: 'platform', version: '0.1.0',
+        ...(freshDocument ? { exports: { 'panel-extension': './extension.mjs' } } : {}) });
+      await writeWorkspaceFile(workspace, `${plugin}/package.json`, { xrBuild: { packager: './services.mjs', publisher: './services.mjs' } });
+      await writeWorkspaceFile(workspace, `${plugin}/services.mjs`, `
+        export const packager={name:'headset',label:'Headset',target:'webxr',identityFields:[],validate:()=>[],build(){throw Error('This fixture does not build packages.')}};
+        const noPublication=()=>{throw Error('This fixture does not publish.');};
+        export const publisher={name:'webxr',label:'WebXR',origin:'https://example.test',validate:()=>[],status:async()=>({state:'unpublished',selectedUrl:''}),publish:noPublication,unpublish:noPublication};
+      `);
+      if (freshDocument) {
+        await writeWorkspaceFile(workspace, `${plugin}/extension.mjs`, `export function createPanelExtension(){return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}}}}`);
+        await writeWorkspaceFile(workspace, `${plugin}/browser.mjs`, `export const version=1;export function mount(host){host.consoleTabs.register({id:'devices',label:'Devices'});}`);
+      }
+      await server.panel.loadInitialServices();
+      interceptReads(server, (route, response, forward) => {
+        if (route === '/api/host') hostRequested = true;
+        else if (route === '/api/panel-extensions') extensionRequested = true;
+        else return false;
+        const gate = route === '/api/host' ? hostRead : extensionRead;
+        void gate.promise.then(() => { if (!response.destroyed) forward(); });
+        return true;
+      });
+    },
+  });
+  try {
+    await writeWorkspaceFile(f.workspace.checkout, 'projects/apps/viewer/app.json', { name: 'Viewer', kind: 'app', entry: 'dist', target: 'webxr' });
+    await writeWorkspaceFile(f.workspace.checkout, 'projects/apps/viewer/dist/index.html', '<title>Viewer</title>');
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        addEventListener('pagereveal', event => event.viewTransition?.skipTransition(), { once: true });
+        localStorage.setItem('panel.selected', 'viewer');
+      ` });
+      const proof = process.env.XRB_PROOF_DIR;
+      if (proof) {
+        await fs.mkdir(proof, { recursive: true });
+        await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      }
+      const snap = async (phase: string) => {
+        if (!proof) return;
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await fs.writeFile(path.join(proof, `${freshDocument ? 'reload' : 'resume'}-${phase}.png`), Buffer.from(data, 'base64'));
+      };
+      const publish = `document.querySelector('[data-surface="publish"]')`;
+      const headset = `document.querySelector('.platform-options [data-choice="webxr:headset"]')`;
+      const devices = `document.querySelector('[data-console-item="plugin-workspace-headset-devices"]')`;
+      const restartingShown = `Boolean(${labelShown} && ${label}.getClientRects().length && getComputedStyle(${label}).visibility === 'visible')`;
+      await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && !!document.xrbUiRevision && !!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      const outgoing = `window.__beforeUpdate === true`;
+      await evaluate(`window.__beforeUpdate = true; ${freshDocument ? olderFiles : 'void 0'}`);
+      assert.deepEqual(await evaluate(`[!!${publish}, !!${headset}, !!${devices}]`), [false, false, false]);
+      await until(() => f.original.hub.size > 0, 'Apps connected before Update');
+      await f.start();
+      await until(() => !!f.replacement()?.server.listening, 'replacement is serving requests');
+      try {
+        await until(() => evaluate(restartingShown), 'Restarting while workspace plugin work is held');
+        assert.equal(await evaluate(outgoing), true, 'the incoming server has not replaced the page during plugin work');
+        await snap('workspace-plugins');
+      } finally { workspaceBuild.resolve(); }
+
+      await until(() => hostRequested && extensionRequested, 'the replacement Apps view requested its host and console extensions');
+      assert.equal(await evaluate(outgoing), !freshDocument, 'the intended browser handoff path ran');
+      await until(() => evaluate(`!!document.querySelector('#projects [data-id="viewer"]')
+        && getComputedStyle(document.querySelector('#dashboard')).visibility === 'visible'
+        && !document.querySelector('#dashboard').inert`), 'the normal Apps controls are visible while the host read is held');
+      assert.equal(await evaluate(restartingShown), true, 'Restarting stays visible while the replacement view reads plugins');
+      assert.equal(await evaluate(`document.querySelector('[data-page-loading]')?.getClientRects().length`), 0, 'no second loading message');
+      await snap('loading-contributions');
+      hostRead.resolve();
+
+      await until(() => evaluate(`!!${publish} && !!${headset} && document.body.hasAttribute('data-panel-loaded')`), 'Publish and Headset rendered');
+      assert.equal(await evaluate(`${restartingShown} && !${devices}`), true, 'Restarting stays until the console contributions finish too');
+      extensionRead.resolve();
+      await until(() => evaluate(`${freshDocument ? `!!${devices} && ` : ''}${label}?.hidden`), 'the status clears after the contribution read');
+      assert.deepEqual(await evaluate(`[${publish}.textContent.trim(), ${headset}.textContent.trim(), ${devices}?.textContent.trim() ?? null]`),
+        ['Publish', 'Headset', freshDocument ? 'Devices' : null]);
+      await snap('ready');
+    });
+  } finally { workspaceBuild.resolve(); hostRead.resolve(); extensionRead.resolve(); }
 });
 
 // Found by an intermittent CI failure: a status bar read begun before the disconnect answered after it and closed the notice.
@@ -466,18 +568,14 @@ test('Update activation keeps an Apps page whose files did not change: no dialog
     await navigate(f.url, appsReady);
     await until(() => f.original.hub.size > 0, 'Apps event stream connected');
     await until(() => evaluate('!!document.xrbUiRevision'), 'the page knows the files it runs');
-    await evaluate(`window.__updateOldDocument = true; window.__streams = 0; window.__dialogs = 0; window.__shown = false;
-      document.addEventListener('ds-events', () => window.__streams++);
-      new MutationObserver(() => { if (${labelShown}) window.__shown = true; if (document.querySelector('dialog[open]')) window.__dialogs++; })
+    await evaluate(`window.__updateOldDocument = true; window.__dialogs = 0;
+      new MutationObserver(() => { if (document.querySelector('dialog[open]')) window.__dialogs++; })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     await f.start();
-    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
-    await until(() => evaluate('window.__streams >= 1 && !document.xrbPanelRestarting'), 'the page resumed on the replacement');
+    await until(async () => (f.replacement()?.hub.size ?? 0) > 0
+      && await evaluate('document.xrbConsole?.events?.readyState === EventSource.OPEN'), 'the stream is open on the replacement');
     assert.equal(await evaluate('!!window.__updateOldDocument'), true, 'the document was not replaced');
-    assert.equal(await evaluate('window.__shown'), true, 'the label showed while the panel was away');
     assert.equal(await evaluate('window.__dialogs'), 0, 'no dialog opened');
-    assert.equal(await evaluate(`${label}.hidden`), true, 'the label cleared');
-    await until(async () => f.replacement()!.hub.size > 0 && await evaluate('document.xrbConsole.events.readyState === EventSource.OPEN'), 'the stream is open on the replacement');
   });
 });
 

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, EYE_WIDTH_LABELS, EYE_WIDTH_MODES, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_LABELS, UPSCALE_MODES } from '@app/runtime';
 import { validateManifest } from '../src/projects.ts';
-import { matchingQuality, patchRenderIntent, patchSavedRender, renderForRuntime, renderIntent, renderValues, RENDER_RECIPES, withRenderIntent } from '../ui/shared/models/render-settings.js';
+import { matchingQuality, patchRenderIntent, patchSavedRender, renderForRuntime, renderIntent, renderValues, RENDER_RECIPES, withRenderIntent } from '../ui/shared/models/render-settings.ts';
 import { appSourceSync } from './app-source.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -38,10 +38,10 @@ test('the panel choices and complete recipes agree with the runtime', () => {
 });
 
 test('runs and deliveries project the preset into existing runtime inputs', () => {
-  const panel = read('../src/panel.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts'), server = read('../src/server.ts');
+  const panel = read('../src/panel.ts'), packaging = read('../src/features/packaging/service.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts'), server = read('../src/server.ts');
   assert.equal(panel.match(/renderingLaunchParameters\(renderForRuntime\(m\)\)/g)?.length, 2);
-  // Publish, Build and Export.
-  assert.equal(panel.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length, 3);
+  // Publish stays on Panel; Build and Export are owned by the packaging feature.
+  assert.equal((panel.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length ?? 0) + (packaging.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length ?? 0), 3);
   assert.match(panel, /rendering: renderForRuntime\(m\)/);
   assert.match(runner, /renderingLaunchParameters\(req\.rendering\)/);
   assert.match(staging, /renderingDocument\(document, options\.rendering\)/);

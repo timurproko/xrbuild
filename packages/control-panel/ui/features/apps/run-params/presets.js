@@ -1,5 +1,5 @@
 import { runEntryFor } from '../../../shared/models/run-model.ts';
-import { runPlatformOn } from '../../../shared/models/portable-run-adapter.js';
+import { runPlatformOn } from '../../../shared/models/portable-run-adapter.ts';
 import { platformChoiceOf } from '../../../shared/models/platform-choice.ts';
 import { mountRunPresets } from '../run-presets.js';
 import { settingsOfShownTab, report } from '../api.js';

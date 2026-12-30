@@ -11,6 +11,7 @@ export default definePage({
     { label: 'Headset connected', wide: true, frame: frame('run-headset', 172) },
     { label: 'Cable disconnected', wide: true, frame: frame('run-headset-cable', 172) },
     { label: 'WiFi disconnected', wide: true, frame: frame('run-headset-wifi', 172) },
+    { label: 'WiFi waiting', wide: true, frame: frame('run-headset-wifi-waiting', 172) },
     { label: 'Install Android tools', wide: true, frame: frame('run-headset-adb') },
     { label: 'Android tools missing', wide: true, frame: frame('run-headset-adb-unavailable') },
     { label: 'Allow USB debugging', wide: true, frame: frame('run-headset-debugging') },

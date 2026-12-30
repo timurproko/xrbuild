@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { HeadsetPowerReading } from './headset-adb.ts';
 
 const MAX_STARTUP_MS = 30_000;
 const LEASE_MS = 5_000;
 const NO_FRAME = 'The headset entered XR but the app did not draw a frame. Check that the app uses the runtime animation loop.';
+const PAGE_NOT_READY = 'The headset browser started loading the app, but the app did not finish starting.';
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
 /** `mrFallback`: the saved Mode is MR, the browser has no mixed reality, and the page runs in VR. Per run, never saved. */
@@ -19,6 +21,7 @@ export class ManualHeadsetStartup {
   private stopped = false;
   private phase: HeadsetStage = 'opening';
   private pageLoaded = false;
+  private pageStarted = false;
   private mrFallback = false;
   private inputs: HeadsetInputsSeen | null = null;
   private deadline?: ReturnType<typeof setTimeout>;
@@ -28,11 +31,13 @@ export class ManualHeadsetStartup {
   private readonly status: (state: HeadsetReadiness) => void;
   private readonly fail: (message: string) => void;
   private readonly timeout: number;
+  private readonly onBoot?: () => void;
 
-  constructor(address: string, status: (state: HeadsetReadiness) => void, fail: (message: string) => void, timeout = MAX_STARTUP_MS) {
+  constructor(address: string, status: (state: HeadsetReadiness) => void, fail: (message: string) => void, timeout = MAX_STARTUP_MS, onBoot?: () => void) {
     this.status = status;
     this.fail = fail;
     this.timeout = timeout;
+    this.onBoot = onBoot;
     this.address = new URL(address);
     this.address.searchParams.set('app-immersive-run', this.token);
     this.publish();
@@ -52,10 +57,16 @@ export class ManualHeadsetStartup {
     this.leaseTimer.unref();
   }
 
-  private arm(message: string): void {
+  private arm(message: string | (() => string)): void {
     clearTimeout(this.deadline);
-    this.deadline = setTimeout(() => this.fail(message), this.timeout);
+    this.deadline = setTimeout(() => this.fail(typeof message === 'string' ? message : message()), this.timeout);
     this.deadline.unref();
+  }
+
+  browserLaunchAccepted(browser: string): void {
+    if (this.stopped || this.phase !== 'opening' || this.deadline) return;
+    this.arm(() => this.pageStarted ? PAGE_NOT_READY
+      : `The headset accepted the launch, but ${browser} did not report loading the app.`);
   }
 
   matches(address: URL): boolean {
@@ -83,7 +94,11 @@ export class ManualHeadsetStartup {
     const automatic = this.address.searchParams.get('app-headset-entry') === 'runtime';
     if (automatic && ['script-error', 'page-error', 'page-rejection'].includes(String(input.stage))) return 204;
     if (input.stage === 'boot') {
-      if (this.phase === 'opening' && !this.deadline) this.arm('The headset app did not load with a compatible runtime. For a built preview, rebuild it with the current app runtime.');
+      if (this.phase === 'opening' && !owner && !this.pageStarted) {
+        this.pageStarted = true;
+        this.onBoot?.();
+        if (!this.deadline) this.arm(PAGE_NOT_READY);
+      }
       return 204;
     }
     if (!documentId(id)) return 404;
@@ -173,7 +188,7 @@ export class ManualHeadsetStartup {
   }
 }
 
-/** Built HTML and Vite use the same load receipt. A sleeping headset need not answer until it opens the document. */
+/** The boot report distinguishes a page that began loading from a browser that never reached the app. */
 export function headsetPreviewHead(dev = false): string {
   return `<script>(()=>{
     const q=new URLSearchParams(location.search), token=q.get('app-immersive-run');
@@ -207,4 +222,113 @@ export function headsetPreviewHead(dev = false): string {
       }).catch(()=>{});
     }
   </script>` : '');
+}
+
+export interface HeadsetWakeSource {
+  power(): Promise<HeadsetPowerReading>;
+  simulateWorn(): Promise<boolean>;
+  handBack(): Promise<boolean>;
+}
+export interface HeadsetWakeOptions {
+  /** False once the run was stopped or lost its connection. */
+  live(): boolean;
+  /** The proximity sensor is ours from now on. It must be recorded before any broadcast, so a crash cannot leave it ours for good; throwing means it was not. */
+  taken(): void | Promise<void>;
+  /** The hold ended; `handedBack` is false when the headset could not be reached, so the record stays for the next connect. */
+  released(handedBack: boolean): void | Promise<void>;
+  /** Names a step for the timing log only: never a status or message for the person. */
+  event?(name: string): void;
+  pollMs?: number;
+}
+const WAKE_POLL_MS = 1_000;
+/** While the broadcast is refused it is sent again this often, counted in polls. */
+const WAKE_RESEND_POLLS = 5;
+/** A reading taken earlier in the run is used only this long; an awake reading can go stale as the headset's timer runs out. */
+const READING_FRESH_MS = 2_000;
+
+/**
+ * Keeps an app from opening on a sleeping headset: opening on a sleeping Quest was observed to crash Meta's browser right away, with no page
+ * request reaching the PC. An awake or unreadable headset passes after one read; a sleeping one is made to think it is worn
+ * and polled until it is awake. Callers await `untilAwake` and open once on true; it never rejects.
+ */
+export class HeadsetWake {
+  private readonly source: HeadsetWakeSource;
+  private readonly o: HeadsetWakeOptions;
+  private holding = false;
+  private worn = false;
+  private closed = false;
+  private fenced = false;
+  private lastWords = '';
+  /** When the headset was last read as awake or unreadable, ms since epoch; callers re-read when it is older than they accept. */
+  confirmedAt = 0;
+  /** Broadcasts and hand-back never overlap, and each checks the run is still live, so no late wake lands after the hand-back. */
+  private chain: Promise<unknown> = Promise.resolve();
+
+  constructor(source: HeadsetWakeSource, options: HeadsetWakeOptions) { this.source = source; this.o = options; }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(work, work);
+    this.chain = next.catch(() => {});
+    return next;
+  }
+  private get open(): boolean { return this.o.live() && !this.closed; }
+  /** After the no-page deadline the sensor is back with the headset and no put-on is sent again; a start that knows the headset sleeps still waits, cancellably, for a positive awake reading. */
+  expire(): Promise<void> { this.fenced = true; return this.release(); }
+  private async read(): Promise<HeadsetPowerReading> {
+    const reading = await this.source.power().catch((): HeadsetPowerReading => ({ state: 'unknown', words: 'unreadable' }));
+    if (reading.words !== this.lastWords) { this.lastWords = reading.words; this.o.event?.(`headset power ${reading.words}`); }
+    return reading;
+  }
+  private note(reading: HeadsetPowerReading): HeadsetPowerReading {
+    if (reading.words !== this.lastWords) { this.lastWords = reading.words; this.o.event?.(`headset power ${reading.words}`); }
+    return reading;
+  }
+  /** Sends the put-on inside the queue, and only while the sensor is recorded as ours. */
+  private wake(): Promise<boolean> {
+    return this.enqueue(async () => {
+      if (!this.open || this.fenced) return false;
+      if (!this.holding) {
+        try { await this.o.taken(); } catch { this.o.event?.('proximity record not saved, put-on not sent'); return false; }
+        this.holding = true;
+        // Stop or the no-page deadline during the record write: the hold is ours to give back, but no put-on follows it.
+        if (!this.open || this.fenced) return false;
+      }
+      return this.source.simulateWorn().catch(() => false);
+    });
+  }
+
+  /** True when the app may open now; false when the run ended first. `prefetched` is a reading started earlier in the run. */
+  async untilAwake(prefetched?: { reading: Promise<HeadsetPowerReading>; at: number }): Promise<boolean> {
+    try {
+      const reused = !!prefetched && Date.now() - prefetched.at <= READING_FRESH_MS;
+      const first = reused ? await this.note(await prefetched!.reading) : await this.read();
+      if (first.state !== 'asleep') { this.confirmedAt = reused ? prefetched!.at : Date.now(); return this.open; }
+      this.worn = await this.wake();
+      this.o.event?.(this.worn ? 'headset asleep, put-on simulated' : 'headset asleep, put-on not sent');
+      for (let poll = 1; this.open; poll++) {
+        await new Promise<void>(resolve => { const timer = setTimeout(resolve, this.o.pollMs ?? WAKE_POLL_MS); timer.unref(); });
+        if (!this.open) break;
+        // An unreadable reading while we know it slept is not awake: a connection that is truly gone ends the run instead.
+        if ((await this.read()).state === 'awake') { this.confirmedAt = Date.now(); this.o.event?.('headset awake'); return this.open; }
+        if (!this.worn && !this.fenced && poll % WAKE_RESEND_POLLS === 0) this.worn = await this.wake();
+      }
+    } catch { /* A gate that cannot read or write must not strand Play: the caller starts as it would with an unreadable headset. */
+      this.confirmedAt = Date.now();
+      return this.open;
+    }
+    return false;
+  }
+
+  /** Hands the proximity sensor back. Safe to call more than once; never rejects. */
+  release(): Promise<void> {
+    return this.enqueue(async () => {
+      if (!this.holding) return;
+      this.holding = false;
+      const handedBack = await this.source.handBack().catch(() => false);
+      this.o.event?.(handedBack ? 'proximity sensor handed back' : 'proximity hand-back failed');
+      await Promise.resolve().then(() => this.o.released(handedBack)).catch(() => {});
+    });
+  }
+  /** Ends the hold for good: used when the run ends. */
+  close(): Promise<void> { this.closed = true; return this.release(); }
 }

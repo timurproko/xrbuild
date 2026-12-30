@@ -4,7 +4,7 @@ import { api, runSettings, withRunReceipt, shownSettings } from '../api.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail } from '../workflow.js';
 import { restoreNumberSlider, renderSettingsRollback, flatMode, devMode, startManagedRun, previewTokenKey, saveRunChoice, redrawSettingsCard } from '../run-params.js';
-import { renderIntent, patchRenderIntent } from '../../../shared/models/render-settings.js';
+import { renderIntent, patchRenderIntent } from '../../../shared/models/render-settings.ts';
 import { GOVERNOR_TUNING } from '../../../shared/models/frame-governor-tuning.ts';
 import { runGroupValues } from '../../../shared/models/run-settings-state.ts';
 import { liveEdits, runOverrideSeq, runRenderWrites, hydratingRuns, platformFlow, chipFitting, chipChanges } from '../detail.js';
