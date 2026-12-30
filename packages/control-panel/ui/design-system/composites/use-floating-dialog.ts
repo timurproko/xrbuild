@@ -31,12 +31,16 @@ export function useFloatingDialog() {
         part.inert = true; inert.push(part);
       }
     }
-    // The page can still be hidden while it loads, where show() cannot focus the dialog, so this waits for its first size.
-    let focused = false;
+    // The page can still be hidden while it loads (no box, or visibility hidden while pending), where show() cannot focus
+    // the dialog. In the top layer the dialog may already have its size then, so no resize marks the page showing: focus
+    // is tried again each frame until the dialog can be seen.
+    let focused = false, frame = 0;
     const focus = () => {
-      if (focused || !d.getClientRects().length) return;
+      cancelAnimationFrame(frame);
+      if (focused) return;
+      if (!d.checkVisibility({ visibilityProperty: true })) { frame = requestAnimationFrame(focus); return; }
       focused = true;
-      if (!d.contains(document.activeElement)) { d.tabIndex = -1; d.focus({ preventScroll: true }); }
+      if (!d.contains(document.activeElement)) d.focus({ preventScroll: true });
     };
     // Where the person put it; null until a drag, so the opening place follows the header's height.
     let wanted: { x: number; y: number } | null = null, drag: { id: number; dx: number; dy: number } | null = null;
@@ -88,7 +92,7 @@ export function useFloatingDialog() {
     d.addEventListener('keydown', key);
     addEventListener('resize', place);
     return () => {
-      resized.disconnect(); removeEventListener('resize', place);
+      resized.disconnect(); removeEventListener('resize', place); cancelAnimationFrame(frame);
       for (const part of inert) part.inert = false;
       d.removeEventListener('pointerdown', down); d.removeEventListener('pointermove', move);
       d.removeEventListener('pointerup', up); d.removeEventListener('pointercancel', up); d.removeEventListener('keydown', key);
