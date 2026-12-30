@@ -33,9 +33,9 @@ test('a Headset app whose plugin list is pending keeps the App card\'s saved AI 
     await until(`!!window.releasePlugins`, 'the plugin list read is held');
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await until(`!!document.querySelector('#app-section-ai[data-ai-section]:not([hidden])')`, 'the AI tab draws while the plugin list is held');
-    assert.deepEqual(await evaluate(seen), { runtime: [], app: ['library-bundled-ui-kit', 'ai'], shown: ['ai'], saved: 'ai' }, 'the held plugin list leaves the saved AI tab selected and the Runtime card without tabs');
+    assert.deepEqual(await evaluate(seen), { runtime: [], app: ['general', 'library-bundled-ui-kit', 'ai'], shown: ['ai'], saved: 'ai' }, 'the held plugin list leaves the saved AI tab selected and the Runtime card without tabs');
     await evaluate(`window.releasePlugins()`);
     await until(`${tabs('settings-section-tabs')}.includes('controllers')`, 'the platform sections appear');
-    assert.deepEqual(await evaluate(seen), { runtime: ['general', 'pointer', 'hands', 'render', 'controllers'], app: ['library-bundled-ui-kit', 'ai'], shown: ['ai'], saved: 'ai' });
+    assert.deepEqual(await evaluate(seen), { runtime: ['general', 'pointer', 'hands', 'render', 'controllers'], app: ['general', 'library-bundled-ui-kit', 'ai'], shown: ['ai'], saved: 'ai' });
   });
 });

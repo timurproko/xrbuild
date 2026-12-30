@@ -369,7 +369,7 @@ Every hand timeline summary SHALL give, above its wrist steps line, the root mea
 
 ### Requirement: The installed-package check captures the installed Windows host
 
-The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the script to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch.
+The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the script to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch, in either supported storage layout.
 
 #### Scenario: An installed package runs with its existing cache
 
@@ -388,6 +388,11 @@ The installed-package check SHALL launch the selected packaged executable direct
 
 - **WHEN** the selected executable writes its startup log but the tracker fails before reporting hand frames
 - **THEN** the report includes the tracker failure and the current host log, without claiming hand tracking ran
+
+#### Scenario: Assigned domain
+
+- **WHEN** an installed package has a frozen assigned domain
+- **THEN** the report captures only the attributable log under its LocalLow domain and package ID
 
 ### Requirement: The wake check reports only what the run log shows
 

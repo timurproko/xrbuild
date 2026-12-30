@@ -44,6 +44,14 @@ framegov::Tuning frameGovernorTuning(const nlohmann::json& file);
 // Empty: no file, no name, or a name that is not one plain folder name (`rejected` says the last).
 std::string earlyDataFolder(const std::wstring& path, bool* rejected = nullptr);
 
+struct PackageStorage {
+  bool present = false;
+  bool valid = false;
+  std::string domain;
+  std::string packageId;
+};
+PackageStorage readPackageStorage(const nlohmann::json& file);
+
 Selection selectRoles(const nlohmann::json& file, const HostArgs& args);
 
 // Explicit URL/app folder overrides the package's published address. Empty means local/default page.

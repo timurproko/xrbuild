@@ -65,11 +65,13 @@ Every read is a log line with its time, leg, badge, adb rows and power state. Sn
 3. When prompted, move your hand in front of the cameras. The check waits up to six minutes for hand frames before a 60-second capture. Inspect the outcome and copy its report reference in History; keep the raw log on this PC.
 
 From Command Prompt, the same check is `pc-checks.cmd installed-package --exe "C:\Installed Apps\SampleStation\SampleStation.exe"`.
-The script does not use a panel or replace the package's data folder. With `dataFolder` set to `Apps` in the installed
-`app.json`, `SampleStation.exe` uses `%LOCALAPPDATA%\Apps\SampleStation\logs\host.log`. Older packages without
-`dataFolder` use `%LOCALAPPDATA%\SampleStation\logs\host.log`. The app uses its existing hand engine cache under `cache`
-as on a normal launch. If the check cannot match the log to this launch, it reports why and keeps any diagnostics from
-the child, not an earlier `host.log` or `host.log.prev`.
+The script does not use a panel or replace the package's data folder. A new unassigned package uses
+`%LOCALAPPDATA%\Apps\SampleStation\logs\host.log`; one assigned a domain uses
+`%LOCALAPPDATA%\..\LocalLow\<domain>\SampleStation\logs\host.log`. The check resolves the Windows known folder named by
+the frozen package contract. Older packages retain their `dataFolder` layout; a package without that setting uses
+`%LOCALAPPDATA%\SampleStation\logs\host.log`. The app uses the hand engine cache in its selected root as on a normal
+launch. If the check cannot match the log to this launch, it reports why and keeps any diagnostics from the child, not an
+earlier `host.log` or `host.log.prev`.
 
 The `shake` check sets the layers and Sync render's values for one run each: Sync render through the launch, its values and the skeleton layers through the settings the panel keeps for the running app, which the panel drops when the run ends and never saves. Smoothing runs alone at the Prediction named, its other settings at their defaults, and every other layer is off. A readings column reads the 50 s after the first 10 s of its run. Jitter is the root mean square distance of a wrist from the quadratic through the 7 around it, in mm, by the speed of that quadratic. Pose age is the sample's or the display target's time minus the capture time of the newest pose the page had admitted of the drawn hand. Hands lost counts as the page's Hand drops reading does ([Debug](debug.md#hand-to-display-and-hand-drops)): a hand missing from tracker results that kept arriving, back within 400 ms, is a drop; back after more, a lost hand.
 

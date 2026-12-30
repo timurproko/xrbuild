@@ -26,6 +26,7 @@ import type { PackagingDeliveryAdmission, PackagingDeliveryInputs, PackagingDeli
 import type { Job } from '../../jobs.ts';
 import { throwIfJobCancelled } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
+import { checkedDomain, checkedPackageStorage, checkedWindowsPackageTitle } from '../../package-storage.ts';
 import { handPackageSupport } from '../../hand-package-support.ts';
 import type { PluginCatalog } from '../../extension-catalog.ts';
 
@@ -67,7 +68,7 @@ export function packagingOf(manifest: Manifest | null, registry: PackagerDiscove
   const effectiveIdentity = identityOf(manifest, platform, found.packager.identityFields, publishedOnly(found.packager));
   const errors = metadataOnly ? [] : found.packager.validate(effectiveIdentity).map(error => ({ field: `plugins.${platform}.${error.field}`, message: error.message }));
   return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup,
-    fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true,
+    fields: found.packager.identityFields, ...(effectiveIdentity.id ? { packageId: effectiveIdentity.id } : {}), fullscreen: found.packager.fullscreen === true,
     ...(publishedOnly(found.packager) ? { publishedOnly: true } : {}), errors, reason: null };
 }
 
@@ -206,6 +207,10 @@ export function renderIcon(port: PackagingIconPort, project: Project): Job {
 export async function packageBuild(port: PackagingBuildPort, project: Project, body: PackageBuildRequest): Promise<Job> {
   const waiting = port.jobs.active().some(job => job.kind === 'host-rebuild');
   if (!waiting && (port.servicesChanging() || port.preparingRebuild())) throw port.servicesRefusal('Plugin services are changing; retry after the update');
+  const domainError = project.errors.find(error => error.field === 'domain');
+  if (domainError) throw new HttpError(400, domainError.message);
+  try { checkedDomain(project.manifest?.domain); }
+  catch (error) { throw new HttpError(400, (error as Error).message); }
   const admission = await admitDelivery(port.delivery, project, 'build', body), { settings } = admission;
   const manifest = projectRunOperation(port.delivery.manifestOf(project), settings);
   await port.checkHandPackageSupport(settings);
@@ -242,10 +247,17 @@ export async function preparePackageBuild(port: PackagingBuildPort, project: Pro
   try { out = packageOutput(path.join(port.workspace, 'builds'), packaging.channel, version); }
   catch (error) { throw new HttpError(400, (error as Error).message); }
   const identity = { ...baseIdentity, version };
-  if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
-  if (config) Object.assign(config, { dataFolder: await port.readAppDataFolder() });
+  if (config && packager.identityFields.some(field => field.key === 'id') && typeof str('id') === 'string') {
+    try { checkedWindowsPackageTitle(str('title') ?? m.name, str('id')); }
+    catch (error) { throw new HttpError(400, (error as Error).message); }
+  }
   const identityErrors = packager.validate(identity).map(error => ({ field: `plugins.${packaging.platform}.${error.field}`, message: error.message }));
   if (identityErrors.length) throw new HttpError(400, identityErrors.map(error => error.message).join('; '), { errors: identityErrors });
+  if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
+  if (config && packager.identityFields.some(field => field.key === 'id')) {
+    try { Object.assign(config, { packageStorage: checkedPackageStorage(m.domain, str('id')) }); }
+    catch (error) { throw new HttpError(400, (error as Error).message); }
+  } else if (config) Object.assign(config, { dataFolder: await port.readAppDataFolder() });
   const confirm = new Set(body.confirm ?? []);
   const existing = str('id') ? await port.packages.versionsOf(str('id')!, packaging.channel) : [];
   const taken = (value: string) => existing.some(item => compareVersions(item, value) === 0);

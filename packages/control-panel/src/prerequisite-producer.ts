@@ -359,12 +359,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Published mesh connect retries reuse the epoch bound by mesh_admission.h before streaming and keep one in-flight
 // exchange in mesh_page_bridge.cpp. In packaged_mesh.cpp the first valid frame, not the connect reply, starts the
 // active-consumer watchdog for the bridge. Prerequisite capability, setup resources, dependency pins and recipe are unchanged.
-// Reviewed for the shared data folder: log.cpp chooses a packaged app's data directory from app.json's dataFolder (read first by
-// host_config.cpp, checked as one plain folder name) and moves the app's earlier folder in whole, never merging or deleting;
-// APP_HOST_LOG_DIR only relocates host.log and cef.log. The prerequisite runtime, its stores and verification are unchanged. No recipe change.
+// Frozen legacy packages choose their data directory from dataFolder and may move an earlier folder without merging or deleting.
+// New package identities and standalone hosts choose owned roots without migration; APP_HOST_LOG_DIR still relocates only logs.
+// The prerequisite runtime, its stores and verification, dependency pins and portable build recipe are unchanged.
 // Reviewed for the Session build version: main.cpp gives debug_topics.cpp the same validated launch version as
 // host info. Only core.session gains a field; setup resources, prerequisite admission and the build recipe are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '3a342478176451cce7c7235e13f4091743d717d09358dbc683d5b9b78a281507';
+// Ownership marker fixtures use binary output so Windows does not translate the stored LF bytes; production inputs are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '5076bda6c7c2813c53a0bd39729387f9a35de0dfaeea7cc8b6488dbeb92891c0';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

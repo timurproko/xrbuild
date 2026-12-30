@@ -6074,11 +6074,11 @@ The Screenshots camera SHALL stay in the Apps run bar on every painted frame aft
 
 ### Requirement: The shared data folder is a workspace setting
 
-Settings SHALL offer one workspace-wide name for the shared packaged-app data folder, blank meaning Apps, and SHALL refuse a name that is not one plain folder name.
+The panel SHALL retain the saved shared-folder configuration for legacy readers but SHALL NOT offer it as the setting for new Windows packages. App General SHALL instead expose the per-app domain.
 
 #### Scenario: Name saved
-- **WHEN** the person sets a valid name
-- **THEN** the next package build carries it
+- **WHEN** a workspace has a previously saved shared folder name and a new Windows package is built
+- **THEN** the saved configuration remains unchanged and the new package uses its app's domain assignment
 
 ### Requirement: Logs are kept in the workspace
 
