@@ -85,7 +85,7 @@ test('the Render dropdowns stay editable during a run, and the runtime re-applie
   assert.match(app, /if \(projectRunning\(p\)\) return applyRunOverride\(p, 'rendering', patch\);/);
   assert.match(app, /saveRunChoice\(p\.id, \(\) => shownSettings\(p\.id\)\.edit\(p\.id, \(\{ values \}\) => \{\s*if \(Object\.hasOwn\(patch, 'preset'\)\) return \{ \.\.\.values, render: \{ preset: patch\.preset \} \};(?:\s*\/\/.*)*\s*const render = patchSavedRender\(p\.served\?\.manifest \?\? p\.manifest, values\.render \?\? \{\}, patch\);/);
   assert.match(runtime, /this\.stopLiveRendering = watchAppRendering\(/);
-  assert.match(runtime, /next\.renderScale !== this\.view\.resolutionScale \|\| share !== eyeWidthShare\(previous\.eyeWidth, this\.shownEye\)\) \{\s*this\.view\.resolutionScale = next\.renderScale; this\.view\.setWidthShare\(share\); this\.view\.applyCanvasSize\(\);/);
+  assert.match(runtime, /next\.renderScale !== this\.view\.resolutionScale \|\| share !== eyeWidthShare\(previous\.eyeWidth, this\.shownEye\)\) \{\s*this\.view\.resolutionScale = next\.renderScale; this\.view\.setWidthShare\(share\);(?:\s*\/\/.*)*\s*if \(!this\.presenting\) this\.view\.applyCanvasSize\(\);/);
   assert.match(runtime, /if \(next\.antialias !== previous\.antialias.*next\.ambientOcclusion !== previous\.ambientOcclusion\) this\.rebuildPasses\(\);/);
   // Off on a context made with the browser's multisampling draws each eye through an unsampled target.
   assert.match(runtime, /needsPasses\(this\._rendering, contextMultisamples\)/);
