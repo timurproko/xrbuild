@@ -128,11 +128,13 @@ async function run(path: 'projection' | 'base') {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, ...rendererOptions() });
   Object.defineProperty(gl, 'makeXRCompatible', { value: async () => {} });
   // three.js's own renderbuffers (multisampling); the stand-in layers' buffers and textures belong to the browser.
-  let ownBuffers = 0;
+  const made = new Set<WebGLRenderbuffer>();
   const deletedLayerTextures: unknown[] = [];
   const create = gl.createRenderbuffer.bind(gl), remove = gl.deleteRenderbuffer.bind(gl), removeTexture = gl.deleteTexture.bind(gl);
-  gl.createRenderbuffer = () => { ownBuffers++; return create(); };
-  gl.deleteRenderbuffer = (buffer: WebGLRenderbuffer | null) => { if (buffer && !layerObjects.has(buffer)) ownBuffers--; remove(buffer); };
+  gl.createRenderbuffer = () => { const buffer = create(); if (buffer) made.add(buffer); return buffer; };
+  gl.deleteRenderbuffer = (buffer: WebGLRenderbuffer | null) => { if (buffer) made.delete(buffer); remove(buffer); };
+  // A stand-in layer marks its buffers only after making them, so they are told apart when counted.
+  const ownBuffers = () => [...made].filter(buffer => !layerObjects.has(buffer)).length;
   gl.deleteTexture = (texture: WebGLTexture | null) => { if (texture && layerObjects.has(texture)) deletedLayerTextures.push(texture); removeTexture(texture); };
   const errors: string[] = [];
   renderer.debug.onShaderError = (g, p, v, f) => errors.push([g.getProgramInfoLog(p), g.getShaderInfoLog(v), g.getShaderInfoLog(f)].join('\n'));
@@ -164,7 +166,7 @@ async function run(path: 'projection' | 'base') {
   const state = () => {
     const layer = active()!, readback = app.runtime.xrReadback();
     return { width: layer.textureWidth ?? layer.framebufferWidth, height: layer.textureHeight ?? layer.framebufferHeight, layerAntialias: path === 'base' ? layer.antialias : null,
-      foveationAtFirstDraw: layer.foveationAtFirstDraw, foveation: layer.fixedFoveation, ownBuffers, ...pixels(layer),
+      foveationAtFirstDraw: layer.foveationAtFirstDraw, foveation: layer.fixedFoveation, ownBuffers: ownBuffers(), ...pixels(layer),
       readback: readback && { scale: readback.framebufferScale, layerAntialias: readback.layerAntialias ?? null, width: readback.width, chosen: readback.chosen } };
   };
   // Frames until the session shows a layer of this size that has drawn and been reported.
