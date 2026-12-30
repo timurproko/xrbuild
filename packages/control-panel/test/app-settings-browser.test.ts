@@ -68,7 +68,7 @@ test('generated App controls save idle values and overlay only the active run', 
     assert.deepEqual((await f.get()).manifest.appSettingValues, { palette: 'cool' });
 
     await open('plain');
-    await until(`!!${card} && JSON.stringify([...document.querySelectorAll('#app-sections > section')].map(s => s.dataset.appSection)) === '["general","ai"]' && !!document.querySelector('[name="domain"]') && !document.querySelector('[data-settings-key="app"] .settings-empty, [data-settings-key="app"] [name^="appSettings."]')`, 'an App without declared settings shows Domain and AI');
+    await until(`!!${card} && JSON.stringify([...document.querySelectorAll('#app-sections > section')].map(s => s.dataset.appSection)) === '["ai"]' && !document.querySelector('[data-settings-key="app"] [name="domain"]') && !document.querySelector('[data-settings-key="app"] .settings-empty, [data-settings-key="app"] [name^="appSettings."]')`, 'an App without declared settings shows AI alone: Domain lives in Main');
     await open('bundled:launcher');
     await until(`!!${card} && ${field('volume')}?.disabled === false`, 'embedded App controls are editable');
     assert.equal(await evaluate(`${field('palette')}.parentElement.querySelector('button').disabled || ${field('music')}.disabled`), false);

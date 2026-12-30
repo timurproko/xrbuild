@@ -207,12 +207,13 @@ export function renderIcon(port: PackagingIconPort, project: Project): Job {
 export async function packageBuild(port: PackagingBuildPort, project: Project, body: PackageBuildRequest): Promise<Job> {
   const waiting = port.jobs.active().some(job => job.kind === 'host-rebuild');
   if (!waiting && (port.servicesChanging() || port.preparingRebuild())) throw port.servicesRefusal('Plugin services are changing; retry after the update');
-  const domainError = project.errors.find(error => error.field === 'domain');
-  if (domainError) throw new HttpError(400, domainError.message);
-  try { checkedDomain(project.manifest?.domain); }
-  catch (error) { throw new HttpError(400, (error as Error).message); }
   const admission = await admitDelivery(port.delivery, project, 'build', body), { settings } = admission;
   const manifest = projectRunOperation(port.delivery.manifestOf(project), settings);
+  // The Domain a package freezes is the admitted Desktop value, which may replace app.json's: only that one is judged.
+  const domainError = project.errors.find(error => error.field === 'domain');
+  if (domainError && manifest.domain === project.manifest?.domain) throw new HttpError(400, domainError.message);
+  try { checkedDomain(manifest.domain); }
+  catch (error) { throw new HttpError(400, (error as Error).message); }
   await port.checkHandPackageSupport(settings);
   const prepare = () => port.withPluginServices(async () => preparePackageBuild(port, await port.prepareProject(project), body, admission));
   if (waiting) return port.startPackageJob(project.id, `Build package: ${manifest.name}`, async context => (await prepare()).work(context));

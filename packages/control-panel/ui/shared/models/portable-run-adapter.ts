@@ -24,6 +24,7 @@ export interface PortableManifest extends PlatformManifest, RenderManifest {
   handPreset?: string;
   cursor?: string;
   cursorScale?: number;
+  domain?: string;
   display?: string;
   plugins?: Record<string, Record<string, unknown>>;
 }
@@ -124,7 +125,7 @@ export function headsetValues(manifest: Pick<PortableManifest, 'headset'> | null
  */
 export function projectPortableValues<M extends PortableManifest>(platform: RunPlatform, manifest: M, values: PortableRunValues = {}, { displayNames = [] }: { displayNames?: readonly string[] } = {}): { manifest: M; flat: boolean | undefined; fullscreen: boolean | undefined } {
   let next: M = { ...manifest };
-  const { general = {}, mouse = {}, hands, render } = values as PortableRunValues<'desktop'>;
+  const { main, general = {}, mouse = {}, hands, render } = values as PortableRunValues<'desktop'>;
   const { pointer } = values as PortableRunValues<'headset'>;
   if (platform === 'headset') {
     const headset = headsetValues(next, general as HeadsetGeneral, pointer);
@@ -136,6 +137,7 @@ export function projectPortableValues<M extends PortableManifest>(platform: RunP
   }
   if (general.inputs) { next.inputs = [...general.inputs]; delete next.input; }
   if (platform === 'desktop' && general.display) next.display = displayNameOf(general.display, displayNames);
+  if (platform === 'desktop' && main?.domain !== undefined) { if (main.domain) next.domain = main.domain; else delete next.domain; }
   if (mouse.cursor !== undefined) next.cursor = mouse.cursor;
   if (mouse.cursorScale !== undefined) next.cursorScale = mouse.cursorScale;
   if (hands) next.handPreset = hands.presetId; else delete next.handPreset;

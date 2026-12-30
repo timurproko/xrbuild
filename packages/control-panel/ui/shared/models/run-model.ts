@@ -467,7 +467,8 @@ export function settingsTabSelection(tabs: readonly string[], remembered: string
 
 /**
  * A saved Settings order in today's sections: RUN became GENERAL, library and controller tabs moved into APP, anything else
- * unknown or repeated is dropped, and a section not saved yet joins at the end. `sections` are the movable sections the card
+ * unknown or repeated is dropped, and a section not saved yet joins at the end, except Main, which leads: an order saved before
+ * Main existed would otherwise bury it after tabs the person has used for longer. `sections` are the movable sections the card
  * registers, in their default order (the registry's keys).
  */
 export function settingsOrder(saved: unknown, sections: readonly string[]): string[] {
@@ -476,7 +477,8 @@ export function settingsOrder(saved: unknown, sections: readonly string[]): stri
     const section = key === 'run' ? 'general' : key;
     if (sections.includes(section) && !order.includes(section)) order.push(section);
   }
-  return [...order, ...sections.filter(section => !order.includes(section))];
+  const unsaved = sections.filter(section => !order.includes(section));
+  return [...unsaved.filter(section => section === 'main'), ...order, ...unsaved.filter(section => section !== 'main')];
 }
 
 // ---- Display option source ----

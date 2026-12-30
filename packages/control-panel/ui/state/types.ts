@@ -81,7 +81,7 @@ export interface RenderModel {
 export type AppControl =
   | { kind: 'select'; select: SelectModel & { label: string } }
   | { kind: 'boolean'; label: string; name: string; checked: boolean; disabled?: boolean; title?: string }
-  | { kind: 'text'; label: string; name: string; value: string; hint?: string; disabled?: boolean; title?: string; error: string | null; maxLength?: number; url: boolean }
+  | { kind: 'text'; label: string; name: string; value: string; hint?: string; hintAsWritten?: boolean; disabled?: boolean; title?: string; error: string | null; maxLength?: number; url: boolean }
   | { kind: 'range'; label: string; name: string; value: number | string; min: number; max: number; step: number; unit: string; disabled?: boolean; title?: string; error: string | null }
   | { kind: 'number'; label: string; name: string; value: number | string; min: number; max: number; step: number; disabled?: boolean; title?: string; error: string | null };
 
@@ -126,6 +126,8 @@ export interface SettingsModel {
   features: string[];
   recovery: Recovery | null;
   presetsMenu: boolean;
+  /** The Domain field, on Desktop's Main tab; null where the platform has no Main. */
+  main: Extract<AppControl, { kind: 'text' }> | null;
   general: GeneralModel | null;
   mouse: MouseModel | null;
   pointer: PointerModel | null;

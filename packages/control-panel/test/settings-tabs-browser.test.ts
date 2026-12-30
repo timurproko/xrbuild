@@ -90,8 +90,8 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
       const settings = document.querySelector('.component-settings-card'), app = settings.nextElementSibling;
       const heading = document.getElementById(app.getAttribute('aria-labelledby')), kit = app.querySelector('[data-settings-library="bundled:ui-kit"]');
       return { independent: app.matches('.card.app-settings-card:not([role="tabpanel"])') && app.getBoundingClientRect().top > settings.getBoundingClientRect().bottom,
-        title: heading?.textContent.trim(), domainVisible: app.querySelector('[name="domain"]').checkVisibility(), themeVisible: kit.querySelector('.dropdown-btn').checkVisibility(), kitHeading: kit.querySelector('h3')?.textContent.trim() };
-    })()`), { independent: true, title: 'App', domainVisible: true, themeVisible: true, kitHeading: 'UI Kit' }, 'the approved Domain field precedes the UI Kit section');
+        title: heading?.textContent.trim(), domainInApp: !!app.querySelector('[name="domain"]'), themeVisible: kit.querySelector('.dropdown-btn').checkVisibility(), kitHeading: kit.querySelector('h3')?.textContent.trim() };
+    })()`), { independent: true, title: 'App', domainInApp: false, themeVisible: true, kitHeading: 'UI Kit' }, 'Domain moved to Main, so App starts with the UI Kit section');
     // Home, End and wrapping stay within the platform tabs.
     await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]').focus()`);
     for (const [key, code, keyCode, expected] of [['Home', 'Home', 36, 'Display'], ['End', 'End', 35, 'Render'], ['ArrowRight', 'ArrowRight', 39, 'Display'], ['ArrowLeft', 'ArrowLeft', 37, 'Render']] as const) {
