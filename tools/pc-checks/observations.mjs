@@ -1,5 +1,18 @@
 import { observeHeadset } from './immersive.mjs';
 
+/**
+ * The page's reading after the wearer's answer: pickup, aim and a live change need a sample after it, not the last second's pose.
+ * `moved()` true (the person pressed Next) ends the wait with what the page last reported.
+ */
+export async function nextReading(read, sleep, moved = () => false) {
+  const initial = await read(); let head = initial;
+  for (const until = Date.now()+3500; Date.now()<until && !moved(); ) {
+    await sleep(100); head = await read();
+    if (head.diagnostic && head.diagnostic !== initial.diagnostic) break;
+  }
+  return { hands: head.inputs?.hands ?? null, controllers: head.inputs?.controllers ?? null, tracked: head.inputs?.tracked ?? null, diagnostic: head.diagnostic !== initial.diagnostic ? head.diagnostic ?? null : null };
+}
+
 export async function collectInputs(run, variant, io) {
   const { step, api, sleep, ask, reading, relaunch, advance } = io;
   const rows = [];
@@ -8,13 +21,7 @@ export async function collectInputs(run, variant, io) {
     await relaunch(() => observeHeadset(run, { general }, api, sleep, step, async (read, settings, stop) => {
       const sample = async (label) => {
         if (!stop.moved()) step('Answer saved. Measuring for a few seconds: keep your hands and controllers as you answered.');
-        const initial = await read(); let head = initial;
-        // Pickup and aim need a sample after the wearer's answer, not the last second's pose.
-        for (const until = Date.now()+3500; Date.now()<until && !stop.moved(); ) {
-          await sleep(100); head = await read();
-          if (head.diagnostic && head.diagnostic !== initial.diagnostic) break;
-        }
-        const row = { ...settings, label, hands: head.inputs?.hands ?? null, controllers: head.inputs?.controllers ?? null, tracked: head.inputs?.tracked ?? null, diagnostic: head.diagnostic !== initial.diagnostic ? head.diagnostic ?? null : null };
+        const row = { ...settings, label, ...await nextReading(read, sleep, stop.moved) };
         // A step the person moved on from is never a measured pass: the report names the readings it lacks.
         if (stop.moved()) row.movedOn = true;
         rows.push(row); reading(row);

@@ -54,9 +54,11 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
       needs.push(quest,wear);
       if (spec.id === 'headset') needs.push({text:'Quest and PC on the same Wi-Fi; unplug USB when asked'});
       if (spec.id === 'wake') needs.push({text:'Take the headset off when asked, until its screen is dark'});
-      if (spec.id === 'inputs') needs.push({text:'Both controllers within reach'});
+      if (spec.id === 'inputs' || spec.id === 'pointer-input') needs.push({text:'Both controllers within reach'});
       if (spec.id === 'handlook') needs.push({text:'Uses the Hands preset chosen in the app\'s Headset Hands tab, or the default hand.'});
-      play = 'Play prepares a disposable Dev server copy and checks the headset connection before launch.';
+      play = spec.id === 'pointer-input'
+        ? 'Play opens a disposable Dev server copy on the Quest and checks the connection before each step. While the app runs it changes Controller models, Hand ray, the pointer\'s look and Input by itself and asks after each change; your app and its saved settings stay as they are.'
+        : 'Play prepares a disposable Dev server copy and checks the headset connection before launch.';
     } else if (platform === 'browser') {
       play = 'Play opens the app in the browser, then relaunches it.';
     } else {
