@@ -102,10 +102,9 @@ explicitly reviewed adaptation, not a vendored third-party package; naming and i
   stay readable by their ID even after a branch is deleted.
 - Set the address for this repository with `git config user.email <id>+<login>@users.noreply.github.com`.
   `GIT_AUTHOR_EMAIL` and `GIT_COMMITTER_EMAIL`, where an environment sets them, win over that setting.
-- The pre-push hook (`tools/public-history/commit-identity.mjs`) refuses a push whose new commits break this rule.
-  It names each commit and the field (author, committer or trailer), never the address. Installing dependencies
-  enables it; `pnpm hooks` does so by hand. Commits authored before 2026-12-30 12:00 UTC predate the rule and do
-  not hold a push; they stay as they are. Commits the remote already has are not read again.
+- The shared pre-push check (run by `.githooks/pre-push` through `tools/workflow-bootstrap`; rule and repair steps in
+  `docs/commit-addresses.md` of timurproko/MyWorkflows) refuses a push whose new commits break this rule. Its start
+  date is set there; older commits do not hold a push.
 
 ## Local signing identities
 
