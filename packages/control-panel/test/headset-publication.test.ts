@@ -16,6 +16,8 @@ import { runSettingsClient } from './run-settings.client.ts';
 import { handProfile } from '@app/runtime/core';
 import { readHandPresetsState, writeHandPresetsState } from '../src/hands-presets-state.ts';
 import { meshChoice } from '../src/hand-mesh-state.ts';
+import { admittedSelection, admitDelivery, deliveryInputs } from '../src/features/packaging/service.ts';
+import type { PackagingDeliveryPort } from '../src/features/packaging/contracts.ts';
 
 type Headset = { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: string; mode?: 'vr' | 'mr' };
 const values = ({ hands, controllers, handRay, controllerModels, mode }: Headset) => ({ general: { inputs: [...(hands ? ['hand'] : []), ...(controllers ? ['controller'] : [])], handRay, controllerModels, ...(mode ? { mode } : {}) } });
@@ -74,11 +76,21 @@ async function fixture(t: test.TestContext, versioned = false) {
     assert.equal(job.state, 'done', job.error);
     return { ...captures.at(-1)!, job };
   };
-  return { workspace, dir, server, client, captures, write, project, request, publishPage, mappings };
+  const delivery: PackagingDeliveryPort = {
+    runSettings: server.panel.runSettings,
+    registry: server.panel.packagers,
+    admittedSelection,
+    manifestOf: project => project.manifest!,
+    appControllerMapping: manifest => server.panel.appControllerMapping(manifest),
+    requirePlatform: async () => {},
+    runtimeConfig: async () => ({ input: 'none', inputs: [], display: 'desktop', platform: '', plugins: {} }),
+  };
+  const deliveryInputsFor = async (project: Awaited<ReturnType<typeof project>>) => deliveryInputs(delivery, project.manifest!, await admitDelivery(delivery, project, 'build', {}));
+  return { workspace, dir, server, client, captures, write, project, request, publishPage, mappings, deliveryInputs: deliveryInputsFor };
 }
 
 for (const versioned of [false, true]) test(`the ${versioned ? 'versioned' : 'legacy'} publisher's page is the Headset one while the app runs on Headset, whatever platform Publish shows`, async t => {
-  const f = await fixture(t, versioned), panel = f.server.panel as any;
+  const f = await fixture(t, versioned);
   const original = await fs.readFile(path.join(f.dir, 'app.json'), 'utf8'), mappingBytes = await fs.readFile(f.mappings, 'utf8');
   // Chosen in one page; every publication below is another client that only reads what the panel has saved.
   await f.client.platform('sample', 'headset');
@@ -106,7 +118,7 @@ for (const versioned of [false, true]) test(`the ${versioned ? 'versioned' : 'le
     if (versioned) assert.match(published.html, /0\.1\.0/);
     // Build packages its own platform's values: with Headset chosen as the build target, the same ones Publish staged.
     await f.write(path.join(f.dir, 'app.json'), { ...JSON.parse(original), target: 'webxr', platform: 'headset' });
-    const own = await f.project(), build = await panel.deliveryInputs(own.manifest, await panel.admitDelivery(own, 'build', {}));
+    const own = await f.project(), build = await f.deliveryInputs(own);
     await f.write(path.join(f.dir, 'app.json'), original);
     assert.deepEqual(build.selection.headsetInputs, declared, 'Build stages the same values');
     assert.deepEqual(build.controllers.mapping.bindings, published.page.__APP_CONTROLLER_MAPPING__.bindings);
@@ -155,7 +167,7 @@ test('a preset and Custom values publish alike; old request fields, stale settin
 // Asked for: "headset gets hands tab with presets that other platforms get". Publish and Build carry the chosen preset's profile
 // into the headset page, whatever tracker the preset names; with Hands off the page keeps the base profile.
 test('Publish and Build carry the Hands preset chosen for the Headset into its page', async t => {
-  const f = await fixture(t), panel = f.server.panel as any;
+  const f = await fixture(t);
   const original = await fs.readFile(path.join(f.dir, 'app.json'), 'utf8');
   const library = await readHandPresetsState(REPO, f.workspace);
   await writeHandPresetsState(REPO, f.workspace, library.revision, next => {
@@ -167,7 +179,7 @@ test('Publish and Build carry the Hands preset chosen for the Headset into its p
   assert.equal(published.page.__APP_HAND_POLICY__, 'webxr');
   assert.equal(published.page.__APP_HAND_PROFILE__.sizeFactor, 1.25);
   await f.write(path.join(f.dir, 'app.json'), { ...JSON.parse(original), target: 'webxr', platform: 'headset' });
-  const own = await f.project(), build = await panel.deliveryInputs(own.manifest, await panel.admitDelivery(own, 'build', {}));
+  const own = await f.project(), build = await f.deliveryInputs(own);
   await f.write(path.join(f.dir, 'app.json'), original);
   assert.equal(build.selection.handProfile.sizeFactor, 1.25, 'Build stages the same profile');
   await f.client.choose('sample', { ...values({ hands: false, controllers: true, handRay: false, controllerModels: 'off' }), hands: { presetId: 'p-big' } });
@@ -245,7 +257,7 @@ test('a published page carries nothing of the screen chosen for Run, its picker 
 
 // Intent: the Pointer tab's saved look (ray colour, ray dot, dot style, scale, dot colour) reaches the published page and the Build.
 test('a saved Pointer look is stamped into the published page and the Build', async t => {
-  const f = await fixture(t, false), panel = f.server.panel as any;
+  const f = await fixture(t, false);
   const original = await fs.readFile(path.join(f.dir, 'app.json'), 'utf8');
   await f.client.platform('sample', 'headset');
   const pointer = { rayColor: '#ff8800', rayDot: false, dotStyle: 'ring-dot', dotScale: 2.7, dotColor: '#112233' };
@@ -253,7 +265,7 @@ test('a saved Pointer look is stamped into the published page and the Build', as
   const published = await f.publishPage();
   assert.deepEqual(published.page.__APP_XR_INPUTS__.pointer, pointer);
   await f.write(path.join(f.dir, 'app.json'), { ...JSON.parse(original), target: 'webxr', platform: 'headset' });
-  const own = await f.project(), build = await panel.deliveryInputs(own.manifest, await panel.admitDelivery(own, 'build', {}));
+  const own = await f.project(), build = await f.deliveryInputs(own);
   await f.write(path.join(f.dir, 'app.json'), original);
   assert.deepEqual(build.selection.headsetInputs.pointer, pointer);
 });

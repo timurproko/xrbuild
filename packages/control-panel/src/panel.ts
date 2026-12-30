@@ -2,8 +2,8 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, renderingLaunchParameters, resolveCursorStyle, selectRendering, isUpscalerType, isEyeWidthReport, isFoveationReport, UPSCALE_APPLIED, type RenderingChoice } from '@app/runtime';
-import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../ui/shared/models/render-settings.js';
+import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, renderingLaunchParameters, resolveCursorStyle, type RenderingChoice } from '@app/runtime';
+import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderEdit, type RenderIntent } from '../ui/shared/models/render-settings.ts';
 import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
@@ -13,15 +13,20 @@ import { HandSessions } from './hand-session.ts';
 import { prepareHandSession } from './hand-session-selection.ts';
 import path from 'node:path';
 import { liveRuntimeFor } from './runtime-mirror.ts';
+import type { RuntimeSettings } from './features/settings/contracts.ts';
+import { SettingsService, renderEdit as settingsRenderEdit, type AppCursor } from './features/settings/service.ts';
+export type { RuntimeSettings } from './features/settings/contracts.ts';
 import { fileURLToPath } from 'node:url';
 import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectFile, projectPath } from './embedded-projects.ts';
+import { packageIdentityOf } from './features/projects/projects.ts';
+export { packageIdentityOf };
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
-import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
+import { prepareEmbeddedDependencies, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
-import { metadataText, UPGRADE_NOTE } from './embedded-inputs.ts';
+import { metadataText } from './embedded-inputs.ts';
 import { DEBUG_EXPORT, DebugTools } from './debug-tools.ts';
 import { PanelExtensions } from './panel-extensions.ts';
 import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts';
@@ -32,7 +37,6 @@ import { PreparationList, type PreparationCheck, type PreparationRequest } from 
 import { rebuildSummaryLine, timed, type StepDuration } from './step-timing.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
 import { buildDelivery } from './build-pipeline.ts';
-import { exportSource } from './source-export.ts';
 import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness, ServiceRebuildRequired, type ServiceReadiness } from './service-artifacts.ts';
 import { inFileBatches, walkFileBatches } from './file-batches.ts';
 import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discovery.ts';
@@ -48,14 +52,11 @@ import { controllerMappingsPayload, resolveAppControllerMapping, resolveRunContr
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 
-/** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
-const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
-
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { appLogDir, dataDir, log } from './env.ts';
-import { APP_DATA_FILE, checkedAppDataFolder, readAppDataFolder, writeAppDataFolder } from './app-data-folder.ts';
+import { readAppDataFolder } from './app-data-folder.ts';
 import { HeadsetWake, ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
-import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type AdbDevice, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
+import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, HeadsetUnreachable, headsetUnreachable, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type AdbDevice, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { prepareHeadsetDev, type PreparedHeadsetDev } from './headset-dev-prewarm.ts';
 import { HeadsetRuntimeProgress, HeadsetRuntimeTimeout } from './headset-runtime-progress.ts';
@@ -86,13 +87,18 @@ import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.t
 import type { ScreenshotRecord } from './screenshots.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
+import { UpdateFeature } from './features/update/service.ts';
+import type { UpdateRoutePort } from './features/update/contracts.ts';
+import { packagingProjectRoute } from './features/packaging/project-routes.ts';
+import { admittedSelection, admitDelivery as admitPackagingDelivery, checkHandPackageSupport as checkPackagingHandSupport, deliveryInputs as getPackagingDeliveryInputs, deliverySelection as selectPackagingDelivery, packageBuild as buildPackage, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, selectedPackager as choosePackager, sourceExport as exportPackagingSource, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+import type { Packaging, PackagingBuildPort, PackagingDeliveryPort, PackagingIconPort, PackagingSetupPort, PackagingSourceExportPort } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
 import { admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite } from './features/jobs/service.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
+import { fastForward, fetchUpdateSources, loadedUpdateRevisions, runGit, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult } from './update.ts';
 import { readBackupDiff, readHeldDiff, readHeldReview } from './update-held-review.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
@@ -119,22 +125,22 @@ import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelect
 import { handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.ts';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
 import { collectBuildInputs, localDependencyFingerprint, unreadableNow, type BuildInputs } from './build-inputs.ts';
-import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, buildTargetOf, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, nextVersion, PROJECTS, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
-import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, discoverPublishersWithCatalog, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { listMonitors } from './monitors.ts';
 import { RunSettings } from './run-settings-api.ts';
 import { AppAi } from './app-ai.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
-import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
+import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/headset-notices.ts';
 import { launchPreviewBrowser } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
 import { parseRunReceipt, projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
+import { assertProjectIdle as projectAssertIdle, deleteProject as projectDelete, editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, migrateRuntime as projectMigrateRuntime, moveProject as projectMove, openInShell as projectOpenInShell, prepareProject as projectPrepare, ProjectWorkingCopyRefresh, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { recordReleaseRetention } from './release-retention.ts';
@@ -144,10 +150,8 @@ import { recordReleaseRetention } from './release-retention.ts';
 export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 const PENDING_DISCOVERY_MAX_AGE_MS = 1000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
-const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
 const APP_ICON = path.join('packages', 'app-icon', 'src', 'cli.ts');
-const OPEN_FOLDER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'open-folder.ps1');
 const RECYCLE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'recycle.ps1');
 
 /** How an action is admitted: with the receipt of the page it was started from, or already captured. Without either, as saved now. */
@@ -166,14 +170,6 @@ export function actionBody<T extends object>(raw: unknown, options: readonly (ke
   if (unknown) throw new HttpError(400, `Unsupported field ${unknown.slice(0, 40)}; the app's saved Run settings are used`);
   return { ...raw as T, receipt: parseRunReceipt((raw as { receipt?: unknown }).receipt) };
 }
-/** The runtime's view of the admitted inputs and Hands. A Hands preset without a Hand input changes nothing. */
-function admittedSelection(settings: AdmittedRunSettings) {
-  const { selection, hands, revision } = settings, tracked = hands?.runtimeName ? [hands.runtimeName] : [];
-  return { input: tracked[0] ?? 'none', inputs: [...selection.inputs.filter(input => input !== 'hand'), ...tracked], display: selection.display, platform: selection.platform,
-    handPolicy: hands?.policy ?? 'off' as const, handSource: hands ? { ...hands.source } : null, handPresetId: hands?.presetId ?? 'default', handPresetName: hands?.presetName ?? 'Default',
-    handRevision: hands ? hands.baseRevision ?? hands.libraryRevision : revision, handProfile: structuredClone(hands?.profile ?? handProfile()), handPostprocessing: structuredClone(hands?.postprocessing ?? meshChoice(undefined)), handCorrection: structuredClone(hands?.correction) };
-}
-
 /** What Publish, Build and Export make, taken once when the action is started: its Run settings and the app's controller bindings. */
 interface DeliveryAdmission { settings: AdmittedRunSettings; controllers: ResolvedControllerMapping | null }
 /** The Run settings a delivery uses, for its log. */
@@ -204,47 +200,7 @@ function publicationTargetOf(m: Manifest): boolean {
   return m.kind === 'app';
 }
 
-/**
- * The package identity a packager validates and builds with: the platform's string plugin settings plus derived
- * defaults. For a published-only packager (Headset) the obsolete stored Embed choice is not part of it: an old
- * `plugins.<platform>.embed` stays in storage until the next explicit save, but never reaches the target.
- */
-export function packageIdentityOf(m: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager = false): Record<string, string> {
-  const identity = Object.fromEntries(Object.entries(m.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !(publishedOnlyPackager && entry[0] === 'embed')));
-  if (fields.some((field) => field.key === 'title') && !identity.title) identity.title = m.name;
-  if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = '0.1.0';
-  const idField = fields.find((field) => field.key === 'id' && field.deriveStyle);
-  if (idField && (!identity.id || idField.followsTitle)) {
-    const title = identity.title ?? m.name;
-    if (idField.deriveStyle === 'filename') identity.id = `${idField.prefix ?? ''}${title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
-    else {
-      const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'app';
-      identity.id = `${idField.prefix ?? ''}${/^[a-z]/.test(name) ? name : `app_${name}`}`;
-    }
-  }
-  return identity;
-}
 
-/** Whether and how a project can be packaged (shown by the UI, enforced by packageBuild). */
-export interface Packaging {
-  available: boolean;
-  /** Manifest plugin section that stores package identity. */
-  platform: string;
-  /** Folder under workspace builds/ and build/ for this package type. */
-  channel: string;
-  packager: string | null;
-  setupSupported?: boolean;
-  /** identity fields the packager declares */
-  fields: IdentityField[];
-  /** the platform's packages always run fullscreen (Station); otherwise Fullscreen is the person's choice */
-  fullscreen?: boolean;
-  /** the platform's packages always open the app's current published page: no Embed choice, Build needs publication */
-  publishedOnly?: boolean;
-  /** the packager's complaints about the project's identity, as manifest fields (package.<key>) */
-  errors: FieldError[];
-  /** why packaging is unavailable */
-  reason: string | null;
-}
 
 const normalizedLock = (value: string) => value.replace(/\r\n/g, '\n');
 const PACKAGE_GRAPH_STAMP = path.join('node_modules', '.xrb-package-graph');
@@ -313,17 +269,6 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
-export interface RuntimeSettings {
-  componentSettings?: Record<string, Record<string, string>>;
-  appSettings?: AppSettingValues;
-  /** Sparse temporary choices replace the saved intent, including when empty after reset. */
-  rendering?: RenderIntent;
-  renderingBaseline?: RenderBaseline;
-  /** The cursor chosen during this run, replacing the saved one for this run only. */
-  cursor?: AppCursor;
-  /** A headset run's Input (Hands, Controllers), Controller models, Hand ray and pointer look chosen during this run: only the fields changed. */
-  headset?: HeadsetLive;
-}
 /** The live-changeable Headset values: Controller models, Hand ray and the pointer's look. */
 export interface HeadsetLive { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> }
 
@@ -331,7 +276,6 @@ export interface HeadsetLive { hands?: boolean; controllers?: boolean; controlle
 // `mesh` is the selected mesh layer: it owns plugin dependencies its payload needs, not delivery runtimes.
 interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner }
 /** An app's cursor style and scale as runs and packages start it (Runtime > Mouse). */
-interface AppCursor { cursor?: string; cursorScale?: number }
 /** What a publication stages: the browser hand policy, its profile and the Headset inputs. */
 interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handProfile?: HandProfile; headsetInputs?: XrInputs }
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
@@ -377,6 +321,8 @@ type WarmHeadset = {
   key: string; abort: AbortController; expires: ReturnType<typeof setTimeout>;
   dev?: PreparedHeadsetDev; transport?: WarmHeadsetTransport; mapping?: Promise<void>;
 };
+/** The Quest a Wi-Fi Play reached or is waiting for: its adb address and, once read, its private fingerprint. */
+type HeadsetBinding = { serial: string; device?: string };
 
 export class Panel {
   readonly handSessions: HandSessions;
@@ -559,9 +505,8 @@ export class Panel {
   /** Test seams for Update (a stubbed Git runner or rebuild); production uses Git and rebuildHost. */
   updateDeps: Partial<UpdateDeps> = {};
   readonly remoteUpdates: RemoteUpdates;
-  private updateLast: UpdateStatus | null = null;
-  /** A status read already in flight must drain before the reserved Update starts Git mutations. */
-  private updateStatusRead: Promise<UpdateStatus> | null = null;
+  readonly updateFeature: UpdateFeature;
+  get updateRoutePort(): UpdateRoutePort { return this.updateFeature; }
   readonly packages: PackageList;
   readonly hub: EventHub;
   readonly events: EventBus;
@@ -626,8 +571,9 @@ export class Panel {
   private stagingRecovery = true;
   /** Opaque identity for this running panel instance; restart recovery waits for it to change. */
   readonly instanceId = randomUUID();
-  private pendingUpdateActivation: { jobId: number; message: string; notBefore: number } | null = null;
-  private updateActivationTimer: ReturnType<typeof setTimeout> | null = null;
+  get pendingUpdateActivation(): { jobId: number; message: string; notBefore: number } | null { return this.updateFeature.pendingActivation; }
+  get updateQueued(): boolean { return this.updateFeature.updateQueued; }
+  get finishingUpdatePlugins(): boolean { return this.updateFeature.finishingPlugins; }
   private restartRequestedMs = 0;
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
   panelUrl: string | null = null;
@@ -657,12 +603,37 @@ export class Panel {
   private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; headsetBuilt?: { project: Project; entry: string; timing?: HeadsetRunTiming }; /** The app's address, once the window is proven to be on the chosen screen. */ release?: string } | null = null;
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
+  private readonly settingsFeature: SettingsService;
+  private readonly projectRefreshFeature: ProjectWorkingCopyRefresh;
 
   constructor(repo: string, workspace: string, hub: Pick<EventHub, 'send'>, projects = workspace, bootstrapPackageLock = false, events = new EventBus()) {
     assertUserRoot(repo, workspace);
     assertUserRoot(repo, projects);
     this.repo = repo;
     this.workspace = workspace;
+    this.settingsFeature = new SettingsService({
+      core: repo, workspace, projects,
+      runningManifest: project => this.runningManifest(project),
+      run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs }; },
+      previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
+      nativeRunId: () => this.nativeHandPolicy !== null && this.liveHands ? this.liveHands.envelope.runId : null,
+      isHeadsetRun: projectId => !!this.previewProjection?.headset && this.previewProjection.projectId === projectId,
+      emitRenderingBaseline: (projectId, startedMs, baseline) => this.events.emit('rendering-baseline', { projectId, startedMs, baseline }),
+      assertRunSettingsWritable: project => {
+        this.refuseIfLaunchBlocked(project, { changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache, preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
+        this.refuseIfBusy(project.id);
+      },
+      withSettingsWrite: (projectId, work) => this.withSettingsWrite(projectId, work),
+      saveProjectRunSettings: (project, overrides, revision) => saveProjectRunSettings(this.repo, this.workspace, project, overrides, revision),
+      projectSettingsSaved: projectId => this.events.emit('projects-changed', { projectId }),
+      assertProjectIdle: project => this.assertProjectIdle(project),
+      activeJobs: () => this.jobs.active(),
+      settingsWriteActive: projectId => this.settingsWrites.has(projectId),
+      runnerProjectId: () => this.runner.projectId,
+      prepareProject: project => this.prepareProject(project),
+      writableRoot: project => this.writableRoot(project),
+      projectSettingsChanged: projectId => this.events.emit('projects-changed', { projectId }),
+    });
     // The private ledger of the selected original home, which `pnpm cleanup:pending` reads (never a workspace or sandbox).
     // Inside a managed test run it lives in the run, so tests never write the real home.
     const testRun = process.env.XRB_TEST_RUN && process.env.XRB_TEST_ROOT;
@@ -683,6 +654,17 @@ export class Panel {
     this.bootstrapPackageLock = bootstrapPackageLock;
     this.hub = hub as EventHub;
     this.events = events;
+    this.projectRefreshFeature = new ProjectWorkingCopyRefresh({
+      core: repo, workspace, projects,
+      runnerState: () => ({ busy: this.runner.busy, projectId: this.runner.projectId }),
+      preparingNativeRun: () => this.preparingNativeRun,
+      preparingPreview: () => this.preparingPreview,
+      restartPending: () => this.restartPending,
+      activeJobs: () => this.jobs.active(),
+      startJob: (kind, projectId, title, work) => this.startJob(kind, projectId, title, work),
+      projectsChanged: () => this.events.emit('projects-changed', {}),
+      log: line => log(line),
+    });
     if ('forward' in hub && typeof hub.forward === 'function') hub.forward(events);
     else events.subscribeAll(({ type, payload }) => hub.send(type, payload));
     this.runSettings = new RunSettings({ core: repo, workspace, projects, hub: events, running: id => this.runner.busy && this.runner.projectId === id, machine: {
@@ -732,6 +714,23 @@ export class Panel {
       } });
     this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
       status => events.emit('remote-update', status));
+    this.updateFeature = new UpdateFeature({
+      repo, workspace, deps: () => this.updateDeps,
+      panelOrigin: () => this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin } : undefined,
+      instanceId: () => this.instanceId, remoteStatus: () => this.remoteUpdates.status,
+      activationState: () => ({ restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure, restartFailureCode: this.warmRestartFailureCode, appRun: this.runner.busy ? this.runner.state().startedMs : null }),
+      maintenanceActivity: () => this.maintenanceActivity(), beginRestart: () => this.beginRestart(),
+      emit: (type, payload) => this.events.emit(type, payload as never),
+      startJob: (...args) => this.startJob(...args), jobs: this.jobs,
+      isDisposing: () => this.disposing,
+      waitForServices: async () => { await this.servicesSync?.work; },
+      checkServices: async () => { await this.checkPluginServices(true)?.work; },
+      refuseCaptureConflict: () => this.refuseCaptureConflict(), restartPending: () => this.restartPending,
+      restartPreparing: () => this.restartPreparing, handsBusy: () => this.handSessions.busy,
+      appHoldsHost: () => this.appHoldsHost(), quitPending: () => this.quitPending,
+      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
+      log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
+    });
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
@@ -744,7 +743,7 @@ export class Panel {
         const result = job.kind === 'update' ? job.result as UpdateResult | undefined : undefined;
         if (result?.restartRequired) this.queueUpdateActivation(job.id, result);
         else void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
-      } else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
+      } else if (job.kind !== 'project-refresh') this.projectRefreshFeature.retryDeferred();
       this.startQueuedUpdate();
       this.scheduleBackgroundCheck();
     });
@@ -866,7 +865,7 @@ export class Panel {
   private controllerAssetsPreparing: Promise<string> | null = null;
   private controllerAssetsCleanup: Promise<void> = Promise.resolve();
   /** What a run was admitted with and every temporary change made in it go with the run. */
-  private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.runtime = null; }
+  private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.settingsFeature.clear(); }
   private async deliverRunHands(live: LiveHands): Promise<void> {
     if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
     const expected = live.envelope;
@@ -898,11 +897,6 @@ export class Panel {
   }
   private preparingRebuild = false;
   private exclusivePreparationJob: number | undefined;
-  /** Why an existing embedded working copy is still behind its installed source, by stable project key. */
-  private workingCopyRefresh = new Map<string, string>();
-  /** A busy project skipped a refresh; retry once apps and jobs are idle. */
-  private workingCopyRefreshDeferred = false;
-
   /** Whether the action must prepare entries in its own job first; it refuses with the reason of one it cannot prepare. */
   private async preparationNeeded(request: PanelPreparationRequest, readiness?: Promise<ServiceReadiness>): Promise<boolean> {
     const preparations = readiness ? this.preparationsFor(readiness) : this.preparations;
@@ -1105,56 +1099,10 @@ export class Panel {
     ].filter(Boolean);
   }
 
-  private updateStartup: Promise<LoadedUpdateRevisions> | null = null;
-
-  rememberUpdateStartup(): Promise<LoadedUpdateRevisions> {
-    return this.updateStartup ??= loadedUpdateRevisions(this.repo, this.workspace, this.updateDeps.git);
-  }
-
-  private async updateActivationOrigin() {
-    return this.panelUrl ? { instanceId: this.instanceId, endpoint: new URL(this.panelUrl).origin, loaded: await this.rememberUpdateStartup() } : undefined;
-  }
-
-  finishingUpdatePlugins = false;
-
-  async resumeActivatedWorkspace(): Promise<void> {
-    const replacement = await this.updateActivationOrigin();
-    if (!replacement) return;
-    const work = await pendingUpdateWorkspace(this.repo, this.workspace, replacement, this.updateDeps);
-    if (!work) return;
-    const job = this.startJob('update', null, 'Finish workspace plugins after Update', work);
-    this.finishingUpdatePlugins = true;
-    void this.jobs.wait(job).then(async result => {
-      if (result.state !== 'done' || this.disposing) return;
-      // A scan started during the job can only report the loaded generation. Check again after the outputs are committed.
-      await this.servicesSync?.work;
-      await this.checkPluginServices(true)?.work;
-    }).finally(() => { this.finishingUpdatePlugins = false; });
-  }
-
-  /** Only this panel instance can activate its completed Update; a page is just an observer. */
-  updateActivation() {
-    const pending = this.pendingUpdateActivation;
-    if (!pending) return null;
-    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure, restartFailureCode: this.warmRestartFailureCode,
-      appRun: this.runner.busy ? this.runner.state().startedMs : null };
-  }
-
-  private queueUpdateActivation(jobId: number, result: UpdateResult): void {
-    if (this.restartPending) return;
-    const changed = result.repositories.flatMap(repo => repo.updateFrom && repo.to && repo.updateFrom !== repo.to
-      ? [`${repo.role === 'core' ? 'core' : 'workspace'} ${repo.updateFrom.slice(0, 7)} → ${repo.to.slice(0, 7)}`] : []);
-    this.pendingUpdateActivation = { jobId, message: changed.length ? `Updated ${changed.join(' and ')}.` : 'Update installed.', notBefore: Date.now() + 900 };
-    this.events.emit('update-activation', this.updateActivation());
-    if (this.updateActivationTimer) return;
-    const check = () => {
-      this.updateActivationTimer = null;
-      if (this.restartPending || this.restartPreparing || !this.pendingUpdateActivation) return;
-      if (Date.now() >= this.pendingUpdateActivation.notBefore && !this.maintenanceActivity().length) this.beginRestart();
-      else this.updateActivationTimer = setTimeout(check, 250).unref();
-    };
-    this.updateActivationTimer = setTimeout(check, 250).unref();
-  }
+  rememberUpdateStartup(): Promise<LoadedUpdateRevisions> { return this.updateFeature.rememberUpdateStartup(); }
+  async resumeActivatedWorkspace(): Promise<void> { await this.updateFeature.resumeActivatedWorkspace(); }
+  updateActivation() { return this.updateFeature.updateActivation(); }
+  private queueUpdateActivation(jobId: number, result: UpdateResult): void { this.updateFeature.queueUpdateActivation(jobId, result); }
 
   private beginRestart(retry = false, confirmed = false, confirmedRun: number | null = null): void {
     this.clearHeadsetWarm();
@@ -1558,68 +1506,31 @@ export class Panel {
     return runCancellableLaunch(ctx, launch, stop);
   }
 
-  /** An Update pressed while an app ran: accepted, fetched at once, and started by itself when the app stops. */
-  private updateQueued = false;
-  private queuedHeldReview: string | null = null;
-  private heldReviewReads = new Set<Promise<unknown>>();
-
   /** An app that is starting or running holds the host and workspace plugin files an Update replaces. */
   private appHoldsHost(): boolean { return this.preparingNativeRun || this.preparingPreview || this.runner.busy; }
 
-  private startUpdateJob(heldReviewToken?: string): Job {
-    return this.startJob('update', null, 'Update', async ctx => {
-      await this.updateStatusRead?.catch(() => {});
-      await Promise.allSettled([...this.heldReviewReads]);
-      return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin(), heldReviewToken });
-    });
-  }
+  private startUpdateJob(heldReviewToken?: string): Job { return this.updateFeature.startUpdateJob(heldReviewToken); }
 
   private async readUpdateReview<T>(read: () => Promise<T>): Promise<T> {
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'Wait for Update to finish before reviewing conflicts');
     const reading = read();
-    this.heldReviewReads.add(reading);
-    try { return await reading; }
-    finally { this.heldReviewReads.delete(reading); }
+    this.updateFeature.trackHeldRead(reading);
+    return reading;
   }
 
-  private setUpdateQueued(queued: boolean): void {
-    if (this.updateQueued === queued) return;
-    this.updateQueued = queued;
-    this.events.emit('update-queued', { queued });
-  }
+  private setUpdateQueued(queued: boolean): void { this.updateFeature.setUpdateQueued(queued); }
 
   /**
    * Fetch now; checkout, dependency setup, native rebuild and the panel restart wait for the app to stop. Capture and other
    * maintenance keep their own refusals, so a press they would refuse is refused here too.
    */
-  private queueUpdate(heldReviewToken?: string): { queued: true } {
-    this.refuseCaptureConflict();
-    if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
-    if (this.handSessions.busy) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
-    if (this.updateQueued) {
-      if (heldReviewToken && heldReviewToken !== this.queuedHeldReview) throw new HttpError(409, 'A different Update is already queued');
-      return { queued: true };
-    }
-    this.queuedHeldReview = heldReviewToken ?? null;
-    this.setUpdateQueued(true);
-    void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git });
-    return { queued: true };
-  }
+  private queueUpdate(heldReviewToken?: string): { queued: true } { return this.updateFeature.queueUpdate(heldReviewToken); }
 
   /**
    * Runs a queued Update once nothing holds the host; a refusal keeps it queued for the next idle moment. Quit and
    * shutdown stop the app themselves after cancelling jobs: that stop must not start an Update the closing panel drops.
    */
-  private startQueuedUpdate(): void {
-    if (!this.updateQueued || this.appHoldsHost() || this.restartPending || this.quitPending || this.disposing) return;
-    try { this.startUpdateJob(this.queuedHeldReview ?? undefined); this.setUpdateQueued(false); this.queuedHeldReview = null; }
-    catch (error) {
-      // A job or setting write that is still ending refuses this moment; nothing else signals when it clears.
-      log(`[update] queued Update waits: ${(error as Error).message}`);
-      this.queuedUpdateRetry ??= setTimeout(() => { this.queuedUpdateRetry = null; this.startQueuedUpdate(); }, QUEUED_UPDATE_RETRY_MS).unref();
-    }
-  }
-  private queuedUpdateRetry: NodeJS.Timeout | null = null;
+  private startQueuedUpdate(): void { this.updateFeature.startQueuedUpdate(); }
 
   private startJob(...args: Parameters<JobRunner['start']>): Job {
     return this.startPreparedJob(jobPreparation(args[0]), ...args);
@@ -1673,139 +1584,34 @@ export class Panel {
   }
 
   /** A WebXR app's resolved controller mapping (bundled apps: with their personal choice); null for host apps. */
-  async appControllerMapping(m: Manifest): Promise<ResolvedControllerMapping | null> {
-    return buildTargetOf(m) === 'webxr' ? resolveAppControllerMapping(this.repo, this.workspace, m) : null;
-  }
+  appControllerMapping(m: Manifest): Promise<ResolvedControllerMapping | null> { return this.settingsFeature.appControllerMapping(m); }
 
   /** The preview page's controller mapping: the app's effective choice, read at each load. */
-  async previewControllerMapping(p: Project): Promise<StampedControllerMapping | null> {
-    const settings = p.readOnly ? await readProjectRunSettings(this.repo, this.workspace, p).catch(() => null) : null;
-    const m = (settings ? withRunSettings(p, settings) : p).manifest;
-    const resolved = m ? await this.appControllerMapping(m) : null;
-    return resolved ? stampedControllerMapping(resolved) : null;
-  }
+  previewControllerMapping(p: Project): Promise<StampedControllerMapping | null> { return this.settingsFeature.previewControllerMapping(p); }
 
-  private manifestOf(p: Project): Manifest {
-    if (!p.manifest) throw new HttpError(409, `${p.id}: the manifest has errors`, p.errors);
-    return p.manifest;
-  }
+  private manifestOf(p: Project): Manifest { return projectManifestOf(p); }
 
   async prepareProject(p: Project): Promise<Project> {
-    const prepared = await prepareEmbeddedProject(this.repo, this.workspace, this.projects, p);
-    if (p.origin === 'bundled') this.workingCopyRefresh.delete(p.key ?? p.id); // Run/Build performed the same refresh
-    return prepared;
+    return projectPrepare(this.repo, this.workspace, this.projects, p, project => this.projectRefreshFeature.clear(project));
   }
 
   /** The visible reason an embedded project's working copy did not follow its installed source, or null. */
-  workingCopyRefreshProblem(p: Project): string | null {
-    return p.origin === 'bundled' ? this.workingCopyRefresh.get(p.key ?? p.id) ?? null : null;
+  workingCopyRefreshProblem(p: Project): string | null { return this.projectRefreshFeature.problem(p); }
+
+  refreshEmbeddedWorkingCopies(reason: string): Promise<Job | null> { return this.projectRefreshFeature.refresh(reason); }
+
+  private reloadPreparedProject(p: Project): Promise<Project> {
+    return projectReloadPrepared(this.repo, this.workspace, this.projects, p, project => this.prepareProject(project));
   }
 
-  /**
-   * After start, Rebuild and Update: one visible job that refreshes every existing embedded working copy whose
-   * installed source changed, through the same locked merge as Run/Build. Never-materialized projects stay so.
-   */
-  /** Starts the visible refresh job only when an existing working copy is behind its installed sources (or needs its problem shown). */
-  async refreshEmbeddedWorkingCopies(reason: string): Promise<Job | null> {
-    this.workingCopyRefreshDeferred = false;
-    try { if (!await this.workingCopiesNeedRefresh()) return null; }
-    catch (error) { log(`[panel] embedded project check failed; the update job reports it: ${(error as Error).message}`); }
-    try { return this.startJob('project-refresh', null, `Update embedded projects (${reason})`, ctx => this.refreshWorkingCopies(ctx)); }
-    catch (error) {
-      // Another job or an app owns the panel now; the refresh follows when it becomes idle.
-      this.workingCopyRefreshDeferred = true;
-      log(`[panel] embedded project update deferred: ${(error as Error).message}`);
-      return null;
-    }
-  }
+  private writableRoot(p: Project): string { return projectWritableRootOf(this.projects, p); }
 
-  private retryDeferredWorkingCopyRefresh(): void {
-    if (!this.workingCopyRefreshDeferred || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.restartPending || this.jobs.active().length) return;
-    void this.refreshEmbeddedWorkingCopies('after the busy project became idle');
-  }
+  private editableManifest(p: Project): Manifest { return projectEditableManifest(this.repo, this.projects, p); }
 
-  /** Read-only: whether any materialized embedded working copy is behind its installed sources or has a state problem. */
-  private async workingCopiesNeedRefresh(): Promise<boolean> {
-    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
-    let needed = false;
-    for (const { project } of catalog.projects) {
-      if (project.origin !== 'bundled') continue;
-      if (project.stateProblem) { needed = true; continue; }
-      if (!project.workingRoot) continue;
-      if (await embeddedSourcesChanged(this.repo, this.workspace, this.projects, project)) needed = true;
-      else this.workingCopyRefresh.delete(project.key ?? project.id);
-    }
-    return needed;
-  }
+  private entryOf(p: Project, m: Manifest): string { return projectEntryOf(p, m); }
 
-  private async refreshWorkingCopies(ctx: JobContext): Promise<{ updated: string[]; deferred: string[]; refused: string[] }> {
-    const result = { updated: [] as string[], deferred: [] as string[], refused: [] as string[] };
-    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
-    for (const { project } of catalog.projects) {
-      if (project.origin !== 'bundled') continue;
-      const key = project.key ?? project.id, name = project.manifest?.name ?? project.id;
-      if (project.stateProblem) {
-        // Invalid or interrupted state is already shown with the project; never reset it here.
-        this.workingCopyRefresh.delete(key); result.refused.push(name);
-        ctx.line(`${name}: not updated: ${project.stateProblem}`); continue;
-      }
-      if (!project.workingRoot) { this.workingCopyRefresh.delete(key); continue; } // never materialized: nothing to follow
-      try {
-        if (!await embeddedSourcesChanged(this.repo, this.workspace, this.projects, project)) { this.workingCopyRefresh.delete(key); continue; }
-        const busy = this.runner.projectId === project.id && this.runner.busy || this.jobs.active().some(job => job.projectId === project.id);
-        if (busy) throw new HttpError(409, 'Embedded project is busy');
-        if (await workingCopyPreparedWithOneFingerprint(this.repo, this.workspace, this.projects, project).catch(() => false)) ctx.line(`${name}: the working copy was ${UPGRADE_NOTE}`);
-        ctx.line(`${name}: updating to the installed sources…`);
-        await refreshEmbeddedProject(this.repo, this.workspace, this.projects, project);
-        this.workingCopyRefresh.delete(key); result.updated.push(name);
-        ctx.line(`${name}: updated.`);
-      } catch (error) {
-        const message = (error as Error).message;
-        if (/busy|operation lock/i.test(message) && (this.runner.busy || this.jobs.active().some(job => job.kind !== 'project-refresh'))) {
-          this.workingCopyRefresh.set(key, 'Installed sources changed while this project was in use; it updates when it is idle, or on its next Run or Build.');
-          this.workingCopyRefreshDeferred = true; result.deferred.push(name);
-          ctx.line(`${name}: in use; the update follows when it is idle.`);
-        } else {
-          this.workingCopyRefresh.set(key, `Installed sources changed but this working copy was not updated: ${message}. Your files are unchanged (${project.workingRoot}); resolve this, then Run or Build to retry.`);
-          result.refused.push(name);
-          ctx.line(`${name}: not updated: ${message}`);
-        }
-      }
-    }
-    this.events.emit('projects-changed', {});
-    if (!result.updated.length && !result.deferred.length && !result.refused.length) ctx.line('Embedded projects already match the installed sources.');
-    if (result.refused.length) throw new JobFailure(`Not updated: ${result.refused.join(', ')}; see each project for how to recover`, result);
-    return result;
-  }
-
-  private async reloadPreparedProject(p: Project): Promise<Project> {
-    const current = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.find(record => record.project.id === p.id)?.project;
-    if (!current || current.key !== p.key) throw new HttpError(409, 'Project organization changed; try again');
-    return this.prepareProject(current);
-  }
-
-  private writableRoot(p: Project): string { return projectWritableRoot(this.projects, p); }
-
-  private editableManifest(p: Project): Manifest {
-    assertEditableProject(this.repo, this.projects, p);
-    const m = this.manifestOf(p);
-    for (const file of [MANIFEST, m.icon, m.entry ?? defaultEntry(m.kind)].filter((value): value is string => !!value))
-      assertWritablePath(this.repo, this.writableRoot(p), path.resolve(p.dir, file));
-    return m;
-  }
-
-  private entryOf(p: Project, m: Manifest): string {
-    return path.resolve(p.dir, m.entry ?? defaultEntry(m.kind));
-  }
-
-  /** Re-reads the project (its manifest may have changed during a job) and applies `change`. */
-  private async updateManifest(projectId: string, change: (m: Manifest) => Manifest): Promise<void> {
-    const p = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.find(({ project }) => project.id === projectId)?.project;
-    if (!p?.manifest) return;
-    const next = change(p.manifest);
-    if (validateManifest(next, p.dir).length) return;
-    this.editableManifest(p);
-    await saveManifest(p.dir, next, p.manifestMtimeMs);
+  private updateManifest(projectId: string, change: (m: Manifest) => Manifest): Promise<void> {
+    return projectUpdateManifest(this.repo, this.workspace, this.projects, projectId, change);
   }
 
   /** Every discovered display provider with the plugin that owns it; one that is disabled or cannot load is not available. */
@@ -3081,185 +2887,51 @@ ${target.identity.slug}`;
     }, 'unpublish', snapshot);
   }
 
-  packagingOf(m: Manifest | null, metadataOnly = false): Packaging {
-    const none = (platform: string, reason: string, channel = platform): Packaging => ({ available: false, platform, channel, packager: null, fields: [], errors: [], reason });
-    if (!m) return none('', 'the manifest has errors');
-    if (m.kind !== 'app') return none('', 'test projects are not packaged');
-    const selectedPlatform = selectionOf(m).platform;
-    const target = buildTargetOf(m);
-    const found = selectedPlatform
-      ? packagerFor(this.packagers, selectedPlatform)
-      : this.packagers.found.find((item) => item.packager.standalone && targetOf(item.packager) === target) ?? null;
-    const platform = selectedPlatform || found?.packager.name || '';
-    const channel = selectedPlatform || (target === 'host' && found?.packager.standalone ? 'desktop' : found?.packager.name ?? '');
-    if (!found) return none(platform, selectedPlatform ? `no packager plugin for platform "${selectedPlatform}"` : 'the app has no standalone packager');
-    if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
-    const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields, publishedOnly(found.packager));
-    const errors = metadataOnly ? [] : found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
-    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, ...(publishedOnly(found.packager) ? { publishedOnly: true } : {}), errors, reason: null };
-  }
+  packagingOf(m: Manifest | null, metadataOnly = false): Packaging { return getPackaging(m, this.packagers, packageIdentityOf, metadataOnly); }
 
-  /** An explicit save drops the obsolete Embed choice of each published-only platform (Headset); reads never write. */
-  withoutObsoleteContentChoices(m: Manifest): Manifest {
-    return withoutObsoleteEmbed(m, this.packagers.found.filter(({ packager }) => publishedOnly(packager)).map(({ packager }) => packager.name));
-  }
+  withoutObsoleteContentChoices(m: Manifest): Manifest { return removeObsoleteContentChoices(m, this.packagers); }
 
-  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> {
-    if (!m || m.kind !== 'app') return {};
-    const choices: Array<[BuildTarget, string]> = [['host', ''], ['webxr', ''], ...this.packagers.found
-      .filter(({ packager }) => !packager.standalone)
-      .map(({ packager }): [BuildTarget, string] => [targetOf(packager), packager.name])];
-    return Object.fromEntries(choices.map(([target, platform]) => {
-      const manifest: Manifest = { ...m };
-      if (target === 'webxr') manifest.target = 'webxr'; else delete manifest.target;
-      if (platform) manifest.platform = platform; else delete manifest.platform;
-      return [`${target}:${platform}`, this.packagingOf(manifest, metadataOnly)];
-    }));
-  }
+  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> { return getPackagingChoices(m, this.packagers, packageIdentityOf, metadataOnly); }
 
-  private selectedPackager(m: Manifest) {
-    const packaging = this.packagingOf(m);
-    if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
-    return packagerFor(this.packagers, packaging.platform)!.packager;
-  }
+  private selectedPackager(m: Manifest) { return choosePackager(m, this.packagers, packageIdentityOf); }
 
   /** The package tools of the platform the app builds for; a Build that is under way asks for the one it was accepted with (`m`). */
   async packageSetupStatus(p: Project, m?: Manifest): Promise<PackagerSetupStatus> {
     return this.withPluginServices(async () => { this.manifestOf(p); return this.checkPackageSetupStatus(m ?? await this.runSettings.deliveryManifest(p)); });
   }
-  private async checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> {
-    const packaging = this.packagingOf(m);
-    if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
-    const packager = packagerFor(this.packagers, packaging.platform)!.packager;
-    if (!packager.setupStatus) return { state: 'ready' };
-    let status: unknown;
-    try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(m, packaging.platform, packager.identityFields, publishedOnly(packager))) }); }
-    catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
-    if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
-    // Only the documented fields reach the browser.
-    const { state, reason, termsUrl, steps } = status;
-    return { state, ...(reason !== undefined ? { reason } : {}), ...(termsUrl !== undefined ? { termsUrl } : {}),
-      ...(steps ? { steps: steps.map(({ id, label, state: stepState, detail, installable, termsUrl: stepTerms }) => ({ id, label, state: stepState, ...(detail !== undefined ? { detail } : {}), ...(installable ? { installable } : {}), ...(stepTerms ? { termsUrl: stepTerms } : {}) })) } : {}) };
+  private checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> { return getPackageSetupStatus(m, this.packagers, packageIdentityOf); }
+
+  private packagingSetupPort(): PackagingSetupPort {
+    const panel = this;
+    return {
+      get registry() { return panel.packagers; },
+      deliveryManifest: project => this.runSettings.deliveryManifest(project),
+      editableManifest: project => this.editableManifest(project),
+      setupStatus: (project, manifest) => this.packageSetupStatus(project, manifest),
+      startJob: (projectId, title, work) => this.startJob('packager-setup', projectId, title, work),
+      checkEffectiveManifest: project => this.checkEffectiveManifest(project),
+    };
   }
 
-  async packageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
-    return this.withPluginServices(async () => this.preparePackageSetup(await this.prepareProject(p), acceptTerms, step));
-  }
-  private async preparePackageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
-    this.editableManifest(p);
-    const m = await this.runSettings.deliveryManifest(p), packager = this.selectedPackager(m);
-    if (!packager.setup || !packager.setupStatus) throw new HttpError(409, 'this packager does not offer setup');
-    const status = await this.packageSetupStatus(p, m);
-    if (step !== undefined) {
-      // One checklist step: only a missing step the packager marked installable, after its own license.
-      const target = status.steps?.find(item => item.id === step);
-      if (!target || !target.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
-      if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
-      return this.startJob('packager-setup', p.id, `Install ${target.label} (${packager.name})`, async (ctx) => {
-        // Cancel aborts the step's own processes (downloads, sdkmanager, npm, Gradle) through this signal.
-        try { await packager.setup!({ log: ctx.line, acceptTerms, step, signal: ctx.signal }); }
-        catch (error) { throwIfJobCancelled(ctx); throw error; }
-        // Ask this packager directly: a step may change plugin configuration (toolchain switch), which marks plugin
-        // discovery changed until running jobs end; the shared services gate would refuse this check from inside the job.
-        const raw = await packager.setupStatus!();
-        const after = validSetupStatus(raw) ? raw.steps?.find(item => item.id === step) : undefined;
-        if (after?.state !== 'ready') throw new Error(`${target.label} is not ready after installing`);
-        ctx.line(`${target.label} is ready.`);
-        return { platform: packager.name, step };
-      });
-    }
-    if (status.state !== 'setup-required') throw new HttpError(409, status.reason ?? `packager is ${status.state}; setup is not available`);
-    if (status.termsUrl && !acceptTerms) throw new HttpError(409, 'acknowledge the packager terms before setup', { termsUrl: status.termsUrl });
-    return this.startJob('packager-setup', p.id, `Set up package tools (${packager.name})`, async (ctx) => {
-      await this.checkEffectiveManifest(p);
-      await packager.setup!({ log: ctx.line, acceptTerms });
-      const ready = await this.packageSetupStatus(p, m);
-      if (ready.state !== 'ready') throw new Error(ready.reason ?? 'packager prerequisites are not ready after setup');
-      ctx.line('Package tools are ready. Build package is available.');
-      return { platform: packager.name };
-    });
+  packageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
+    return this.withPluginServices(async () => preparePackagingSetup(this.packagingSetupPort(), await this.prepareProject(p), acceptTerms, step));
   }
 
-  /**
-   * Source delivery is independent of any platform packager or publication identity. It runs with the app's Run settings,
-   * exactly as Build packages them (deliveryInputs).
-   */
-  async sourceExport(p: Project, body: RunAdmission = {}): Promise<Job> {
-    this.refuseIfBusy(p.id);
-    return this.withPluginServices(async () => {
-      const admission = await this.admitDelivery(p, 'export', body), { settings } = admission;
-      p = await this.prepareProject(p);
-      const own = this.editableManifest(p);
-      if (own.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
-      const { m, selection, plugins: runPlugins, config, controllers } = await this.deliveryInputs(own, admission);
-      return this.startJob('source-export', p.id, `Export source: ${m.name}`, async ctx => {
-        await this.checkEffectiveManifest(p);
-        await this.runSettings.recheck(settings);
-        await this.checkHandPackageSupport(settings);
-        for (const line of deliveryLines(admission)) ctx.line(line);
-        // Desktop: none; Browser's paired Build platform is Station.
-        ctx.line(`Platform: ${selection.platform || 'none (Desktop)'}`);
-        const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
-        let native: import('./packagers.ts').PackagerBuildOptions | undefined;
-        const out = path.join(this.workspace, 'builds', 'source'), workDir = path.join(this.workspace, 'build', 'source');
-        if (hosted) {
-          const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-          if (!fresh.exists || fresh.outdated) throw new HttpError(409, 'Rebuild the host and selected providers before exporting native source');
-          const built = await this.pluginDirs();
-          const plugins = [...new Set(runPlugins)];
-          if (plugins.some(name => !built[name])) throw new HttpError(409, 'A selected provider is not built; rebuild the host first');
-          const pluginDirs = Object.fromEntries(plugins.map(name => [name, built[name]]));
-          const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-          const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
-          for (const name of plugins) {
-            const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
-            if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
-          }
-          await this.ensureBrowserBuild(p, m, ctx);
-          const entry = p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m);
-          native = { debug: await this.deliveryDebug(settings), workspace: this.workspace, app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
-            handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
-            handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config,
-            mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
-            projectName: m.name, identity: {}, out, workDir, signal: ctx.signal, log: ctx.line };
-        }
-        if (native) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(native) }, DELIVERY_PREPARATIONS);
-        // Named like the app's package: its package title, else the app name.
-        const packageTitle = m.plugins?.[this.packagingOf(m).platform]?.title;
-        const title = typeof packageTitle === 'string' && packageTitle.trim() ? packageTitle : m.name;
-        const result = await this.withStage('source', ctx.line, stage => exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, ...renderDeliveryOptions(m), ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), log: ctx.line }, path.join(stage.root, 'inputs'), out, workDir));
-        this.openInShell(out);
-        return { zip: result.file, sizeBytes: result.sizeBytes };
-      });
-    });
-  }
+  /** Source export is a Panel seam; the packaging feature owns its admitted delivery flow. */
+  sourceExport(p: Project, body: RunAdmission = {}): Promise<Job> { return exportPackagingSource(this.packagingSourcePort(), p, body); }
 
   /** Hand processing chosen for this delivery can be packaged; a web page never processes hands. */
-  private async checkHandPackageSupport({ target, hands }: AdmittedRunSettings) {
-    if (!target.startsWith('host:') || !hands) return;
-    const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-    const support = handPackageSupport(hands.postprocessing, catalog.selected.flatMap(p => p.meta.handMesh ? [{ owner: p.key, id: p.meta.handMesh.id, declaration: p.meta.handMesh }] : []));
-    const reason = support.reason;
-    if (reason) throw new HttpError(409, reason);
+  private checkHandPackageSupport(settings: AdmittedRunSettings): Promise<void> {
+    return checkPackagingHandSupport(settings, () => resolvePluginCatalog(this.workspace, this.repo));
   }
 
   /** The settings a delivery uses, taken once before it waits or prepares anything. */
-  private async admitDelivery(p: Project, operation: 'publish' | 'build' | 'export' | 'headset-run', { settings, receipt }: RunAdmission): Promise<DeliveryAdmission> {
-    const admitted = settings ?? await this.runSettings.capture(p, operation, receipt), own = this.manifestOf(p);
-    // A page keeps its own bindings. A headset takes those its Run settings carry, else the app's own mapping on that headset.
-    const m = operation === 'publish' && admitted.platform !== 'headset' ? own : projectRunOperation(own, admitted);
-    const saved = admitted.platform === 'headset' ? (admitted.intent as PortableRunValuesByPlatform['headset']).controllers : undefined;
-    const controllers = saved && buildTargetOf(m) === 'webxr'
-      ? resolveRunControllerMapping(saved, admitted.choice.kind === 'preset' ? admitted.choice : { id: 'custom', name: 'Custom' }, m)
-      : await this.appControllerMapping(m);
-    return { settings: admitted, controllers: structuredClone(controllers) };
+  private admitDelivery(p: Project, operation: 'publish' | 'build' | 'export' | 'headset-run', input: RunAdmission): Promise<DeliveryAdmission> {
+    return admitPackagingDelivery(this.packagingDeliveryPort(), p, operation, input);
   }
   /** The admitted inputs as a delivery takes them. A headset uses its own WebXR hands, never a Hands preset or a desktop tracker. */
-  private async deliverySelection(m: Manifest, settings: AdmittedRunSettings): Promise<ReturnType<typeof admittedSelection> & { headsetInputs?: XrInputs }> {
-    const selection = admittedSelection(settings);
-    if (settings.platform !== 'headset') return selection;
-    const headsetInputs = headsetInputsOf(m), hands = resolveHeadsetInput(selectionOf(m).inputs ?? [], headsetInputs.hands, { providers: [webxrHandProvider()] });
-    return { ...selection, input: hands.input, inputs: hands.inputs, platform: selectionOf(m).platform, handPolicy: hands.policy, headsetInputs };
+  private deliverySelection(m: Manifest, settings: AdmittedRunSettings) {
+    return selectPackagingDelivery(this.packagingDeliveryPort(), m, settings);
   }
   /** The admitted Debug overlay with the files it needs offline; nothing when it is off or empty of layouts. */
   /** The Debug overlay shortcut changed: running apps read it again, and the running host listens for it. */
@@ -3274,201 +2946,104 @@ ${target.identity.slug}`;
    * What a package runs with, for Build and Export alike: the app with its admitted Run settings on a copy, the plugins they
    * need and the host configuration. The platform is the one Build makes from the Run platform; a screen of this machine never ships.
    */
-  private async deliveryInputs(own: Manifest, { settings, controllers }: DeliveryAdmission) {
-    // A delivery that waited finds here that something it was accepted with is gone.
-    await this.runSettings.recheck(settings);
-    const m = projectRunOperation(own, settings), packaging = this.packagingOf(m);
-    const found = packaging.available ? packagerFor(this.packagers, packaging.platform)?.packager : undefined;
-    const headset = buildTargetOf(m) === 'webxr', selection = await this.deliverySelection(m, settings);
-    await this.requirePlatform(selection.platform);
-    const plugins = headset ? [] : [...selection.inputs ?? [], selection.display, selection.platform].filter((n): n is string => !!n && !BUILTIN_PROVIDERS.has(n));
-    const config = headset ? undefined : await this.runtimeConfig(m, selection);
-    if (config && found?.standalone) delete config.plugins[packaging.platform];
-    if (config) {
-      // Only Desktop chooses how a native window opens; built from Browser, the platform keeps its own choice.
-      const chosen = settings.platform === 'desktop' ? (settings.intent as PortableRunValuesByPlatform['desktop']).general?.fullscreen : undefined;
-      const fullscreen = chosen ?? (settings.fullscreen || m.plugins?.[packaging.platform]?.fullscreen === 'true');
-      const runtime = resolveRun({ operation: 'host-runtime', backend: 'package', display: selection.display, run: { fullscreen, flat: settings.flat }, forcedFullscreen: found?.fullscreen });
-      const { managedMonitor: _screen, monitor: _index, ...desktop } = (config.plugins.desktop ?? {}) as Record<string, unknown>;
-      if (selection.display === 'desktop') config.plugins.desktop = { ...desktop, fullscreen: runtime.desktopFullscreen };
-      else if (config.plugins.desktop) config.plugins.desktop = desktop;
-      Object.assign(config, runtime.config);
-      // The app's cursor style and scale start the package as they start a run; unset, the packaged runtime's defaults.
-      if (isCursorStyle(m.cursor)) Object.assign(config, { cursor: m.cursor });
-      if (isCursorScale(m.cursorScale)) Object.assign(config, { cursorScale: m.cursorScale });
-    }
-    return { m, selection, plugins, config, packaging, controllers };
+  private deliveryInputs(own: Manifest, admission: DeliveryAdmission) {
+    return getPackagingDeliveryInputs(this.packagingDeliveryPort(), own, admission);
   }
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
-  async packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
-    // During refresh the service catalogs are deliberately empty: refuse admission before inspecting project or publication
-    // state, just as the other service consumers do. A host Rebuild running or queued is waited for in the queue instead.
-    const waiting = this.jobs.active().some(job => job.kind === 'host-rebuild');
-    if (!waiting && (this.changingPlugins || this.preparingRebuild)) throw this.servicesRefusal('Plugin services are changing; retry after the update');
-    // What is packaged is decided now, also for a Build that waits; only the host, plugins and compiled output are those found then.
-    const admission = await this.admitDelivery(p, 'build', body), { settings } = admission, manifest = projectRunOperation(this.manifestOf(p), settings);
-    await this.checkHandPackageSupport(settings);
-    const prepare = () => this.withPluginServices(async () => this.preparePackageBuild(await this.prepareProject(p), body, admission));
-    if (waiting) return this.startJob('package', p.id, `Build package: ${manifest.name}`, async ctx => (await prepare()).work(ctx));
-    const platform = this.packagingOf(manifest).platform, native = settings.target.startsWith('host:');
-    try { await packagePublication(manifest, platform, this.publishers, packagerFor(this.packagers, platform)?.packager.content); }
-    catch (error) { throw new HttpError(409, (error as Error).message); }
-    if (await this.preparationNeeded({ action: 'package', native })) {
-      p = await this.prepareProject(p);
-      return this.startJob('package', p.id, `Build package: ${p.manifest?.name ?? p.id}`, async ctx => {
-        await this.prepareFor(ctx, { action: 'package', native });
-        return (await prepare()).work(ctx);
-      });
-    }
-    return this.withPluginServices(async () => {
-      const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, admission);
-      return this.startJob('package', p.id, recipe.title, recipe.work);
-    });
-  }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[] }, admission: DeliveryAdmission) {
-    const own = this.editableManifest(p), { settings } = admission;
-    const { m, selection, plugins, config, packaging, controllers } = await this.deliveryInputs(own, admission);
-    if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
-    const packager = packagerFor(this.packagers, packaging.platform)!.packager;
-    const setup = await this.packageSetupStatus(p, m);
-    if (setup.state !== 'ready') throw new HttpError(409, setup.reason ?? 'package tools are not ready: run Setup before building', { needsSetup: setup.state });
-    const baseIdentity = packageIdentityOf(m, packaging.platform, packager.identityFields, publishedOnly(packager));
-    const str = (k: string) => baseIdentity[k];
-    const entry = this.entryOf(p, m);
-    const version = body.version ?? str('version') ?? '0.1.0';
-    // Each version publishes into its own folder, builds/<channel>/<version>, so it must be a safe single folder name.
-    let out: string;
-    try { out = packageOutput(path.join(this.workspace, 'builds'), packaging.channel, version); }
-    catch (error) { throw new HttpError(400, (error as Error).message); }
-    const identity = { ...baseIdentity, version };
-    // The package shows the version it is built with (host info `appVersion`).
-    if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
-    // The shared folder the package keeps its data in; read once here so the host gets it from its checked app.json.
-    if (config) Object.assign(config, { dataFolder: await readAppDataFolder(this.workspace) });
-    const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
-    if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
-    const confirm = new Set(body.confirm ?? []);
-    // The version the person set is the one built, also below an earlier build they deleted: a package of that exact
-    // version still in the list stops it (it would be overwritten) until the person confirms deleting it
-    // ('replace-version'); the job then deletes it first and builds that same version.
-    const existing = str('id') ? await this.packages.versionsOf(str('id')!, packaging.channel) : [];
-    const taken = (v: string) => existing.some((e) => compareVersions(e, v) === 0);
-    const replaced = taken(version)
-      ? (await this.packages.list()).filter((pkg) => pkg.id === str('id') && pkg.channel === packaging.channel && pkg.version !== null && compareVersions(pkg.version, version) === 0)
-      : [];
-    if (taken(version) && (!confirm.has('replace-version') || !replaced.length)) {
-      let suggested = nextVersion(version);
-      while (taken(suggested)) suggested = nextVersion(suggested);
-      throw new HttpError(409, `Version ${version} is already packaged. Delete it and build again?`,
-        { needsConfirm: 'replace-version', version, suggested, packages: replaced.map((pkg) => ({ file: pkg.file, sizeBytes: pkg.sizeBytes })) });
-    }
-    // A headset package carries only the web app: no host, no native plugins.
-    const headset = buildTargetOf(m) === 'webxr';
-    // The host and its plugins as they are when the job starts: a Build queued behind a host Rebuild packages what that
-    // Rebuild made, not what was there when Build was pressed.
-    const hostInputs = async () => {
-      const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
-      if (fresh.outdated && !confirm.has('host'))
-        throw new HttpError(409, `Host sources or plugins changed (${fresh.newestSource ?? 'source membership'}): the package would ship outdated artifacts. Rebuild the host first?`, { needsConfirm: 'host' });
-      const built = await this.pluginDirs();
-      const missing = plugins.filter((n) => !built[n]);
-      if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
-      const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
-      const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-      for (const name of plugins) {
-        const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
-        if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
-      }
-      return { runtimeDir: fresh.runtimeDir, pluginDirs: Object.fromEntries(plugins.map((n) => [n, built[n]])) as Record<string, string>, pluginPayloads };
+  private packagingDeliveryPort(): PackagingDeliveryPort {
+    const panel = this;
+    return {
+      runSettings: this.runSettings,
+      get registry() { return panel.packagers; },
+      admittedSelection,
+      manifestOf: project => this.manifestOf(project),
+      appControllerMapping: manifest => this.appControllerMapping(manifest),
+      requirePlatform: platform => this.requirePlatform(platform),
+      runtimeConfig: (manifest, selection) => this.runtimeConfig(manifest, selection),
     };
-    // Asked now, while the person is there; not while a host Rebuild waits in the queue, which makes it current.
-    if (!headset && !this.jobs.active().some(job => job.kind === 'host-rebuild')) await hostInputs();
-    const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
-    let publication: Awaited<ReturnType<typeof packagePublication>>;
-    try { publication = await packagePublication(m, packaging.platform, this.publishers, packager.content); }
-    catch (error) { throw new HttpError(409, (error as Error).message); }
-    const { embed, launchUrl } = publication;
-    // The overlay's files ship beside the app, so a package that opens the published page has none.
-    const debug = embed === false ? undefined : await this.deliveryDebug(settings);
-    const selectedMesh = meshChoice(mesh?.choice);
-    if (!embed && launchUrl && mesh && selectedMesh.selected && selectedMesh.enabled !== false) {
-      try { await checkPublishedAddress(launchUrl); }
-      catch (error) { throw new HttpError(409, (error as Error).message); }
-    }
-    const label = str('id') ?? m.name;
-    const platform = packaging.platform;
-    return { title: `Build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
-      throwIfJobCancelled(ctx);
-      await this.runSettings.recheck(settings);
-      // Explicit Build only: private machine resources are ready before staging or replacing old output.
-      await packager.prepareBuild?.({ identity: Object.freeze({ ...identity }), log: line => ctx.line(line), signal: ctx.signal });
-      throwIfJobCancelled(ctx);
-      const { runtimeDir, pluginDirs, pluginPayloads } = headset ? { runtimeDir: '', pluginDirs: {} as Record<string, string>, pluginPayloads: {} } : await hostInputs();
-      // Confirmed: the existing package of this version goes first, then the same version is built.
-      for (const pkg of replaced) {
-        ctx.line(`Deleting the existing package of version ${version}: ${pkg.file} (${packageSize(pkg.sizeBytes)})`);
-        try { await this.packages.delete(pkg.channel, pkg.file, pkg.folder); }
-        catch (error) {
-          const code = (error as NodeJS.ErrnoException).code;
-          const reason = code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' ? 'it is in use or locked by another program' : (error as Error).message;
-          throw new Error(`Could not delete the existing package ${pkg.file}: ${reason}. Close what uses it, then build again.`);
-        }
-      }
-      await this.ensureBrowserBuild(p, m, ctx);
-      for (const line of deliveryLines(admission)) ctx.line(line);
-      ctx.line(headset
-        ? `${packager.name} package of ${p.id} ${version}: WebXR headset app (no host)`
-        : `${packager.name} package of ${p.id} ${version}: ${selection.display} + ${(selection.inputs ?? []).join(', ')} + ${selection.platform}; plugins ${plugins.join(', ') || 'none'}`);
-      let packageIcon = m.icon ? path.resolve(p.dir, m.icon) : undefined;
-      // Materialise non-sphere defaults so all packagers receive the selected thumbnail.
-      if (!packageIcon && m.iconShape && m.iconShape !== 'sphere') {
-        packageIcon = path.join(os.tmpdir(), 'xrb-icons', `default-${m.iconColor ?? 'blue'}-${m.iconShape}.png`);
-        await fs.mkdir(path.dirname(packageIcon), { recursive: true });
-        await fs.writeFile(packageIcon, defaultIcon(512, m.iconColor, m.iconShape));
-      }
-      // A published page is open to anyone, so it is its own platform and always waits for approval at the relay.
-      const relay = await this.appAi.relayStamp(p.id, publication.content ? 'page' : headset ? 'headset' : selection.platform ? 'station' : 'desktop');
-      if (relay.note) ctx.line(relay.note);
-      const options: import('./packagers.ts').PackagerBuildOptions = {
-        workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
-        handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
-        appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
-        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), ...(relay.config ? { ai: relay.config } : {}),
-        out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
-      };
-      if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
-        native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
-        handPolicy: selection.handPolicy, handProfile: selection.handProfile, headsetInputs: selection.headsetInputs, rendering: options.rendering, controllerMapping: options.controllerMapping, log: options.log };
-      // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
-      if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
-      // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.
-      // The staged inputs are this job's only: removed once the target has finished, whatever the result.
-      const r = await this.withStage('package', ctx.line, stage => buildDelivery(packager, options, path.join(stage.root, 'inputs'), path.resolve(entry) === path.resolve(p.dir)))
-        .catch(async (error) => { await fs.rmdir(out).catch(() => {}); throw error; });
-      await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
-      ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
-      return { zip: r.file, sizeBytes: r.sizeBytes, version };
-    } };
+  }
+  private packagingSourcePort(): PackagingSourceExportPort {
+    return {
+      delivery: this.packagingDeliveryPort(),
+      repo: this.repo,
+      workspace: this.workspace,
+      projects: this.projects,
+      refuseIfBusy: projectId => this.refuseIfBusy(projectId),
+      withPluginServices: work => this.withPluginServices(work),
+      prepareProject: project => this.prepareProject(project),
+      editableManifest: project => this.editableManifest(project),
+      startSourceJob: (projectId, title, work) => this.startJob('source-export', projectId, title, work),
+      checkEffectiveManifest: project => this.checkEffectiveManifest(project),
+      checkHandPackageSupport: settings => this.checkHandPackageSupport(settings),
+      deliveryLines,
+      deliveryDebug: settings => this.deliveryDebug(settings),
+      hostFreshness: () => resolvedHostFreshness(this.repo, this.workspace),
+      pluginDirs: () => this.pluginDirs(),
+      ensureBrowserBuild: (project, manifest, context) => this.ensureBrowserBuild(project, manifest, context),
+      effectiveEntry: async project => (await effectiveProjectOutput(this.repo, this.workspace, project)).entry,
+      entryOf: (project, manifest) => this.entryOf(project, manifest),
+      meshPackageInput: choice => meshPackageInput(this.repo, this.workspace, choice),
+      prepareNative: (context, native) => this.prepareFor(context, { action: 'package', delivery: packageDeliveryNeeds(native) }, DELIVERY_PREPARATIONS),
+      withStage: (kind, line, use) => this.withStage(kind, line, use),
+      openInShell: folder => this.openInShell(folder),
+    };
+  }
+  private packagingBuildPort(): PackagingBuildPort {
+    return {
+      delivery: this.packagingDeliveryPort(),
+      jobs: this.jobs,
+      packages: this.packages,
+      repo: this.repo,
+      workspace: this.workspace,
+      projects: this.projects,
+      servicesChanging: () => this.changingPlugins,
+      preparingRebuild: () => this.preparingRebuild,
+      servicesRefusal: message => this.servicesRefusal(message),
+      checkHandPackageSupport: settings => this.checkHandPackageSupport(settings),
+      packagePublication: (manifest, platform, content) => packagePublication(manifest, platform, this.publishers, content),
+      preparationNeeded: request => this.preparationNeeded(request),
+      prepareProject: project => this.prepareProject(project),
+      editableManifest: project => this.editableManifest(project),
+      entryOf: (project, manifest) => this.entryOf(project, manifest),
+      hostFreshness: () => resolvedHostFreshness(this.repo, this.workspace),
+      pluginDirs: () => this.pluginDirs(),
+      ensureBrowserBuild: (project, manifest, context) => this.ensureBrowserBuild(project, manifest, context),
+      effectiveEntry: async project => (await effectiveProjectOutput(this.repo, this.workspace, project)).entry,
+      prepareForPackage: (context, native) => this.prepareFor(context, { action: 'package', native }),
+      prepareDelivery: (context, options) => this.prepareFor(context, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS),
+      deliveryDebug: settings => this.deliveryDebug(settings),
+      readAppDataFolder: () => readAppDataFolder(this.workspace),
+      relayStamp: (projectId, target) => this.appAi.relayStamp(projectId, target),
+      withStage: (kind, line, use) => this.withStage(kind, line, use),
+      updateManifest: (projectId, update) => this.updateManifest(projectId, update),
+      deliveryLines,
+      withPluginServices: work => this.withPluginServices(work),
+      startPackageJob: (projectId, title, work) => this.startJob('package', projectId, title, work),
+    };
   }
 
-  renderIcon(p: Project): Job {
-    const initial = p.origin === 'bundled' ? this.manifestOf(p) : this.editableManifest(p);
-    if (p.origin !== 'bundled') assertWritablePath(this.repo, this.projects, path.resolve(p.dir, initial.icon ?? 'icon.png'));
-    return this.startJob('icon-render', p.id, `Icon render: ${initial.name}`, async (ctx) => {
-      p = await this.prepareProject(p);
-      const m = this.editableManifest(p), entry = this.entryOf(p, m);
-      const rel = m.icon ?? 'icon.png', output = path.resolve(p.dir, rel);
-      assertWritablePath(this.repo, this.writableRoot(p), output);
-      if (p.workingRoot) await this.ensureBrowserBuild(p, m, ctx);
-      const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
-      assertWritablePath(this.repo, this.writableRoot(p), output);
-      await ctx.run(process.execPath, [APP_ICON, 'render', '--app', entry, '--out', output, '--runtime', fresh.runtimeDir], { cwd: this.repo });
-      if (!m.icon) await this.updateManifest(p.id, (cur) => ({ ...cur, icon: rel }));
-    });
+  packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
+    return buildPackage(this.packagingBuildPort(), p, body);
   }
+  private packagingIconPort(): PackagingIconPort {
+    return {
+      repo: this.repo,
+      appIconFile: APP_ICON,
+      prepareProject: project => this.prepareProject(project),
+      manifestOf: project => this.manifestOf(project),
+      editableManifest: project => this.editableManifest(project),
+      writableRoot: project => this.writableRoot(project),
+      assertWritable: (project, output, initial) => assertWritablePath(this.repo, initial ? this.projects : this.writableRoot(project), output),
+      entryOf: (project, manifest) => this.entryOf(project, manifest),
+      ensureBrowserBuild: (project, manifest, context) => this.ensureBrowserBuild(project, manifest, context),
+      hostFreshness: () => resolvedHostFreshness(this.repo, this.workspace),
+      updateManifestIcon: (projectId, icon) => this.updateManifest(projectId, current => ({ ...current, icon })),
+      startIconJob: (projectId, title, work) => this.startJob('icon-render', projectId, title, work),
+    };
+  }
+
+  renderIcon(p: Project): Job { return renderPackagingIcon(this.packagingIconPort(), p); }
 
   private async ensureEffectiveDevInstalled(p: Project): Promise<void> {
     await prepareEmbeddedDependencies(this.repo, this.projects, p, { line: line => log(`[panel] ${line}`), run: async (cmd, args, options) => {
@@ -3489,139 +3064,40 @@ ${target.identity.slug}`;
     }
   }
 
-  async saveRunSettings(p: Project, overrides: unknown, revision: unknown) {
-    this.refuseIfLaunchBlocked(p, { changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache, preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
-    this.refuseIfBusy(p.id);
-    return this.withSettingsWrite(p.id, async () => {
-      const settings = await saveProjectRunSettings(this.repo, this.workspace, p, overrides, revision);
-      this.events.emit('projects-changed', { projectId: p.id });
-      return settings;
-    });
-  }
+  saveRunSettings(p: Project, overrides: unknown, revision: unknown) { return this.settingsFeature.saveRunSettings(p, overrides, revision); }
 
   /** The cursor style and scale a running app reads live (GET /api/app-cursor): this run's temporary choice, else the saved one. */
-  async appCursor(p: Project): Promise<AppCursor> {
-    const cursor = this.runtimeSettings(p.id)?.cursor ?? this.runningManifest(p);
-    return { cursor: resolveCursorStyle(cursor.cursor), cursorScale: isCursorScale(cursor.cursorScale) ? cursor.cursorScale : CURSOR_SCALE.default };
-  }
+  appCursor(p: Project): Promise<AppCursor> { return Promise.resolve(this.settingsFeature.appCursor(p)); }
 
   /**
    * Saves an app's cursor style and scale: a save, whenever it arrives. A change while the app runs is temporary and goes
    * through `setRunSettings` instead, so it never lands here. Only these two fields change. A bundled app keeps them
    * with its personal run settings, any other app in its manifest.
    */
-  async saveAppCursor(p: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> {
-    if (!isCursorStyle(body.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
-    if (body.cursorScale !== undefined && !isCursorScale(body.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
-    if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-    const job = this.jobs.active().find(j => j.projectId === p.id);
-    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
-    if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
-    const cursor = body.cursor, cursorScale = body.cursorScale as number | undefined;
-    return this.withSettingsWrite(p.id, async () => {
-      if (p.readOnly && p.origin === 'bundled') {
-        const current = await readProjectRunSettings(this.repo, this.workspace, p);
-        const overrides: Record<string, unknown> = { ...current.overrides, cursor };
-        if (cursorScale === undefined) delete overrides.cursorScale; else overrides.cursorScale = cursorScale;
-        await saveProjectRunSettings(this.repo, this.workspace, p, overrides, current.revision);
-      } else {
-        // A running bundled app's own run holds its operation lock; this panel is that holder, and the save is one atomic
-        // manifest write of the two fields, so it goes ahead inside the run. Otherwise the lock is taken as for any save.
-        const write = async () => {
-          const fresh = await readProject(p.dir, p.id, p.section);
-          if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
-          const manifest: Manifest = { ...fresh.manifest, cursor };
-          if (cursorScale === undefined) delete manifest.cursorScale; else manifest.cursorScale = cursorScale;
-          const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
-            if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
-            throw e;
-          });
-          if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
-        };
-        if (this.runner.projectId === p.id) await write();
-        else await withEmbeddedProjectLock(this.repo, this.projects, p, write);
-      }
-      this.events.emit('projects-changed', { projectId: p.id });
-      return { cursor, cursorScale };
-    });
-  }
+  saveAppCursor(p: Project, body: { cursor?: unknown; cursorScale?: unknown }): Promise<AppCursor> { return this.settingsFeature.saveAppCursor(p, body); }
 
   /**
    * The Render settings a running app reads live (GET /api/app-rendering): this run's temporary choice, else what is
    * saved. An unset saved field stays absent, so the app's own defaults apply to it instead of Auto and 100%.
    */
-  appRendering(p: Project): RenderingChoice {
-    return renderForRuntime(this.runningManifest(p), this.runtimeSettings(p.id)?.rendering);
-  }
+  appRendering(p: Project): RenderingChoice { return this.settingsFeature.appRendering(p); }
 
-  reportRenderingBaseline(query: URLSearchParams, body: unknown): void {
-    if (!this.componentSettingsScope(query)) throw new HttpError(404, 'App rendering scope is not active');
-    const projectId = query.get('project')!, startedMs = this.runner.state().startedMs;
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'authored' && k !== 'legacyScale' && k !== 'upscale' && k !== 'eyeWidth' && k !== 'foveation')) throw new HttpError(400, 'Invalid rendering baseline');
-    const { authored, legacyScale, upscale, eyeWidth, foveation } = body as Partial<RenderBaseline>;
-    if (!authored || renderingChoiceErrors(authored).length || (legacyScale !== undefined && (!Number.isFinite(legacyScale) || legacyScale <= 0 || legacyScale > 16))) throw new HttpError(400, 'Invalid rendering baseline');
-    // Who applies Upscale and which types it runs.
-    const validUpscale = upscale === undefined || !!upscale && typeof upscale === 'object' && !Array.isArray(upscale)
-      && Object.keys(upscale).every(k => k === 'applied' || k === 'types') && (UPSCALE_APPLIED as readonly unknown[]).includes(upscale.applied)
-      && Array.isArray(upscale.types) && upscale.types.length <= 8 && upscale.types.every(isUpscalerType);
-    if (!validUpscale || eyeWidth !== undefined && !isEyeWidthReport(eyeWidth) || foveation !== undefined && !isFoveationReport(foveation)) throw new HttpError(400, 'Invalid rendering baseline');
-    const baseline = { authored: selectRendering(authored), ...(legacyScale !== undefined ? { legacyScale } : {}), ...(upscale ? { upscale: { applied: upscale.applied, types: [...upscale.types] } } : {}),
-      ...(eyeWidth ? { eyeWidth: { page: eyeWidth.page, shown: eyeWidth.shown } } : {}), ...(foveation ? { foveation: { supported: foveation.supported, ...(foveation.readback ? { readback: { ...foveation.readback, chosen: { ...foveation.readback.chosen } } } : {}) } } : {}) };
-    if (JSON.stringify(this.runtimeSettings(projectId)?.renderingBaseline) === JSON.stringify(baseline)) return;
-    this.setRuntimeSettings(projectId, { renderingBaseline: baseline });
-    this.events.emit('rendering-baseline', { projectId, startedMs, baseline });
-  }
+  reportRenderingBaseline(query: URLSearchParams, body: unknown): void { this.settingsFeature.reportRenderingBaseline(query, body); }
 
-  private renderEdit(body: unknown): RenderEdit {
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'rendering must be an object');
-    const { preset, ...fields } = body as RenderEdit;
-    if (Object.hasOwn(body, 'preset') && (preset !== null && !isQualityPreset(preset) || Object.keys(fields).length)) throw new HttpError(400, 'Choose one rendering preset or reset rendering');
-    const errors = renderingChoiceErrors(fields, true);
-    if (errors.length) throw new HttpError(400, errors[0].message, errors);
-    return body as RenderEdit;
-  }
+  private renderEdit(body: unknown): RenderEdit { return settingsRenderEdit(body); }
 
   /**
    * Saves an app's Render settings: a save, whenever it arrives. A change while the app runs is temporary and goes
    * through `setRunSettings` instead. A manifest edit to a bundled app goes into its working copy, never installed sources.
    */
-  async saveAppRendering(p: Project, body: unknown): Promise<RenderIntent> {
-    const patch = this.renderEdit(body);
-    if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-    if (p.readOnly) this.assertProjectIdle(p);
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-    const job = this.jobs.active().find(j => j.projectId === p.id);
-    if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
-    if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
-    return this.withSettingsWrite(p.id, async () => {
-      const write = async () => {
-        const project = p.readOnly ? await this.prepareProject(p) : p;
-        assertEditableProject(this.repo, this.projects, project);
-        const fresh = await readProject(project.dir, project.id, project.section);
-        if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
-        assertWritablePath(this.repo, this.writableRoot(project), path.join(project.dir, projectManifest(fresh)));
-        const rendering = patchRenderIntent(fresh.manifest, renderIntent(fresh.manifest), patch);
-        const manifest = withRenderIntent(fresh.manifest, rendering);
-        const r = await saveManifest(project.dir, manifest, fresh.manifestMtimeMs).catch(e => {
-          if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
-          throw e;
-        });
-        if (r.errors.length) throw new HttpError(400, 'invalid settings', r.errors);
-        return rendering;
-      };
-      const saved = this.runner.projectId === p.id ? await write() : await withEmbeddedProjectLock(this.repo, this.projects, p, write);
-      this.events.emit('projects-changed', { projectId: p.id });
-      return saved;
-    });
-  }
+  saveAppRendering(p: Project, body: unknown): Promise<RenderIntent> { return this.settingsFeature.saveAppRendering(p, body); }
 
   private holdProjectRun(release: () => Promise<void>): boolean {
     if (!this.runner.busy) return false;
     const idle = (state: { phase: string }) => {
       if (state.phase !== 'idle') return;
       this.runner.off('state', idle);
-      void release().then(() => this.retryDeferredWorkingCopyRefresh(), error => log(`[panel] Could not release project lock: ${(error as Error).message}`));
+      void release().then(() => this.projectRefreshFeature.retryDeferred(), error => log(`[panel] Could not release project lock: ${(error as Error).message}`));
     };
     this.runner.on('state', idle);
     return true;
@@ -3702,61 +3178,15 @@ ${target.identity.slug}`;
    * setting (`componentSettings` first), reaching that run only, never saved, and dropped when the run ends or another
    * starts (keyed by project and run start). Delivery of each kind reads its part through `runtimeSettings`.
    */
-  private runtime: { projectId: string; startedMs: number; values: RuntimeSettings } | null = null;
-  runtimeSettings(projectId: string): RuntimeSettings | null {
-    const run = this.runner.state(), held = this.runtime;
-    if (!held || !this.runner.busy || run.projectId !== held.projectId || run.startedMs !== held.startedMs) { this.runtime = null; return null; }
-    return held.projectId === projectId ? held.values : null;
-  }
+  runtimeSettings(projectId: string): RuntimeSettings | null { return this.settingsFeature.runtimeSettings(projectId); }
   /**
    * A temporary change for one run (PUT runtime-settings): `run` names the run it was made in (its start time). It
    * applies to that run only and is never saved; once that run has ended, or another has started, it is refused, so an
    * edit still on the way at Stop never becomes permanent. Each kind takes only its changed fields, merged over what the
    * run already uses (its earlier temporary choice, else the saved one), so one field never undoes another.
    */
-  async setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown; headset?: unknown }): Promise<RuntimeSettings> {
-    const state = this.runner.state();
-    if (!this.runner.busy || state.projectId !== p.id || state.startedMs === null || run !== state.startedMs)
-      throw new HttpError(409, 'That run has ended; the change was not applied');
-    const current = this.runtimeSettings(p.id) ?? {}, next: RuntimeSettings = {};
-    if (body.rendering !== undefined) {
-      const manifest = this.runningManifest(p);
-      next.rendering = patchRenderIntent(manifest, current.rendering ?? renderIntent(manifest), this.renderEdit(body.rendering), current.renderingBaseline);
-    }
-    if (body.cursor !== undefined) {
-      const c = body.cursor as { cursor?: unknown; cursorScale?: unknown } | null;
-      if (!c || typeof c !== 'object' || Array.isArray(c)) throw new HttpError(400, 'cursor must be an object');
-      if (c.cursor !== undefined && !isCursorStyle(c.cursor)) throw new HttpError(400, 'cursor must be one of the cursor styles');
-      if (c.cursorScale !== undefined && !isCursorScale(c.cursorScale)) throw new HttpError(400, `cursorScale must be ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`);
-      const { cursor, cursorScale } = this.runningManifest(p), base = current.cursor ?? { cursor, cursorScale };
-      next.cursor = { ...base, ...(c.cursor !== undefined ? { cursor: c.cursor as string } : {}), ...(c.cursorScale !== undefined ? { cursorScale: c.cursorScale as number } : {}) };
-    }
-    if (body.headset !== undefined) {
-      const h = body.headset as Record<string, unknown> | null;
-      if (!h || typeof h !== 'object' || Array.isArray(h)) throw new HttpError(400, 'headset must be an object');
-      if (!this.previewProjection?.headset || this.previewProjection.projectId !== p.id) throw new HttpError(409, 'This run is not a headset run');
-      for (const key of Object.keys(h)) if (!['hands', 'controllers', 'controllerModels', 'handRay', 'pointer'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
-      if (h.controllerModels !== undefined && !CONTROLLER_MODES.includes(h.controllerModels as ControllerModelsMode)) throw new HttpError(400, `controllerModels must be one of ${CONTROLLER_MODES.join(', ')}`);
-      if (h.handRay !== undefined && typeof h.handRay !== 'boolean') throw new HttpError(400, 'handRay must be true or false');
-      for (const key of ['hands', 'controllers'] as const) if (h[key] !== undefined && typeof h[key] !== 'boolean') throw new HttpError(400, `${key} must be true or false`);
-      if (h.pointer !== undefined) { const errors = pointerErrors(h.pointer); if (errors.length) throw new HttpError(400, errors[0][1], errors.map(([field, message]) => ({ field: `pointer.${field}`, message }))); }
-      const held = current.headset ?? {};
-      next.headset = { ...held, ...(h.hands !== undefined ? { hands: h.hands as boolean } : {}), ...(h.controllers !== undefined ? { controllers: h.controllers as boolean } : {}), ...(h.controllerModels !== undefined ? { controllerModels: h.controllerModels as ControllerModelsMode } : {}), ...(h.handRay !== undefined ? { handRay: h.handRay } : {}),
-        ...(h.pointer !== undefined ? { pointer: { ...held.pointer, ...h.pointer as Partial<PointerLook> } } : {}) };
-    }
-    if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
-    // Recheck identity and compose the live snapshot after any awaits, so two writes cannot bypass the payload limit.
-    const after = this.runner.state();
-    if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
-    if (body.appSettings !== undefined) {
-      const settings = p.manifest?.appSettings ?? [];
-      if (!settings.length) throw new HttpError(400, 'This app does not declare settings');
-      const live = this.runtimeSettings(p.id)?.appSettings;
-      const errors = appSettingValueErrors(settings, body.appSettings, 'appSettings', live, p.manifest?.appSettingValues);
-      if (errors.length) throw new HttpError(400, errors[0].message, errors);
-      next.appSettings = { ...live, ...body.appSettings as AppSettingValues };
-    }
-    return this.setRuntimeSettings(p.id, next);
+  setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown; headset?: unknown }): Promise<RuntimeSettings> {
+    return this.settingsFeature.setRunSettings(p, run, body);
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
   headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; handRay: boolean; pointer: PointerLook } | null {
@@ -3767,21 +3197,10 @@ ${target.identity.slug}`;
   }
   /** The running app as it was admitted; another app as it is. */
   private runningManifest(p: Project): Manifest { return this.activeRun?.projectId === p.id ? this.activeRun.manifest : this.manifestOf(p); }
-  setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings {
-    const run = this.runner.state();
-    if (!this.runner.busy || run.projectId !== projectId || run.startedMs === null) throw new HttpError(409, 'The app is not running; settings save normally');
-    const current = this.runtimeSettings(projectId) ?? {};
-    this.runtime = { projectId, startedMs: run.startedMs, values: { ...current, ...values } };
-    return this.runtime.values;
-  }
+  setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.settingsFeature.setRuntimeSettings(projectId, values); }
 
   /** Reuse existing managed launch identity; never authorize a bare project ID. */
-  componentSettingsScope(query: URLSearchParams): boolean {
-    if (!this.runner.busy || query.get('project') !== this.runner.projectId) return false;
-    const preview = this.previewProjection;
-    if (preview) return query.get('token') === preview.token && query.get('session') === preview.session && query.get('route') === preview.route;
-    return this.nativeHandPolicy !== null && !!this.liveHands && query.get('run') === this.liveHands.envelope.runId;
-  }
+  componentSettingsScope(query: URLSearchParams): boolean { return this.settingsFeature.componentSettingsScope(query); }
 
   private async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: number, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset): Promise<string> {
     const m = await headsetStep(timing, 'launch manifest', () => this.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
@@ -3916,7 +3335,7 @@ ${target.identity.slug}`;
     this.headsetWakeQueue = next.catch(() => {});
     return next;
   }
-  /** How often a sleeping headset is read while Play waits; tests shorten it. */
+  /** How often Play reads a sleeping headset, or tries a remembered Wi-Fi Quest again, while it waits; tests shorten it. */
   headsetWakePollMs: number | undefined;
   /** How long after a launch is accepted without a loaded page the sensor is handed back. */
   headsetNoPageHandBackMs = 60_000;
@@ -3976,7 +3395,7 @@ ${target.identity.slug}`;
   private async restoreHeadsetProximityAtStart(): Promise<void> {
     if (!(await this.headsetWakeRecords()).length) return;
     const link = await this.headsetAdb();
-    for (const connection of ['cable'] as const) {
+    for (const connection of ['cable', 'wifi'] as const) {
       const found = await link.existingTransport(connection).catch(() => null);
       if (found) await this.restoreHeadsetProximity(link, found.serial).catch(() => {});
     }
@@ -4279,7 +3698,7 @@ ${target.identity.slug}`;
     })().catch(() => {});
   }
 
-  private async checkHeadsetForRun(connection: HeadsetConnection, current: () => boolean, timing?: HeadsetRunTiming, warm?: WarmHeadset, allowConnect = true, previous = this.headsetCleanup) {
+  private async checkHeadsetForRun(connection: HeadsetConnection, current: () => boolean, timing?: HeadsetRunTiming, warm?: WarmHeadset, allowConnect = true, previous = this.headsetCleanup, bound?: HeadsetBinding) {
     const check = () => { if (!current()) throw new HeadsetError('Headset Run stopped'); };
     await headsetStep(timing, 'previous transport cleanup', () => previous);
     check();
@@ -4308,25 +3727,58 @@ ${target.identity.slug}`;
       if (matches && !listener.closed && warm?.transport === prepared) {
         if (connection === 'wifi') await link.rememberWifi(device.serial);
         check();
-        const power = connection === 'cable' ? { reading: link.powerReading(device.serial), at: Date.now() } : undefined;
-        if (connection === 'cable') await this.restoreHeadsetProximity(link, device.serial).catch(() => {});
-        return { link, serial: device.serial, browser: prepared.browser, runtime, prepared, power };
+        const power = { reading: link.powerReading(device.serial), at: Date.now() };
+        await this.restoreHeadsetProximity(link, device.serial).catch(() => {});
+        return { link, serial: device.serial, browser: prepared.browser, runtime, prepared, power, bound: { serial: device.serial } as HeadsetBinding };
       }
     }
     // Do not change Wi-Fi ADB mode until the normal Play path takes over.
     if (connection === 'wifi' && !allowConnect) return null;
-    const serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing));
-    check();
-    // Only the cable is gated on the headset being awake; Wi-Fi starts as before.
-    const power = connection === 'cable' ? { reading: link.powerReading(serial), at: Date.now() } : undefined;
-    if (connection === 'cable') await this.restoreHeadsetProximity(link, serial).catch(() => {});
-    check();
-    const [browser, runtime] = await Promise.all([
-      headsetStep(timing, 'fallback browser check', () => link.selectLaunch(serial)),
-      capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, serial, capability, timing).catch(() => null)) : null,
-    ]);
-    check();
-    return { link, serial, browser, runtime, prepared: undefined, power };
+    // A remembered Wi-Fi Quest can be asleep or briefly off the network. Play waits for that same Quest until Stop; any
+    // answer from it, a refusal or a missing browser included, ends Play as before.
+    for (;;) {
+      let serial: string | undefined, identity: Promise<string | undefined> | undefined;
+      try {
+        serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing, bound?.serial));
+        check();
+        const reached = serial, power = { reading: link.powerReading(reached), at: Date.now() };
+        await this.restoreHeadsetProximity(link, reached).catch(() => {});
+        check();
+        const [browser, runtime, device] = await Promise.all([
+          headsetStep(timing, 'fallback browser check', () => link.selectLaunch(reached)),
+          capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, reached, capability, timing).catch(error => {
+            // A lookup the Quest did not answer over Wi-Fi is waited out rather than read as XR Build Dev being absent.
+            if (connection === 'wifi' && headsetUnreachable(error)) throw error;
+            return null;
+          })) : null,
+          identity = connection === 'wifi' ? this.sameHeadset(link, reached, bound?.device) : undefined,
+        ]);
+        check();
+        return { link, serial: reached, browser, runtime, prepared: undefined, power, bound: { serial: reached, device: device ?? bound?.device } as HeadsetBinding };
+      } catch (error) {
+        const at = (error instanceof HeadsetUnreachable ? error.serial : undefined) ?? serial;
+        if (connection !== 'wifi' || !headsetUnreachable(error) || !at || !current()) throw error;
+        bound = { serial: at, device: await identity?.catch(() => undefined) ?? bound?.device };
+        await this.waitForWifiHeadset(current, timing);
+        check();
+      }
+    }
+  }
+  /** The Quest's fingerprint over Wi-Fi. A different Quest answering at the address Play waits on ends Play before anything is sent. */
+  private async sameHeadset(link: HeadsetLink, serial: string, expected?: string): Promise<string | undefined> {
+    const device = await link.identity(serial).catch(() => null) ?? undefined;
+    if (expected && device && device !== expected) throw new HeadsetError(HEADSET_WIFI_OTHER);
+    return device;
+  }
+  /** Runs that already said they wait for their Wi-Fi Quest, keyed by the run's own `current` check. */
+  private readonly headsetWifiWaits = new WeakSet<() => boolean>();
+  private async waitForWifiHeadset(current: () => boolean, timing?: HeadsetRunTiming): Promise<void> {
+    if (!this.headsetWifiWaits.has(current)) {
+      this.headsetWifiWaits.add(current);
+      timing?.mark('Wi-Fi Quest not answering');
+      if (current()) this.runner.note('Waiting for the Quest to answer over Wi-Fi');
+    }
+    await new Promise<void>(resolve => { const timer = setTimeout(resolve, this.headsetWakePollMs ?? 1_000); timer.unref(); });
   }
 
   private async openOnHeadset(connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void, current: () => boolean, timing?: HeadsetRunTiming, checked?: ReturnType<Panel['checkHeadsetForRun']>, warm?: WarmHeadset): Promise<ChildProcess> {
@@ -4346,29 +3798,43 @@ ${target.identity.slug}`;
     try {
       const result = await transport;
       if (!current()) throw stopped();
-      const { link, serial, browser, runtime, prepared, power } = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
-      this.headsetShot = { link, serial };
-      const reserved = prepared && warm?.transport === prepared && !prepared.listener.closed ? prepared : undefined;
+      let reach = result ?? (await this.checkHeadsetForRun(connection, current, timing, undefined, true, previous))!;
+      let reserved = reach.prepared && warm?.transport === reach.prepared && !reach.prepared.listener.closed ? reach.prepared : undefined;
       if (warm?.transport && !reserved) this.releaseWarmHeadsetTransport(warm);
       if (!current()) throw stopped();
       if (this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HeadsetError('Wait for headset setup to finish before running');
       const dev = ports.length > 1, upstream = new URL(address);
-      const panelPorts = ports.slice(0, 1);
       let closed = false, retired = false;
       const live = () => current() && !closed && !retired;
-      // The gate starts here, from the reading taken while the headset was found, so its answer is ready with the PC side:
-      // an awake or unreadable headset adds no wait. It never rejects.
-      const wake = gate = new HeadsetWake({ power: () => link.powerReading(serial), simulateWorn: () => link.simulateWorn(serial), handBack: () => link.handBackProximity(serial) },
-        { live, taken: () => this.headsetWakeTaken(link, serial), released: handedBack => this.headsetWakeReleased(handedBack), pollMs: this.headsetWakePollMs, event: name => timing?.mark(name) });
-      const gated = connection === 'cable';
-      let firstAwake: Promise<boolean> | undefined = gated ? wake.untilAwake(power) : undefined;
-      let opened = !gated;
-      await headsetStep(timing, 'panel reverse mapping', () => link.reverse(serial, panelPorts));
-      mappings.push(until => link.unreverse(serial, panelPorts, until));
+      // The gate acts on the Quest reached last, so a Wi-Fi Play that reaches its Quest again below keeps this one gate.
+      const wake = gate = new HeadsetWake({ power: () => reach.link.powerReading(reach.serial), simulateWorn: () => reach.link.simulateWorn(reach.serial), handBack: () => reach.link.handBackProximity(reach.serial) },
+        { live, taken: () => this.headsetWakeTaken(reach.link, reach.serial), released: handedBack => this.headsetWakeReleased(handedBack), pollMs: this.headsetWakePollMs, event: name => timing?.mark(name) });
+      // Over the cable the gate starts here, from the reading taken while the headset was found, so its answer is ready with
+      // the PC side: an awake or unreadable headset adds no wait. Over Wi-Fi it starts once the Quest has answered every step
+      // below, so a Quest that drops before then is woken once, after it is reached again. It never rejects.
+      let firstAwake = connection === 'cable' ? wake.untilAwake(reach.power) : undefined;
+      let opened = false;
+      // Meta Browser in Dev loads from the Dev server, so that port is carried with the panel's before the run holds the Quest.
+      let carried: number[];
+      for (;;) {
+        carried = dev && !(reach.runtime?.identity && reach.runtime.remote) ? ports : ports.slice(0, 1);
+        try { await headsetStep(timing, 'panel reverse mapping', () => reach.link.reverse(reach.serial, carried)); break; }
+        catch (error) {
+          if (connection !== 'wifi' || !headsetUnreachable(error) || !current()) throw error;
+          await this.waitForWifiHeadset(current, timing);
+          reach = (await this.checkHeadsetForRun(connection, current, timing, undefined, true, Promise.resolve(), reach.bound))!;
+          if (reserved && warm?.transport === reserved) this.releaseWarmHeadsetTransport(warm);
+          reserved = undefined;
+        }
+      }
+      const { link, serial, browser, runtime } = reach, mapped = carried;
+      this.headsetShot = { link, serial };
+      mappings.push(until => link.unreverse(serial, mapped, until));
+      firstAwake ??= wake.untilAwake(reach.power);
       if (!current()) throw stopped();
       const child = holder = link.hold(serial);
       if (!child.pid) child.once('error', () => {});
-      let devMapped = false, switching = false;
+      let devMapped = carried.length > 1, switching = false;
       let gateway: Awaited<ReturnType<typeof openHeadsetRuntimeGateway>> | undefined;
       let releaseGateway: ((deadline?: number) => Promise<void>) | undefined;
       let operation: Promise<void> | undefined;
@@ -4380,6 +3846,11 @@ ${target.identity.slug}`;
       type Attempt = { startup: ManualHeadsetStartup; lane: HeadsetLaunch; companions: AbortController; ready: ReturnType<typeof defer<string | null>>; progress?: HeadsetRuntimeProgress; command?: Promise<void>; sent: boolean; settled: boolean; tidying?: Promise<void>; drew: boolean };
       let active: Attempt | undefined, retriedCrash = false;
       const warn = (message: string) => { note(message); this.runner.previewFailure(child, message); };
+      const launchFailed = (message: string) => {
+        note(`${active?.lane.label ?? browser.label} launch failed: ${message}`);
+        this.runner.previewFailure(child, message, true);
+      };
+      const explain = (error: unknown) => error instanceof HeadsetError ? error.message : 'Could not open the headset app.';
       const finish = async (item: Attempt, deadline: number, crashed = false) => {
         item.ready.resolve('Headset Run stopped');
         item.startup.revoke(); item.companions.abort();
@@ -4430,7 +3901,7 @@ ${target.identity.slug}`;
         if (automatic) launchAddress.searchParams.set('app-xr', 'enter');
         const ready = defer<string | null>();
         const progress = automatic ? new HeadsetRuntimeProgress(dev ? 'dev' : 'built') : undefined;
-        let item: Attempt | undefined;
+        let item: Attempt | undefined, sessionLogged = false;
         const startup = new ManualHeadsetStartup(launchAddress.href, readiness => {
           if (!item || active !== item || !live()) return;
           // The app opened once its page is admitted, not when Android acknowledges the launch.
@@ -4438,7 +3909,12 @@ ${target.identity.slug}`;
           this.runner.headsetReadiness(child, automatic ? { ...readiness, automatic: true } : readiness);
           if (!automatic && readiness.pageLoaded && !item.tidying) {
             timing?.mark('manual page ready');
+            note(`${lane.label} launch: app ready for Enter`);
             item.tidying = link.closeEmptyCompanions(serial, startup.address, lane, Date.now() + 1_800, item.companions.signal);
+          }
+          if (!automatic && readiness.stage === 'session' && !sessionLogged) {
+            sessionLogged = true;
+            note(`${lane.label} launch: immersive session accepted`);
           }
           if (readiness.frameReady && !item.drew) {
             item.drew = true; ready.resolve(null);
@@ -4451,8 +3927,11 @@ ${target.identity.slug}`;
         }, message => {
           if (!item || active !== item || !live()) return;
           if (automatic) { ready.resolve(message); if (!switching) change(false, new HeadsetError(message)); return; }
-          warn(message); retire(); child.kill();
-        }, automatic && dev ? 45_000 : undefined);
+          launchFailed(message); retire(); child.kill();
+        }, dev ? 45_000 : undefined, automatic ? undefined : () => {
+          timing?.mark('manual page started');
+          note(`${lane.label} launch: app page started loading`);
+        });
         item = active = { startup, lane, companions: new AbortController(), ready, progress, sent: false, settled: false, drew: false };
         this.headsetStartup = startup;
         this.headsetSourceOrigin = automatic ? upstream.origin : null;
@@ -4463,12 +3942,16 @@ ${target.identity.slug}`;
           const sent = (deviceTime: number | null = null) => {
             attempt.sent = true;
             timing?.mark('VIEW sent');
+            note(`${lane.label} launch: Android launch requested`);
             if (automatic && deviceTime !== null) void link.runtimeLaunchCrashed(serial, deviceTime, attempt.companions.signal, waiting).then(confirmed => {
               if (confirmed && waiting()) crash.resolve(new RuntimeLaunchCrash());
             });
           };
           if (automatic) await link.openRuntime(serial, startup.address, runtime!.remote!, () => live() && active === attempt, sent);
           else { sent(); await link.open(serial, startup.address, lane); }
+          if (!live() || active !== attempt) return;
+          note(`${lane.label} launch: Android accepted the launch`);
+          if (!automatic) startup.browserLaunchAccepted(lane.label);
         };
         attempt.command = Promise.resolve(headsetStep(timing, 'Android launch reply', launch)).finally(() => { attempt.settled = true; });
         if (!automatic) { await attempt.command; return; }
@@ -4513,7 +3996,7 @@ ${target.identity.slug}`;
           if (!live()) throw stopped();
           try { await startRuntime(); }
           catch (error) { if (live()) await fallback(error); }
-        })().catch(() => { if (live()) { warn('Could not reopen the headset app'); child.kill(); } }).finally(() => { switching = false; });
+        })().catch(error => { if (live()) { launchFailed(explain(error)); child.kill(); } }).finally(() => { switching = false; });
       }
       const retire = () => {
         if (retired) return;
@@ -4554,13 +4037,20 @@ ${target.identity.slug}`;
               documentHeaders: () => timing?.mark('gateway received document headers'),
               transfer: timing ? (bytes, compressed, notModified) => timing.transfer(bytes, compressed, notModified) : undefined,
               progress: (stage, module) => {
-                if (active?.progress?.mark(stage, module) && (stage === 'document' || stage === 'html' || stage === 'module' || stage === 'dal')) timing?.mark(stage === 'module' ? 'first Dev script served' : stage);
+                const progress = active?.progress;
+                if (progress?.mark(stage, module)) {
+                  timing?.mark(stage === 'module' ? 'first Dev script served' : stage);
+                  note(`XR Build Dev launch: ${progress.describe()}`);
+                }
               },
               frame: report => {
                 const result = this.headsetFrame(HEADSET_RUNTIME_ORIGIN, report);
                 if (result === 204) switch (report?.stage) {
                   case 'boot': case 'loaded': case 'xr-requested': case 'session': case 'script-error': case 'page-error': case 'page-rejection':
-                    if (active?.progress?.mark(report.stage)) timing?.mark(report.stage);
+                    if (active?.progress?.mark(report.stage)) {
+                      timing?.mark(report.stage);
+                      note(`XR Build Dev launch: ${active.progress.describe()}`);
+                    }
                     break;
                 }
                 return result;
@@ -4581,7 +4071,8 @@ ${target.identity.slug}`;
           await start(browser);
         }
       })().finally(() => { switching = false; });
-      await operation;
+      try { await operation; }
+      catch (error) { if (live()) launchFailed(explain(error)); throw error; }
       if (!live()) throw stopped();
       return child;
     } catch (error) {
@@ -4874,15 +4365,11 @@ ${target.identity.slug}`;
   }
 
   /** An idle App settings write keeps launch and other per-project setting operations out until it settles. */
-  async withAppSettingsWrite<T>(p: Project, write: () => Promise<T>): Promise<T> {
-    this.assertProjectIdle(p);
-    return this.withSettingsWrite(p.id, write);
-  }
+  withAppSettingsWrite<T>(p: Project, write: () => Promise<T>): Promise<T> { return this.settingsFeature.withAppSettingsWrite(p, write); }
 
   /** Settings and organization cannot overlap launch preparation or that project's active work. */
   assertProjectIdle(p: Project): void {
-    if (this.preparingNativeRun || this.preparingPreview || this.settingsWrites.has(p.id)) throw new HttpError(409, 'Wait for project launch/settings preparation');
-    this.refuseIfBusy(p.id);
+    projectAssertIdle(p.id, this.preparingNativeRun, this.preparingPreview, this.settingsWrites, id => this.refuseIfBusy(id));
   }
 
   private refuseIfBusy(id: string): void {
@@ -4892,109 +4379,51 @@ ${target.identity.slug}`;
     });
   }
 
-  /** Archive (projects/<section>/x -> projects/archive/x) or unarchive (back to its section). */
-  private async move(p: Project, toArchive: boolean): Promise<void> {
-    if (p.origin !== 'bundled') assertEditableProject(this.repo, this.projects, p);
-    assertWritablePath(this.repo, this.projects, path.join(this.projects, 'xrb-panel.json'));
-    const from = (await readLayout(this.projects, [])).archivedFrom?.[liveId(p.id)];
-    for (const section of [ARCHIVE, UNSORTED, ...(from ? [from] : [])])
-      assertWritablePath(this.repo, this.projects, path.join(this.projects, PROJECTS, section, path.basename(p.dir)));
-    try {
-      await withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
-        const live = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.map(record => record.project).filter(project => !isArchivedId(project.id));
-        const to = toArchive ? await archiveProject(this.projects, p, live) : await unarchiveProject(this.projects, p);
-        log(`[projects] ${p.id} ${toArchive ? 'archived' : 'unarchived'}: ${path.relative(this.projects, to)}`);
-      });
-    } catch (e) {
-      if (e instanceof MoveRefused) throw new HttpError(409, e.message);
-      throw e;
-    }
+  refuseProjectIfBusy(projectId: string): void { this.refuseIfBusy(projectId); }
+
+  moveProject(p: Project, toArchive: boolean): Promise<void> {
+    return projectMove(this.repo, this.workspace, this.projects, p, toArchive);
   }
 
-  /** Recycle an ordinary project; never remove its embedded counterpart or durable working state. */
-  async deleteProject(p: Project): Promise<void> {
-    if (p.origin === 'bundled' || p.id.startsWith('bundled:')) throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
-    assertEditableProject(this.repo, this.projects, p);
-    assertWritablePath(this.repo, this.projects, path.join(this.projects, 'xrb-panel.json'));
-    this.refuseIfBusy(p.id);
-    const rel = path.relative(await fs.realpath(this.projects), await fs.realpath(p.dir));
-    // projects/<section>/x, or projects/archive/x
-    const segs = rel.split(path.sep);
-    if (segs.length !== 3 || segs[0] !== PROJECTS || !segs[1] || !segs[2]) throw new HttpError(400, `not a project folder: ${rel}`);
-    await fs.rm(path.join(p.dir, 'node_modules'), { recursive: true, force: true });
-    await new Promise<void>((resolve, reject) => {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', RECYCLE, '-Path', p.dir],
-        { windowsHide: true }, (err, _out, stderr) => (err ? reject(new HttpError(500, `could not move ${rel} to the Recycle Bin: ${stderr.trim() || err.message}`)) : resolve()));
-    });
-    const remaining = (await discoverProjectCatalog(this.repo, this.workspace, this.projects)).projects.map(record => record.project);
-    await removeEmptyProjectSection(this.projects, p.section, remaining);
-    log(`[projects] ${rel} moved to the Recycle Bin`);
+  deleteProject(p: Project): Promise<void> {
+    return projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
   }
 
   /** Opens a folder in Explorer or a file in its default app, in front of the browser (open-folder.ps1). */
-  openInShell(target: string): void {
-    log(`[panel] open ${target}`);
-    // explorer.exe started directly opens the window reliably (through PowerShell it often did
-    // not); the helper then only waits for that window and brings it to the front.
-    spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref();
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', OPEN_FOLDER, '-Path', target, '-FocusOnly'],
-      { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-  }
+  openInShell(target: string): void { projectOpenInShell(target); }
 
   /** Explicitly migrate an independent workspace app, retaining the diff in its job. */
   migrateRuntime(p: Project): Job {
-    this.editableManifest(p);
-    this.refuseIfBusy(p.id);
-    if (p.origin === 'bundled' || p.workingRoot) throw new HttpError(409, 'Copy this embedded app before migrating it');
-    return this.startJob('web-build', p.id, `Migrate runtime: ${p.manifest!.name}`, async ctx => {
-      const { migrateApp } = await import('./app-migration.ts');
-      await migrateApp(this.repo, this.projects, p, ctx);
+    return projectMigrateRuntime(p, {
+      repo: this.repo,
+      projects: this.projects,
+      editableManifest: project => this.editableManifest(project),
+      refuseIfBusy: id => this.refuseIfBusy(id),
+      startJob: (kind, id, title, work) => this.startJob(kind, id, title, work),
     });
+  }
+
+  private packagingProjectPort(): import('./features/packaging/contracts.ts').PackagingProjectPort {
+    return {
+      packageBuild: (project, body) => this.packageBuild(project, body),
+      packageSetup: (project, acceptTerms, step) => this.packageSetup(project, acceptTerms, step),
+      packageSetupStatus: project => this.packageSetupStatus(project),
+      sourceExport: (project, body) => this.sourceExport(project, body),
+      renderIcon: project => this.renderIcon(project),
+    };
   }
 
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
-    if (rest.length === 1 && rest[0] === 'cache' && p.origin === 'bundled') {
-      if (method === 'GET') { sendJson(res, 200, await reviewWorkingCache({ core: this.repo, workspace: this.workspace, project: p })); return true; }
-      if (method === 'DELETE') { sendJson(res, 202, jobSummary(this.cleanupWorkingCache(p, await readJson(req)))); return true; }
-    }
-    if (p.origin === 'bundled' && rest.length === 1 && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
-    if (rest.length === 2 && rest[0] === 'package' && rest[1] === 'setup-status' && method === 'GET') {
-      sendJson(res, 200, await this.packageSetupStatus(p));
-      return true;
-    }
-    if (method === 'GET' && rest.length === 2 && rest[0] === 'hand-timeline') {
-      const trace = this.runner.handTimelines.download(p.id, rest[1]!);
-      if (!trace) throw new HttpError(404, 'No completed hand timeline for this run');
-      res.setHeader('content-disposition', 'attachment; filename="hand-timeline.json"');
-      res.setHeader('cache-control', 'no-store');
-      sendJson(res, 200, trace);
-      return true;
-    }
+    if (await packagingProjectRoute(this.packagingProjectPort(), method, p, rest, req, res)) return true;
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
-      case 'migrate-runtime':
-        sendJson(res, 202, jobSummary(this.migrateRuntime(p)));
-        return true;
       case 'build-web':
         sendJson(res, 202, jobSummary(this.webBuild(p)));
         return true;
       case 'rebuild-app':
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
         return true;
-      case 'export-source':
-        sendJson(res, 202, jobSummary(await this.sourceExport(p, actionBody<RunAdmission>(await readJson(req), []))));
-        return true;
-      case 'package':
-        sendJson(res, 202, jobSummary(await this.packageBuild(p, actionBody<{ version?: string; confirm?: string[] }>(await readJson(req), ['version', 'confirm']))));
-        return true;
-      case 'package-setup': {
-        const body = await readJson<{ acceptTerms?: unknown; step?: unknown }>(req);
-        if (body.acceptTerms !== undefined && typeof body.acceptTerms !== 'boolean') throw new HttpError(400, 'acceptTerms must be a boolean');
-        if (body.step !== undefined && (typeof body.step !== 'string' || !/^[a-z0-9-]{1,40}$/.test(body.step))) throw new HttpError(400, 'step must be a setup step id');
-        sendJson(res, 202, jobSummary(await this.packageSetup(p, body.acceptTerms === true, body.step as string | undefined)));
-        return true;
-      }
       case 'publish':
         sendJson(res, 202, jobSummary(await this.publish(p, actionBody<{ version?: unknown; expectedRevision?: unknown }>(await readJson(req), ['version', 'expectedRevision']))));
         return true;
@@ -5010,33 +4439,6 @@ ${target.identity.slug}`;
       case 'publication-refresh':
         await this.refreshPublication(p);
         sendJson(res, 200, {});
-        return true;
-      case 'render-icon':
-        sendJson(res, 202, jobSummary(this.renderIcon(p)));
-        return true;
-      case 'delete':
-        await this.deleteProject(p);
-        sendJson(res, 200, { deleted: p.id });
-        return true;
-      case 'archive':
-        if (isArchivedId(p.id)) throw new HttpError(409, `${p.id} is already archived`);
-        this.refuseIfBusy(p.id);
-        await this.move(p, true);
-        sendJson(res, 200, { archived: p.id, id: p.origin === 'bundled' ? `bundled:archive/${p.id.replace(/^bundled:/, '')}` : `${ARCHIVE}/${p.id}` });
-        return true;
-      case 'unarchive':
-        if (!isArchivedId(p.id)) throw new HttpError(409, `${p.id} is not archived`);
-        this.refuseIfBusy(p.id);
-        await this.move(p, false);
-        sendJson(res, 200, { unarchived: p.id, id: liveId(p.id) });
-        return true;
-      case 'open-folder':
-        this.openInShell(p.dir);
-        sendJson(res, 200, { opened: p.dir });
-        return true;
-      case 'open-manifest':
-        this.openInShell(path.join(p.dir, projectManifest(p)));
-        sendJson(res, 200, { opened: true });
         return true;
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
@@ -5283,26 +4685,6 @@ ${target.identity.slug}`;
         this.events.emit('plugins-changed', { id });
         this.events.emit('projects-changed', {});
         sendJson(res, 200, { saved: true });
-        return true;
-      }
-      return false;
-    }
-    // DELETE packages/<file> (root), packages/<channel>/<file> (flat layout) or packages/<channel>/<version>/<file>.
-    if (method === 'DELETE' && api[0] === 'packages' && api.length >= 2 && api.length <= 4) {
-      const channel = api.length >= 3 ? api[1] : '', folder = api.length === 4 ? api[2] : '';
-      const file = api.at(-1)!;
-      if (!(await this.packages.delete(channel, file, folder))) throw new HttpError(404, `no package ${file}`);
-      sendJson(res, 200, { deleted: file });
-      return true;
-    }
-    if (api[0] === 'app-data-folder' && api.length === 1) {
-      if (method === 'GET') { sendJson(res, 200, { folder: await readAppDataFolder(this.workspace) }); return true; }
-      if (method === 'PUT') {
-        const body = await readJson<{ folder?: unknown }>(req);
-        let folder: string;
-        try { folder = checkedAppDataFolder(body.folder); } catch (error) { throw new HttpError(400, (error as Error).message); }
-        assertWritablePath(this.repo, this.workspace, path.join(this.workspace, APP_DATA_FILE));
-        sendJson(res, 200, { folder: await writeAppDataFolder(this.workspace, folder) });
         return true;
       }
       return false;
@@ -5562,18 +4944,6 @@ ${target.identity.slug}`;
         } finally { this.savingHands = false; }
         return true;
       }
-      case 'GET packages':
-        sendJson(res, 200, { packages: await this.packages.list() });
-        return true;
-      case 'POST packages/open-folder': {
-        const { channel } = await readJson<{ channel?: string }>(req);
-        if (typeof channel !== 'string' || !/^[a-z0-9-]+$/.test(channel)) throw new HttpError(400, 'valid package channel required');
-        const out = path.join(this.workspace, 'builds', channel);
-        await fs.mkdir(out, { recursive: true });
-        this.openInShell(out);
-        sendJson(res, 200, { opened: out });
-        return true;
-      }
       case 'GET host': {
         // The Rebuild needed notice: every entry of the preparation list that is not ready, by its short label.
         const pending = await this.preparations.pending({ action: 'notice' });
@@ -5692,20 +5062,6 @@ ${target.identity.slug}`;
           return { ...await resolvedHostFreshness(this.repo, this.workspace), apps };
         })));
         return true;
-      case 'GET update/available':
-        sendJson(res, 200, this.remoteUpdates.status); return true;
-      case 'GET update': {
-        // While an update job runs Git in the clones, answer from the last status instead of running Git beside it.
-        const updating = this.jobs.active().some(job => job.kind === 'update');
-        if (!updating) {
-          const scan = this.updateStatusRead ??= updateStatus(this.repo, this.workspace, this.updateDeps.git);
-          try { this.updateLast = await scan; }
-          finally { if (this.updateStatusRead === scan) this.updateStatusRead = null; }
-        }
-        // Before the first completed scan, only updating=true is available; never start another Git read beside it.
-        sendJson(res, 200, { ...this.updateLast, updating: this.jobs.active().some(job => job.kind === 'update'), queued: this.updateQueued });
-        return true;
-      }
       case 'GET update/conflict': {
         try {
           res.setHeader('cache-control', 'no-store');
@@ -5748,15 +5104,6 @@ ${target.identity.slug}`;
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
         if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate(token)); return true; }
         sendJson(res, 202, jobSummary(this.startUpdateJob(token)));
-        return true;
-      }
-      case 'POST update': {
-        if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
-        // A running or starting app loads files Update replaces, so Update waits for it to stop instead of being refused.
-        if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate()); return true; }
-        // startJob revalidates launch/mutation guards and reserves Update synchronously after this last await.
-        // Repository eligibility belongs inside the job, never in a global workspace or plugin-services preflight.
-        sendJson(res, 202, jobSummary(this.startUpdateJob()));
         return true;
       }
       case 'GET preview/hands': {
@@ -5949,9 +5296,7 @@ ${target.identity.slug}`;
 
   async dispose(): Promise<void> {
     this.beginDisposal();
-    if (this.updateActivationTimer) clearTimeout(this.updateActivationTimer);
-    this.updateActivationTimer = null;
-    this.pendingUpdateActivation = null;
+    this.updateFeature.disposeActivation();
     // A passive scan cannot publish after disposal begins. Only a service change already in flight needs draining.
     const serviceChange = this.servicesSync?.serviceChange;
     const discoveryFailure = serviceChange
@@ -5979,7 +5324,7 @@ ${target.identity.slug}`;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
-    await Promise.all([hands, mesh, extensions, recorded, this.updateStatusRead?.catch(() => {}), ...[...this.heldReviewReads].map(read => read.catch(() => {}))]);
+    await Promise.all([hands, mesh, extensions, recorded, this.updateFeature.waitForReads()]);
     const statusReads = [...this.publicationStatuses.values()].flatMap(entry => entry.refresh ? [entry.refresh] : []);
     await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);

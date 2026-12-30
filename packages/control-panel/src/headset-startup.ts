@@ -4,6 +4,7 @@ import type { HeadsetPowerReading } from './headset-adb.ts';
 const MAX_STARTUP_MS = 30_000;
 const LEASE_MS = 5_000;
 const NO_FRAME = 'The headset entered XR but the app did not draw a frame. Check that the app uses the runtime animation loop.';
+const PAGE_NOT_READY = 'The headset browser started loading the app, but the app did not finish starting.';
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
 /** `mrFallback`: the saved Mode is MR, the browser has no mixed reality, and the page runs in VR. Per run, never saved. */
@@ -20,6 +21,7 @@ export class ManualHeadsetStartup {
   private stopped = false;
   private phase: HeadsetStage = 'opening';
   private pageLoaded = false;
+  private pageStarted = false;
   private mrFallback = false;
   private inputs: HeadsetInputsSeen | null = null;
   private deadline?: ReturnType<typeof setTimeout>;
@@ -29,11 +31,13 @@ export class ManualHeadsetStartup {
   private readonly status: (state: HeadsetReadiness) => void;
   private readonly fail: (message: string) => void;
   private readonly timeout: number;
+  private readonly onBoot?: () => void;
 
-  constructor(address: string, status: (state: HeadsetReadiness) => void, fail: (message: string) => void, timeout = MAX_STARTUP_MS) {
+  constructor(address: string, status: (state: HeadsetReadiness) => void, fail: (message: string) => void, timeout = MAX_STARTUP_MS, onBoot?: () => void) {
     this.status = status;
     this.fail = fail;
     this.timeout = timeout;
+    this.onBoot = onBoot;
     this.address = new URL(address);
     this.address.searchParams.set('app-immersive-run', this.token);
     this.publish();
@@ -53,10 +57,16 @@ export class ManualHeadsetStartup {
     this.leaseTimer.unref();
   }
 
-  private arm(message: string): void {
+  private arm(message: string | (() => string)): void {
     clearTimeout(this.deadline);
-    this.deadline = setTimeout(() => this.fail(message), this.timeout);
+    this.deadline = setTimeout(() => this.fail(typeof message === 'string' ? message : message()), this.timeout);
     this.deadline.unref();
+  }
+
+  browserLaunchAccepted(browser: string): void {
+    if (this.stopped || this.phase !== 'opening' || this.deadline) return;
+    this.arm(() => this.pageStarted ? PAGE_NOT_READY
+      : `The headset accepted the launch, but ${browser} did not report loading the app.`);
   }
 
   matches(address: URL): boolean {
@@ -84,7 +94,11 @@ export class ManualHeadsetStartup {
     const automatic = this.address.searchParams.get('app-headset-entry') === 'runtime';
     if (automatic && ['script-error', 'page-error', 'page-rejection'].includes(String(input.stage))) return 204;
     if (input.stage === 'boot') {
-      if (this.phase === 'opening' && !this.deadline) this.arm('The headset app did not load with a compatible runtime. For a built preview, rebuild it with the current app runtime.');
+      if (this.phase === 'opening' && !owner && !this.pageStarted) {
+        this.pageStarted = true;
+        this.onBoot?.();
+        if (!this.deadline) this.arm(PAGE_NOT_READY);
+      }
       return 204;
     }
     if (!documentId(id)) return 404;
@@ -174,7 +188,7 @@ export class ManualHeadsetStartup {
   }
 }
 
-/** Built HTML and Vite use the same load receipt. A sleeping headset need not answer until it opens the document. */
+/** The boot report distinguishes a page that began loading from a browser that never reached the app. */
 export function headsetPreviewHead(dev = false): string {
   return `<script>(()=>{
     const q=new URLSearchParams(location.search), token=q.get('app-immersive-run');

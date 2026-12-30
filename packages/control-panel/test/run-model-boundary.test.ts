@@ -23,7 +23,7 @@ test('the pure model graph imports only browser-safe siblings and touches no pag
       assert.match(spec, /^\.\.?\/(?:[a-z0-9-]+\/)?[a-z0-9-]+\.(?:ts|js)$/, `${file} imports ${spec}: only sibling ui modules or the shared folder above`);
       queue.push(path.posix.join(path.posix.dirname(file), spec));
     }
-    assert.doesNotMatch(source, /\bimport\s*\(/, `${file} has no dynamic import`);
+    assert.doesNotMatch(stripComments(source), /\bimport\s*\(/, `${file} has no dynamic import`);
     const found = stripComments(source).match(FORBIDDEN);
     assert.equal(found, null, `${file} uses ${found?.[0]}`);
   }

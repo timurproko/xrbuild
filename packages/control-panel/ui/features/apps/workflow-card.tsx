@@ -119,6 +119,13 @@ function HeadsetSetupNotice({ message, installing, onInstall, tone = 'warn' }:
       aria-busy={installing || undefined} disabled={installing} onClick={onInstall}>Install</Button>} />;
 }
 
+function HeadsetLaunchNotice({ message, onRetry }: { message: string; onRetry(): void }) {
+  const { model: dock } = useStore(panelStore.runDock);
+  return <Notice tone="warn" role="alert" data-headset-launch-error="" message={<Text style={{ color: 'var(--ds-warning)' }}>{message}</Text>} value={
+    <Button size="sm" disabled={!dock || dock.running || dock.disabled} onClick={onRetry}>Retry</Button>
+  } />;
+}
+
 function PlatformField({ platform, actions, showHeadsetStatus }: { platform: PlatformModel; actions: WorkflowActions; showHeadsetStatus: boolean }) {
   const wire = useCallback((group: HTMLDivElement | null) => (group ? actions.wirePlatform(group) : undefined), [actions]);
   return (
@@ -369,6 +376,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
             ) : null}
           </Flex>
           {headset ? <><HeadsetProblem actions={actions} /><HeadsetRuntimeOffer actions={actions} /></> : null}
+          {headset && model.headsetLaunchError ? <HeadsetLaunchNotice message={model.headsetLaunchError} onRetry={actions.retryHeadsetRun} /> : null}
           {headset && model.headsetRuntimeMessage ? <Notice tone="info" data-headset-runtime-fallback="" message={model.headsetRuntimeMessage} /> : null}
           {headset && model.headsetModeMessage ? <Notice tone="info" data-headset-mode-fallback="" message={model.headsetModeMessage} /> : null}
           {publicationNotice}

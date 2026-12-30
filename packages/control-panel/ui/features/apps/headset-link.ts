@@ -162,8 +162,12 @@ export function useHeadset(): { status: HeadsetStatus | null; connection: Headse
     runtimeInstalling: useSyncExternalStore(subscribe, headsetRuntimeInstalling, () => false) };
 }
 
-/** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */
+/**
+ * Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. A
+ * remembered Wi-Fi Quest that is not answering does not block: Play waits for it.
+ */
 export function headsetBlocker(): string | null {
   if (!status) return 'Looking for a Quest…';
+  if (status.waiting) return null;
   return status.reason ?? (status.quest ? null : 'No Quest connected');
 }

@@ -1,7 +1,7 @@
 // The page's copy of each app's saved Run settings: what the panel last served, with the edits still on their way over it. One
 // edit of an app is written at a time, each over the revision the one before it returned; a refused edit goes back to what is
 // saved. The panel owns the platform, the values and the receipt; nothing here is kept in the browser.
-import { logicalDisplay, matchingPortablePreset } from './portable-run-adapter.js';
+import { logicalDisplay, matchingPortablePreset } from './portable-run-adapter.ts';
 import { isPluginDiscoveryPending } from './panel-availability.ts';
 
 // The page's view of the panel's answer: the platform, values, presets and revisions it serves. Left loose here, because the

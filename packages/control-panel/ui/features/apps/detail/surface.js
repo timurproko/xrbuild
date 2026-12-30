@@ -1,6 +1,6 @@
 import { allProjects, componentsPending, keepKnownServices, pluginsView, loadProjects } from '../loading.js';
 import { platformChoiceOf, platformChoices } from '../../../shared/models/platform-choice.ts';
-import { buildChoice, buildPlatformOf, runPlatformSeed, applicableValues, projectPortableValues, runPlatformOn } from '../../../shared/models/portable-run-adapter.js';
+import { buildChoice, buildPlatformOf, runPlatformSeed, applicableValues, projectPortableValues, runPlatformOn } from '../../../shared/models/portable-run-adapter.ts';
 import { ApiError } from '../../../shared/panel-api-error.js';
 import { settingsWriter, buildSettings, runSettings, api } from '../api.js';
 import { platformChoiceManifest, rebasePlatformChoice, renderDetail, workflowCtx, saveSettings } from '../workflow.js';

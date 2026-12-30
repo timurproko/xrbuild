@@ -1378,6 +1378,7 @@ test('Workflow gallery previews each Headset Run state without device or restart
       ['run-headset-asleep', null, 'Asleep', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-cable', null, 'Disconnected', 'Plug in the Quest with a USB cable and turn on Developer Mode', null, false, 'Cable'],
       ['run-headset-wifi', null, 'Disconnected', 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi', null, false, 'WiFi'],
+      ['run-headset-wifi-waiting', null, 'Disconnected', 'The Quest is not answering over Wi-Fi. Play waits for it; keep it on the same network as this PC', null, false, 'WiFi'],
       ['run-headset-adb', 'Install Android tools on this PC to use a headset.', null, null, 'Install', false, null],
       ['run-headset-adb-unavailable', 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).', null, null, null, false, null],
       ['run-headset-debugging', 'Put the headset on and allow USB debugging (it shows unauthorized)', 'Disconnected', 'Put the headset on and allow USB debugging (it shows unauthorized)', null, false, 'Cable'],

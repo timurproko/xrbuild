@@ -13,6 +13,7 @@ import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
 import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
+import { isWakeEvidence, survivalLine, wakeAttempt, wakeResults } from './wake-evidence.mjs';
 
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
@@ -51,7 +52,7 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
-  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then measures whether the app survives the headset sleeping again; holds the run for ${s} s`, minutes: 15 },
+  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
@@ -405,8 +406,9 @@ export class AppRun {
 
   /**
    * `options.beforeStart` runs once the Quest is read and before Play; `options.reload: false` skips the source edit and reload;
-   * `options.tolerateEnd` returns a run that ended instead of throwing. The result's `lines` are the allowlisted power and hand-back
-   * lines of the run log, `lane` the way the app opened and `enterPrompted` whether the page waited for a manual Enter.
+   * `options.tolerateEnd` returns a run that ended instead of throwing. With `options.evidence` the result's `lines` are the wake
+   * evidence lines the run logged before the check stopped it and `afterStop` those that appeared only afterwards; `lane` is the
+   * way the panel saw the app draw. `options.evidence` receives the result even when the run fails.
    */
   async runOnHeadset(connection, seconds, source, afterStart = () => {}, options = {}) {
     await this.stopAny();
@@ -417,7 +419,7 @@ export class AppRun {
     this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). ${options.beforeStart ? 'Leave the headset asleep: Play wakes it.' : 'Put on the headset before Dev server starts.'}`);
     this.started = true;
     await options.beforeStart?.();
-    const result = { connection, quest: device.quest, lines: [], lane: null, enterPrompted: false, ended: null };
+    const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null };
     try {
       const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
       const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
@@ -435,7 +437,7 @@ export class AppRun {
               return { document: frameDocument, runtime: automatic === true };
             }
             if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
-              prompted = result.enterPrompted = true;
+              prompted = true;
               this.note('Press Enter in Meta Browser on the headset to continue the check.');
             }
           }
@@ -481,11 +483,16 @@ export class AppRun {
       return result;
     } finally {
       const active = await this.state();
+      // A hand-back the check's own Stop causes is not the attempt's: only what the run logged before Stop qualifies it.
+      const beforeStop = options.evidence ? (await api(this.port, 'GET', '/api/run')).log : [];
       if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
       const { state, log } = await api(this.port, 'GET', '/api/run');
-      const power = log.filter(line => options.beforeStart && /headset power|headset (?:asleep|awake)|proximity/.test(line));
-      result.lines = power;
-      for (const line of log.filter(line => line.startsWith('[panel]') || power.includes(line))) this.log.record(`${connection}: ${line}`);
+      if (options.evidence) {
+        result.lines = beforeStop.filter(isWakeEvidence);
+        result.afterStop = log.filter(line => isWakeEvidence(line) && !beforeStop.includes(line));
+        options.evidence(result);
+      }
+      for (const line of log.filter(line => line.startsWith('[panel]'))) this.log.record(`${connection}: ${line}`);
       if (state.phase !== 'idle') throw new Error(`The ${connection} check did not leave the panel idle.`);
       this.started = false;
       this.note(`Stop left the panel idle after ${connection}. Check that the headset left XR.`);
@@ -1183,49 +1190,40 @@ const RUNNERS = {
       if (interactive()) await pressEnter('Press Enter once the headset is off your head and its screen is dark> ');
       else { run.note(`Unattended run: waiting ${WAKE_WAIT_S.asleep} s for the headset to fall asleep.`); await sleep(WAKE_WAIT_S.asleep * 1000); }
     };
-    // Only what the run log shows counts, and only in order: the sleeping reading, the put-on the headset acknowledged, an awake
-    // reading, then the hand-back. A broadcast acknowledgement is not proof that the headset woke; the awake reading is.
-    const describe = (name, drawn) => {
-      const at = pattern => drawn.lines.findIndex(line => pattern.test(line));
-      const read = at(/headset power \S*(?:asleep|dozing|sleep|standby)/);
-      const worn = at(/put-on simulated/), awake = at(/headset awake/), back = at(/proximity sensor handed back/);
-      const woke = read >= 0 && worn > read && awake > worn;
-      const words = (drawn.lines.find(line => /headset power/.test(line)) ?? '').replace(/^.*headset power /, '').replace(/ \+\d+ms$/, '') || 'no reading logged';
-      const parts = [`${name}: ${drawn.quest.name}, first power reading ${words}`];
-      parts.push(read < 0 ? 'not read as asleep before Play, so waking was not exercised' : woke ? 'read as asleep, then the put-on was acknowledged, then an awake reading followed' : 'read as asleep, but the put-on and awake readings are missing or out of order');
-      parts.push(`the app drew in ${drawn.lane}${drawn.enterPrompted ? '; the panel asked for Enter by hand, so Play alone did not enter XR' : '; no Enter prompt was seen while polling'}`);
-      parts.push(back > awake && awake >= 0 ? 'the proximity sensor was handed back after the awake reading' : 'no hand-back after an awake reading was logged');
-      return `${parts.join('; ')}.`;
+    // The wait is timed, not a confirmed sleep, and the panel's lease is not a wearer's view: the result keeps the wait, the
+    // run's state and lease and the wearer's answer apart, and a run that ends afterwards never replaces what was observed.
+    const survive = async () => {
+      const waitS = WAKE_WAIT_S.again, begun = Date.now();
+      step(`the panel confirmed a draw. Take the headset off again and leave it about ${Math.round(waitS / 60)} minutes, until its screen is dark, with the app still open.`);
+      let endedAtS = null;
+      while (endedAtS === null && Date.now() - begun < waitS * 1000) {
+        await sleep(Math.min(5000, waitS * 1000 - (Date.now() - begun)));
+        const now = await run.state();
+        if (now.phase !== 'running' || now.projectId !== run.project.id) endedAtS = Math.round((Date.now() - begun) / 1000);
+      }
+      const { state, log } = await api(run.port, 'GET', '/api/run');
+      const running = state.phase === 'running' && state.projectId === run.project.id, lease = running && state.headset?.frameReady === true;
+      const found = { waitS, endedAtS: running ? null : endedAtS ?? 0, phase: state.phase, lease, wearer: null, sensor: wakeAttempt(log).sensor };
+      run.note(`After the ${Math.round(waitS / 60)}-minute wait the panel shows the run ${state.phase}${running ? ` with its frame lease ${lease ? 'current' : 'lapsed'}` : ''}; the check does not know whether the headset slept.`);
+      if (running && interactive()) {
+        const answer = (await pressEnter('Put the headset on. Does the app still draw (y or n)?> ')).trim();
+        found.wearer = /^y/i.test(answer) ? 'yes' : /^n/i.test(answer) ? 'no' : 'unclear';
+      }
+      return found;
     };
-    // A person's answer and the panel's lease say different things, so they are kept apart and never replace each other.
-    let survival = 'not measured: the run ended before the headset slept again';
-    const ended = drawn => drawn.ended ? ` The cable run ended (${drawn.ended}) before the check finished.` : '';
-    const failures = [];
+    let survival = null, evidence = null;
     try {
-      const cable = await run.runOnHeadset('cable', seconds, run.headsetSource, async () => {
-        step(`the app is drawing. Take the headset off again and leave it about ${Math.round(WAKE_WAIT_S.again / 60)} minutes, until its screen is dark, with the app still open.`);
-        await sleep(WAKE_WAIT_S.again * 1000);
-        const { state } = await api(run.port, 'GET', '/api/run');
-        const lease = state.phase === 'running' && state.headset?.frameReady === true;
-        run.note(`After the headset slept again the panel shows the run ${state.phase}${lease ? ' and still drawing' : ' and not drawing'}.`);
-        survival = `the second sleep is unconfirmed (the check only waited ${Math.round(WAKE_WAIT_S.again / 60)} min); the panel's run is ${state.phase}${lease ? ' and reports a drawn frame (its lease, not a wearer’s view)' : state.phase === 'running' ? ' without a drawn frame' : ''}`;
-        if (interactive()) {
-          const answer = (await pressEnter('Put the headset on. Does the app still draw (y or n)?> ')).trim();
-          survival += `; the wearer ${/^y/i.test(answer) ? 'saw it still drawing' : /^n/i.test(answer) ? 'saw it not drawing' : 'gave no clear answer'}`;
-        } else survival += '; no wearer answered';
-      }, { reload: false, tolerateEnd: true, beforeStart: async () => {
-        step('take the headset off and let it fall asleep. Do not touch it again: Play must wake it.');
-        await sleepFirst();
-      } });
-      results.push(describe('Cable', cable) + ended(cable));
-      if (cable.ended) survival = `not measured: the run ended (${cable.ended}) before the headset slept again`;
-      results.push(`Survival after hand-back: ${survival}.`);
+      const cable = await run.runOnHeadset('cable', seconds, run.headsetSource, async () => { survival = await survive(); }, {
+        reload: false, tolerateEnd: true, evidence: drawn => { evidence = drawn; }, beforeStart: async () => {
+          step('take the headset off and let it fall asleep. Do not touch it again: Play must wake it.');
+          await sleepFirst();
+        } });
+      results.push(...wakeResults('Cable', cable), survivalLine(survival, cable.ended));
     } catch (error) {
-      failures.push(`Cable failed: ${error.message}`);
-      results.push(failures.at(-1), `Survival after hand-back: ${survival}.`);
+      results.push(`Cable failed: ${error.message}`, ...(evidence ? wakeResults('Cable', evidence) : []), survivalLine(survival, null));
+      throw new Error(`${results[0]} Results so far: ${results.slice(1).join(' ')}`);
     }
-    results.push('The log keeps the panel lines of each run and the power, put-on, awake and hand-back lines.');
-    if (failures.length) throw new Error(`${failures.join(' ')} Results so far: ${results.join(' ')}`);
+    results.push('The log keeps the panel lines of the run, its power, put-on, awake, launch, page, frame and hand-back lines among them.');
     return { phases: [], results };
   },
 
@@ -2054,7 +2052,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, wake: 4, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
+const STEP_COUNTS = { 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, wake: 5, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
