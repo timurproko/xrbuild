@@ -16,22 +16,36 @@ export const validHandProviderKey = (v: unknown): v is HandProviderKey => !!v &&
   && typeof (v as HandProviderKey).owner === 'string' && /^(core|(?:bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*)$/.test((v as HandProviderKey).owner)
   && typeof (v as HandProviderKey).id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test((v as HandProviderKey).id);
 const hash = (bytes: Buffer | null) => createHash('sha256').update(bytes ?? 'missing').digest('hex');
+const LOOKS = 3;
+/**
+ * Reads a Hands state file, or null when it is missing. Its save renames a new file over it, so a read can inspect one file
+ * and open the next: the Hands page's cards read every second while another card saves. Such a read looks again, repeating
+ * `check` and the link refusal, instead of failing. Saves of one file are serialized by its lock, so a save overtakes a read
+ * at most once; only a file that keeps changing fails the read.
+ */
+export async function readHandsFile(file: string, label: string, limit: number, check: () => void): Promise<Buffer | null> {
+  for (let look = 1; ; look++) {
+    check();
+    const stat = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+    if (!stat) return null;
+    if (!stat.isFile() || stat.size > limit) throw new HttpError(409, `${label} is unsafe or oversized`);
+    const handle = await fs.open(file, 'r');
+    try {
+      const opened = await handle.stat();
+      if (opened.ino === stat.ino && opened.dev === stat.dev && opened.nlink === 1) {
+        const buffer = Buffer.alloc(limit + 1); let size = 0;
+        while (size < buffer.length) { const r = await handle.read(buffer, size, buffer.length - size, null); if (!r.bytesRead) break; size += r.bytesRead; }
+        if (size > limit) throw new HttpError(409, `${label} is oversized`);
+        return buffer.subarray(0, size);
+      }
+    } finally { await handle.close(); }
+    if (look === LOOKS) throw new HttpError(409, `${label} changed while opening`);
+  }
+}
 export async function readHandsState(core: string, workspace: string): Promise<HandsState> {
   const file = path.join(workspace, FILE);
-  assertWritablePath(core, workspace, file);
-  const stat = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
-  if (!stat) return { exists: false, provider: null, revision: hash(null), raw: {}, profile: handProfile() };
-  if (!stat.isFile() || stat.size > MAX_BYTES) throw new HttpError(409, 'Hands profile is unsafe or oversized');
-  const handle = await fs.open(file, 'r');
-  let bytes: Buffer;
-  try {
-    const opened = await handle.stat();
-    if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== 1) throw new HttpError(409, 'Hands profile changed while opening');
-    const buffer = Buffer.alloc(MAX_BYTES + 1); let size = 0;
-    while (size < buffer.length) { const r = await handle.read(buffer, size, buffer.length - size, null); if (!r.bytesRead) break; size += r.bytesRead; }
-    if (size > MAX_BYTES) throw new HttpError(409, 'Hands profile is oversized');
-    bytes = buffer.subarray(0, size);
-  } finally { await handle.close(); }
+  const bytes = await readHandsFile(file, 'Hands profile', MAX_BYTES, () => assertWritablePath(core, workspace, file));
+  if (!bytes) return { exists: false, provider: null, revision: hash(null), raw: {}, profile: handProfile() };
   let raw: Record<string, unknown>;
   try { raw = JSON.parse(bytes.toString('utf8')); } catch { throw new HttpError(409, 'Hands profile contains invalid JSON; review config/hands/profile.json'); }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.version !== 1 || raw.scope !== path.resolve(workspace)
