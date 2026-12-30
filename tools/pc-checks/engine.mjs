@@ -60,7 +60,7 @@ export const CHECKS = [
   { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest over cable and Wi-Fi, checking a reload and holding each run for ${s} s`, minutes: 5 },
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
-  { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
+  { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 10 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
@@ -524,17 +524,18 @@ export class AppRun {
       if (!before) throw new Error('No active-layer readback from the fresh immersive session.');
       const after = [];
       let previous = before;
-      for (const foveation of live) {
-        step(`changing Foveation to ${foveation} while the app runs.`);
-        await this.setRendering({ foveation });
+      for (const change of live) {
+        const patch = renderPatch(change);
+        step(`changing ${liveRenderLabel(patch)} while the app runs.`);
+        await this.setRendering(patch);
         let observed = null;
         // A return to 0 with no report for the preceding choice could still be the startup report.
-        if (previous && previous.chosen?.foveation !== foveation) {
+        if (previous && !renderChosen(previous, patch)) {
           for (let i = 0; i < 20; i++) {
             const reading = await read();
-            if (reading?.chosen?.foveation === foveation) {
+            if (renderChosen(reading, patch)) {
               observed = reading;
-              if (!reading.foveationSupported || reading.foveation === foveation) break;
+              if (renderDrawn(reading, patch)) break;
             }
             await sleep(500);
           }
@@ -1079,6 +1080,7 @@ export function shakeResults(variants) {
   return lines;
 }
 
+/** A variant's `live` entries: a Foveation number, or the Render values to change while the app runs. */
 export const RENDER_VARIANTS = [
   { name: 'Defaults (Anti-aliasing Auto, Render scale 100%, Foveation 0.5)', render: {} },
   { name: 'Anti-aliasing On', render: { antialias: 'on' } },
@@ -1086,7 +1088,17 @@ export const RENDER_VARIANTS = [
   { name: 'Render scale 150%', render: { renderScale: 1.5 } },
   { name: 'Foveation 0 at startup', render: { foveation: 0 }, live: [1, 0] },
   { name: 'Foveation 1 at fresh startup', render: { foveation: 1 } },
+  { name: 'Anti-aliasing and Render scale while running', render: {}, live: [{ antialias: 'off' }, { renderScale: 1.5 }, { antialias: 'on' }, { renderScale: 1 }] },
 ];
+
+const renderPatch = change => typeof change === 'number' ? { foveation: change } : change;
+const ANTIALIAS_WORDS = { auto: 'Auto', on: 'On', off: 'Off' };
+const liveRenderLabel = patch => Object.entries(patch).map(([key, value]) => key === 'foveation' ? `Foveation to ${value}`
+  : key === 'antialias' ? `Anti-aliasing to ${ANTIALIAS_WORDS[value] ?? value}` : `Render scale to ${Math.round(value * 100)}%`).join(' and ');
+// The page reports a choice only with a layer drawn for it; Foveation can still differ from the choice on that layer.
+const renderChosen = (reading, patch) => !!reading && Object.entries(patch).every(([key, value]) => reading.chosen?.[key] === value);
+const renderDrawn = (reading, patch) => ('foveation' in patch ? !reading.foveationSupported || reading.foveation === patch.foveation : true)
+  && (!('renderScale' in patch) || reading.framebufferScale === patch.renderScale);
 
 export function renderResults(variants) {
   const read = (r, expected) => {
@@ -1094,19 +1106,35 @@ export function renderResults(variants) {
     const result = `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer} layer ${r.width}x${r.height}, fixedFoveation ${r.foveation ?? 'not readable'}`;
     const status = !r.foveationSupported ? ' (unsupported on this layer)'
       : expected !== undefined && r.foveation !== expected ? ` (does not match requested ${expected})` : '';
-    return `${result}${status}, scale ${r.framebufferScale}`;
+    const layerAntialias = typeof r.layerAntialias === 'boolean' ? `, layer antialias ${r.layerAntialias ? 'on' : 'off'}` : '';
+    return `${result}${status}, scale ${r.framebufferScale}${layerAntialias}`;
   };
   const lines = ['Headset Render variants (active-layer readback after an XR frame):'];
   for (const v of variants) {
     lines.push(`  ${v.name}: ${read(v.before, v.render.foveation)}`);
-    v.live?.forEach((value, i) => lines.push(`    after Foveation ${value} while running: ${read(v.after[i], value)}`));
+    // A layer made again for Anti-aliasing or Render scale keeps the Foveation the run started with.
+    v.live?.forEach((change, i) => lines.push(`    after ${liveRenderLabel(renderPatch(change)).replaceAll(' to ', ' ')} while running: ${read(v.after[i], typeof change === 'number' ? change : v.before?.foveation ?? undefined)}`));
   }
   const auto = variants.find(v => Object.keys(v.render).length === 0)?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
   lines.push('');
   if (!auto) lines.push('Auto gave no readback, so nothing can be said about the jagged edges.');
   else if (auto.contextAntialias) lines.push(`Auto already creates the context with anti-aliasing${off && !off.contextAntialias ? ' and Off turns it off' : ''}: the jagged edges are not from the Auto choice. Compare the Foveation and Render scale lines above.`);
   else lines.push('Auto creates the context without anti-aliasing in this headset: that is a cause of jagged edges. On should fix it.');
+  const layered = variants.find(v => v.live?.some(change => typeof change !== 'number'));
+  if (layered) lines.push(liveLayerVerdict(layered));
   return lines;
+}
+
+/** Whether each Anti-aliasing and Render scale change while running reached the session's layer, and Foveation stayed. */
+function liveLayerVerdict(v) {
+  const steps = v.live.map((change, i) => ({ patch: renderPatch(change), reading: v.after[i], previous: i ? v.after[i - 1] : v.before }));
+  const scales = steps.filter(s => 'renderScale' in s.patch), aas = steps.filter(s => 'antialias' in s.patch);
+  const resized = scales.filter(s => s.reading?.layer && s.previous?.layer && s.reading.framebufferScale === s.patch.renderScale
+    && (s.reading.width !== s.previous.width || s.reading.height !== s.previous.height)).length;
+  const sampled = aas.filter(s => s.reading?.layer && s.reading.layerAntialias === (s.patch.antialias !== 'off')).length;
+  const read = steps.map(s => s.reading).filter(r => r?.layer), held = v.before?.layer && read.length && read.every(r => r.foveation === v.before.foveation);
+  return `${v.name}: Render scale gave the session a new layer size ${resized} of ${scales.length} times, Anti-aliasing reached the layer ${sampled} of ${aas.length} times, `
+    + (held ? `Foveation stayed ${v.before.foveation}.` : v.before?.layer && read.length ? 'Foveation did not stay at its startup value.' : 'Foveation could not be compared.');
 }
 
 /** The Modes the mode check starts, each by itself. */
