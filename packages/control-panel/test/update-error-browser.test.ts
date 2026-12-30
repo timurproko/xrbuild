@@ -30,6 +30,7 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
     await evaluate(`window.__updatePosts=0; window.__retrySucceeds=false; const realFetch=window.fetch;
       window.fetch=(url,init)=>{
         const route = new URL(url, location.href).pathname;
+        if (route==='/api/update/incoming') return Promise.resolve(Response.json({error:'These tests drive the error dialog, not the review'},{status:404}));
         if (route==='/api/host/setup') return Promise.resolve(Response.json({canBuild:true}));
         if (route==='/api/update'&&init?.method==='POST') { ++__updatePosts; return Promise.resolve(Response.json({id:900+__updatePosts,kind:'update',state:'running',lines:[]},{status:202})); }
         if (route==='/api/jobs'&&__updatePosts) return Promise.resolve(Response.json({jobs:[__retrySucceeds ? {id:900+__updatePosts,kind:'update',state:'done',result:{title:'Updated',restartRequired:false},lines:[]} : {id:900+__updatePosts,...${JSON.stringify(failed)}}]}));
@@ -103,6 +104,7 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
       window.updatePosts=0; window.cancelPosts=0;
       window.fetch=(url,init)=>{
         const route=new URL(url,location.href).pathname;
+        if (route==='/api/update/incoming') return Promise.resolve(Response.json({error:'These tests drive the error dialog, not the review'},{status:404}));
         if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
         if(route==='/api/update'&&init?.method==='POST'){
           const response=Response.json({id:900+(++updatePosts),kind:'update',state:'running',lines:[]},{status:202});
@@ -176,6 +178,7 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
       const runJob={id:952,kind:'run',projectId:'fixture-app',state:'running',lines:[],cancellable:true};
       window.fetch=(url,init)=>{
         const route=new URL(url,location.href).pathname;
+        if (route==='/api/update/incoming') return Promise.resolve(Response.json({error:'These tests drive the error dialog, not the review'},{status:404}));
         if(route==='/api/host/setup') {
           if(init?.method==='POST') { ++setupPosts; return Promise.resolve(Response.json(setupJob,{status:202})); }
           return Promise.resolve(Response.json({canBuild:installed,busy:false,revision:'setup',steps:[{id:'native-deps',label:'Native libraries',state:installed?'ready':'missing',action:'native-deps'}]}));
