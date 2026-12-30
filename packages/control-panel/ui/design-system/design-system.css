@@ -551,6 +551,7 @@ button.ds-icon-button[data-size="sm"] { width: 24px; height: 24px; min-width: 24
 .ds-segmented > button:focus-visible { outline-offset: -2px; }
 .ds-segmented.ds-segmented-fill { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; overflow: visible; }
 .ds-segmented.ds-segmented-fill > button { min-width: 0; }
+.ds-segmented.ds-segmented-locked > button[aria-pressed="true"]:disabled { opacity: 1; }
 .ds-switch { display: inline-flex; align-items: center; gap: var(--ds-space-10); font-size: var(--ds-font-size-md); color: var(--ds-text-primary); cursor: pointer; white-space: nowrap; }
 .ds-field-label > .ds-switch { justify-self: start; }
 .ds-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); border: 1px solid var(--ds-border-default); transition: background-color var(--ds-duration-fast); }
