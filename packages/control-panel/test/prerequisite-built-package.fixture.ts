@@ -106,16 +106,19 @@ test('real built Desktop and station packages provision once, activate and recov
   assert.equal(await fs.stat(domainRoot).then(() => true, () => false), false, 'never adopt an existing Domain folder');
   assert.equal(await fs.stat(store).then(() => true, () => false), false, 'never adopt an existing personal store');
   assert.equal(await fs.stat(journal).then(() => true, () => false), false, 'never adopt an existing transaction');
-  const owned = new Set<() => Promise<void>>(), fixtureRoots = new Set<string>(), storageRoots: Array<{ folder: string; group: string; id: string }> = [];
+  const owned = new Set<() => Promise<void>>();
+  const fixtureRoots = new Map<string, { dev: bigint; ino: bigint }>();
+  const storageRoots: Array<{ folder: string; group: string; id: string }> = [];
   onTeardown(t, async () => {
     for (const stop of owned) await stop().catch(error => t.diagnostic(`Cleanup: ${error}`));
     for (const { folder, group, id } of storageRoots) {
       const marker = await fs.readFile(path.join(folder, '.app-storage-owner'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      const created = fixtureRoots.get(folder);
       if (marker === `app-storage-v1\n${group}\n${id}\n`) await fs.rm(folder, { recursive: true });
-      else if (marker === null && fixtureRoots.has(folder)) {
-        const entries = await fs.readdir(folder);
-        if (entries.length === 0 || (entries.length === 1 && entries[0] === 'Player.log' &&
-            await fs.readFile(path.join(folder, 'Player.log'), 'utf8') === 'Earlier player log\n')) await fs.rm(folder, { recursive: true });
+      else if (marker === null && created) {
+        const current = await fs.lstat(folder, { bigint: true });
+        // Failed startup may leave partial backup contents and no marker, so use the identity recorded at creation.
+        if (current.isDirectory() && current.dev === created.dev && current.ino === created.ino) await fs.rm(folder, { recursive: true });
         else throw Error(`Refusing to remove unowned test storage: ${folder}`);
       }
       else if (marker !== null || await fs.stat(folder).then(() => true, () => false)) throw Error(`Refusing to remove unowned test storage: ${folder}`);
@@ -234,7 +237,8 @@ test('real built Desktop and station packages provision once, activate and recov
     if (embed) {
       await fs.mkdir(path.dirname(folder), { recursive: true });
       await fs.mkdir(folder);
-      fixtureRoots.add(folder);
+      const created = await fs.lstat(folder, { bigint: true });
+      fixtureRoots.set(folder, { dev: created.dev, ino: created.ino });
       await fs.mkdir(path.join(folder, 'Saves'));
       await fs.writeFile(path.join(folder, 'Player.log'), earlierLog, { flag: 'wx' });
       await fs.writeFile(path.join(folder, 'Saves', 'profile.json'), earlierSave, { flag: 'wx' });
