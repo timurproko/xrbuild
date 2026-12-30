@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-30-check-live-dot-on-tip/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-30-check-live-dot-on-tip/acceptance.md",
   "finalizedDate": "2026-12-30",
-  "specBaseSha": "e5217aedf34b54501a038adcd467bb2819476251",
+  "specBaseSha": "62c83cc6b303c9a1e7d8cee99e412816f2cd5a32",
   "acceptanceScenarios": [
     "Live Pointer asks whether the dot is on the tip once for a hand ray and once for a controller ray.",
     "Each Live Pointer and Input log line gives the dot's drawn distance from its ray's tip beside its distance from the aim.",
     "A dot drawn more than 5 mm from its ray's tip is marked wrong in the log even when its distance from the aim is 0 mm."
   ],
   "archiveDigest": "6c7f1d6a8383d1afeb870c91d2937c1b17afacacc58771a81d0559aaee3aae56",
-  "specDigest": "3eb4610174d872205273b68b883ac06f3a398232f2465f1227f5e81d26813f53",
+  "specDigest": "b1b271dd2d66f19ab1f09c079a1e680c032a6847634cccaf42c2cfb81687c6b7",
   "tasksDigest": "d2c41dcbb9e1db6207975eb9091d91c072760d4cf60c9cff4378d5917a98b2d0",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
