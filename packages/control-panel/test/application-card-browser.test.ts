@@ -44,7 +44,7 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
 
     // Each switch's visible word beside it: the stylesheet shows the one for its position.
     const word = (input: string) => `[...document.querySelector(${JSON.stringify(input)}).closest('.ds-switch').children].filter(e => e !== document.querySelector(${JSON.stringify(input)}) && e.getClientRects().length).map(e => e.textContent).join('|')`;
-    assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Display', 'App']);
+    assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Main', 'App']);
     await capture('expanded');
 
     // Sync render with tracking sits in Render under the rendering dropdowns, not in General, and saves the same Run value.
@@ -60,7 +60,7 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
     // The title labels the first section; Sound, UI Kit and AI need their own headings.
     const sections = () => evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(s => [s.querySelector('h3')?.textContent ?? null, s.getClientRects().length > 0, [...s.querySelectorAll('[name^="appSettings."]')].map(i => i.name.slice(12))])`);
     assert.deepEqual(await sections(), [[null, true, ['layout']], ['Sound', true, ['masterVolume', 'soundEffects', 'music']], ['UI Kit', true, []], ['AI', true, []]]);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] h2, [data-settings-section="general"] h3')].map(h => h.textContent)`), []);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] h2, [data-settings-section="general"] h3')].map(h => h.textContent)`), ['Display'], 'Main is first and takes the title, so Display shows its own heading');
     assert.deepEqual(await evaluate(`[${word('[name="appSettings.soundEffects"]')}, ${word('[name="appSettings.music"]')}]`), ['On', 'On']);
     await evaluate(`document.querySelector('[name="appSettings.music"]').click()`);
     for (let i = 0; i < 100 && (await f.get()).manifest.appSettingValues?.music !== false; i++) await sleep(30);
