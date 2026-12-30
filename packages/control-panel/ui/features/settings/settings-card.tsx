@@ -129,7 +129,7 @@ const mount = createRootMount();
 
 /**
  * Shows the Runtime and Application cards in `host` (a React root) with `model`, drawn before this returns so
- * the code after it finds the finished DOM. `remount` marks a redraw from the panel's state: its controls are made again.
+ * the code after it finds the finished DOM. On a remount, other fields refresh while the state-driven Mode control retains focus.
  */
 export function showSettingsCard(host: HTMLElement, model: SettingsModel, { remount = true } = {}) {
   mount.showOnce(host, <SettingsCard host={host} />);

@@ -55,7 +55,15 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await report(`mode:mr:${held.modeProbe.requestId}`);
       await until(`${field}.value==='mr' && !${button}.disabled`);
       await capture('mode-ready.png');
-      await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]'); true`);
+      await until(`document.body.hasAttribute('data-panel-loaded')`);
+      await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]'); window.__otherField=document.querySelector('[name="headsetInputs"]'); window.__modeButton.focus(); true`);
+      f.server.hub.send('project', {});
+      await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
+      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]') && document.activeElement===window.__modeButton`), true, 'project reload keeps the Mode control, status and focus');
+      await evaluate(`window.__otherField=document.querySelector('[name="headsetInputs"]'); true`);
+      f.server.hub.send('plugins-changed', {});
+      await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
+      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]') && document.activeElement===window.__modeButton`), true, 'plugin reload keeps the Mode control, status and focus');
       await select('VR');
       held = await untilSettings(value => value?.mode?.mode === 'vr');
       await until(`${field}.value==='mr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && ${button}.getAttribute('aria-busy')==='true'`);

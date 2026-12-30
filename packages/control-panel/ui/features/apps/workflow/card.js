@@ -240,14 +240,14 @@ export function hideWorkflow() {
 }
 
 /**
- * Draws the selected app's view. Settings controls normally remount; a live Mode redraw keeps them in place.
- * Workflow controls stay in place unless `force` is set. `animate` eases the card from its current height.
+ * Draws the selected app's view. Workflow controls stay in place unless `force` is set.
+ * `animate` eases the card from its current height.
  */
-export function renderDetail(force = false, { animate = false, preserveSettings = false } = {}) {
+export function renderDetail(force = false, { animate = false } = {}) {
   // Focus can be restored to a new checkbox, but its native Space activation belongs to the node that got keydown.
   // A forced render (such as Stop or selecting another app) may still replace the switch and cancel the gesture.
   if (pointerPressed || (!force && projectionPressed && projectionPressed === document.activeElement)) {
-    afterPress = { force: force || !!afterPress?.force, animate: animate || !!afterPress?.animate, preserveSettings: preserveSettings && (afterPress?.preserveSettings ?? true) };
+    afterPress = { force: force || !!afterPress?.force, animate: animate || !!afterPress?.animate };
     return;
   }
   const p = selected();
@@ -291,7 +291,7 @@ export function renderDetail(force = false, { animate = false, preserveSettings 
   const focused = settingsFocus();
   // The Builds rows are in place before the card draws, so its height transition measures the final layout.
   refreshBuilds();
-  if (m?.kind === 'app') showSettings(el, p, runProject(p), focused, preserveSettings); else dropSettings();
+  if (m?.kind === 'app') showSettings(el, p, runProject(p), focused); else dropSettings();
   publishWorkflow(p, { remount: force, animateFrom });
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
@@ -336,7 +336,7 @@ function redrawAfterPress() {
   if (afterPress) setTimeout(() => {
     const asked = afterPress;
     afterPress = null;
-    if (asked) renderDetail(asked.force, { animate: asked.animate, preserveSettings: asked.preserveSettings });
+    if (asked) renderDetail(asked.force, { animate: asked.animate });
   });
 }
 

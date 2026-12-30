@@ -17,12 +17,11 @@ import { settingsView } from '../run-params.js';
  */
 export let settingsHost = null;
 
-export function showSettings(el, p, rp, focused, preserve = false) {
+export function showSettings(el, p, rp, focused) {
   settingsHost ??= Object.assign(document.createElement('div'), { className: 'settings-host' });
   if (el.lastElementChild !== settingsHost) el.append(settingsHost);
   const model = buildSettingsModel(p, rp);
-  const sameScope = settingsHost.querySelector('#component-settings')?.dataset.dropdownScope === model.scope;
-  showSettingsCard(settingsHost, model, { remount: !sameScope || (!preserve && !pointerSavePending(p.id)) });
+  showSettingsCard(settingsHost, model, { remount: !pointerSavePending(p.id) });
   restoreSettingsFocus(focused);
 }
 

@@ -6,7 +6,7 @@ const CONFIRM_MS = 5000;
 let current = null;
 
 const active = (entry) => current === entry && state.run?.projectId === entry.projectId && state.run?.startedMs === entry.startedMs && state.run?.phase === 'running';
-const redraw = () => renderDetail(true, { preserveSettings: true });
+const redraw = () => renderDetail(true);
 
 function sendProbe(entry, warning = null, supersedes = undefined) {
   if (!active(entry) || !entry.document) return;
