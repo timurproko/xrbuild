@@ -82,8 +82,7 @@ const base = {
 const run = { ...base, platform, settingsForm: true, toggles: [{ id: 'dev-server', label: 'Dev server', checked: true, runParam: 'dev', tooltip: 'Run the app from its dev server.' }] };
 const runHeadset = { ...run, platform: { ...platform, selected: 'webxr:headset' }, scope: 'sample/app:webxr:headset', toggles: [{ ...run.toggles[0], id: 'act-dev' }] };
 const build = {
-  ...base, platform, settingsForm: true, build: buildForm, showBuilds: true,
-  toggles: [{ id: 'act-embed', label: 'Embedded', checked: true, tooltip: 'Include the built app for offline use. Uncheck to open its published address.' }],
+  ...base, platform, settingsForm: true, build: buildForm, showBuilds: true, packageMode: { embedded: true, busy: false },
   action: { button: { id: 'act-package', label: 'Build', disabled: false } },
 };
 const publish = {
@@ -109,7 +108,7 @@ const models: Record<string, object> = {
   'locked-run': { ...build, lock: 'run' },
   // A Build started over out-of-date components prepares in its own job: no dialog, the step shows after the button.
   'build-preparing': { ...build, action: { button: { id: 'act-package', label: 'Build', disabled: true, busy: true }, spinner: 'Building' } },
-  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' }, toggles: [],
+  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' },
     packageMode: { embedded: false, busy: false }, build: null, action: null,
     buildPublicationText: 'Publish this app before building for Headset.' },
   'manifest-errors': { ...base, manifest: false, tabs: null, notices: { tags: [], errors: [{ field: 'name', message: 'is required' }] } },

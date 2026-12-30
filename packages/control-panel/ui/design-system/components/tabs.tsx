@@ -60,7 +60,10 @@ export interface TabsProps {
   onOrdered?(keys: string[]): void;
   /** The menu of tabs the strip had no room for, which the page draws; placed right after the tabs. */
   overflow?: ReactNode;
-  /** What follows the tabs: a spacer, actions. */
+  /** The strip's trailing actions, such as a ⋮ menu: pushed to its end, centred on the tab row and inset like every card
+   * header's icon. */
+  actions?: ReactNode;
+  /** What follows the tabs, before `actions`. */
   children?: ReactNode;
 }
 
@@ -79,7 +82,7 @@ function Content({ tab }: { tab: TabModel }) {
  * enhancement (data-react-enhance) draws the sliding underline and makes the tabs draggable; the strip puts the order it
  * saved back when a redraw adds or removes a tab. Arrow keys select, Home and End jump, Alt+Left and Alt+Right move a tab.
  */
-export function Tabs({ label, stripId, stripClass = 'ds-tabs', className, tabClass = 'ds-tab', hidden, tabs, selected = null, onSelect, onOrdered, idPrefix, icons, order, keys = true, stripProps, overflow, children }: TabsProps) {
+export function Tabs({ label, stripId, stripClass = 'ds-tabs', className, tabClass = 'ds-tab', hidden, tabs, selected = null, onSelect, onOrdered, idPrefix, icons, order, keys = true, stripProps, overflow, actions, children }: TabsProps) {
   const strip = useRef<HTMLDivElement>(null);
   const names = tabs.map(tab => tab.key).join(' ');
   // React leaves keyed tabs where a person's drag put them; a tab added or removed is placed by React's own order, so the
@@ -110,6 +113,7 @@ export function Tabs({ label, stripId, stripClass = 'ds-tabs', className, tabCla
       })}
       {overflow}
       {children}
+      {actions ? <span className="ds-tab-action">{actions}</span> : null}
     </div>
   );
 }

@@ -49,6 +49,7 @@ import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS, handSampleTarget } from './displa
 import { HandToDisplay, HandDrops } from './hand-display-timing.ts';
 import { EyePredictor } from './eye-prediction.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
+import { XrLayerBinding, multisamples } from './xr-layer.ts';
 import { connectNativeRecordedInput } from './recorded-input-native.ts';
 import { createNativeHandsAdapter } from './recorded-hands-native.ts';
 import { createNativeMouseAdapter } from './recorded-mouse-native.ts';
@@ -200,9 +201,7 @@ export function pageRendering(fallback?: RenderingOption): RenderingSettings {
  * multisamples or filters each eye itself.
  */
 export function rendererOptions(rendering?: RenderingOption): THREE.WebGLRendererParameters {
-  const host = getHostInfo();
-  const { antialias } = pageRendering(rendering);
-  return { antialias: antialias === 'on' || (antialias === 'auto' && !host?.stereo), powerPreference: 'high-performance' };
+  return { antialias: multisamples(pageRendering(rendering).antialias), powerPreference: 'high-performance' };
 }
 
 /** The page's view: 3D (two eyes side by side, woven by the display) or 2D (one view, a plain picture). */
@@ -313,6 +312,7 @@ export class Runtime {
   private managedRendering: { overrides: RenderingChoice; reporter: ReturnType<typeof appRenderingReporter> } | null = null;
   private xrReadbackPending = false;
   private drawnXrRendering: XrReadback | null = null;
+  private readonly xrLayer: XrLayerBinding;
   private readonly legacyResolutionScale: number | undefined;
   private upscaleState: UpscaleReport = { applied: 'unused', types: [] };
   private loggedScene: string | null = null;
@@ -428,6 +428,7 @@ export class Runtime {
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
+    this.xrLayer = new XrLayerBinding(renderer, () => this._rendering);
     this.handShaders = new HandVisualPrecompile(renderer, this.handsObject);
     // A right click is app input: the browser's context menu never opens over the app (browser, desktop and 3D display).
     this.restoreContextMenu = suppressContextMenu(renderer.domElement.ownerDocument);
@@ -785,10 +786,8 @@ export class Runtime {
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local');
     this.xrPanel.reset();
-    // three.js reads the scale only while it creates the session's layer, so it must be set before setSession.
-    this.renderer.xr.setFramebufferScaleFactor(this._rendering.renderScale);
     try {
-      this.xrBinding = this.renderer.xr.setSession(session as unknown as XRSession);
+      this.xrBinding = this.xrLayer.start(session as unknown as XRSession);
       await this.xrBinding;
     }
     catch (error) {
@@ -818,7 +817,7 @@ export class Runtime {
     let pending = this.xrEndRequests.get(session);
     if (!pending) {
       // Let the renderer finish attaching its end listener before retiring a session that was still binding.
-      pending = Promise.resolve(this.xrBinding).catch(() => {}).then(() => session.end());
+      pending = Promise.resolve(this.xrBinding).catch(() => {}).then(() => this.xrLayer.idle()).then(() => session.end());
       this.xrEndRequests.set(session, pending);
     }
     return pending;
@@ -1492,9 +1491,9 @@ export class Runtime {
 
   /**
    * Changes the anti-aliasing and render scale while the app runs (the panel's Render settings during a run): the
-   * canvas is resized at the new scale and each eye's passes are rebuilt. The renderer's own multisampling is fixed when
-   * its context is created, so Auto chosen during a run on a context made without it multisamples each eye (4x) instead,
-   * and Off chosen on a context made with it draws each eye through an unsampled target (render-passes.ts).
+   * canvas is resized and each eye's passes rebuilt; an open headset session gets a new layer with both (xr-layer.ts).
+   * The context's own multisampling is fixed when it is created, so Auto chosen during a run on a context made without
+   * it multisamples each eye (4x) instead, and Off on a context made with it draws each eye unsampled (render-passes.ts).
    */
   setRendering(choice: RenderingChoice): void {
     const managed = this.managedRendering;
@@ -1526,8 +1525,11 @@ export class Runtime {
     if (next.foveation !== previous.foveation) this.applyFoveation();
     const share = eyeWidthShare(next.eyeWidth, this.shownEye);
     if (next.renderScale !== this.view.resolutionScale || share !== eyeWidthShare(previous.eyeWidth, this.shownEye)) {
-      this.view.resolutionScale = next.renderScale; this.view.setWidthShare(share); this.view.applyCanvasSize();
+      this.view.resolutionScale = next.renderScale; this.view.setWidthShare(share);
+      // A headset session draws at its layer's size; the canvas takes this one when the session ends.
+      if (!this.presenting) this.view.applyCanvasSize();
     }
+    if (this.presenting && (next.renderScale !== previous.renderScale || next.antialias !== previous.antialias)) void this.xrLayer.refresh().then(() => this.applyFoveation());
     if (previous.ambientOcclusion !== 'off' && previous.ambientOcclusion !== next.ambientOcclusion) {
       this.view.passes?.dispose(); this.view.passes = null;
     }
@@ -1548,7 +1550,7 @@ export class Runtime {
   }
 
   private reportDrawnXrRendering(): void {
-    if (!this.xrReadbackPending) return;
+    if (!this.xrReadbackPending || this.xrLayer.busy) return;
     const layer = this.renderer.xr.getBaseLayer();
     const state = this.renderer.xr.getSession()?.renderState;
     if (!layer || !state) return;
@@ -1558,7 +1560,7 @@ export class Runtime {
     const readback: XrReadback = {
       contextAntialias: this.renderer.getContextAttributes?.()?.antialias ?? false, layer: projection ? 'projection' : 'base',
       width: projection ? layer.textureWidth : layer.framebufferWidth, height: projection ? layer.textureHeight : layer.framebufferHeight,
-      foveation, foveationSupported: foveation !== null, framebufferScale: this._rendering.renderScale,
+      foveation, foveationSupported: foveation !== null, framebufferScale: this._rendering.renderScale, ...this.xrLayer.reading(layer),
       chosen: { antialias: this._rendering.antialias, renderScale: this._rendering.renderScale, foveation: this._rendering.foveation },
     };
     this.xrReadbackPending = false;

@@ -1,0 +1,56 @@
+## MODIFIED Requirements
+
+### Requirement: New storage roots start clean
+
+A new storage contract SHALL NOT read, copy, move or delete data from another root or reuse another root's cache. An unowned selected package root SHALL start fresh after backing up its existing contents in place. Existing `dataFolder` contracts SHALL retain their prior behavior.
+
+#### Scenario: Old data exists
+- **WHEN** a new package selects a different root from an older package
+- **THEN** the new package starts with its own settings and cache and leaves the old root unchanged
+
+### Requirement: Storage destinations are safe and owned
+
+Build and startup SHALL reject unsafe or invalid path segments. Startup SHALL refuse a foreign, inaccessible or unsafe destination instead of redirecting to a different root. A complete matching owner marker SHALL retain the package's existing data without starting a new backup.
+
+#### Scenario: Unsupported package title or ID
+- **WHEN** a Desktop or station package title or ID contains a Cyrillic letter or exceeds 64 UTF-8 bytes
+- **THEN** Build refuses it with an error naming the package title
+
+#### Scenario: Invalid domain
+- **WHEN** a package declares a domain containing a Cyrillic letter, path separator or reserved Windows name
+- **THEN** the package is rejected without using a fallback directory
+
+#### Scenario: Same-root upgrade
+- **WHEN** a new package selects an unmarked folder containing an earlier app build's cache or logs
+- **THEN** startup moves the existing entries into one `backup-<yyyyMMdd-HHmmss>` folder inside the selected root before starting with fresh data
+
+#### Scenario: Unity same-root upgrade
+- **WHEN** a new package selects an unmarked folder containing Unity's `Player.log` and other files
+- **THEN** startup moves all existing top-level entries into the dated backup without changing their contents and starts with fresh data
+
+#### Scenario: Interrupted first start
+- **WHEN** a package has an empty root or finds an incomplete owner marker for its own identity without an active backup note
+- **THEN** startup claims the empty root or backs up the existing entries before claiming the nonempty root
+
+#### Scenario: Foreign destination
+- **WHEN** the destination has a mismatched owner marker or cannot be accessed safely
+- **THEN** startup refuses it without modifying its existing entries
+
+## ADDED Requirements
+
+### Requirement: A same-root backup is recoverable
+
+The host SHALL flush a note identifying the dated destination and original top-level entries before moving any of them. Moves SHALL NOT replace or copy entries, and the host SHALL NOT create new app data until the backup and owner marker are complete.
+
+#### Scenario: Locked file blocks a move
+- **WHEN** an entry cannot be moved after earlier entries were moved
+- **THEN** startup moves back the entries already moved and shows the App storage error
+- **AND** if rollback is blocked, it leaves the note and remaining entries available for recovery
+
+#### Scenario: Start after interruption
+- **WHEN** a package starts with a valid note for its interrupted backup
+- **THEN** startup reconciles the recorded entries and finishes the move in the same dated backup folder, or completes a previously started rollback before a new attempt
+
+#### Scenario: Unsafe or ambiguous recovery state
+- **WHEN** a backup involves a reparse point, an unreadable note, a missing recorded backup folder or an ambiguous recorded entry
+- **THEN** startup shows the App storage error without following a reparse point, overwriting an entry or starting the app

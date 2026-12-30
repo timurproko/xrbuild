@@ -2,7 +2,7 @@ const specs = {
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
   handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
   mode: [['vr','VR → MR → VR'], ['mr','MR → VR → MR']],
-  render: [['auto','Defaults'], ['aa-on','Anti-aliasing On'], ['aa-off','Anti-aliasing Off'], ['scale-150','Render scale 150%'], ['foveation-live','Foveation 0 at startup, then 1 and 0 while running'], ['foveation-one','Foveation 1']],
+  render: [['auto','Defaults'], ['aa-on','Anti-aliasing On'], ['aa-off','Anti-aliasing Off'], ['scale-150','Render scale 150%'], ['foveation-live','Foveation 0 at startup, then 1 and 0 while running'], ['foveation-one','Foveation 1'], ['live-layer','Anti-aliasing and Render scale while running']],
   wake: [['cable','Wake on Play and check after a timed wait']],
   headset: [['cable','Cable launch and reload'], ['wifi','Wi-Fi launch and reload']],
   'headset-package': [['library','Open from library'], ['ten-min','Still serving after 10 minutes'], ['offline','Open with Wi-Fi off']],
@@ -17,8 +17,9 @@ const specs = {
   handpresets: [['first','First Hands preset'], ['second','Second Hands preset']],
   'installed-package': [['installed','Capture installed package']], launch: [['open','Open app'], ['reopen','Relaunch app']],
   connection: [['cable','Cable: idle, sleep, wake, Play and unplug'], ['wifi','Wi-Fi: Play on a sleeping Quest'], ['recovery','Recovery: Cable after Wi-Fi, cable left in']],
+  'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],
 };
-const headset = new Set(['inputs','handlook','mode','render','headset','wake','headset-package','connection']);
+const headset = new Set(['inputs','handlook','mode','render','headset','wake','headset-package','connection','pointer-input']);
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
 export function partsFor(id) { return specs[id].map(([id, name]) => ({ id, name })); }
 export const prep = {

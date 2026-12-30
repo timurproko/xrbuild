@@ -7,9 +7,10 @@ import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { choosePackageMode, PACKAGE_MODE, PACKAGE_MODE_BUSY, PACKAGE_MODE_LABEL, PACKAGE_MODE_READY } from './package-mode.fixture.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Embedded spins while its choice saves and ignores presses until it is saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('the package mode dropdown spins while its choice saves and ignores presses until it is saved', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'embed-busy-browser' });
   const project = path.join(workspace, 'projects/Apps/embed-busy');
@@ -40,22 +41,22 @@ test('Embedded spins while its choice saves and ignores presses until it is save
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Embed busy').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-      await until(`!!document.querySelector('#act-embed:checked')`);
-      const pill = `document.querySelector('#act-embed').closest('label')`;
-      await evaluate(`window.__holdNextManifest = true; document.querySelector('#act-embed').click()`);
+      await until(`${PACKAGE_MODE_LABEL} === 'Embedded' && ${PACKAGE_MODE_READY}`);
+      await evaluate(`window.__holdNextManifest = true`);
+      await choosePackageMode(evaluate, 'Published');
       await until(`!!window.__releaseManifest`);
-      assert.equal(await evaluate(`${pill}.getAttribute('aria-busy')`), 'true', 'the pill is busy while its choice saves');
-      assert.equal(await evaluate(`getComputedStyle(${pill}).pointerEvents`), 'none', 'it takes no pointer press while busy');
-      assert.equal(await evaluate(`getComputedStyle(${pill}, '::before').animationName`), 'ds-spin', 'a spinner stands in for its box');
-      assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'the new choice is shown at once');
-      // A second press that still reaches the box (keyboard) is undone, not saved.
-      await evaluate(`document.querySelector('#act-embed').click()`);
+      assert.equal(await evaluate(PACKAGE_MODE_BUSY), true, 'the dropdown is busy while its choice saves');
+      assert.equal(await evaluate(`${PACKAGE_MODE}.disabled`), true, 'it takes no press while busy');
+      assert.equal(await evaluate(`getComputedStyle(${PACKAGE_MODE}, '::before').animationName`), 'ds-spin', 'a spinner shows in the pill');
+      assert.equal(await evaluate(PACKAGE_MODE_LABEL), 'Published', 'the new choice is shown at once');
+      // A second press during the save opens no list, so it cannot choose again.
+      await evaluate(`${PACKAGE_MODE}.click()`);
       await sleep(150);
-      assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'a press during the save does not flip it back');
+      assert.equal(await evaluate(`[...document.querySelectorAll('.dropdown-list')].some(list => list.getClientRects().length && list.querySelector('[role="option"]'))`), false, 'a press during the save opens no list');
       await evaluate(`window.__releaseManifest()`);
-      await until(`!document.querySelector('#act-embed').closest('label').hasAttribute('aria-busy')`);
+      await until(`!${PACKAGE_MODE_BUSY}`);
       await sleep(300);
-      assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'the saved choice stays');
+      assert.equal(await evaluate(PACKAGE_MODE_LABEL), 'Published', 'the saved choice stays');
       assert.equal(await evaluate(`window.__manifestWrites.length`), 1, 'one press, one save');
       const saved = JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8'));
       assert.equal(saved.plugins?.['desktop-package']?.embed, 'false');

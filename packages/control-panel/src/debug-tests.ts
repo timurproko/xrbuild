@@ -30,6 +30,7 @@ export class DebugTests {
     await this.ports.archive.reserveCopy(this.active.id,directory);
   }
   private respond: ((answer: string) => void) | null = null;
+  private next: AbortController | null = null;
   private selectedExe: { file: string; id: string; size: number; mtime: number } | null = null;
   private work: Promise<void> | null = null;
   private pending = false;
@@ -78,7 +79,7 @@ export class DebugTests {
       await this.ports.archive.begin(run);
       const cancel = new AbortController(); this.active = run; this.cancel = cancel; this.leaseHeader = randomUUID(); this.saveError = null;
       this.work = this.execute(run, exe?.file ?? null, cancel.signal).catch(error => { this.recovered = null; this.saveError = 'Could not save the finalized report.'; this.ports.log(`${this.saveError} ${(error as Error).message}`); }).finally(async () => {
-        this.respond = null; this.leaseHeader = null; this.cancel = null; this.active = null;
+        this.respond = null; this.next = null; this.leaseHeader = null; this.cancel = null; this.active = null;
         try { await lease!.release(); } finally { release!(); this.ports.changed(run.id); }
       });
       return run;
@@ -111,6 +112,10 @@ export class DebugTests {
         if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true) !== 'Relaunch step') return false;
         run.attempt++; run.instruction = 'Preparing a fresh launch for this step.'; update('relaunch'); return true;
       },
+      advance: () => {
+        const press = new AbortController(); this.next = press; run.canAdvance = true; update('advance-offered');
+        return { signal: press.signal, end: () => { if (this.next === press) this.next = null; run.canAdvance = false; update('advance-ended'); } };
+      },
       completed: id=>{complete(id);update('completed:'+id);},
       part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; update('part:'+id); },
       instruction: (text, preparation) => {
@@ -127,16 +132,20 @@ export class DebugTests {
         if (['Could not tell','Could not compare','Reference unavailable'].includes(answer)) incomplete = true;
         observations.push({ part: run.current, attempt:run.attempt, question: text, answer: options.includes(answer) ? answer : 'Custom observation (local only)' });
         fs.appendFileSync(path.join(archive.folder(run.id), 'observations.txt'), `${text}\n${answer}\n`, {mode:0o600});
+        // The answered question must not stay on screen without buttons while the next step prepares.
+        run.instruction = 'Answer saved. Preparing the next step.';
         update('answer'); return answer;
       },
       reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
-        if (run.check === 'mode' && evidence.label === 'Mode' && evidence.modeAvailable !== true) incomplete = true;
+        if (run.check === 'mode' && evidence.label === 'Output' && evidence.modeAvailable !== true) incomplete = true;
+        if (run.check === 'pointer-input' && (evidence.saved ? evidence.saved.changed === null || evidence.saved.temporaryCleared === null : !evidence.diagnostic || evidence.hands === null)) incomplete = true;
         if (evidence.wake && (!evidence.wake.woke || !evidence.wake.handedBack || !evidence.wake.page || !evidence.wake.entry || !evidence.wake.drew || evidence.wake.lease === null || evidence.wake.wearer === null)) incomplete = true;
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.connection?.stopped) incomplete = true;
+        if (evidence.movedOn) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
         observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
       },
@@ -191,15 +200,22 @@ export class DebugTests {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400,'Expected a test selection.');
     if (route === '/pick') { if (this.active || this.pending) throw new HttpError(409,'A test is running.'); sendJson(res,200,await this.pick()); }
     else if (route === '/start') sendJson(res,202,await this.start(body));
-    else if (route === '/answer' || route === '/stop') {
+    else if (route === '/answer' || route === '/stop' || route === '/next') {
       const run = this.active; if (!run || body.run !== run.id) throw new HttpError(409,'This run is no longer active.');
       if (route === '/stop') this.cancel?.abort();
-      else {
+      else if (route === '/next') {
+        if (!this.next || this.next.signal.aborted || run.prompt) throw new HttpError(409,'This step cannot be moved on now.');
+        run.canAdvance = false; this.next.abort(); this.ports.changed(run.id);
+      } else {
         const value = body.answer;
         if (!run.prompt || body.prompt !== run.prompt.id || !this.respond || typeof value !== 'string' || !value.trim() || !run.prompt.choices.includes(value) && (run.prompt.recovery || value.length > 40 || /[\x00-\x1f]/.test(value))) throw new HttpError(409,'Answer the current question.');
         const accept = this.respond; this.respond = null; accept(value.trim());
       }
       sendJson(res,200,{ accepted:true });
+    } else if (route === '/delete' && typeof body.run === 'string') {
+      if (this.active?.id === body.run) throw new HttpError(409,'Stop the test before deleting its result.');
+      await this.ports.archive.remove(body.run);
+      sendJson(res,200,{ deleted:true });
     } else if (['/file','/locate','/path'].includes(route) && typeof body.run === 'string' && typeof body.artifact === 'string') {
       const file = await this.ports.archive.file(body.run, body.artifact, route === '/file');
       if (route === '/locate') {

@@ -82,9 +82,9 @@ test('release-capable publishers get Update, a confirmed secondary Unpublish, Ne
   assert.match(app, /const publisherMarks = Object\.fromEntries\(publisherNames\.map\(\(name\) => \{[\s\S]*effectivePublicationStatus\(p, name, p\.publicationDestinations\?\.\[name\]\?\.status \?\? null\)[\s\S]*destination\?\.state === 'published' \? 'ok' : destination\?\.state === 'failed' \? 'warn' : null/, 'each destination marks its option from its own effective status');
   assert.match(app, /optionLabels: publisherLabels, marks: publisherMarks/, 'the Publisher dropdown carries the marks');
   assert.match(app, /\$\{opts\.marks \? `data-marks="\$\{esc\(JSON\.stringify\(opts\.marks\)\)\}"` : ''\}/, 'marks travel through the shared field helper');
-  assert.match(shared, /const marks=owner\.dataset\.marks\?JSON\.parse\(owner\.dataset\.marks\):null,[^;]*details=owner\.dataset\.details\?JSON\.parse\(owner\.dataset\.details\):null;/, 'the shared dropdown reads data-marks and data-details');
+  assert.match(shared, /const marks=owner\.dataset\.marks\?JSON\.parse\(owner\.dataset\.marks\):null,[^;]*details=owner\.dataset\.details\?JSON\.parse\(owner\.dataset\.details\):null[,;]/, 'the shared dropdown reads data-marks and data-details');
   assert.match(shared, /function optionContent\(option,reserve=false\)[\s\S]*dot\.className=option\.mark\?`ds-status-dot \$\{option\.mark\}`:'ds-status-dot placeholder';dot\.setAttribute\('aria-hidden','true'\)/, 'marked options render the shared decorative status dot');
-  assert.match(shared, /button\.replaceChildren\(\.\.\.optionContent\(\{label,mark,detail\}\)\)/, 'the closed button shows the selected option\'s dot and detail');
+  assert.match(shared, /button\.replaceChildren\(\.\.\.optionContent\(\{label,mark,detail[,}]/, 'the closed button shows the selected option\'s dot and detail');
   assert.match(sharedCss, /\.ds-status-dot \{[^}]*background: var\(--ds-success\); box-shadow: var\(--ds-shadow-halo-success\); \}/, 'the dot is green for a published destination');
   assert.match(sharedCss, /\.ds-status-dot\.warn \{[^}]*background: var\(--ds-warning\)/, 'deployed but unreachable destinations use the warning tone');
   assert.doesNotMatch(css, /#act-unpublish/, 'no styles for a removed button');

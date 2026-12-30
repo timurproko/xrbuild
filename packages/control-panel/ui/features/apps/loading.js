@@ -388,10 +388,10 @@ export const loadHost = async ({ quiet = false, required = false } = {}) => {
 };
 
 export async function loadRun() {
-  const before = state.run;
+  const run = state.run, status = state.status;
   const r = await api('GET', '/api/run');
-  // The pending GET may predate a Headset page/frame or Stop that arrived on the event stream.
-  if (state.run !== before && (before?.headset || state.run?.headset || r?.state?.headset)) return;
+  // A pending snapshot must not undo a live run or status update. A native frame can update only state.status.
+  if (state.run !== run || state.status !== status) return;
   state.run = r?.state ?? null;
   observeLiveMode(state.run);
   state.status = state.run?.status ?? null;

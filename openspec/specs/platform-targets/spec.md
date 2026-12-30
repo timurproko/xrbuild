@@ -24,20 +24,29 @@ A target SHALL be able to request the staged source tree as a second read-only i
 
 ### Requirement: Embed option per platform
 
-Every selectable package platform SHALL offer a content choice defaulting to Embedded. On Headset Build it SHALL use the same pill Select as Run's Cable control, with Embedded first and Published second. Embedded SHALL include the built app and run it locally. Published (unchecked on checkbox platforms) SHALL open the app's published address and SHALL refuse Build before a job starts when no published address exists.
+Every selectable package platform SHALL offer a content choice defaulting to Embedded. On Build, every platform with that choice SHALL use the same pill Select as Run's Cable control, with Embedded first and Published second. Embedded SHALL include the built app and run it locally. Published SHALL open the app's published address and SHALL refuse Build before a job starts when no published address exists.
 
 #### Scenario: Default package
 - **WHEN** an app is packaged without changing Embedded
 - **THEN** the package contains the built app and runs without network access
 
 #### Scenario: Unembedded package of an unpublished app
-- **WHEN** Published is selected on Headset or Embedded is unchecked on a checkbox platform, and the app has no published address
+- **WHEN** Published is selected and the app has no published address
 - **THEN** Build shows a publication notice with a Publish button and does not start a package job
 
 #### Scenario: Headset Build content choice
 - **WHEN** the person opens the Headset Build content dropdown
 - **THEN** it lists Embedded, then Published, and selects Embedded when no choice is saved
 - **AND** a previously saved checked or unchecked choice displays as Embedded or Published respectively without a migration
+
+#### Scenario: Desktop and Station Build content choice
+- **WHEN** the person opens the Build content dropdown on Desktop or Station
+- **THEN** it lists Embedded, then Published, and selects Embedded when no choice is saved
+- **AND** a previously saved checked or unchecked choice displays as Embedded or Published respectively without a migration
+
+#### Scenario: Each platform keeps its own choice
+- **WHEN** the person chooses Published on one platform and then selects another platform
+- **THEN** the other platform shows its own saved choice, and returning shows Published unchanged
 
 ### Requirement: Hosted hand targets expose reconstructable output
 
@@ -81,19 +90,19 @@ When Headset is the current Run platform, General SHALL offer Hands and Controll
 
 ### Requirement: Headset hand ray setting
 
-The Pointer tab SHALL show Hand ray on Headset only when Hands is selected. Hand ray SHALL default Off and SHALL NOT point at runtime without Hands enabled. Applicable Headset publication SHALL carry the admitted value. Host targets SHALL NOT stamp it.
+The Pointer tab SHALL show Hand ray on Headset, as the switch in the Ray pointer heading, only when Hands is selected. Hand ray SHALL default Off and SHALL NOT point at runtime without Hands enabled. Applicable Headset publication SHALL carry the admitted value. Host targets SHALL NOT stamp it.
 
 #### Scenario: Default headset build
 - **WHEN** no Hand ray is explicitly selected and Hands is on
-- **THEN** the Pointer tab shows Hand ray Off and an applicable publication declares it off
+- **THEN** the Pointer tab shows the Ray pointer switch Off and an applicable publication declares it off
 
 #### Scenario: Hand ray turned on
-- **WHEN** a person turns Hand ray on in the Pointer tab
-- **THEN** working settings store the choice and the next applicable publication declares it on
+- **WHEN** a person turns the Ray pointer switch on in the Pointer tab
+- **THEN** working settings store the Hand ray choice and the next applicable publication declares it on
 
 #### Scenario: Hands off
 - **WHEN** the person turns Hands off after enabling Hand ray
-- **THEN** the Hand ray row disappears and the applicable runtime does not point with hands
+- **THEN** the Ray pointer switch disappears and the applicable runtime does not point with hands
 
 #### Scenario: Invalid value
 - **WHEN** the app's `headset.handRay` or an admitted Hand ray setting is not a boolean

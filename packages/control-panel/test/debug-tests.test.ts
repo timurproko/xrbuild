@@ -31,9 +31,12 @@ test('Debug Test: an offline package part without Headset Setup can stop and pub
   assert.match(failed.instruction,/Headset Setup/); assert.equal(failed.current,null); assert.deepEqual(failed.completed,[]);
   assert.equal((await post('stop',{run:'another-run'})).status,409);
   assert.equal((await post('start',selection)).status,409);
+  // The approved Results rows offer Delete only for finished runs; the server refuses the running one too.
+  assert.equal((await post('delete',{run:id})).status,409);
   assert.equal((await post('stop',{run:id})).status,200);
   const completed=(await until(s=>s.history.some(r=>r.id===id))).history.find(r=>r.id===id)!;
   assert.equal(completed.outcome,'stopped'); assert.deepEqual(completed.completed,[]);
+  assert.ok(completed.finalized! >= completed.start, 'a result row shows how long its run took');
   assert.equal(app.panel.runner.state().phase,'idle'); assert.equal(app.panel.jobs.list().length,0);
   const artifact=completed.files.find(f=>f.reference)!, raw=completed.files.find(f=>!f.reference)!;
   assert.ok(raw.name.endsWith('.txt')); assert.equal((await post('file',{run:id,artifact:raw.id})).status,403);
@@ -49,6 +52,11 @@ test('Debug Test: an offline package part without Headset Setup can stop and pub
   await fs.appendFile(path.join(diagnosticsDir,'test-runs',id,'report.json'),' ');
   await assert.rejects(resolveReport(read,artifact.reference),/manifest/);
   assert.equal((await post('file',{run:id,artifact:'report'})).status,409);
+  // Deleting a result removes its report and its local captures, as retention does, and then its row.
+  assert.equal((await post('delete',{run:id})).status,200);
+  assert.ok(!(await state()).history.some(r=>r.id===id));
+  for (const directory of [path.join(diagnosticsDir,'test-runs',id),path.join(diagnosticsDir,'test-captures',id)]) await assert.rejects(fs.stat(directory),{code:'ENOENT'});
+  assert.equal((await post('delete',{run:id})).status,404);
 });
 
 function admission(): CheckRun {

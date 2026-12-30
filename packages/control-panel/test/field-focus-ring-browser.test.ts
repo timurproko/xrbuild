@@ -14,8 +14,9 @@ test('a focused field and an open dropdown keep one selection ring while hovered
   const workspace = await temporaryDirectory(t, { prefix: 'focus-ring-browser' });
   const project = path.join(workspace, 'projects/Apps/focus-ring');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
-  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Focus ring', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { 'desktop-package': { id: 'FocusRing' } } }));
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Focus ring', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], scripts: { dev: 'dev' }, plugins: { 'desktop-package': { id: 'FocusRing' } } }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Focus ring</title>');
+  await fs.writeFile(path.join(project, 'package.json'), JSON.stringify({ name: 'focus-ring', private: true, scripts: { dev: 'vite' } }));
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
@@ -78,11 +79,20 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       const selectedHover = await fill(project);
       await hover(chosen);
       assert.equal(await fill(chosen), selectedHover, 'it takes the hover fill of the selected app');
-      // A checked toggle pill (Embedded) takes the same hover fill.
-      const embedded = '#detail label:has(> #act-embed:checked)';
-      await until(`!!document.querySelector(${JSON.stringify(embedded)})`, 'Embedded is shown checked');
+      // A pill dropdown showing its choice (Embedded) takes the same hover fill.
+      const embedded = '#detail .ds-select-pill > #act-embed[data-has-choice]';
+      await until(`!!document.querySelector(${JSON.stringify(embedded)})`, 'Embedded is shown as the package mode');
       await hover(embedded);
-      assert.equal(await fill(embedded), selectedHover, 'a hovered checked Embedded takes the hover fill of the selected app');
+      assert.equal(await fill(embedded), selectedHover, 'a hovered Embedded dropdown takes the hover fill of the selected app');
+      // So does a checked toggle pill (Dev server on Run).
+      await leave(embedded);
+      await evaluate(`document.querySelector('[data-surface="display"]').click()`);
+      await until(`!!document.querySelector('#act-dev:not(:disabled)')`, 'Run shows Dev server');
+      await evaluate(`(() => { const dev = document.querySelector('#act-dev'); if (!dev.checked) dev.click(); })()`);
+      const devServer = '#detail label:has(> #act-dev:checked:not(:disabled))';
+      await until(`!!document.querySelector(${JSON.stringify(devServer)})`, 'Dev server is shown checked');
+      await hover(devServer);
+      assert.equal(await fill(devServer), selectedHover, 'a hovered checked Dev server takes the hover fill of the selected app');
     });
   } finally { await server.close(); }
 });

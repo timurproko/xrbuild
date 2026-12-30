@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectAppearance, collectInputs } from './observations.mjs';
-import { freshImmersion } from './immersive.mjs';
+import { collectLive, liveResults } from './live.mjs';
+import { headsetWaitText, LaunchEnded, launchHeadset } from './immersive.mjs';
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,6 +24,7 @@ import { connectionCheck } from './connection.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
+export { LIVE_LABELS, LIVE_SAVED_FIELDS } from './live.mjs';
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const DEV_PANEL_PORTS = [5181, 5192];
@@ -60,15 +62,16 @@ export const CHECKS = [
   { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest over cable and Wi-Fi, checking a reload and holding each run for ${s} s`, minutes: 5 },
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
-  { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
+  { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 10 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
-  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy in each saved Mode, switches both ways while it runs, and holds each appearance for ${s} s`, minutes: 4 },
+  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy in each saved Output, switches both ways while it runs, and holds each appearance for ${s} s`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
   { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
   { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
+  { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes Controller models, Hand ray, the pointer\'s look and Input while it runs and asks what you see after each change' },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 export const numberOf = (c, i) => c.number ?? i + 1;
@@ -77,7 +80,7 @@ function captureSeconds(check, part) {
   if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
   if (check.id === 'sync') return part === 'on' ? 60 : 40;
   if (check.id === 'headset-package') return part === 'ten-min' ? 600 : undefined;
-  if (['wake', 'inputs', 'connection'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
+  if (['wake', 'inputs', 'connection', 'pointer-input'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
   return {scene:SCENE_S, handpresets:HAND_PRESET_S, cameraview:CAMERA_VIEW_S, delay:60, present:60, shake:60}[check.id] ?? check.seconds;
 }
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
@@ -448,14 +451,24 @@ export class AppRun {
     this.started = true;
     const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null };
     try {
-      const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
-      const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
+      // XR Build Dev answers this request only at the first frame, so the waits below read the run while it is open.
+      let started = null, startFailure = null;
+      api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000).then(answer => { started = answer; }, error => { startFailure = error; });
+      let jobId = null;
       // A reload of an earlier Run, or of this Run before the edit, must never count as the draw that followed the edit.
       const waitForDraw = async (previousDocument, duration) => {
         const deadline = Date.now() + duration;
-        let prompted = false;
+        let shown = '', prompted = false;
         do {
+          if (startFailure) throw startFailure;
+          if (started) jobId = typeof started.id === 'number' && started.kind ? started.id : null;
+          // Answered before the read: a launch that answered while the read was in flight may not be in what the read saw.
+          const answered = !!started;
           const { state } = await api(this.port, 'GET', '/api/run');
+          const text = headsetWaitText(state, this, !!jobId && state.phase === 'idle');
+          const manual = state.projectId === this.project.id && state.phase !== 'idle' && state.headset?.stage === 'enter' && !state.headset.automatic;
+          if ((previousDocument === null || manual) && text !== shown) { shown = text; context().instruction?.(text); }
+          if (manual && !prompted) { prompted = true; this.note('Press Enter in Meta Browser on the headset to continue the check.'); }
           if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
             if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
             const { frameReady, frameDocument, automatic } = state.headset ?? {};
@@ -463,18 +476,13 @@ export class AppRun {
               if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
               return { document: frameDocument, runtime: automatic === true };
             }
-            if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
-              prompted = true;
-              context().instruction?.('Press Enter in Meta Browser on the headset to continue the check.');
-              this.note('Press Enter in Meta Browser on the headset to continue the check.');
-            }
           }
           if (state.phase === 'idle' && jobId) {
             const job = await api(this.port, 'GET', `/api/jobs/${jobId}`);
-            if (['failed', 'cancelled'].includes(job.state)) throw new Error(job.error ?? job.state);
-          } else if (state.phase === 'idle') break;
+            if (['failed', 'cancelled'].includes(job.state)) throw new LaunchEnded(job.error ?? state.warning ?? job.state);
+          } else if (state.phase === 'idle' && answered) throw new LaunchEnded(state.warning || `Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
           await sleep(250);
-        } while (Date.now() < deadline);
+        } while (Date.now() < deadline || !started && !startFailure);
         throw new Error(`Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
       };
       const first = await waitForDraw(null, 600000);
@@ -548,8 +556,7 @@ export class AppRun {
       return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
     };
     try {
-      const job = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-      const head = await freshImmersion(this, job, api, sleep, step);
+      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step);
       const read = async () => {
         const {state} = await api(this.port,'GET','/api/run');
         if (state.startedMs !== this.startedMs || state.projectId !== this.project.id || state.headset?.frameDocument !== head.frameDocument || !state.headset.frameReady) throw new Error('The rendered document changed before readback.');
@@ -561,17 +568,18 @@ export class AppRun {
       if (!before) throw new Error('No active-layer readback from the fresh immersive session.');
       const after = [];
       let previous = before;
-      for (const foveation of live) {
-        step(`changing Foveation to ${foveation} while the app runs.`);
-        await this.setRendering({ foveation });
+      for (const change of live) {
+        const patch = renderPatch(change);
+        step(`changing ${liveRenderLabel(patch)} while the app runs.`);
+        await this.setRendering(patch);
         let observed = null;
         // A return to 0 with no report for the preceding choice could still be the startup report.
-        if (previous && previous.chosen?.foveation !== foveation) {
+        if (previous && !renderChosen(previous, patch)) {
           for (let i = 0; i < 20; i++) {
             const reading = await read();
-            if (reading?.chosen?.foveation === foveation) {
+            if (renderChosen(reading, patch)) {
               observed = reading;
-              if (!reading.foveationSupported || reading.foveation === foveation) break;
+              if (renderDrawn(reading, patch)) break;
             }
             await sleep(500);
           }
@@ -606,13 +614,12 @@ export class AppRun {
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
     try {
-      const job = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-      const drawn = await freshImmersion(this, job, api, sleep, step);
+      const { head: drawn } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step);
       await sleep(seconds * 1000);
       const state = await this.state(), now = state.headset;
       if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
       const lane = drawn.automatic ? 'XR Build Dev' : 'Meta Browser';
-      context().reading?.({label:'Mode',lane,mode:now.mrFallback?'vr':mode,document:drawn.frameDocument,modeAvailable:now.modeAvailable === true && !now.mrFallback});
+      context().reading?.({label:'Output',lane,mode:now.mrFallback?'vr':mode,document:drawn.frameDocument,modeAvailable:now.modeAvailable === true && !now.mrFallback});
       const switches = now.modeAvailable === true && !now.mrFallback ? await switchHeadsetModes(this, drawn.frameDocument, mode, seconds, step, lane) : [];
       const final = await this.state();
       return { lane, runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: final.projectId === this.project.id && final.startedMs === this.startedMs && final.phase === 'running' && final.headset?.frameDocument === drawn.frameDocument, switches, unavailableReason: now.modeAvailable === true ? null : now.modeUnavailableReason ?? 'not reported' };
@@ -1119,6 +1126,7 @@ export function shakeResults(variants) {
   return lines;
 }
 
+/** A variant's `live` entries: a Foveation number, or the Render values to change while the app runs. */
 export const RENDER_VARIANTS = [
   { name: 'Defaults (Anti-aliasing Auto, Render scale 100%, Foveation 0.5)', render: {} },
   { name: 'Anti-aliasing On', render: { antialias: 'on' } },
@@ -1126,7 +1134,17 @@ export const RENDER_VARIANTS = [
   { name: 'Render scale 150%', render: { renderScale: 1.5 } },
   { name: 'Foveation 0 at startup', render: { foveation: 0 }, live: [1, 0] },
   { name: 'Foveation 1 at fresh startup', render: { foveation: 1 } },
+  { name: 'Anti-aliasing and Render scale while running', render: {}, live: [{ antialias: 'off' }, { renderScale: 1.5 }, { antialias: 'on' }, { renderScale: 1 }] },
 ];
+
+const renderPatch = change => typeof change === 'number' ? { foveation: change } : change;
+const ANTIALIAS_WORDS = { auto: 'Auto', on: 'On', off: 'Off' };
+const liveRenderLabel = patch => Object.entries(patch).map(([key, value]) => key === 'foveation' ? `Foveation to ${value}`
+  : key === 'antialias' ? `Anti-aliasing to ${ANTIALIAS_WORDS[value] ?? value}` : `Render scale to ${Math.round(value * 100)}%`).join(' and ');
+// The page reports a choice only with a layer drawn for it; Foveation can still differ from the choice on that layer.
+const renderChosen = (reading, patch) => !!reading && Object.entries(patch).every(([key, value]) => reading.chosen?.[key] === value);
+const renderDrawn = (reading, patch) => ('foveation' in patch ? !reading.foveationSupported || reading.foveation === patch.foveation : true)
+  && (!('renderScale' in patch) || reading.framebufferScale === patch.renderScale);
 
 export function renderResults(variants) {
   const read = (r, expected) => {
@@ -1134,26 +1152,42 @@ export function renderResults(variants) {
     const result = `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer} layer ${r.width}x${r.height}, fixedFoveation ${r.foveation ?? 'not readable'}`;
     const status = !r.foveationSupported ? ' (unsupported on this layer)'
       : expected !== undefined && r.foveation !== expected ? ` (does not match requested ${expected})` : '';
-    return `${result}${status}, scale ${r.framebufferScale}`;
+    const layerAntialias = typeof r.layerAntialias === 'boolean' ? `, layer antialias ${r.layerAntialias ? 'on' : 'off'}` : '';
+    return `${result}${status}, scale ${r.framebufferScale}${layerAntialias}`;
   };
   const lines = ['Headset Render variants (active-layer readback after an XR frame):'];
   for (const v of variants) {
     lines.push(`  ${v.name}: ${read(v.before, v.render.foveation)}`);
-    v.live?.forEach((value, i) => lines.push(`    after Foveation ${value} while running: ${read(v.after[i], value)}`));
+    // A layer made again for Anti-aliasing or Render scale keeps the Foveation the run started with.
+    v.live?.forEach((change, i) => lines.push(`    after ${liveRenderLabel(renderPatch(change)).replaceAll(' to ', ' ')} while running: ${read(v.after[i], typeof change === 'number' ? change : v.before?.foveation ?? undefined)}`));
   }
   const auto = variants.find(v => Object.keys(v.render).length === 0)?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
   lines.push('');
   if (!auto) lines.push('Auto gave no readback, so nothing can be said about the jagged edges.');
   else if (auto.contextAntialias) lines.push(`Auto already creates the context with anti-aliasing${off && !off.contextAntialias ? ' and Off turns it off' : ''}: the jagged edges are not from the Auto choice. Compare the Foveation and Render scale lines above.`);
   else lines.push('Auto creates the context without anti-aliasing in this headset: that is a cause of jagged edges. On should fix it.');
+  const layered = variants.find(v => v.live?.some(change => typeof change !== 'number'));
+  if (layered) lines.push(liveLayerVerdict(layered));
   return lines;
+}
+
+/** Whether each Anti-aliasing and Render scale change while running reached the session's layer, and Foveation stayed. */
+function liveLayerVerdict(v) {
+  const steps = v.live.map((change, i) => ({ patch: renderPatch(change), reading: v.after[i], previous: i ? v.after[i - 1] : v.before }));
+  const scales = steps.filter(s => 'renderScale' in s.patch), aas = steps.filter(s => 'antialias' in s.patch);
+  const resized = scales.filter(s => s.reading?.layer && s.previous?.layer && s.reading.framebufferScale === s.patch.renderScale
+    && (s.reading.width !== s.previous.width || s.reading.height !== s.previous.height)).length;
+  const sampled = aas.filter(s => s.reading?.layer && s.reading.layerAntialias === (s.patch.antialias !== 'off')).length;
+  const read = steps.map(s => s.reading).filter(r => r?.layer), held = v.before?.layer && read.length && read.every(r => r.foveation === v.before.foveation);
+  return `${v.name}: Render scale gave the session a new layer size ${resized} of ${scales.length} times, Anti-aliasing reached the layer ${sampled} of ${aas.length} times, `
+    + (held ? `Foveation stayed ${v.before.foveation}.` : v.before?.layer && read.length ? 'Foveation did not stay at its startup value.' : 'Foveation could not be compared.');
 }
 
 /** The Modes the mode check starts, each by itself. */
 export const MODE_VARIANTS = [{ mode: 'vr', name: 'VR' }, { mode: 'mr', name: 'MR' }];
 
 export function liveSwitchUnavailableReason(reason) {
-  return ({ 'no-ar': 'Mixed reality is not available in this browser.', 'opt-out': 'This app does not allow passthrough background switching.', recovery: 'Mode cannot be changed in this VR session. Stop and start again to use MR.' })[reason] ?? 'No reason was reported.';
+  return ({ 'no-ar': 'Mixed reality is not available in this browser.', 'opt-out': 'This app does not allow passthrough background switching.', recovery: 'Output cannot be changed in this VR session. Stop and start again to use MR.' })[reason] ?? 'No reason was reported.';
 }
 
 /**
@@ -1161,7 +1195,7 @@ export function liveSwitchUnavailableReason(reason) {
  * with no fallback was accepted as mixed reality and a VR run was always VR.
  */
 export function modeResults(variants) {
-  const lines = ['Headset Mode (what the run used, not what was saved):'];
+  const lines = ['Headset Output (what the run used, not what was saved):'];
   for (const v of variants) {
     const r = v.reading;
     if (!r) { lines.push(`  ${v.name}: no reading`); continue; }
@@ -1219,7 +1253,7 @@ async function withRelaunch(run, launch) {
   try { return await launch(); }
   catch (error) {
     const {recover,signal,jobs} = context();
-    if (!recover || signal?.aborted || !/did not (draw|confirm|become ready)|without an immersive frame|did not report a fresh|manual entry did not/i.test(error.message)) throw error;
+    if (!recover || signal?.aborted || !(error instanceof LaunchEnded) && !/did not (draw|confirm|become ready)|without an immersive frame|did not report a fresh|manual entry did not/i.test(error.message)) throw error;
     for (const [id,port] of jobs) {
       const job = await api(port,'GET',`/api/jobs/${id}`);
       if (['queued','running'].includes(job.state)) throw error;
@@ -1230,7 +1264,7 @@ async function withRelaunch(run, launch) {
     return launch();
   }
 }
-const observationIO = (run, step) => ({ step, api, sleep, ask, relaunch: action=>withRelaunch(run, action), reading: value => {
+const observationIO = (run, step) => ({ step, api, sleep, ask, advance: () => context().advance?.(), relaunch: action=>withRelaunch(run, action), reading: value => {
   run.log.record(JSON.stringify(value)); context().reading?.(value);
 } });
 const RUNNERS = {
@@ -1238,6 +1272,15 @@ const RUNNERS = {
   connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: text => context().instruction?.(text), signal: context().signal }),
   async 'headset-package'(run, options, step) {
     return headsetPackageCheck(run, step, api, sleep, { reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
+  },
+  async 'pointer-input'(run, options, step) {
+    const rows = [];
+    for (const part of selectedParts('pointer-input', options.part)) {
+      begin(options, part.id);
+      step(`${part.name}: starting ${run.label} on the Quest over the cable. Put on the headset, keep both controllers near you and answer each question.`);
+      rows.push(...await collectLive(run, part.id, observationIO(run, step)));
+    }
+    return { phases: [], results: liveResults(rows) };
   },
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
@@ -1256,11 +1299,13 @@ const RUNNERS = {
       let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
       if (view.platform !== platform) view = await run.runOnDesktop(view, platform);
       const route = platform === 'headset' ? 'headset-run' : platform === 'browser' ? 'preview' : 'run';
-      const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) }, 600000);
-      run.started = true; run.startedMs = null;
+      const request = { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) };
       if (platform === 'headset') {
-        previous = (await freshImmersion(run, job, api, sleep, step, previous)).frameDocument;
+        run.started = true; run.startedMs = null;
+        previous = (await launchHeadset(run, request, api, sleep, step, previous)).head.frameDocument;
       } else {
+        const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, request, 600000);
+        run.started = true; run.startedMs = null;
         const deadline = Date.now() + 240000;
         for (;;) {
           const state = await run.state();
@@ -2190,7 +2235,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8 + MODE_VARIANTS.length * 2, inputs: 8, handlook: 5 };
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8 + MODE_VARIANTS.length * 2, inputs: 8, handlook: 5, 'pointer-input': 9 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -2262,7 +2307,7 @@ async function captureCheck(options) {
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
       run.packageAdb = packageAdb;
-    } else if (['headset','render','wake','mode','inputs','handlook','connection'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
+    } else if (['headset','render','wake','mode','inputs','handlook','connection','pointer-input'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Preparing the disposable Dev server app.', prep.copy);
@@ -2275,7 +2320,7 @@ async function captureCheck(options) {
         throw new Error('The headset check’s disposable Vite index is not inside the new project.');
       run = new AppRun({ ...panel, project, label: name }, log);
       run.headsetSource = source;
-      if (check.id === 'inputs') fs.appendFileSync(source, `<meta name="app-input-diagnostics" content="counts">`);
+      if (['inputs','pointer-input'].includes(check.id)) fs.appendFileSync(source, `<meta name="app-input-diagnostics" content="counts">`);
     } else if (context().ownedOnly && needApp) {
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Copying the selected app with its saved settings.', prep.copy);
@@ -2306,7 +2351,7 @@ async function captureCheck(options) {
       } catch (error) { log.record(error.message); throw new Error('Could not confirm cancellation of the owned preparation. The disposable copy was preserved.'); }
     }
     const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs', 'connection'].includes(check.id) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs', 'connection', 'pointer-input'].includes(check.id) && run ? await run.restorePlatform() : null;
     try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
     step('results');
     log.say(LINE);

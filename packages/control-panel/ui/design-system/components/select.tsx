@@ -21,6 +21,10 @@ export interface SelectModel {
   /** Optional spoken names for the status marks, keyed by option value. */
   markLabels?: Record<string, string>;
   details?: Record<string, string>;
+  /** A small picture before each option's label and the chosen one's, such as an app's icon, keyed by option value. */
+  icons?: Record<string, string>;
+  /** The picture shown in place of an icon that fails to load. */
+  iconFallback?: string;
   disabled?: boolean;
   /** Keep the input synchronized to value when the parent reports a confirmed change. */
   controlled?: boolean;
@@ -119,6 +123,7 @@ export function Select(model: SelectModel) {
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
       data-default={model.defaultLabel ?? ''} data-reselect={model.reselect || undefined} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-mark-labels={model.markLabels ? JSON.stringify(model.markLabels) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
+      data-icons={model.icons ? JSON.stringify(model.icons) : undefined} data-icon-fallback={model.iconFallback}
       data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-disabled-check-tone={model.disabledCheckTone} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
       <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel

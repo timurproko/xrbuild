@@ -35,11 +35,11 @@ test('Build aligns Embedded to the same Platform row edge as Run aligns Dev serv
       await fs.mkdir(proof, { recursive: true });
       await fs.writeFile(path.join(proof, `${name}.png`), Buffer.from(data, 'base64'));
     };
-    const layout = (toggle: string) => evaluate(`(async () => {
+    const layout = (control: string) => evaluate(`(async () => {
       await document.fonts.ready;
-      const checkbox = document.querySelector(${JSON.stringify(toggle)});
-      const pill = checkbox.labels[0].getBoundingClientRect();
-      const row = checkbox.closest('.settings-toolbar').getBoundingClientRect();
+      const control = document.querySelector(${JSON.stringify(control)});
+      const pill = (control.labels?.[0] ?? control).getBoundingClientRect();
+      const row = control.closest('.settings-toolbar').getBoundingClientRect();
       const platforms = document.querySelector('#settings [role="group"][aria-label="Platform"]').getBoundingClientRect();
       return { rightGap: row.right - pill.right, separate: pill.left > platforms.right,
         sameRow: pill.top >= platforms.top && pill.bottom <= platforms.bottom };

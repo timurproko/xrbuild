@@ -18,7 +18,7 @@ function sendProbe(entry, warning = null, supersedes = undefined) {
   redraw();
   entry.timer = setTimeout(() => {
     if (!active(entry) || entry.pending?.requestId !== requestId) return;
-    sendProbe(entry, 'Could not confirm Mode', supersedes);
+    sendProbe(entry, 'Could not confirm Output', supersedes);
   }, CONFIRM_MS);
   void api('PUT', `${projectUrl(entry.projectId)}/runtime-settings`, { run: entry.startedMs, headset: { modeProbe: { requestId, document: entry.document, ...(supersedes ? { supersedes } : {}) } } }).catch(error => {
     if (!active(entry) || entry.pending?.requestId !== requestId) return;
@@ -26,7 +26,7 @@ function sendProbe(entry, warning = null, supersedes = undefined) {
       clearTimeout(entry.timer);
       entry.timer = setTimeout(() => { if (active(entry) && entry.pending?.requestId === requestId) reconcileDocument(entry); }, CONFIRM_MS);
     }
-    entry.warning = 'Could not confirm Mode'; redraw();
+    entry.warning = 'Could not confirm Output'; redraw();
   });
 }
 
@@ -36,7 +36,7 @@ function reconcileDocument(entry) {
   redraw();
   entry.timer = setTimeout(() => {
     if (!active(entry) || entry.document !== document || entry.pending !== marker) return;
-    entry.warning = 'Could not confirm Mode';
+    entry.warning = 'Could not confirm Output';
     reconcileDocument(entry);
   }, CONFIRM_MS);
   void api('GET', `${projectUrl(entry.projectId)}/runtime-settings`).then(settings => {
@@ -48,7 +48,7 @@ function reconcileDocument(entry) {
       clearTimeout(entry.timer);
       entry.generation = headset.modeGeneration;
       entry.pending = { kind: 'observe', requestId: requested.requestId, mode: requested.mode };
-      entry.timer = setTimeout(() => { if (active(entry) && entry.pending?.requestId === requested.requestId) sendProbe(entry, 'Could not confirm Mode', requested.requestId); }, CONFIRM_MS * 2);
+      entry.timer = setTimeout(() => { if (active(entry) && entry.pending?.requestId === requested.requestId) sendProbe(entry, 'Could not confirm Output', requested.requestId); }, CONFIRM_MS * 2);
       redraw();
       return;
     }
@@ -56,7 +56,7 @@ function reconcileDocument(entry) {
   }).catch(() => {
     if (!active(entry) || entry.document !== document || entry.pending !== marker) return;
     clearTimeout(entry.timer);
-    entry.warning = 'Could not confirm Mode';
+    entry.warning = 'Could not confirm Output';
     redraw();
     entry.timer = setTimeout(() => { if (active(entry) && entry.document === document && entry.pending === marker) reconcileDocument(entry); }, CONFIRM_MS);
   });
@@ -103,7 +103,7 @@ export function observeLiveMode(run) {
     }
     entry.confirmed = actual;
     entry.confirmedRequest = headset.mode.requestId;
-    entry.announcement = kind === 'request' ? `Mode changed to ${actual.toUpperCase()}` : '';
+    entry.announcement = kind === 'request' ? `Output changed to ${actual.toUpperCase()}` : '';
   } else if (!entry.pending && headset.mode?.requestId && headset.mode.requestId !== entry.confirmedRequest && headset.mode.requestId !== entry.readingRequest) {
     const requestId = entry.readingRequest = headset.mode.requestId, document = entry.document;
     void api('GET', `${projectUrl(entry.projectId)}/runtime-settings`).then(settings => {
@@ -112,7 +112,7 @@ export function observeLiveMode(run) {
       if (confirmed?.document === document && confirmed.requestId === requestId && confirmed.mode === state.run?.headset?.mode?.mode) {
         entry.confirmed = confirmed.mode; entry.confirmedRequest = requestId; entry.generation = settings.headset.modeGeneration; redraw();
       }
-    }).catch(() => { if (active(entry) && entry.document === document) { entry.warning = 'Could not confirm Mode'; redraw(); } })
+    }).catch(() => { if (active(entry) && entry.document === document) { entry.warning = 'Could not confirm Output'; redraw(); } })
       .finally(() => { if (entry.readingRequest === requestId) entry.readingRequest = null; });
   }
 }
@@ -121,7 +121,7 @@ export function liveModeView(p) {
   if (!current || current.projectId !== p.id || current.startedMs !== state.run?.startedMs || state.run?.phase === 'idle') return null;
   const headset = state.run?.headset;
   const available = state.run?.phase === 'running' && headset?.frameReady && headset?.modeAvailable === true && current.document === headset.frameDocument;
-  const reason = headset?.vrRecovery ? 'Press Enter VR in the headset.' : headset?.modeUnavailableReason === 'no-ar' ? (headset.mrFallback ? null : 'Mixed reality is not available in this browser.') : headset?.modeUnavailableReason === 'opt-out' ? 'This app does not allow passthrough background switching.' : headset?.modeUnavailableReason === 'recovery' ? 'Mode cannot be changed in this VR session. Stop and start again to use MR.' : null;
+  const reason = headset?.vrRecovery ? 'Press Enter VR in the headset.' : headset?.modeUnavailableReason === 'no-ar' ? (headset.mrFallback ? null : 'Mixed reality is not available in this browser.') : headset?.modeUnavailableReason === 'opt-out' ? 'This app does not allow passthrough background switching.' : headset?.modeUnavailableReason === 'recovery' ? 'Output cannot be changed in this VR session. Stop and start again to use MR.' : null;
   return { confirmed: current.confirmed, disabled: !available || !!current.pending, refreshing: !!current.pending || !headset?.frameReady, announcement: current.announcement, warning: headset?.modeUnavailableReason === 'no-ar' && headset.mrFallback ? null : reason ?? current.warning, document: current.document, startedMs: current.startedMs };
 }
 
@@ -135,13 +135,13 @@ export async function changeLiveMode(p, mode, startedMs, document, restore = fal
   entry.announcement = '';
   redraw();
   entry.timer = setTimeout(() => {
-    if (active(entry) && entry.pending?.requestId === requestId) sendProbe(entry, 'Could not confirm Mode', requestId);
+    if (active(entry) && entry.pending?.requestId === requestId) sendProbe(entry, 'Could not confirm Output', requestId);
   }, CONFIRM_MS);
   try {
     await api('PUT', `${projectUrl(p.id)}/runtime-settings`, { run: startedMs, headset: { mode: { mode, requestId, document, generation: entry.generation } } });
   } catch (error) {
     if (active(entry) && entry.pending?.requestId === requestId) {
-      entry.warning = error.status === 409 ? 'Mode could not be changed because the headset or another window changed. Try again.' : 'Mode could not be changed. Check the connection and try again.';
+      entry.warning = error.status === 409 ? 'Output could not be changed because the headset or another window changed. Try again.' : 'Output could not be changed. Check the connection and try again.';
       reconcileDocument(entry);
     }
   }

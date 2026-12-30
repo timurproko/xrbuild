@@ -510,3 +510,42 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery
 #### Scenario: The miss does not recur
 - **WHEN** Cable reads Connected after the Recovery step's Wi-Fi Play
 - **THEN** the results say the miss did not recur and its cause and recovery are unverified, and say when that Play found ADB over Wi-Fi already on so the leg that can cause the miss did not run
+
+### Requirement: The live Pointer and Input test changes settings while the headset app runs
+The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer and Live Input, each on a disposable Dev server copy over the cable. It SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and take a reading of the page's input counts and controller diagnostic. One report SHALL hold every answer and reading.
+
+#### Scenario: Realistic models from three heights
+- **WHEN** the Realistic models step runs with Controllers only and Realistic models
+- **THEN** it asks whether the models are in the hands and their trigger and buttons move, and whether the dot is round and on top from waist, chest and eye height, recording model load state, dot hit and dot-to-aim with each answer
+
+#### Scenario: Pointer changes without Stop
+- **WHEN** the Live Pointer step runs
+- **THEN** it changes Controller models to Off, Simple ray and Realistic, Hand ray off and on, the ray Colour, the ray Dot off and on, and the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
+
+#### Scenario: Saved values after Stop
+- **WHEN** the Live Pointer step stops its run
+- **THEN** it reads back the saved Input, Controller models, Hand ray and Pointer values, reports any that differ from those it launched with, and reports whether the run's temporary settings are gone
+
+#### Scenario: Input changes without Stop
+- **WHEN** the Live Input step runs from Controllers only with Realistic models
+- **THEN** it adds Hands, then removes and adds back Controllers while the app runs, asking what the wearer sees and recording the hands and controllers counts after each answer
+
+#### Scenario: A step selected by itself
+- **WHEN** Live Input is selected before any other step
+- **THEN** the test prepares its own copy and launch and runs only that step
+
+### Requirement: The headset Render check changes Anti-aliasing and Render scale while one copy runs
+
+Check 14, `render`, SHALL end with a part that starts one copy at the default Render values and, while it runs, changes Anti-aliasing to Off, Render scale to 150%, Anti-aliasing to On and Render scale to 100% for that run only. After each change it SHALL log the layer the page reports for it, with its size, scale and multisampling, and SHALL close the log with how many changes gave the session a new layer and whether Foveation stayed.
+
+#### Scenario: The page still reports the old layer
+- **WHEN** the first report after a change still names the earlier values
+- **THEN** the check keeps reading until a report names the change and its layer's scale, for at most 10 seconds
+
+#### Scenario: Every change reaches the layer
+- **WHEN** each Render scale change gives a layer of a new size and each Anti-aliasing change gives a layer with the picked multisampling
+- **THEN** the closing line says 2 of 2 for each and that Foveation stayed at its startup value
+
+#### Scenario: A change does not reach the layer
+- **WHEN** a change keeps the earlier layer size or multisampling, or Foveation changes
+- **THEN** the closing line counts only the changes that reached the layer, and says Foveation did not stay when it changed

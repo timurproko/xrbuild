@@ -114,7 +114,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
         await until(`${field}.value==='vr' && !${button}.disabled`);
         assert.equal(await evaluate(`window.__modeButton===${button}`), true, 'Mode button remains stable across confirmation');
         assert.equal(await evaluate(`document.activeElement===window.__modeButton`), true, 'Mode keeps keyboard focus across confirmation');
-        assert.deepEqual(await evaluate(`({ same: window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]'), text: window.__modeStatus.textContent })`), { same: true, text: 'Mode changed to VR' }, 'the original status announces the confirmed Mode');
+        assert.deepEqual(await evaluate(`({ same: window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]'), text: window.__modeStatus.textContent })`), { same: true, text: 'Output changed to VR' }, 'the original status announces the confirmed Mode');
         await untilSecond(`${field}.value==='vr' && !${button}.disabled`);
         await pause();
         await select('MR');
@@ -151,7 +151,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await evaluate(`window.__rejectMode=true`);
       await select('MR');
       held = await untilSettings(value => !!value?.modeProbe);
-      await until(`${field}.value==='vr' && ${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Mode could not be changed because the headset or another window changed. Try again.')`);
+      await until(`${field}.value==='vr' && ${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Output could not be changed because the headset or another window changed. Try again.')`);
       await capture('mode-refused.png');
       await resume();
       await until(`${field}.value==='vr' && !${button}.disabled`);
@@ -160,7 +160,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await untilSettings(value => value?.mode?.mode === 'mr');
       await evaluate(`(() => { const input=document.querySelector('[name="appSettings.caption"]'); input.focus(); input.value='Timeout draft'; input.dispatchEvent(new Event('input',{bubbles:true})); window.__timeoutDraft=input; })()`);
       held = await untilSettings(value => !!value?.modeProbe);
-      await until(`${field}.value==='vr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Mode')`);
+      await until(`${field}.value==='vr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Output')`);
       assert.equal(await evaluate(`window.__timeoutDraft===document.querySelector('[name="appSettings.caption"]') && window.__timeoutDraft.value==='Timeout draft' && document.activeElement===window.__timeoutDraft`), true, 'a draft in the Application card survives the timeout redraw');
       await evaluate(`window.__timeoutDraft.blur()`);
       await until(`window.__writesInFlight===0`);
