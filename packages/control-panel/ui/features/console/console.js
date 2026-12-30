@@ -195,6 +195,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
   // never saved, and closing the console returns to the saved selection.
   let sourcePreset = null, sourcesTemporary = false;
   let runLines = [], activity = [], run = null, cleared = Number(read(CONSOLE_KEYS.cleared)) || 0;
+  /** A Debug test holds the host from its preparation to its end; the panel says so on connect and on each change. */
+  let testHeld = false;
   let openJob = null, jobsScroll = 0, jobsAtEnd = true, logAlert = false, hooks = {};
   const hiddenTabs = readSet(CONSOLE_KEYS.hidden);
   const cancelPending = new Set();
@@ -592,6 +594,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
       if (r.phase === 'starting' && r.startedMs !== run?.startedMs) runLines = [];
       run = r; debug.setRun(r); renderLogs(); syncItems();
     });
+    on('debug-test-hold', ({ held }) => { testHeld = !!held; syncItems(); });
     // A plugin change may add or remove the Debug module; reload it if this page already uses it.
     on('run-settings-changed', ({ projectId }) => debug.settingsChanged(projectId));
     on('plugins-changed', () => { if (debug.loaded) void debug.load().catch(() => {}); });
@@ -661,8 +664,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
     get tab() { return tab; },
     /** The event stream the console listens to (its own or the page's), or null before it connects. */
     get events() { return current; },
-    /** Whether an app runs (or is starting or stopping): Rebuild waits for it. */
-    get appRunning() { return !!run && run.phase !== 'idle'; },
+    /** Whether an app runs (or is starting or stopping) or a Debug test holds the host: Restart and Rebuild wait, Update queues. */
+    get appRunning() { return testHeld || !!run && run.phase !== 'idle'; },
     get filters() { return { levels: [...filters.levels], sources: [...filters.sources], jobStates: [...filters.jobStates] }; },
     /** Shows the console on a tab; `levels` / `sources` set those chips (and save them). */
     show, hide, toggle, selectTab, showJob, useEvents,

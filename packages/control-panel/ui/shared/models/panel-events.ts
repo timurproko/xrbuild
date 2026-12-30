@@ -20,6 +20,7 @@ export interface PanelEventMap {
   'run-settings-changed': { projectId?: string | null };
   'assets-changed': { paths: string[] };
   'debug-test': { run: string };
+  'debug-test-hold': { held: boolean };
   'debug-session': { owned: boolean; blocked: boolean; state: unknown };
   'platform-slots-changed': unknown;
   project: unknown;
