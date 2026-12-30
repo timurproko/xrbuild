@@ -13,10 +13,13 @@ const jobSummary = (job: Job) => ({ ...job, lines: undefined });
 export const projects = defineFeature<ProjectRoutePort>('projects', (service, route) => {
   const handle = async ({ method, path: requestPath, params, req, res }: Parameters<Parameters<typeof route>[4]>[0]) => {
     let id = params.project ?? '';
-    const rest = params.rest ? params.rest.split('/') : [];
-    const routeSegments = requestPath.split('/');
+    let rest = params.rest ? params.rest.split('/') : [];
+    const routeSegments = requestPath.split('/').filter(Boolean);
     const archivePrefix = decodeURIComponent(routeSegments[1] ?? '');
-    if (routeSegments.length >= 3 && /^(?:bundled:|workspace:)?archive$/.test(archivePrefix)) id = `${archivePrefix}/${id}`;
+    if (routeSegments.length >= 3 && /^(?:bundled:|workspace:)?archive$/.test(archivePrefix)) {
+      id = `${archivePrefix}/${decodeURIComponent(routeSegments[2]!)}`;
+      rest = routeSegments.slice(3).map(decodeURIComponent);
+    }
     const scoped = method === 'POST' && rest[0] === 'headset-run';
     const projectLookup = scoped ? performance.now() : undefined;
     let project = await service.resolve(id, method, rest, scoped);
