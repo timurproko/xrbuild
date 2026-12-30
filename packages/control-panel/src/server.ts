@@ -753,6 +753,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     tools: managedTools,
     workspace: workspaceRoutePort,
     screenshots: panel.screenshotService,
+    rebuild: panel.rebuild,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
     hands: { sessions: panel.handSessions, tools: handsTools, page: panel.handsRouteService },
     projects: {
