@@ -143,9 +143,11 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await sleep(250);
       assert.equal(await evaluate(`window.__probeWrites`), 1, 'a refused probe does not retry in a tight loop');
       await evaluate(`window.__rejectProbe=false`);
-      held = await untilSettings(value => value?.modeProbe?.document === document);
+      const frameDocument = panel.runner.state().headset?.frameDocument;
+      assert.ok(frameDocument);
+      held = await untilSettings(value => value?.modeProbe?.document === frameDocument);
       await report(`mode:mr:${held.modeProbe.requestId}`);
-      held = await untilSettings(value => value?.mode?.mode === 'vr' && value.mode.document !== undefined);
+      held = await untilSettings(value => value?.mode?.mode === 'vr' && value.mode.document === frameDocument);
       await report(`mode:vr:${held.mode.requestId}`);
       await until(`${field}.value==='vr' && !${button}.disabled`);
       await report('mode-no-ar');
