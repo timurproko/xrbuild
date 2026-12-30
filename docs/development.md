@@ -798,7 +798,7 @@ and the swap cases in `rebuild-components.test.ts`.
 When the host and plugins are current, Rebuild also asks each selected plugin's `native-rebuild` contribution whether
 it is current (its optional `nativeCurrent(context)` export, in a fresh worker; one without it is never current) and
 runs only the contributions when one is not, such as a missing or outdated camera bridge. Run and Build do not ask.
-Background rebuilds (`src/background-rebuild.ts`, wired in `Panel`): a keeper schedules a check 2 s after the last
+Background rebuilds (the keeper in `src/background-rebuild.ts`; the rebuild feature in `src/features/rebuild/service.ts`, wired in `Panel`): a keeper schedules a check 2 s after the last
 watched change (app folders, core sources, plugin sources, components; noise such as `node_modules`, build output and
 backup copies is filtered), at panel start, when a job or run ends and after a request that changes something. Only
 the content checks decide. When the panel is fully idle it starts one job per stale piece in preparation-list order
