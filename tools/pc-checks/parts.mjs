@@ -17,8 +17,9 @@ const specs = {
   handpresets: [['first','First Hands preset'], ['second','Second Hands preset']],
   'installed-package': [['installed','Capture installed package']], launch: [['open','Open app'], ['reopen','Relaunch app']],
   connection: [['cable','Cable: idle, sleep, wake, Play and unplug'], ['wifi','Wi-Fi: Play on a sleeping Quest'], ['recovery','Recovery: Cable after Wi-Fi, cable left in']],
+  'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],
 };
-const headset = new Set(['inputs','handlook','mode','render','headset','wake','headset-package','connection']);
+const headset = new Set(['inputs','handlook','mode','render','headset','wake','headset-package','connection','pointer-input']);
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
 export function partsFor(id) { return specs[id].map(([id, name]) => ({ id, name })); }
 export const prep = {
