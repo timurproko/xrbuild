@@ -462,7 +462,7 @@ test('a Runtime heading button focused while the panel is still loading keeps it
 
     await focusThenRedraw(collapse, { collapsed: false });
     await tab();
-    assert.equal(await evaluate(`document.activeElement.closest('.dropdown')?.querySelector('input[name]')?.name`), 'display', 'Tab goes on to Display, the first control below the heading');
+    assert.equal(await evaluate(`document.activeElement.name`), 'domain', 'Tab goes on to Domain, the first control below the heading, in the Main tab');
 
     await focusThenRedraw(presets, { collapsed: false });
     await tab();
