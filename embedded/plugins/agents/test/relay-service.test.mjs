@@ -33,7 +33,7 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
       if (seen.holdHealthRead) await seen.holdHealthRead();
       if (seen.healthReads <= (seen.healthDelay ?? 0)) return json(res,404,{error:'No Worker answers yet'});
       if (seen.healthFailure) return json(res,seen.healthFailure,{error:'Relay check refused'});
-      return json(res,200,{ version:RELAY_VERSION, devices:seen.devices ?? [], settings:{newDevices:'automatic'}, keys:{} });
+      return json(res,200,{ version:RELAY_VERSION, devices:seen.devices ?? [], settings:{deviceCap:10,deviceTokenBudget:200000,appTokenBudget:2000000,windowMs:0}, keys:{} });
     }
     const api = url.pathname.replace('/client/v4', '');
     seen.order.push(`${request.method} ${api}`);
@@ -390,7 +390,7 @@ test('setup needs consent, then deploys the worker with the gateway token only a
   const env = {RELAY:{idFromName:name=>name,get:id=>{assert.equal(id,'relay');return actor;}}};
   const health = await worker.default.fetch(new Request(`${done.relay.address}/admin/state`,{headers:{authorization:`Bearer ${admin}`}}),env);
   assert.equal(health.status,200);
-  assert.deepEqual(await health.json(),{version:RELAY_VERSION,settings:{newDevices:'automatic'},devices:[],keys:{},apps:{}});
+  assert.deepEqual(await health.json(),{version:RELAY_VERSION,settings:{deviceCap:10,deviceTokenBudget:200000,appTokenBudget:2000000,windowMs:0},devices:[],keys:{},apps:{}});
   const saved = await fs.readFile(path.join(workspace, 'config', 'plugins', 'agents', 'state.json'), 'utf8');
   for (const secret of [admin, GATEWAY_TOKEN]) assert.ok(!saved.includes(secret), 'no token in the settings file');
   assert.ok(!JSON.stringify(done).includes(GATEWAY_TOKEN));
@@ -426,16 +426,23 @@ test('settings and devices are read from the relay and changed from the page', a
   assert.equal((await phone.register(relay.address)).status, 200);
   let state = await call('state', undefined, 'GET');
   assert.equal(state.relay.state, 'ready');
-  assert.equal(state.relay.values.newDevices, 'automatic');
-  assert.deepEqual(state.relay.fields.map(field => field.key), ['newDevices']);
-  assert.equal(state.relay.fields[0].hint, 'Choose Wait if you share the app: each new device shows a code until you allow it. Published pages always wait.');
+  assert.deepEqual(state.relay.values, { newDevices: 'accept', deviceCap: '10', deviceTokenBudget: '200000', appTokenBudget: '2000000' });
+  assert.deepEqual(state.relay.fields.map(field => field.label), ['New devices', 'Devices per app', 'Tokens per device a month', 'Tokens per app a month']);
+  assert.deepEqual(state.relay.fields[0].options, [{ value: 'accept', label: 'Accepting for 24 h more' }, { value: 'stop', label: 'Stop now' }]);
   const [device] = state.relay.devices;
   assert.equal(device.name, 'Quest 3'); assert.equal(device.state, 'approved'); assert.equal(device.tokensMonth, 0);
 
   state = await call('relay/device', { id: device.id, action: 'revoke' });
   assert.equal(state.relay.devices[0].state, 'revoked');
-  state = await call('relay/settings', { values: { newDevices: 'wait' } });
-  assert.equal(state.relay.values.newDevices, 'wait');
+  state = await call('relay/settings', { values: { newDevices: 'stop' } });
+  assert.equal(state.relay.values.newDevices, 'stop');
+  assert.deepEqual(state.relay.fields[0].options.map(option => option.label), ['Not accepting', 'Accept for 24 h']);
+  state = await call('relay/settings', { values: { deviceCap: '3' } });
+  assert.equal(state.relay.values.deviceCap, '3');
+  state = await call('relay/settings', { values: { appTokenBudget: '5000' } });
+  assert.equal(state.relay.values.appTokenBudget, '5000');
+  await assert.rejects(() => call('relay/settings', { values: { deviceCap: '0' } }), /whole number from 1 to 100/);
+  await assert.rejects(() => call('relay/settings', { values: { deviceTokenBudget: 'many' } }), /Tokens per device a month must be a whole number/);
   await assert.rejects(() => call('relay/settings', { values: { windowHours: 24 } }), /not accepted/);
   await assert.rejects(() => call('relay/device', { id: 'zz', action: 'allow' }), /Choose a device/);
 });

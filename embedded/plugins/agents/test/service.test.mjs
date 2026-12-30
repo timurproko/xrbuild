@@ -210,7 +210,7 @@ test('disabling a local key aborts its in-flight call without sending keys to th
   const agents = await createAgents({ workspace, credentials: fakeCredentials(), relayLink, fetch: (url, init) => {
     if (!String(url).startsWith(relayLink.address)) return providerFetch(url, init);
     if (init.method === 'PUT') relayWrites++;
-    return Response.json({ version: 2, keys: {}, settings: { newDevices: 'wait' }, devices: [] });
+    return Response.json({ version: 2, keys: {}, settings: { deviceCap: 10, deviceTokenBudget: 200000, appTokenBudget: 2000000, windowMs: 0 }, devices: [] });
   } });
   t.after(async () => { await agents.close(); await upstream.close(); });
   const call = (action, body) => agents.request(action, 'POST', body);
