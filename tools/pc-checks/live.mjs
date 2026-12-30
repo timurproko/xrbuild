@@ -1,4 +1,4 @@
-// The live Pointer and Input test (pointer-input): Controller models, Hand ray, the pointer's look and Input change while
+// The live Pointer and Input test (pointer-input): Controller Style, Hand ray, the pointer's look and Input change while
 // the headset app runs, through the run's temporary settings, and the wearer says what changed (docs/pc-checks.md).
 import { observeHeadset } from './immersive.mjs';
 import { nextReading } from './observations.mjs';
@@ -24,9 +24,9 @@ export const LIVE_STEPS = {
   ],
   pointer: [
     { label: 'Pointer start', question: 'Hold both controllers and point at a button on the panel. Do you see the controller models and their rays?', choices: ['Models and rays','Rays only','Neither','Could not tell'] },
-    change('Controller models Off', { controllerModels: 'off' }, 'the controller models and rays should go, leaving only the dot'),
-    change('Controller models Simple ray', { controllerModels: 'simple' }, 'a ray should show without a controller model'),
-    change('Controller models Realistic', { controllerModels: 'realistic' }, 'the controller models should come back with their rays'),
+    change('Controller Style Off', { controllerModels: 'off' }, 'the controller models and rays should go, leaving only the dot'),
+    change('Controller Style Simple ray', { controllerModels: 'simple' }, 'a ray should show without a controller model'),
+    change('Controller Style Realistic', { controllerModels: 'realistic' }, 'the controller models should come back with their rays'),
     { label: 'Hand rays', question: 'Put the controllers down and raise your hands. Is there a ray from each hand?', choices: ['Ray from each hand','No hand ray','Could not tell'] },
     onTip('hand'),
     change('Hand ray Off', { handRay: false }, 'the rays from your hands should go'),
@@ -84,7 +84,7 @@ export function liveResults(rows) {
   for (const row of rows) {
     if (row.saved) {
       const { changed, temporaryCleared } = row.saved;
-      lines.push(`  ${row.label}: ${changed.length ? `WRONG: the saved ${changed.join(', ')} changed` : 'saved Input, Controller models, Hand ray and Pointer unchanged'}; the run's temporary settings ${temporaryCleared ? 'are gone' : 'are still held (WRONG)'}`);
+      lines.push(`  ${row.label}: ${changed.length ? `WRONG: the saved ${changed.join(', ')} changed` : 'saved Input, Controller Style, Hand ray and Pointer unchanged'}; the run's temporary settings ${temporaryCleared ? 'are gone' : 'are still held (WRONG)'}`);
       continue;
     }
     const d = DIAGNOSTIC.exec(row.diagnostic ?? ''), counts = row.hands === null ? 'no input counts' : `${row.hands}:${row.controllers}:${row.tracked} (hands:controllers:tracked)`;

@@ -1909,7 +1909,7 @@ test('Next while measuring keeps the readings taken and still marks the step mov
 });
 
 // The ask behind the live Pointer and Input tests: one Headset test in Debug Tests that shows realistic controller models
-// and the dot from three heights, then changes Controller models, Hand ray, the pointer's look and Input while the app
+// and the dot from three heights, then changes the Controller Style, Hand ray, the pointer's look and Input while the app
 // runs, asks the wearer after each change and reads back after Stop that the saved Run settings did not change.
 // `leaky` stands for a panel that writes a live change into the saved settings and keeps it after Stop. `strayDot` stands
 // for a page that draws the dot away from its ray's tip: 475 mm is what the runtime's stand-in of that fault reads.
@@ -1986,8 +1986,8 @@ test('All steps start each step on its own run and change the running app before
   ]);
   assert.deepEqual(starts[1].pointer, { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' });
   const changes = [
-    [{ controllerModels: 'off' }, 'Controller models Off'], [{ controllerModels: 'simple' }, 'Controller models Simple ray'],
-    [{ controllerModels: 'realistic' }, 'Controller models Realistic'], [{ handRay: false }, 'Hand ray Off'], [{ handRay: true }, 'Hand ray On'],
+    [{ controllerModels: 'off' }, 'Controller Style Off'], [{ controllerModels: 'simple' }, 'Controller Style Simple ray'],
+    [{ controllerModels: 'realistic' }, 'Controller Style Realistic'], [{ handRay: false }, 'Hand ray Off'], [{ handRay: true }, 'Hand ray On'],
     [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { rayDot: false } }, 'Ray Dot Off'], [{ pointer: { rayDot: true } }, 'Ray Dot On'],
     [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'], [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'],
     [{ hands: true }, 'Hands are now on'], [{ controllers: false }, 'Controllers are now off'], [{ controllers: true }, 'Controllers are on again'],
@@ -2003,9 +2003,9 @@ test('All steps start each step on its own run and change the running app before
   ]);
   assert.deepEqual(readings.find(row => row.saved), { label: 'Saved after Stop', saved: { changed: [], temporaryCleared: true } });
   assert.match(log, /Waist aim: 0:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim/);
-  assert.match(log, /Controller models Off: 2:2:0 \(hands:controllers:tracked\), page models off, model off/);
+  assert.match(log, /Controller Style Off: 2:2:0 \(hands:controllers:tracked\), page models off, model off/);
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 1 mm from the ray's tip\r?\n/);
-  assert.match(log, /Saved after Stop: saved Input, Controller models, Hand ray and Pointer unchanged; the run's temporary settings are gone/);
+  assert.match(log, /Saved after Stop: saved Input, Controller Style, Hand ray and Pointer unchanged; the run's temporary settings are gone/);
   assert.equal(copyLeft, false);
 });
 
