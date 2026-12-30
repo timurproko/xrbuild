@@ -223,10 +223,10 @@ test('real built Desktop and station packages provision once, activate and recov
     const override = { data: path.join(root, id, 'panel-data'), logs: path.join(root, id, 'panel-logs') };
     const panelRun = await launch(override);
     try {
-      const log = await fs.readFile(path.join(override.logs, 'host.log'), 'utf8');
-      assert.ok(log.includes(override.data), 'panel data override takes precedence over frozen package storage');
       assert.equal(await fs.stat(folder).then(() => true, () => false), false, 'panel override does not create package storage');
     } finally { await panelRun.stop(); }
+    const panelLog = await fs.readFile(path.join(override.logs, 'host.log'), 'utf8');
+    assert.ok(panelLog.includes(override.data), 'panel data override takes precedence over frozen package storage');
     if (embed) {
       await fs.mkdir(path.dirname(folder), { recursive: true });
       await fs.mkdir(folder);
@@ -238,7 +238,6 @@ test('real built Desktop and station packages provision once, activate and recov
     const first = await launch();let firstFailure=false;try {
       assert.equal(await fs.readFile(path.join(folder, '.app-storage-owner'), 'utf8'), `app-storage-v1\n${group}\n${id}\n`);
       if (embed) assert.equal(await fs.readFile(path.join(folder, 'Player.log'), 'utf8'), 'Earlier player log\n', 'assigned host preserves the existing player log');
-      assert.ok((await fs.readFile(path.join(folder, 'logs', 'host.log'), 'utf8')).includes(folder), 'real host uses its frozen known-folder root');
       const view=await first.dialog();assert.equal(await view.evaluate('document.body.innerText.includes("XR Build")'),false);
       // Native child bounds plus actual raster pixels: no app can show around or through the host surface.
       for(const [size,args] of [['normal',['resize','1100','800']],['wide',['resize','1450','900']],['maximised',['maximise']]] as const){
@@ -273,6 +272,7 @@ test('real built Desktop and station packages provision once, activate and recov
       for(const [x,y] of [[2,2],[Math.floor(pixels.width/2),Math.floor(pixels.height/2)],[pixels.width-3,pixels.height-3]])assert.deepEqual(pixels.at(x,y).slice(0,3),colour,'no hand or mesh is drawn by the data-only fixture');
       await fs.writeFile(path.join(process.env.XRB_TEST_ROOT!,`plain-app-${id}.png`),plain);
     } catch(error) { firstFailure=true; throw error; } finally {try{await first.stop();}catch(error){if(!firstFailure)throw error;t.diagnostic(`Additional owner teardown failure: ${error}`);}}
+    assert.ok((await fs.readFile(path.join(folder, 'logs', 'host.log'), 'utf8')).includes(folder), 'real host uses its frozen known-folder root');
     t.diagnostic(`${id}: first install and acknowledged geometry passed`);
     const restarted=await launch();try{await until(()=>restarted.page.evaluate('fixture.vertices===3'),'restart silent reuse');assert.equal((await restarted.targets()).some(x=>x.url.includes('prerequisite.local')),false);}finally{await restarted.stop();}
     t.diagnostic(`${id}: silent restart passed`);
