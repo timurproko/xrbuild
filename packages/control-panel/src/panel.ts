@@ -3189,11 +3189,11 @@ ${target.identity.slug}`;
     return this.settingsFeature.setRunSettings(p, run, body);
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
-  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; handRay: boolean; pointer: PointerLook } | null {
+  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
-    return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels, handRay: live.handRay ?? admitted.handRay, pointer: look };
+    return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode ? { mode: live.mode } : {}) };
   }
   /** The running app as it was admitted; another app as it is. */
   private runningManifest(p: Project): Manifest { return this.activeRun?.projectId === p.id ? this.activeRun.manifest : this.manifestOf(p); }
@@ -3599,7 +3599,16 @@ ${target.identity.slug}`;
   private retryHeadsetTab: (() => Promise<unknown>) | null = null;
 
   headsetFrame(origin: string, input: HeadsetReport | null): number {
-    return this.headsetStartup?.receive(origin, input) ?? 404;
+    const result = this.headsetStartup?.receive(origin, input) ?? 404;
+    if (result !== 204 || typeof input?.stage !== 'string') return result;
+    const seen = /^mode:(mr|vr):([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(input.stage);
+    const projectId = this.previewProjection?.projectId;
+    if (!seen || !projectId) return result;
+    const headset = this.runtimeSettings(projectId)?.headset;
+    if (headset?.mode?.requestId === seen[2] && headset.mode.mode === seen[1]) {
+      this.setRuntimeSettings(projectId, { headset: { ...headset, confirmedMode: headset.mode } });
+    }
+    return result;
   }
 
   headsetControllerAssets(pathname: string): { folder: string; file: string } | null {

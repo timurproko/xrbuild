@@ -5,7 +5,7 @@ import { isCursorScale } from './cursor-style.ts';
 /** What a headset Run changes while it plays: how controllers are drawn, the hand ray and the pointer's look. */
 export interface HeadsetPointerChoice { controllerModels: 'off' | 'simple' | 'realistic'; handRay: boolean; pointer: PointerLook;
   /** Input, live in a Run from the panel; absent keeps what the page started with */
-  hands?: boolean; controllers?: boolean }
+  hands?: boolean; controllers?: boolean; mode?: { requestId: string; mode: 'mr' | 'vr' } }
 
 /** Where a run started from the panel reads these while it runs: the same managed launch scope as its cursor. */
 export function headsetPointerEndpoint(href: string): URL | null {
@@ -17,7 +17,8 @@ export function headsetPointerEndpoint(href: string): URL | null {
 function validChoice(value: unknown): value is HeadsetPointerChoice {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const c = value as Record<string, unknown>, p = c.pointer as Record<string, unknown> | undefined;
-  return ['off', 'simple', 'realistic'].includes(c.controllerModels as string) && typeof c.handRay === 'boolean' && [c.hands, c.controllers].every(v => v === undefined || typeof v === 'boolean') && !!p && typeof p === 'object'
+  const mode = c.mode as Record<string, unknown> | undefined;
+  return (mode === undefined || !!mode && typeof mode === 'object' && (mode.mode === 'mr' || mode.mode === 'vr') && typeof mode.requestId === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(mode.requestId)) && ['off', 'simple', 'realistic'].includes(c.controllerModels as string) && typeof c.handRay === 'boolean' && [c.hands, c.controllers].every(v => v === undefined || typeof v === 'boolean') && !!p && typeof p === 'object'
     && isPointerColor(p.rayColor) && typeof p.rayDot === 'boolean' && isPointerDotStyle(p.dotStyle) && isCursorScale(p.dotScale) && isPointerColor(p.dotColor);
 }
 
@@ -42,7 +43,7 @@ export function watchHeadsetPointer(options: { href: string; apply(choice: Heads
       if (!validChoice(value) || text === last) return;
       last = text;
       options.apply({ controllerModels: value.controllerModels, handRay: value.handRay, pointer: resolvePointerLook(value.pointer),
-        ...(value.hands !== undefined ? { hands: value.hands } : {}), ...(value.controllers !== undefined ? { controllers: value.controllers } : {}) });
+        ...(value.hands !== undefined ? { hands: value.hands } : {}), ...(value.controllers !== undefined ? { controllers: value.controllers } : {}), ...(value.mode ? { mode: value.mode } : {}) });
     } catch { /* keep the current look while the panel is unavailable */ }
     finally { clearTimeout(timeout); controller = undefined; }
   };
