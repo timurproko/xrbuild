@@ -57,6 +57,8 @@ import { iconReady, iconRender, iconServing, serveIconCapture, type IconRequest 
 import { iconControls, IconStage, type IconFactory } from './icon-object.ts';
 import { appResumeProjectionFromLocation, type CameraProjection } from './launch-context.ts';
 import { cameraProjectionFromBuild, cameraProjectionFromLaunch, subscribePreviewProjection } from './preview-projection.ts';
+import { createManagedCamera, ManagedCamera, type ManagedCameraOptions } from './managed-camera.ts';
+export { createManagedCamera, ManagedCamera, type ManagedCameraOptions } from './managed-camera.ts';
 import { loadReturnOverlay } from './return-overlay.ts';
 import { mountDebugCloseButton } from './debug-close-button.ts';
 import { closeCursorOverlay } from './debug-close-cursor.ts';
@@ -77,6 +79,7 @@ import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
 import { immersivePreview } from './immersive-preview.ts';
 import { XrOpaqueBackground } from './xr-opaque-background.ts';
+import { XrLiveOutput } from './xr-live-output.ts';
 import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, HeldControllers, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSide, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
@@ -419,11 +422,7 @@ export class Runtime {
   private xrFrames = 0;
   private immersiveRun: ReturnType<typeof immersivePreview> = null;
   private readonly xrOpaqueBackground = new XrOpaqueBackground();
-  private xrAppearance: 'mr' | 'vr' = 'mr';
-  private xrModeRequest: HeadsetPointerChoice['mode'];
-  private xrModeProbe: HeadsetPointerChoice['modeProbe'];
-  private xrReportedMode = '';
-  private xrSwitchable = false;
+  private readonly xrOutput = new XrLiveOutput();
   private _controllerSchema: BakedControllerSchema | null = null;
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
@@ -497,7 +496,7 @@ export class Runtime {
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
-    this.xrAppearance = this.xrInputs.mode ?? 'mr';
+    this.xrOutput.appearance = this.xrInputs.mode ?? 'mr';
     // Present whenever controllers are on, so Realistic can be chosen while the app runs; it asks for no file until then.
     this.controllerModelsObject = this.xrInputs.controllers || this.xrInputs.live ? new ControllerModels() : null;
     this.controllerModelsObject?.setEnabled(this.xrInputs.controllers && this.xrInputs.controllerModels === 'realistic');
@@ -797,7 +796,7 @@ export class Runtime {
     } finally { this.xrBinding = null; }
     if (!current() || this.xrEndRequests.has(session)) { await this.endXrSession(session).catch(() => {}); this.renderer.xr.enabled = false; return; }
     this.immersiveRun?.report('session');
-    if (this.xrSwitchable) this.immersiveRun?.report('mode-available');
+    if (this.xrOutput.switchable) this.immersiveRun?.report('mode-available');
     this.applyFoveation();
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
@@ -877,8 +876,8 @@ export class Runtime {
   private async offerNativeVr(xr: XrSystemLike): Promise<boolean> {
     if (!await detectXrMode(xr, 'immersive-vr') || this.disposed || !this.immersiveRun?.usable()) return false;
     this.xrMode = 'immersive-vr';
-    this.xrSwitchable = false;
-    this.xrAppearance = 'vr';
+    this.xrOutput.switchable = false;
+    this.xrOutput.appearance = 'vr';
     this.immersiveRun.report('vr-recovery');
     if (!this.xrButton) this.addXrButton();
     if (this.xrButton) this.xrButton.textContent = 'Enter VR';
@@ -899,14 +898,14 @@ export class Runtime {
     // A page the panel stamped with a Mode takes it over the app's own `xr.mode`; any other page keeps `xr.mode`.
     const managed = this.xrInputs.mode;
     let fellBack = false;
-    this.xrSwitchable = !!preview && this.xrInputs.live && this.xrOptions.passthroughBackground !== false;
-    if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, this.xrSwitchable ? 'mr' : managed));
+    this.xrOutput.switchable = !!preview && this.xrInputs.live && this.xrOptions.passthroughBackground !== false;
+    if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, this.xrOutput.switchable ? 'mr' : managed));
     else this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
     if (preview) {
       if (this.xrMode && managed === 'mr') preview.report(fellBack ? 'mr-fallback' : 'mr-active');
-      if (this.xrSwitchable && this.xrMode !== 'immersive-ar') { this.xrSwitchable = false; this.xrAppearance = 'vr'; }
-      if (this.xrInputs.live && !this.xrSwitchable) preview.report(this.xrOptions.passthroughBackground === false ? 'mode-opt-out' : 'mode-no-ar');
+      if (this.xrOutput.switchable && this.xrMode !== 'immersive-ar') { this.xrOutput.switchable = false; this.xrOutput.appearance = 'vr'; }
+      if (this.xrInputs.live && !this.xrOutput.switchable) preview.report(this.xrOptions.passthroughBackground === false ? 'mode-opt-out' : 'mode-no-ar');
       if (this.xrMode) {
         if (preview.automatic) enterAutomatic();
         else this.addXrButton();
@@ -960,7 +959,7 @@ export class Runtime {
   }
 
   private xrEnded(): void {
-    this.xrReportedMode = '';
+    this.xrOutput.resetReport();
     this.xrReadbackPending = false;
     this.drawnXrRendering = null;
     this.handIngress.reset();
@@ -1008,8 +1007,7 @@ export class Runtime {
    */
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
-    if (this.xrSwitchable && choice.mode) { this.xrModeRequest = choice.mode; this.xrModeProbe = undefined; }
-    if (this.xrSwitchable && choice.modeProbe) { this.xrModeRequest = undefined; this.xrModeProbe = choice.modeProbe; }
+    this.xrOutput.apply(choice);
     const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
     const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;
     // A deliberate switch off is not tracking loss: it releases touch holds and hand pointers now, not after the dropout grace.
@@ -1421,7 +1419,7 @@ export class Runtime {
     // Hand frames reach the page before a hand does, so their start leaves time to compile the hand visual. A page
     // without hand input compiles nothing extra.
     if (this.lastFrameAt > 0 && this.handsObject.parent && (this.liveHandCapture !== null || replayHands)) this.handShaders.start();
-    if (trackedXrFrame && this.xrSwitchable && this.xrModeRequest) this.xrAppearance = this.xrModeRequest.mode;
+    if (trackedXrFrame) this.xrOutput.beforeFrame();
     const drawQpc = trace?.drawBegin();
     const t0 = performance.now();
     // Before the draw's visibility choices below, so the visual takes the path a hand would take.
@@ -1444,16 +1442,7 @@ export class Runtime {
     if (trackedXrFrame) {
       this.reportDrawnXrRendering();
       this.immersiveRun?.frame();
-      const request = this.xrModeRequest;
-      if (this.xrSwitchable && request && request.mode === this.xrAppearance && request.requestId !== this.xrReportedMode) {
-        this.immersiveRun?.report(`mode:${request.mode}:${request.requestId}`);
-        this.xrReportedMode = request.requestId;
-      }
-      const probe = this.xrModeProbe;
-      if (this.xrSwitchable && probe && probe.requestId !== this.xrReportedMode) {
-        this.immersiveRun?.report(`mode:${this.xrAppearance}:${probe.requestId}`);
-        this.xrReportedMode = probe.requestId;
-      }
+      this.xrOutput.afterFrame(stage => this.immersiveRun?.report(stage));
     }
     const drawEnd = performance.now();
     this.renderMs = drawEnd - t0;
@@ -1766,7 +1755,7 @@ export class Runtime {
     // The headset's projections are in metres; the rig scales metres to scene units.
     this.xrCamera.near = camera.near / panel.scale;
     this.xrCamera.far = camera.far / panel.scale;
-    const opaqueRun = this.xrSwitchable && this.xrMode === 'immersive-ar' && this.xrAppearance === 'vr';
+    const opaqueRun = this.xrOutput.switchable && this.xrMode === 'immersive-ar' && this.xrOutput.appearance === 'vr';
     const passthrough = this.xrMode === 'immersive-ar' && this.xrOptions.passthroughBackground !== false && !opaqueRun;
     const background = scene.background, clearAlpha = this.renderer.getClearAlpha();
     if (passthrough) {
@@ -1979,61 +1968,6 @@ function median(values: number[]): number | null {
 
 export function createRuntime(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}): Runtime {
   return new Runtime(renderer, options);
-}
-
-export interface ManagedCameraOptions {
-  position?: [number, number, number];
-  target?: [number, number, number];
-  near?: number;
-  far?: number;
-  perspectiveFov?: number;
-  /** Scene height in mono 2D; omitted means match the physical panel's 3D framing. */
-  orthographicHeight?: number;
-}
-
-/** One camera object whose projection can change without invalidating app-held references. */
-export class ManagedCamera extends THREE.PerspectiveCamera {
-  left = -3;
-  right = 3;
-  top = 3;
-  bottom = -3;
-  projectionMode: CameraProjection;
-
-  constructor(projection: CameraProjection, options: ManagedCameraOptions = {}) {
-    super(options.perspectiveFov ?? 42, 1, options.near ?? 0.05, options.far ?? 100);
-    this.projectionMode = projection;
-    this.setProjection(projection);
-  }
-
-  setProjection(projection: CameraProjection): void {
-    this.projectionMode = projection;
-    const camera = this as unknown as { isPerspectiveCamera: boolean; isOrthographicCamera?: boolean };
-    camera.isPerspectiveCamera = projection === 'perspective';
-    camera.isOrthographicCamera = projection === 'orthographic';
-    this.updateProjectionMatrix();
-  }
-
-  override updateProjectionMatrix(): void {
-    if (this.projectionMode !== 'orthographic') {
-      THREE.PerspectiveCamera.prototype.updateProjectionMatrix.call(this);
-      return;
-    }
-    const dx = (this.right - this.left) / (2 * this.zoom);
-    const dy = (this.top - this.bottom) / (2 * this.zoom);
-    const cx = (this.right + this.left) / 2;
-    const cy = (this.top + this.bottom) / 2;
-    this.projectionMatrix.makeOrthographic(cx - dx, cx + dx, cy + dy, cy - dy, this.near, this.far, this.coordinateSystem);
-    this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
-  }
-}
-
-export function createManagedCamera(projection: CameraProjection = cameraProjectionFromBuild(), options: ManagedCameraOptions = {}): ManagedCamera {
-  const camera = new ManagedCamera(projection, options);
-  const position = options.position ?? [0, 0, 6];
-  camera.position.set(position[0], position[1], position[2]);
-  if (options.target) camera.lookAt(options.target[0], options.target[1], options.target[2]);
-  camera.updateMatrixWorld();
-  return camera;
 }
 
 /** Fixed-aspect view that covers a container; excess width or height is cropped, never stretched. */

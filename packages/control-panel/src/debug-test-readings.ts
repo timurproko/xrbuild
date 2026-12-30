@@ -30,6 +30,7 @@ function missingReadings(row: Record<string, unknown>, diag: unknown) {
   if (typeof row.document !== 'string' || !row.document) missing.push('immersive frame');
   if (row.label === 'Rendering' && !row.before) missing.push('active-layer readback');
   if (row.label === 'Output' && !row.mode) missing.push('mode reading');
+  if (row.label === 'Live Output' && count(row.elapsedMs) === null) missing.push('live switch confirmation');
   if (INPUT_LABELS.includes(row.label as string)) {
     if (count(row.hands) === null) missing.push('hands drawn');
     if (count(row.controllers) === null) missing.push('active controllers');
