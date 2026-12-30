@@ -92,26 +92,26 @@ test('only code and readiness events start PR CI; Delivery retains description e
   assert.match(ci, /cancel-in-progress: true/);
 });
 
-test('retry dispatches cannot cancel normal CI on any ref', () => {
+test('a newer head or dispatch on a branch cancels its older run, while main keeps one group per run', () => {
   const group = ci.match(/^  group: \$\{\{ (.+) \}\}$/m)?.[1];
-  const groupOf = (github, retry_run) => evaluate(group, {
-    github: { run_id: 7, ...github, event: { repository: { default_branch: 'main' } } },
-    inputs: { retry_run },
-  });
+  const groupOf = github => evaluate(group, { github: { run_id: 7, ...github, event: { repository: { default_branch: 'main' } } } });
   assert.equal(groupOf({ event_name: 'pull_request', head_ref: 'feature-a' }), 'ci-branch-feature-a');
-  assert.equal(groupOf({ event_name: 'workflow_dispatch', ref_name: 'feature-a' }, ''), 'ci-branch-feature-a');
+  assert.equal(groupOf({ event_name: 'workflow_dispatch', ref_name: 'feature-a' }), 'ci-branch-feature-a');
   for (const event_name of ['push', 'schedule', 'workflow_dispatch']) assert.equal(groupOf({ event_name, ref_name: 'main' }), 'ci-run-7', event_name);
-  for (const ref_name of ['main', 'feature-a']) {
-    assert.equal(groupOf({ event_name: 'workflow_dispatch', ref_name, run_id: 8 }, '123'), 'ci-run-8', ref_name);
-  }
+});
+
+// Intent: a manual dispatch is only the full run. The shared planner refuses a dispatch that names a failed run, because
+// only a re-run of the pull request's own run can replace its CI required, and that re-run saves caches only in the pull
+// request's scope. A dispatch input that selected pull request code would test it under main's caches.
+test('the manual dispatch takes no inputs, so it can neither ask for the refused retry nor run pull request code', () => {
+  const dispatch = ci.match(/^  workflow_dispatch:\n((?: {4,}.*\n)*)/m);
+  assert.ok(dispatch, 'CI keeps its manual dispatch for full runs');
+  assert.equal(dispatch[1], '', 'the dispatch form offers no retry_run or other input');
 });
 
 test('cancelled aggregates skip, while failures and intentional skips still reach the shared required check', () => {
   const required = job('required');
-  const name = required.match(/^    name: \$\{\{ (.+) \}\}$/m)?.[1];
-  assert.equal(evaluate(name, { inputs: {} }), 'CI required');
-  assert.equal(evaluate(name, { inputs: { retry_run: '' } }), 'CI required');
-  assert.equal(evaluate(name, { inputs: { retry_run: '123' } }), 'PR CI retry');
+  assert.match(required, /^    name: CI required$/m); // Keep the protected check context unchanged.
   const gate = required.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1];
   assert.equal(gate, "!cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)");
   // This expression uses only the common JS/Actions boolean subset; evaluate the actual workflow gate.
@@ -218,14 +218,14 @@ function evaluate(expression, contexts) {
   return new Function('format', ...Object.keys(contexts), `return ${script};`)(format, ...Object.values(contexts));
 }
 
-// The reach planner needs a full-run map; a targeted retry would publish an incomplete snapshot.
-test('only scheduled runs and full dispatches record footprints and served modules', () => {
+// Intent: a pull request's first run tests only what its change reaches, which needs a footprint map. The map names the
+// modules a browser test's page was served and covers the node and embedded test files. A manual dispatch records it as
+// the nightly does. A pull request run, a re-run of its failed files included, records none: it tests only part of the map.
+test('scheduled and dispatched runs record footprints and served modules; pull requests and pushes record none', () => {
   const panel = job('control-panel');
   const input = name => panel.match(new RegExp(`^          ${name}: \\$\\{\\{ (.+) \\}\\}$`, 'm'))?.[1];
-  const cases = [['schedule', undefined, true], ['workflow_dispatch', '', true], ['workflow_dispatch', '123', false],
-    ['pull_request', undefined, false], ['push', undefined, false]];
-  for (const [event_name, retry_run, recorded] of cases) {
-    const contexts = { inputs: { retry_run }, github: { event_name }, runner: { temp: 'D:/a/_temp' } };
+  for (const [event_name, recorded] of [['schedule', true], ['workflow_dispatch', true], ['pull_request', false], ['push', false]]) {
+    const contexts = { github: { event_name }, runner: { temp: 'D:/a/_temp' } };
     for (const [name, steps] of [['node', 2], ['control-panel', 1], ['embedded', 1]]) {
       const footprints = [...job(name).matchAll(/^          footprints: \$\{\{ (.+) \}\}$/gm)].map(match => match[1]);
       assert.equal(footprints.length, steps, `${name} has ${steps} recording steps`);
@@ -245,22 +245,21 @@ test('the footprint merge runs after the test jobs whenever the plan succeeded, 
   const gate = merge.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1];
   assert.ok(gate, 'the merge job has its own gate');
   // Without a status function GitHub adds success(): the job then runs only when every job it needs succeeded.
-  const runs = (event_name, results, { cancelled = false, retry_run } = {}) => {
+  const runs = (event_name, results, cancelled = false) => {
     const needs = Object.fromEntries(Object.entries(results).map(([id, result]) => [id, { result }]));
     const success = () => !cancelled && Object.values(results).every(result => result === 'success');
     const status = { always: () => true, cancelled: () => cancelled, success, failure: () => !cancelled && Object.values(results).includes('failure') };
-    return (/\b(?:always|cancelled|success|failure)\(\)/.test(gate) || success()) && evaluate(gate, { ...status, github: { event_name }, needs, inputs: { retry_run } });
+    return (/\b(?:always|cancelled|success|failure)\(\)/.test(gate) || success()) && evaluate(gate, { ...status, github: { event_name }, needs });
   };
   const passed = { plan: 'success', 'control-panel': 'success', node: 'success', embedded: 'success' };
   // A scheduled run where one control-panel group failed and every group still uploaded its part.
   const groupFailed = { ...passed, 'control-panel': 'failure' };
   assert.equal(runs('schedule', passed), true);
   assert.equal(runs('workflow_dispatch', passed), true);
-  assert.equal(runs('workflow_dispatch', passed, { retry_run: '123' }), false);
   assert.equal(runs('schedule', groupFailed), true);
   assert.equal(runs('workflow_dispatch', { ...groupFailed, node: 'failure', embedded: 'failure' }), true);
   assert.equal(runs('schedule', { plan: 'failure', 'control-panel': 'skipped', node: 'skipped', embedded: 'skipped' }), false);
-  assert.equal(runs('schedule', groupFailed, { cancelled: true }), false, 'the planner passes over a cancelled run');
+  assert.equal(runs('schedule', groupFailed, true), false, 'the planner passes over a cancelled run');
   assert.equal(runs('pull_request', passed), false);
   assert.equal(runs('push', passed), false);
 });
@@ -290,19 +289,6 @@ test('control-panel uses exactly one checkout for normal CI and each retry path'
     const enabled = checkout.filter(step => value(step, 'if', contexts));
     assert.deepEqual(enabled.map(step => step[1].split('@')[0]), [action], kind);
     assert.equal(value(enabled[0], input, contexts), expected, kind);
-  }
-});
-
-test('retry shards do not write default-branch caches', () => {
-  const panel = job('control-panel');
-  const pnpmCache = panel.match(/^          cache: \$\{\{ (.+) \}\}$/m)?.[1];
-  const autoCache = panel.match(/^          package-manager-cache: \$\{\{ (.+) \}\}$/m)?.[1];
-  const meshCache = panel.match(/- id: mesh-cache\n        if: \$\{\{ (.+) \}\}/)?.[1];
-  for (const [retry_run, cached] of [['', true], ['123', false]]) {
-    const contexts = { inputs: { retry_run } };
-    assert.equal(evaluate(pnpmCache, contexts), cached ? 'pnpm' : '');
-    assert.equal(evaluate(autoCache, contexts), cached);
-    assert.equal(evaluate(meshCache, contexts), cached);
   }
 });
 

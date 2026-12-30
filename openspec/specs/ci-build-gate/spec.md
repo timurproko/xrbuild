@@ -243,17 +243,22 @@ The control-panel test runner SHALL enforce a deadline for each running test fil
 
 ### Requirement: Failed-file retries use the current default branch without moving the pull request
 
-The CI caller SHALL accept a failed pull request run ID on a manual dispatch from the default branch. It SHALL use the shared planner to select recorded failures from the configured control-panel test step and check out the pinned test merge. Only the shared aggregate SHALL publish a successful `CI required` on the unchanged pull request head after the retry passes and the snapshot is still current.
+A ready pull request's failed CI run SHALL be retried by re-running all jobs of that same pull request run, not by a manual dispatch. The shared planner SHALL select only the failed files recorded in the configured control-panel test step and test them on a verified merge of the unchanged head with the live default branch. That attempt's own `CI required` job SHALL pass only after those files pass and the snapshot is still current.
 
 #### Scenario: An eligible control-panel file failed
-- **WHEN** a completed first-attempt pull request run failed only in the configured control-panel test step and the shared planner confirms a current clean merge
-- **THEN** the retry runs only the files in the failed group reports on that merge and publishes no footprints
-- **AND** a passing retry can satisfy `CI required` through the same GitHub Actions check app without changing the branch or protection
+- **WHEN** all jobs of a pull request run are re-run and its completed first attempt failed only in the configured control-panel test step
+- **THEN** the new attempt runs only the files in the failed group reports, on a merge of the unchanged head with the live default branch, and publishes no footprints
+- **AND** a passing attempt satisfies `CI required` through its own native job without changing the branch or protection
+
+#### Scenario: The first attempt's artifacts are no longer served
+- **WHEN** GitHub no longer serves the first attempt's plan or a failed group's report
+- **THEN** the planner reads them from the first attempt's verified `CI required` job log and holds them to the same checks as artifacts
+- **AND** evidence missing or incomplete in both places refuses the retry
 
 #### Scenario: The retry cannot certify the pull request
-- **WHEN** the shared planner refuses the retry, a selected test fails again, or the head or base changes before publication
-- **THEN** the retry does not replace the required result and does not publish `CI required` on the default branch
+- **WHEN** the shared planner refuses the retry, a selected test fails again, or the head or base changes before `CI required` verifies the attempt
+- **THEN** that attempt's `CI required` fails and no separate run replaces it
 
 #### Scenario: Manual CI runs without a retry request
-- **WHEN** the CI workflow is dispatched without a failed run ID
-- **THEN** it retains the existing full plan, footprint recording, and aggregate check
+- **WHEN** the CI workflow is dispatched manually
+- **THEN** it takes no failed run ID and retains the existing full plan, footprint recording, and aggregate check

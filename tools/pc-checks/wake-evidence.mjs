@@ -98,5 +98,5 @@ export function survivalLine(survival, laterEnded) {
   const parts = [`after a timed ${wait} with the app open (the check does not know whether the headset slept again), the panel's run was ${survival.phase} and its frame lease ${survival.lease ? 'was current (the page still renewed it; this is not a view of the headset)' : 'had lapsed (the page stopped renewing it)'}`];
   parts.push(survival.wearer === 'yes' ? 'the wearer saw the app drawing' : survival.wearer === 'no' ? 'the wearer saw it not drawing' : survival.wearer === 'unclear' ? 'the wearer gave no clear answer' : 'no wearer answered');
   if (laterEnded) parts.push(`the run ended later (${laterEnded}), after this observation`);
-  return `${label}: ${parts.join('; ')}.`;
+  return `${label}: ${survival.movedOn ? 'moved on by the person before the wait was over, so this is not a measured survival; ' : ''}${parts.join('; ')}.`;
 }
