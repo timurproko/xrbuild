@@ -22,5 +22,9 @@ export function testPanelFeaturePorts(): PanelFeaturePorts {
       projectsChanged: unused, log: unused, deleteProject: unused, moveProject: unused, migrateRuntime: unused, handTimeline: unused,
       reviewCache: unused, cleanupCache: unused, route: unused,
     },
+    rebuild: {
+      backgroundRebuildState: unused, setBackgroundRebuild: unused, retryBackgroundRebuild: unused, hostRebuildRefusal: unused,
+      hostRebuild: unused, desktopCheck: unused, setupDesktop: unused,
+    },
   };
 }
