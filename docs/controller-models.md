@@ -15,7 +15,7 @@ Controllers in **Ray pointer**'s **Mode** for the controller's ray (app.json `he
 The dot where a controller points is **Dot**'s choice (Controllers in its **Mode**) in every row.
 
 There is no switch inside the headset. Desktop and 3D-display apps never carry the models. A controller whose profile is
-not staged, a model that fails to load, or a page without staged models keeps the simple ray. Ordinary browser previews and rebuilds of an exported source tree draw the simple ray (they have no staged models). Every Headset Run, whatever Input it started with, serves verified models in both dev and built modes, even with the Controller switch off; the runtime requests them only while it is on.
+not staged, a model that fails to load, or a page without staged models draws no model, and its ray only while Ray pointer has Controllers. Ordinary browser previews and rebuilds of an exported source tree draw the simple ray (they have no staged models). Every Headset Run, whatever Input it started with, serves verified models in both dev and built modes, even with the Controller switch off; the runtime requests them only while it is on.
 
 ## Where the files come from
 
