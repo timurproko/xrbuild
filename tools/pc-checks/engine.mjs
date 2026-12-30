@@ -285,6 +285,44 @@ export function handReadiness(status) {
   return { kind: 'stop', text: `Hand tracking ${HAND_STOPS[state] ?? state}: ${text ?? 'the tracker gave no reason'}. The check needs a tracked hand: run it again once hands work when you run the app in XR Build.` };
 }
 
+export async function switchHeadsetModes(run, document, mode, seconds, step, lane) {
+  const switches = [];
+  const settingsUrl = `/api/projects/${run.id}/runtime-settings`;
+  const current = async () => {
+    const state = await run.state();
+    if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document) throw new Error('The headset run or document changed during the Mode comparison.');
+    return state.headset;
+  };
+  const waitFor = async (read, description) => {
+    for (let i = 0; i < 40; i++) {
+      await current();
+      const value = await read();
+      if (value) return value;
+      await sleep(500);
+    }
+    throw new Error(`Could not confirm ${description} in the running headset.`);
+  };
+  for (const target of [mode === 'vr' ? 'mr' : 'vr', mode]) {
+    step(`switching live to ${target.toUpperCase()}; look at whether the room or the app background is visible.`);
+    const generation = await waitFor(async () => {
+      const headset = (await api(run.port, 'GET', settingsUrl))?.headset;
+      return headset?.confirmedMode?.document === document && headset.modeGeneration && (!headset.mode || headset.mode.requestId === headset.confirmedMode.requestId) ? headset.modeGeneration : null;
+    }, 'the current Mode before switching');
+    const requestId = randomUUID();
+    const started = Date.now();
+    await api(run.port, 'PUT', settingsUrl, { run: run.startedMs, headset: { mode: { mode: target, requestId, document, generation } } });
+    await waitFor(async () => {
+      const headset = await current();
+      return headset.mode?.requestId === requestId && headset.mode.mode === target;
+    }, `the switch to ${target.toUpperCase()}`);
+    const elapsedMs = Date.now() - started;
+    switches.push({ mode: target, elapsedMs });
+    context().reading?.({ label: 'Live Mode', lane, mode: target, document, elapsedMs });
+    await sleep(seconds * 1000);
+  }
+  return switches;
+}
+
 export class AppRun {
   constructor({ port, project, label, workspace }, log) {
     this.port = port; this.project = project; this.label = label; this.workspace = workspace; this.log = log;
@@ -576,42 +614,7 @@ export class AppRun {
       if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
       const lane = drawn.automatic ? 'XR Build Dev' : 'Meta Browser';
       context().reading?.({label:'Mode',lane,mode:now.mrFallback?'vr':mode,document:drawn.frameDocument,modeAvailable:now.modeAvailable === true && !now.mrFallback});
-      const switches = [];
-      if (now.modeAvailable === true && !now.mrFallback) {
-        const settingsUrl = `/api/projects/${this.id}/runtime-settings`;
-        const current = async () => {
-          const state = await this.state();
-          if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== drawn.frameDocument) throw new Error('The headset run or document changed during the Mode comparison.');
-          return state.headset;
-        };
-        const waitFor = async (read, description) => {
-          for (let i = 0; i < 40; i++) {
-            await current();
-            const value = await read();
-            if (value) return value;
-            await sleep(500);
-          }
-          throw new Error(`Could not confirm ${description} in the running headset.`);
-        };
-        for (const target of [mode === 'vr' ? 'mr' : 'vr', mode]) {
-          step(`switching live to ${target.toUpperCase()}; look at whether the room or the app background is visible.`);
-          const generation = await waitFor(async () => {
-            const headset = (await api(this.port, 'GET', settingsUrl))?.headset;
-            return headset?.confirmedMode?.document === drawn.frameDocument && headset.modeGeneration && (!headset.mode || headset.mode.requestId === headset.confirmedMode.requestId) ? headset.modeGeneration : null;
-          }, 'the current Mode before switching');
-          const requestId = randomUUID();
-          const started = Date.now();
-          await api(this.port, 'PUT', settingsUrl, { run: this.startedMs, headset: { mode: { mode: target, requestId, document: drawn.frameDocument, generation } } });
-          await waitFor(async () => {
-            const headset = await current();
-            return headset.mode?.requestId === requestId && headset.mode.mode === target;
-          }, `the switch to ${target.toUpperCase()}`);
-          const elapsedMs = Date.now() - started;
-          switches.push({ mode: target, elapsedMs });
-          context().reading?.({ label: 'Live Mode', lane, mode: target, document: drawn.frameDocument, elapsedMs });
-          await sleep(seconds * 1000);
-        }
-      }
+      const switches = now.modeAvailable === true && !now.mrFallback ? await switchHeadsetModes(this, drawn.frameDocument, mode, seconds, step, lane) : [];
       const final = await this.state();
       return { lane, runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: final.projectId === this.project.id && final.startedMs === this.startedMs && final.phase === 'running' && final.headset?.frameDocument === drawn.frameDocument, switches, unavailableReason: now.modeAvailable === true ? null : now.modeUnavailableReason ?? 'not reported' };
     } finally {

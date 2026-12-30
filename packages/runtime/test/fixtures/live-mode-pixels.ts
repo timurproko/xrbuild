@@ -3,6 +3,30 @@ import { createApp, rendererOptions } from '../../src/index.ts';
 import { DEFAULT_POINTER_LOOK } from '../../src/pointer-look.ts';
 import { PixelLayer, PixelSession } from './pixel-session.ts';
 
+export async function connectedMode() {
+  const session = new PixelSession();
+  Object.assign(session, { environmentBlendMode: 'alpha-blend' });
+  let requests = 0;
+  Object.defineProperty(globalThis, 'XRWebGLBinding', { value: undefined, configurable: true });
+  Object.defineProperty(globalThis, 'XRWebGLLayer', { value: PixelLayer, configurable: true });
+  Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async () => true, requestSession: async () => { requests++; return session; } }, configurable: true });
+  Object.assign(globalThis, { __APP_HAND_POLICY__: 'webxr', __APP_XR_INPUTS__: { hands: false, controllers: false, live: true, mode: 'vr' } });
+  const renderer = new THREE.WebGLRenderer(rendererOptions());
+  document.body.append(renderer.domElement);
+  Object.defineProperty(renderer.getContext(), 'makeXRCompatible', { value: async () => {} });
+  const app = createApp(renderer, { handVisual: false, runtime: { mouse: false, xr: { button: false } } });
+  app.scene.background = new THREE.Color('#326497');
+  for (let n = 0; n < 200; n++) {
+    const state = await fetch('/api/run/state').then(response => response.json());
+    if (app.runtime.xrMode && state.headset?.pageLoaded) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  await app.runtime.enterXR();
+  let drawing = true;
+  const timer = setInterval(() => { if (drawing) session.frame(); }, 40);
+  return { pause: () => { drawing = false; }, requests: () => requests, close: async () => { clearInterval(timer); await app.runtime.exitXR(); app.dispose(); renderer.dispose(); } };
+}
+
 export default async function liveModePixels() {
   const session = new PixelSession();
   Object.assign(session, { environmentBlendMode: 'alpha-blend' });
