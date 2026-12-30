@@ -341,7 +341,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Update conflict dialog adds only ds-prefixed layout and scroll rules; setup draws none of them, and no marker is added.
   // Large answer buttons, dialog instructions and folded chevrons add shared rules without visible text, URLs or branded markers.
   // Setup has no stackable workspace; the responsive layout changes no setup controls or audited markers.
-  'design-system.css': ['dc0ebc6e311cfdc6b00d88004c413541e2f4cd25ac0819a4d596b1f83e193bb9', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Action badges add button.state hover, focus and spinner rules; the setup view has no action badge. No markers, text, imports or URLs change.
+  'design-system.css': ['094f2fd7ea80af535d8be79b5d1ddfa2bf89b7f1f6803e5f33a0abe8733c0a83', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

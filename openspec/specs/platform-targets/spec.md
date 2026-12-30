@@ -24,15 +24,20 @@ A target SHALL be able to request the staged source tree as a second read-only i
 
 ### Requirement: Embed option per platform
 
-Every selectable package platform SHALL offer an Embedded setting, checked by default. When checked, the package SHALL contain the built app and run it locally. When unchecked, the package SHALL open the app's published address and Build SHALL be refused before a job starts while the app has no published address.
+Every selectable package platform SHALL offer a content choice defaulting to Embedded. On Headset Build it SHALL use the same pill Select as Run's Cable control, with Embedded first and Published second. Embedded SHALL include the built app and run it locally. Published (unchecked on checkbox platforms) SHALL open the app's published address and SHALL refuse Build before a job starts when no published address exists.
 
 #### Scenario: Default package
 - **WHEN** an app is packaged without changing Embedded
 - **THEN** the package contains the built app and runs without network access
 
 #### Scenario: Unembedded package of an unpublished app
-- **WHEN** Embedded is unchecked and the app has no published address
+- **WHEN** Published is selected on Headset or Embedded is unchecked on a checkbox platform, and the app has no published address
 - **THEN** Build shows a publication notice with a Publish button and does not start a package job
+
+#### Scenario: Headset Build content choice
+- **WHEN** the person opens the Headset Build content dropdown
+- **THEN** it lists Embedded, then Published, and selects Embedded when no choice is saved
+- **AND** a previously saved checked or unchecked choice displays as Embedded or Published respectively without a migration
 
 ### Requirement: Hosted hand targets expose reconstructable output
 
@@ -708,7 +713,7 @@ The Headset Run tab SHALL show the connection's status and let the person pick C
 
 #### Scenario: No Quest
 - **WHEN** no authorized headset is connected over the chosen connection and, for WiFi, this PC has reached no Quest over Wi-Fi before
-- **THEN** the status reads Disconnected and Run is off with the reason in its tooltip
+- **THEN** the status reads Disconnected and Run is off with the reason in its tooltip; on Cable the pill offers Refresh USB connection and pressing it checks again, while WiFi keeps its status reason in the pill tooltip
 
 #### Scenario: Remembered Wi-Fi Quest not answering
 - **WHEN** WiFi is chosen and the Quest this PC reached over Wi-Fi before does not answer
@@ -741,6 +746,26 @@ The Headset Run tab SHALL show the connection's status and let the person pick C
 #### Scenario: Wi-Fi
 - **WHEN** the person chooses WiFi and plays with a headset available on the cable
 - **THEN** the panel can enable its Wi-Fi transport and save the address for reconnecting without the cable
+
+#### Scenario: Brief cable inventory loss
+- **WHEN** a cable check temporarily fails to list a ready headset but a bounded fresh read finds one authorized headset
+- **THEN** the panel does not publish an intervening Disconnected state, and Play can use the freshly confirmed cable transport
+
+#### Scenario: Persistent cable loss
+- **WHEN** fresh cable checks still find no usable headset after bounded confirmation
+- **THEN** the panel reports the disconnection or diagnostic and Play cannot start from a cached device
+
+#### Scenario: Optional runtime check is still pending
+- **WHEN** the cable is confirmed but the optional development runtime check has not answered
+- **THEN** the panel does not report Disconnected or offer Install based on the missing answer
+
+#### Scenario: Cable headset confirmed asleep
+- **WHEN** an authorized headset on the cable reports that it is asleep
+- **THEN** the existing status pill reads Asleep in its warning tone without a wake command or a new restriction on Play
+
+#### Scenario: Power is unknown or awake
+- **WHEN** the authorized cable headset is awake or its power reading is inconclusive
+- **THEN** status does not show Asleep from that reading and the connection still follows the separate cable check
 
 ### Requirement: Headset setup pins Android platform-tools
 
@@ -873,3 +898,27 @@ While a Headset app runs, Input SHALL stay editable and a change SHALL apply to 
 #### Scenario: Another run keeps Input locked
 - **WHEN** the app runs on Desktop or Browser
 - **THEN** Input stays locked while it runs
+
+### Requirement: Cable connection refresh
+
+The panel SHALL freshly check Cable inventory on selection, after its own debugging-mode transitions, and on an explicit refresh. An explicit refresh SHALL coalesce concurrent requests and SHALL only reconnect an identified previously confirmed offline USB headset when no Run or device job is active. A fresh authorized inventory, not command success, SHALL determine connection status.
+
+#### Scenario: Cable is selected again
+- **WHEN** Cable is selected after another connection
+- **THEN** a fresh Cable inventory replaces cached results and older responses cannot decide the current status
+
+#### Scenario: Disconnected Cable is refreshed
+- **WHEN** the person activates the Disconnected Cable status with pointer or keyboard
+- **THEN** the pill shows Refreshing in place, suppresses duplicate activation and announces the resulting status or a useful inline diagnostic
+
+#### Scenario: Known offline USB device
+- **WHEN** a fresh inventory identifies the previously confirmed headset as the sole offline USB device and no Run or device job is active
+- **THEN** the panel may issue one serial-scoped host reconnect and checks inventory again before reporting the result
+
+#### Scenario: Recovery cannot safely target USB
+- **WHEN** USB is absent, ambiguous, unauthorized, healthy, unconfirmed or in active use
+- **THEN** the panel does not issue a reconnect, restart the shared server, switch device mode or reset Windows devices
+
+#### Scenario: Inventory is unavailable
+- **WHEN** the Cable inventory cannot be read
+- **THEN** the panel reports that it could not check the connection rather than claiming the headset was unplugged

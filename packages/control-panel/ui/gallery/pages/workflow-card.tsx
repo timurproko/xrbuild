@@ -9,6 +9,7 @@ export default definePage({
   variants: [
     { label: 'Run', wide: true, frame: frame('run', 172) },
     { label: 'Headset connected', wide: true, frame: frame('run-headset', 172) },
+    { label: 'Headset asleep', wide: true, frame: frame('run-headset-asleep', 172) },
     { label: 'Cable disconnected', wide: true, frame: frame('run-headset-cable', 172) },
     { label: 'WiFi disconnected', wide: true, frame: frame('run-headset-wifi', 172) },
     { label: 'WiFi waiting', wide: true, frame: frame('run-headset-wifi-waiting', 172) },

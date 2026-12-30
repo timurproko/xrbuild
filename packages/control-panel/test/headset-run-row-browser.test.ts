@@ -1,10 +1,11 @@
 // The Headset Run row keeps its Quest status badge and uses a connection dropdown beside Dev server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { StandInAdb } from './fixtures/stand-in-adb.ts';
@@ -16,7 +17,7 @@ const packager = (name: string, label: string, webxr = false) => ({ name, label,
 
 // The status after the Headset tab as the person reads it: its words, its badge tone and what pointing at it says.
 const STATUS = `(() => { const badge = document.querySelector('[data-headset-status]'); return badge && {
-  text: badge.textContent, tone: ['neutral', 'ok'].filter(tone => badge.classList.contains('state') && badge.classList.contains(tone)).join(),
+  text: badge.textContent, tone: ['neutral', 'ok', 'busy'].filter(tone => badge.classList.contains('state') && badge.classList.contains(tone)).join(),
   hint: badge.getAttribute('data-ds-tooltip-title') }; })()`;
 
 test('Headset Run accents either connection choice and keeps its Quest status badge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
@@ -53,8 +54,15 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
       assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime], [data-headset-runtime-offer]')`), false);
     };
     try { await refreshing(); } finally { first.resolve(); }
-    await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status names the missing Quest');
-    assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Plug in the Quest with a USB cable and turn on Developer Mode' });
+    await until(`${STATUS}?.hint === 'Refresh USB connection'`, 'the status names the missing Quest');
+    assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Refresh USB connection' });
+    // The approved recovery pill stays retryable when a fresh USB inventory is still empty.
+    await evaluate(`document.querySelector('[data-headset-status]').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: String.fromCharCode(13) });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await until(`document.querySelector('[data-headset-problem]')?.textContent.includes('still not detected over USB')`);
+    assert.equal(await evaluate(`document.activeElement === document.querySelector('[data-headset-status]')`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-headset-status]').getAttribute('aria-label')`), 'Disconnected. Refresh USB connection');
     const badgeGap = `document.querySelector('[data-headset-status]').getBoundingClientRect().left - document.querySelector('.platform-options').getBoundingClientRect().right`;
     assert.equal(await evaluate(badgeGap), 16, 'the disconnected badge uses the same horizontal gap as a field with status');
 
@@ -103,7 +111,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     assert.deepEqual(await evaluate(options), [['Cable', 'false'], ['WiFi', 'true']]);
     await press('Home');
     await press('Enter');
-    await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status answers for the cable again');
+    await until(`${STATUS}?.hint === 'Refresh USB connection'`, 'the status answers for the cable again');
     assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), document.activeElement === ${trigger}]`), ['Cable', 'cable', true]);
 
     // The Quest is plugged in: the badge turns green and names it on hover.
@@ -131,7 +139,11 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     const received: unknown[] = [];
     const termsUrl = 'https://developer.oculus.com/licenses/oculussdk/';
     let installed = false, foreign = false, outdated = false;
-    panel.headsetStatus = async (connection: string) => ({ ...await readStatus(connection), runtime: { installed, termsUrl, ...(foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) } });
+    const retryRefresh = Promise.withResolvers<void>();
+    panel.headsetStatus = async (connection: string) => {
+      if (received.length === 1) await retryRefresh.promise;
+      return { ...await readStatus(connection), runtime: { installed, termsUrl, ...(foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) } };
+    };
     panel.headsetRuntimeSetup = async (connection: string, acceptTerms: boolean) => {
       received.push({ connection, acceptTerms });
       if (received.length === 1) return { id: 501, instance: 'new-panel-install', kind: 'headset-runtime', title: 'Install XR Build Dev', state: 'failed', error: 'The Quest disconnected.', lines: ['[Quest] The Quest disconnected.'] };
@@ -175,10 +187,15 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     assert.deepEqual(await evaluate(`[document.querySelector('#ask-link').textContent, document.querySelector('#ask-link').href]`), ['Meta SDK License Agreement', termsUrl]);
     assert.deepEqual(received, []);
     await evaluate(`document.querySelector('#ask-ok').click()`);
-    await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent === 'Runtime install failed'`);
-    assert.equal(await evaluate(`document.querySelector('#job-progress-output').textContent`), '[Quest] The Quest disconnected.');
-    await save('runtime-failure');
-    await evaluate(`document.querySelector('#job-progress-retry').click()`);
+    const retry = `document.querySelector('#job-progress-retry')`;
+    try {
+      await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent === 'Runtime install failed'`);
+      assert.equal(await evaluate(`document.querySelector('#job-progress-output').textContent`), '[Quest] The Quest disconnected.');
+      assert.deepEqual(await evaluate(`[${retry}.hidden, ${retry}.disabled]`), [false, true], 'Retry is visible but cannot act before cable status refreshes');
+      await save('runtime-failure');
+    } finally { retryRefresh.resolve(); }
+    await until(`!${retry}.disabled`, 'Retry is enabled after the cable refresh');
+    await evaluate(`${retry}.click()`);
     await until(`document.querySelector('#ask').open`);
     await evaluate(`document.querySelector('#ask-ok').click()`);
     await until(`document.querySelector('[data-headset-runtime-install]').getAttribute('aria-busy') === 'true'`, 'the retry is installing');
@@ -233,6 +250,53 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
   });
 });
 
+test('Headset Run shows confirmed sleep without turning off Play (Asleep badge)', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30_000 }, async t => {
+  const f = await componentSettingsFixture(t), panel = f.server.panel;
+  panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', true) as any, run: HEADSET_DECLARATION }], problems: [] };
+  panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  const p = await f.get();
+  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', platform: 'headset', scripts: { dev: 'dev' } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);
+  await runSettingsClient(f.server.url).platform('launcher', 'headset');
+
+  const adb = new StandInAdb();
+  panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, wifi: { read: async () => null, write: async () => {} } });
+  await withBrowser(async ({ evaluate, navigate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('body[data-panel-loaded] [data-id="launcher"]')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+    const expect = async (text: string, tone: string, runs: boolean) => {
+      const button = `document.querySelector('#run-dock button')`;
+      for (let i = 0; i < 160; i++) {
+        if (await evaluate(`${STATUS}?.text === ${JSON.stringify(text)} && ${button}?.disabled === ${!runs}`)) {
+          assert.equal((await evaluate(STATUS)).tone, tone);
+          return;
+        }
+        await sleep(50);
+      }
+      assert.fail(`Expected ${text} and Play ${runs ? 'enabled' : 'disabled'}, saw ${JSON.stringify(await evaluate(STATUS))}`);
+    };
+    const save = async (name: string) => {
+      const root = process.env.XRB_PROOF_DIR;
+      if (!root) return;
+      await mkdir(root, { recursive: true });
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(path.join(root, `headset-cable-${name}.png`), Buffer.from(image.data, 'base64'));
+    };
+    await expect('Connected', 'ok', true);
+    await save('connected');
+    adb.power = 'asleep';
+    await expect('Asleep', 'busy', true);
+    await save('asleep');
+    adb.power = 'unreadable';
+    await expect('Connected', 'ok', true);
+    adb.quest.cable = null;
+    await expect('Disconnected', 'neutral', false);
+    await save('disconnected');
+    assert.ok(!adb.calls.some(call => call.includes('broadcast')), 'polling never wakes the headset');
+  });
+});
+
 // A Quest this PC reached over Wi-Fi before, now asleep or briefly off the network: Play waits for it, so Run stays on
 // while the badge reads Disconnected, and with no Quest to install on the page offers no runtime.
 test('Headset Run keeps Play on for a remembered Wi-Fi Quest that is not answering', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
@@ -263,9 +327,11 @@ test('Headset Run keeps Play on for a remembered Wi-Fi Quest that is not answeri
     const badge = await evaluate(`(() => { const r = document.querySelector('[data-headset-status]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...badge });
     await until(`[...document.querySelectorAll('.ds-tooltip')].some(tip => tip.checkVisibility() && /same network/.test(tip.textContent))`, 'the badge explains itself on hover');
-    if (process.env.XRB_HEADSET_PROOF) {
+    const proof = process.env.XRB_PROOF_DIR ?? process.env.XRB_HEADSET_PROOF;
+    if (proof) {
+      await mkdir(proof, { recursive: true });
       const image = await send('Page.captureScreenshot', { format: 'png' });
-      await writeFile(path.join(process.env.XRB_HEADSET_PROOF, 'headset-wifi-waiting.png'), Buffer.from(image.data, 'base64'));
+      await writeFile(path.join(proof, 'headset-wifi-waiting.png'), Buffer.from(image.data, 'base64'));
     }
 
     assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: HEADSET_WIFI_WAITING });
