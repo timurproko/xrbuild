@@ -9,6 +9,7 @@ import { readHandPreset, writeHandPresetState } from '../src/hands-presets-state
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { choosePackageMode, PACKAGE_MODE_READY } from './package-mode.fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withReceipt } from './run-settings.client.ts';
@@ -60,13 +61,13 @@ test('Build alone is disabled with the shared reason; the Ready pill stays uncha
       await writeHandPresetState(repo, workspace, id, saved.state.revision, () => ({ correction: { version: 1, selected: { owner: 'core', id: 'refiner' }, settings: {} } }));
       assert.equal((await request('/api/hands/postprocessing?presetId=' + id)).packageSupport.reason, null, 'correction does not disable Build');
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), false);
-      await evaluate(`document.querySelector('#act-embed').click()`);
+      await choosePackageMode(evaluate, 'Published');
       await until(`!!document.querySelector('[data-package-publication-text]') && !document.querySelector('[data-build-hand-guard]')`);
       assert.equal(await evaluate(`!!document.querySelector('#act-package')`), false, 'the publication notice replaces Build');
       assert.equal(await evaluate(`document.querySelector('[data-hands-preset-status]').textContent`), 'Ready');
       await setMode(id, 'accelerated');
-      await until(`!document.querySelector('#act-embed').closest('label').hasAttribute('aria-busy')`);
-      await evaluate(`document.querySelector('#act-embed').click()`);
+      await until(PACKAGE_MODE_READY);
+      await choosePackageMode(evaluate, 'Embedded');
       await until(`document.querySelector('[data-build-hand-guard]')?.dataset.tooltip===${JSON.stringify(CPU_PACKAGE_REASON)}`);
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true'`);

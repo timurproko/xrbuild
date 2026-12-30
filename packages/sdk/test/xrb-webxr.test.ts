@@ -78,6 +78,8 @@ function fakeRenderer() {
     setViewport() {},
     setScissor() {},
     setClearColor() {},
+    getRenderTarget: () => null,
+    setRenderTarget() {},
     getClearAlpha: () => clearAlpha,
     setClearAlpha(a: number) { clearAlpha = a; },
     setAnimationLoop(fn: unknown) { r.loop = fn; },
