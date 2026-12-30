@@ -8,3 +8,9 @@ declare module '/shared/controller-art*' {
   export function controllerAnchors(hand: string): Record<string, unknown>;
   export function controllerArtSvg(hand: string): string;
 }
+declare module '/sdk/protocol*' {
+  export function decodeMessage(data: unknown): any;
+}
+declare module '/sdk/hand-profile*' {
+  export function handProfile(profile: unknown): any;
+}

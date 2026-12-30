@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { runUpdate, UpdateFailure } from '../src/update.ts';
-import { updateFailureNotice } from '../ui/features/console/rebuild-dialog.js';
+import { updateFailureNotice } from '../ui/features/console/rebuild-dialog.ts';
 import { keptWorkspaceNotice } from '../ui/features/console/update-notice.js';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
 

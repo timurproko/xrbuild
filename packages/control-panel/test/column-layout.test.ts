@@ -11,7 +11,7 @@ const css = read('pages/style.css');
 const shared = read('design-system/design-system.css');
 
 test('console labels and ordering match the visible actions', () => {
-  const html = read('pages/index.html'), consoleSource = read('features/console/console.js');
+  const html = read('pages/index.html'), consoleSource = read('features/console/console.ts');
   assert.match(consoleSource, /export const CONSOLE_TABS = Object\.freeze\(\['jobs', 'log', 'debug'\]\);/, 'Jobs, Logs, Debug');
   assert.match(consoleSource, /const TAB_LABELS = \{ jobs: 'Jobs', log: 'Logs', debug: 'Debug' \};/);
   assert.doesNotMatch(html, /<h2>Analytics<\/h2>|id="camera-toggle"/);

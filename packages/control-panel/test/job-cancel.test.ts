@@ -5,7 +5,7 @@ import test from 'node:test';
 import { JobRunner, JobRefused, JOB_CANCEL_POLICY, publishCancelState } from '../src/jobs.ts';
 import { createDispatcher } from '../src/platform/routes.ts';
 import { panelFeatures } from '../src/features/index.ts';
-import { cancellableJob } from '../ui/features/console/rebuild-dialog.js';
+import { cancellableJob } from '../ui/features/console/rebuild-dialog.ts';
 
 test('a running host rebuild can be cancelled: its process tree stops and the job becomes cancelled', async () => {
   const jobs = new JobRunner();
@@ -35,7 +35,7 @@ test('only cancellable jobs accept Cancel, and the rebuild dialog offers it whil
   assert.throws(() => jobs.cancel(job.id), /cannot be cancelled: Publishing changes a live site/);
   release(); await jobs.wait(job);
   const ui = path.resolve(import.meta.dirname, '../ui');
-  const dialog = await fs.readFile(path.join(ui, 'features/console/rebuild-dialog.js'), 'utf8');
+  const dialog = await fs.readFile(path.join(ui, 'features/console/rebuild-dialog.ts'), 'utf8');
   const markup = await fs.readFile(path.join(ui, 'features/console/rebuild-dialog-view.tsx'), 'utf8');
   const progress = await fs.readFile(path.join(ui, 'design-system/composites/progress.tsx'), 'utf8');
   assert.match(markup, /cancel: part\('cancel'\)/);

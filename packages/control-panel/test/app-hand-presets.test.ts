@@ -122,7 +122,7 @@ test('Settings shows Hands only for hand input, with the preset readiness beside
 });
 
 test('the log names the tracker Hands', async () => {
-  const consoleSource = await fs.readFile(new URL('../ui/features/console/console.js', import.meta.url), 'utf8');
+  const consoleSource = await fs.readFile(new URL('../ui/features/console/console.ts', import.meta.url), 'utf8');
   assert.match(consoleSource, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands', hands: 'Hands', dev: 'App' \};/);
   assert.match(consoleSource, /e\.source = isHandsSource\(e\.src\) \? 'hands'/, 'hand plugin lines and their debug output are the one Hands source');
   assert.match(consoleSource, /const debugSourceLabel = \(source\) => `\$\{logSourceLabel\(source\.replace\(\/ debug\$\/, ''\)\)\} debug`;/);
@@ -143,7 +143,7 @@ test('the Hands dialog adds the Layers tab, and clearing the log is instant', as
   assert.match(app, /mesh = mountHandLayers\(panel\.firstElementChild, \{/, 'the same Layers tab as the Hands page');
   assert.match(app, /editor\.addTab\(\{ key: 'mesh', label: 'Layers', panel \}\)/, 'the editor draws the tab; its key keeps a saved tab order');
   // Log clear: the list empties before the server answers, and comes back only if the request fails.
-  const consoleSource = await fs.readFile(new URL('../ui/features/console/console.js', import.meta.url), 'utf8');
+  const consoleSource = await fs.readFile(new URL('../ui/features/console/console.ts', import.meta.url), 'utf8');
   assert.match(consoleSource, /runLines = \[\]; activity = \[\]; cleared = Date\.now\(\);[^\n]*\r?\n    renderLogs\(\);\r?\n    try \{ await Promise\.all\(\[post\('\/api\/run\/clear-log'\), post\('\/api\/activity\/clear'\)\]\); \}/);
   const system = await fs.readFile(new URL('../ui/design-system/design-system.css', import.meta.url), 'utf8');
   assert.match(system, /button\.ds-dialog-close\.ds-dialog-close-corner[^{]*\{[^}]*align-self: flex-start;/);

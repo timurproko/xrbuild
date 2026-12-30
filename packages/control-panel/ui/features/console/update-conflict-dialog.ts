@@ -1,10 +1,10 @@
 import type { ConflictModel, ConflictLine } from './update-conflict-view.tsx';
 import type { HeldReview } from '../../../src/update-held-review.ts';
-import type { JobProgressAction, RebuildJob } from './rebuild-dialog.js';
+import type { JobProgressAction, RebuildJob } from './rebuild-dialog.ts';
 import { readJobLog } from '../../design-system/enhancers/job-log.js';
 import { requireConsoleViews } from './console-views.js';
 import { dismissHeldNotice, heldJobForReview, showHeldNotice } from './update-notice.js';
-import { followStartedJobInPlace, updateInPlace } from './rebuild-dialog.js';
+import { followStartedJobInPlace, updateInPlace } from './rebuild-dialog.ts';
 
 type ConflictJob = RebuildJob & { queuedMs?: number; startedMs?: number };
 type ConflictDocument = Document & { xrbConsole?: { onJob(callback: (job: ConflictJob) => void): () => void } };

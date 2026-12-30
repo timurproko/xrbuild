@@ -13,7 +13,7 @@ test('sidebar stacks fit their container and hand layer headers wrap badges belo
 
 test('workspace sidebar scrollbars sit in the side padding and unready mesh layers are disabled in Display',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const [system,hands,handsCss,post]=await Promise.all(['design-system/design-system.css','pages/hands.js','features/hands/hands.css','features/hands/hands-postprocessing.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
+  const [system,hands,handsCss,post]=await Promise.all(['design-system/design-system.css','pages/hands.ts','features/hands/hands.css','features/hands/hands-postprocessing.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
   assert.match(system,/\.ds-workspace-sidebar-content \{[^}]*margin-inline: calc\(-1 \* var\(--card-inline\)\); padding-inline: var\(--card-inline\); \}/);
   assert.match(post,/onLayer\(p && \([^)]*\) \? \{ label: p\.label, ready: !prerequisite \} : null\)/);
   const display=await fs.readFile(path.join(ui,'features/hands/display.tsx'),'utf8');

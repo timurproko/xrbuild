@@ -145,7 +145,7 @@ How React and the existing scripts share a page:
 ### The Hands page
 
 `hands.html` holds the head, the import map and an empty `#hands-app`; `ui/features/hands/boot.tsx` mounts `HandsPage` into it
-before `hands.js` runs. `#hands-app` is `display: contents`, so the header and workspace lay out as the body's children.
+before `hands.ts` runs. `#hands-app` is `display: contents`, so the header and workspace lay out as the body's children.
 
 - The page is **one `data-react-root`**. Its dropdowns, number fields with sliders, swatches, switches, tabs and recovery blocks are
   the design-system primitives and composites (`Select`, `NumberSlider`, `Swatch`, `Checkbox`, `Tabs`, `Recovery`), drawn finished.

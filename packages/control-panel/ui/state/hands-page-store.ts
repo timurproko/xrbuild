@@ -1,5 +1,5 @@
 // What the Hands page controllers tell its React root: one model of the controls the page itself owns (the source form,
-// the view tools, the grid and the side panel's tab), and the callbacks a person's choice comes back through. hands.js
+// the view tools, the grid and the side panel's tab), and the callbacks a person's choice comes back through. hands.ts
 // publishes; page.tsx draws. A controller never queries the page for these controls.
 import { createModelStore, useStore } from './store.ts';
 

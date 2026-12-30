@@ -216,7 +216,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     if (!/^#?[0-9a-f]{6}$/.test(text)) return;
     commit(key, colorReading(text.startsWith('#') ? text : `#${text}`));
   }
-  // On the Hands page the tab is the page's own state (hands.js); the editor only closes what the old tab opened.
+  // On the Hands page the tab is the page's own state (hands.ts); the editor only closes what the old tab opened.
   const closeMenus = () => closeColorPopover();
   function selectTab(key, ordering = false) {
     closeMenus();

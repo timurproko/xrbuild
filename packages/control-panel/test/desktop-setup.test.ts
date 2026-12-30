@@ -9,7 +9,7 @@ import { freePort } from '../src/host-runner.ts';
 import { findCmake } from '../src/host-build.ts';
 import { JobRunner, type JobContext } from '../src/jobs.ts';
 import { desktopChecklistRows } from '../ui/features/console/desktop-setup.js';
-import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
+import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';

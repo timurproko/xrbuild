@@ -17,7 +17,7 @@ test('a job log shows every line, follows only at its end, and scrolled up offer
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(panel.url, `!!document.querySelector('#jobs')`);
       await evaluate(`(async () => {
-        const { rebuildProgressDialog } = await import('/features/console/rebuild-dialog.js');
+        const { rebuildProgressDialog } = await import('/features/console/rebuild-dialog.ts');
         window.progress = rebuildProgressDialog();
         window.lines = Array.from({ length: 120 }, (_, i) => 'build line ' + i);
         window.render = () => progress.show({ id: 7, kind: 'host-rebuild', state: 'running', lines: [...lines] });

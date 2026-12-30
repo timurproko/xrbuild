@@ -212,7 +212,7 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
           if(route==='/api/panel')return Promise.resolve(Response.json({outdated:${outdated}}));
           if(route==='/api/restart'){__restarts.push(JSON.parse(init.body));return Promise.resolve(Response.json({error:'busy'},{status:409}));}
           return original(url,init);};
-        const {rebuildHostInPlace}=await import('/features/console/rebuild-dialog.js');await rebuildHostInPlace(location.origin);})()`);
+        const {rebuildHostInPlace}=await import('/features/console/rebuild-dialog.ts');await rebuildHostInPlace(location.origin);})()`);
       for (let i = 0; i < 60 && (await evaluate(`__restarts.length`)) < expected; i++) await sleep(50);
       await sleep(200);
       assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false, ifIdle: true, expectedInstanceId: panel.panel.instanceId }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);

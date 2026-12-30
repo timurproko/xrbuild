@@ -7,7 +7,7 @@ import {freePort} from '../src/host-runner.ts';
 import {createServer} from '../src/server.ts';
 import {fixture,git,snapshot} from './helpers/update-fixture.ts';
 import {restartPanelWhenIdle} from '../ui/features/shell/navigation.js';
-import {UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,reviewPresentation,reviewedCommits,updateTooltip} from '../ui/features/console/rebuild-dialog.js';
+import {UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,reviewPresentation,reviewedCommits,updateTooltip} from '../ui/features/console/rebuild-dialog.ts';
 import { appSource } from './app-source.ts';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
@@ -94,7 +94,7 @@ test('setup action descriptions use sentence capitalization without changing job
 
 test('all host rebuild entry points consume one full dialog component',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const [component,navigation,app,index,system,product]=await Promise.all(['features/console/rebuild-dialog.js','features/shell/navigation.js','pages/app.js','pages/index.html','design-system/design-system.css','pages/style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
+  const [component,navigation,app,index,system,product]=await Promise.all(['features/console/rebuild-dialog.ts','features/shell/navigation.js','pages/app.js','pages/index.html','design-system/design-system.css','pages/style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   const markup=await fs.readFile(path.join(ui,'design-system/composites/progress.tsx'),'utf8');
   assert.match(markup,/<Checkbox label="Autoclose on finish"/);
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
@@ -103,8 +103,8 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && !restartOnClose && autoclose\.checked && job\?\.kind !== 'update'\) && dialog\.open/);
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
-  assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\.\/console\/rebuild-dialog\.js'/);
-  for(const name of['rebuildHostInPlace','updateInPlace','followStartedJobInPlace','jobLineProgress','reserveJobProgress'])assert.match(app,new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./console/rebuild-dialog\\.js'`),`the page takes ${name} from the rebuild dialog`);
+  assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\.\/console\/rebuild-dialog\.ts'/);
+  for(const name of['rebuildHostInPlace','updateInPlace','followStartedJobInPlace','jobLineProgress','reserveJobProgress'])assert.match(app,new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./console/rebuild-dialog\\.ts'`),`the page takes ${name} from the rebuild dialog`);
   assert.match(markup,/>Retry<\/Button>\s*<Button variant="primary"[^\n]*>Restart<\/Button>/,'the buttons keep one order: Cancel, Retry, Restart, Close');
   assert.doesNotMatch(component,/The job could not start\./);
   assert.doesNotMatch(navigation,/data-ds-rebuild-output|function rebuildDialog|function renderRebuild/);
@@ -121,11 +121,11 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.equal(autoRestartsAfter({kind:'rebuild',state:'done',result:{restartRequired:true}}),false);
   assert.equal(autoRestartsAfter(null),false);
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const component = await fs.readFile(path.join(ui, 'features/console/rebuild-dialog.js'), 'utf8');
+  const component = await fs.readFile(path.join(ui, 'features/console/rebuild-dialog.ts'), 'utf8');
   // Update closes its dialog and never polls or POSTs for restart. Rebuild still uses idle-only admission.
   assert.match(component,/if \(autoRestartsAfter\(job\)\) \{[^}]*progress\.close\(\{ restart: false \}\);/);
   assert.match(component,/else if \(job\.kind === 'host-rebuild'[^\n]*\{[\s\S]*restartPanelWhenIdle\(safe/);
-  assert.match(component,/autoclose\.closest\('label'\)\.hidden = job\?\.kind === 'update'/,'Update has no autoclose choice');
+  assert.match(component,/autoclose\.closest\('label'\)!\.hidden = job\?\.kind === 'update'/,'Update has no autoclose choice');
   assert.match(component,/close\.hidden = presentation\.running \|\| !restart\.hidden \|\|/,'a shown Restart is the only button');
   assert.match(component,/if \(outcome\?\.refused\) \{\s*if \(wasOpen && !progress\.hasOtherProgress\) progress\.show\(\{\.\.\.job, restartRefused: outcome\.refused\}\)/,'a refused automatic restart reopens only a dialog it owned before attempting restart');
   assert.doesNotMatch(component,/presentation\.clean \|\| !recovery\.restart/,'Restart is never hidden for a successful Update that still needs it');
@@ -197,7 +197,7 @@ test('closing a finished Rebuild that needs a restart restarts the panel; other 
   assert.equal(restartsOnClose({kind:'host-rebuild',state:'failed',result:{restart:true}}),false,'a failed Rebuild keeps its output readable');
   assert.equal(restartsOnClose({kind:'desktop-setup',state:'done',result:{restartRequired:true}}),false,'a Windows restart is never a panel restart');
   assert.equal(restartsOnClose(null),false);
-  const source = await fs.readFile(new URL('../ui/features/console/rebuild-dialog.js', import.meta.url), 'utf8');
+  const source = await fs.readFile(new URL('../ui/features/console/rebuild-dialog.ts', import.meta.url), 'utf8');
   assert.match(source, /addEventListener\('close', \(\) => \{ if \(skipCloseRestart\) \{ skipCloseRestart = false; return; \} if \(dialog\.open \|\| !restartOnClose\) return; restartOnClose = false; void recovery\.restart\?\.\(\); \}\)/);
   // A successful Rebuild that needs a restart restarts by itself without forcing; autoclose never forces it.
   assert.match(source, /presentation\.succeeded && !restartOnClose && autoclose\.checked/);

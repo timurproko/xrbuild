@@ -9,7 +9,7 @@ import { mountAskDialog } from '/features/apps/ask-dialog.tsx';
 import { openWidgetItemsDialog } from '/features/apps/debug-widget-items-dialog.tsx';
 import { mountIconStudioDialog } from '/features/apps/icon-studio-dialog.tsx';
 import { confirmPanelAction } from '/features/console/panel-extension-confirm.js';
-import { rebuildProgressDialog, reviewPresentation, type IncomingReadRecord, type RebuildJob } from '/features/console/rebuild-dialog.js';
+import { rebuildProgressDialog, reviewPresentation, type IncomingReadRecord, type RebuildJob } from '/features/console/rebuild-dialog.ts';
 import { showSessionClosed } from '/features/console/session-closed.js';
 import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';
 import { RELAY_PERMISSION_MESSAGE, RelayPermissionPicture } from '/features/plugins/agents/relay-permission-picture.tsx';
