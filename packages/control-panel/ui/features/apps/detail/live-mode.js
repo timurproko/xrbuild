@@ -22,8 +22,11 @@ function sendProbe(entry, warning = null, supersedes = undefined) {
   }, CONFIRM_MS);
   void api('PUT', `${projectUrl(entry.projectId)}/runtime-settings`, { run: entry.startedMs, headset: { modeProbe: { requestId, document: entry.document, ...(supersedes ? { supersedes } : {}) } } }).catch(error => {
     if (!active(entry) || entry.pending?.requestId !== requestId) return;
-    if (error.status === 409) { clearTimeout(entry.timer); reconcileDocument(entry); }
-    else { entry.warning = 'Could not confirm Mode'; redraw(); }
+    if (error.status === 409) {
+      clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => { if (active(entry) && entry.pending?.requestId === requestId) reconcileDocument(entry); }, CONFIRM_MS);
+    }
+    entry.warning = 'Could not confirm Mode'; redraw();
   });
 }
 
@@ -88,7 +91,7 @@ export function observeLiveMode(run) {
     reconcileDocument(entry);
     return;
   }
-  if (entry.pending && headset.mode?.requestId === entry.pending.requestId && (entry.pending.kind === 'probe' || headset.mode.mode === entry.pending.mode)) {
+  if (entry.pending?.requestId && headset.mode?.requestId === entry.pending.requestId && (entry.pending.kind === 'probe' || headset.mode.mode === entry.pending.mode)) {
     clearTimeout(entry.timer);
     const kind = entry.pending.kind, actual = headset.mode.mode, restore = entry.restoreMode;
     entry.pending = null;

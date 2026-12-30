@@ -16,7 +16,7 @@ A managed Headset Run that supports alpha-blend AR and allows passthrough backgr
 
 #### Scenario: A document or panel reloads
 - **WHEN** the headset page or panel reloads while a Run continues
-- **THEN** Mode is reconciled with the current document and stale work from an earlier document or panel cannot be applied
+- **THEN** Mode is reconciled with the current document, stale work from an earlier document cannot be applied, and a switch already in flight in that document is observed rather than cancelled by another panel
 
 #### Scenario: Stop
 - **WHEN** the Run stops after a live choice
