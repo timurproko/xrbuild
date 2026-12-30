@@ -74,7 +74,9 @@ The script does not use a panel or replace the package's data folder. A new unas
 `%LOCALAPPDATA%\..\LocalLow\<domain>\SampleStation\logs\host.log`. The check resolves the Windows known folder named by
 the frozen package contract. Older packages retain their `dataFolder` layout; a package without that setting uses
 `%LOCALAPPDATA%\SampleStation\logs\host.log`. The app uses the hand engine cache in its selected root as on a normal
-launch. If the check cannot match the log to this launch, it reports why and keeps any diagnostics from the child, not an
+launch. From a development panel (`pnpm panel:dev`), the check gives the package the user profile the panel was started
+with instead of the panel's sandbox home, so its data, logs and engine cache stay in these folders and outlive the
+snapshot. If the check cannot match the log to this launch, it reports why and keeps any diagnostics from the child, not an
 earlier `host.log` or `host.log.prev`.
 
 The `shake` check sets the layers and Sync render's values for one run each: Sync render through the launch, its values and the skeleton layers through the settings the panel keeps for the running app, which the panel drops when the run ends and never saves. Smoothing runs alone at the Prediction named, its other settings at their defaults, and every other layer is off. A readings column reads the 50 s after the first 10 s of its run. Jitter is the root mean square distance of a wrist from the quadratic through the 7 around it, in mm, by the speed of that quadratic. Pose age is the sample's or the display target's time minus the capture time of the newest pose the page had admitted of the drawn hand. Hands lost counts as the page's Hand drops reading does ([Debug](debug.md#hand-to-display-and-hand-drops)): a hand missing from tracker results that kept arriving, back within 400 ms, is a drop; back after more, a lost hand.
