@@ -3,6 +3,7 @@
 // "[panel] [Headset timing] <label> +<ms>ms from <click|request>[ (<ms>ms)]" (HeadsetRunTiming through HostRunner.note);
 // the labels are the fixed ones HeadsetWake and Panel.openOnHeadset mark.
 const TIMING = /\[Headset timing\] (.+?) \+\d+ms from (?:click|request)(?: \(\d+ms\))?$/;
+export const headsetTimingLabel = line => TIMING.exec(line)?.[1] ?? null;
 
 function eventOf(label) {
   if (label.startsWith('headset power ')) return { kind: 'power', words: label.slice('headset power '.length) };
@@ -21,7 +22,7 @@ function eventOf(label) {
   }
   return null;
 }
-const eventsOf = lines => lines.map(line => TIMING.exec(line)?.[1]).filter(Boolean).map(eventOf).filter(Boolean);
+const eventsOf = lines => lines.map(headsetTimingLabel).filter(Boolean).map(eventOf).filter(Boolean);
 
 /** The run log lines the wake check reads and keeps. */
 export const isWakeEvidence = line => eventsOf([line]).length === 1;
