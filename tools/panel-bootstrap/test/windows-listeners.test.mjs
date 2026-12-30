@@ -37,13 +37,13 @@ test('lookup gives PowerShell 30 s to start and its query 10 s, then fails close
   };
   const cold=refusal(portHolder(12345,query));
   t.mock.timers.tick(29999);assert.equal(shells[0].killed,false);
-  t.mock.timers.tick(1);
+  t.mock.timers.tick(1);assert.equal(shells[0].killed,true);
   assert.equal(await cold,'Windows ownership probe: deadline expired before script entry was reported');
   const stalled=refusal(portHolder(12345,query));
   t.mock.timers.tick(25000);
   shells[1].written='XRBuild ownership script entered\r\n';shells[1].stderr.emit('data',shells[1].written);
   t.mock.timers.tick(9999);assert.equal(shells[1].killed,false);
-  t.mock.timers.tick(1);
+  t.mock.timers.tick(1);assert.equal(shells[1].killed,true);
   assert.equal(await stalled,'Windows ownership probe: deadline expired during the query');
   assert.equal(shells.length,2,'no retry or unverified identity is accepted');
   const fromOutput=stdout=>portHolder(12345,(_command,_args,_options,done)=>{setImmediate(done,null,stdout);return shell(done);});
