@@ -21,7 +21,7 @@ test('Runtime and Application keep the leading label steady and share the collap
     await motion('no-preference');
     await navigate(`${server.url}?project=launcher`, `!!document.querySelector('button.proj[data-id="launcher"]')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
-    const groups = [['settings', 'Display'], ['app', 'App']] as const;
+    const groups = [['settings', 'Main'], ['app', 'App']] as const;
     const results = [];
     for (const [key, label] of groups) {
       const result = await evaluate(`(async () => {
@@ -88,11 +88,11 @@ test('expanded settings name Hands first and label Runtime after reordering', { 
     await navigate(url, `!!document.querySelector('.settings-section-tabs [data-tab="hands"]')`);
     await evaluate(`document.querySelector('[data-collapse="settings"]').click();
       document.querySelector('.settings-section-tabs [data-tab="hands"]').focus()`);
-    for (let move = 0; move < 2; move++) {
+    for (let move = 0; move < 3; move++) {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
     }
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].slice(0, 2).map(tab => tab.dataset.tab)`), ['hands', 'general']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].slice(0, 3).map(tab => tab.dataset.tab)`), ['hands', 'main', 'general']);
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     const headings = () => evaluate(`(() => {
       const card = document.querySelector('.component-settings-card');
@@ -101,7 +101,7 @@ test('expanded settings name Hands first and label Runtime after reordering', { 
         sections: groups.map(group => [group.dataset.settingsSection, group.querySelector('h2')?.textContent ?? null]),
         adjustInHeader: !!card.querySelector('.settings-owner-heading [aria-label="Adjust Hands"]') };
     })()`);
-    const expected = { title: 'Hands', sections: [['hands', null], ['general', 'Display']], adjustInHeader: true };
+    const expected = { title: 'Hands', sections: [['hands', null], ['main', 'Main']], adjustInHeader: true };
     assert.deepEqual(await headings(), expected);
     await navigate(url, `!!document.querySelector('.settings-section-tabs [data-tab="hands"]')`);
     assert.deepEqual(await headings(), expected, 'a reload keeps the headings and their order');
