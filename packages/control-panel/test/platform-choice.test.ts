@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.ts';
+import { packagerLabel, platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.ts';
 
 const plugins = {
   providers: [{ role: 'platform', name: 'station' }, { role: 'display', name: 'stereo-panel' }],
@@ -38,6 +38,14 @@ test('a plugin label changes only UI text, not the persisted platform identity',
   assert.equal(choice.selected, 'webxr:headset-package');
   assert.deepEqual(selectPlatform(manifest, choice.selected), manifest);
   assert.match(platformChoices({ platform: 'headset-package' }, named).warning, /Device Model requires WebXR/);
+});
+
+// Texts naming a packager (the Build publication notice, the tools check, the setup checklist) read their platform
+// button's name, also after a reload before /api/plugins answers.
+test('a packager is named as its platform button names it, with or without plugin labels', () => {
+  assert.equal(packagerLabel('station', null), 'Station');
+  assert.equal(packagerLabel('headset-package', { packagerLabels: { 'headset-package': 'Device Model' } }), 'Device Model');
+  assert.equal(packagerLabel('desktop-package', null), 'Desktop');
 });
 
 test('changing Platform updates target and platform together, preserving unrelated fields and legacy host default', () => {

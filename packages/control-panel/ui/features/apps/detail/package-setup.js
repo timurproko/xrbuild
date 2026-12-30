@@ -5,10 +5,11 @@ import { defaultProjectSlug } from '../../../shared/models/project-workflow.ts';
 import { ago } from '../../../shared/panel-format.js';
 import { action, api, report } from '../api.js';
 import { renderDetail } from '../workflow.js';
-import { servicesWait, quietJobs } from '../loading.js';
+import { servicesWait, quietJobs, pluginsView } from '../loading.js';
 import { preparationStepText } from '../../../shared/models/job-lines.ts';
 import { handBuildReason } from '../../../shared/models/hand-package-support.ts';
 import { packageNeedsPublication, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.ts';
+import { packagerLabel } from '../../../shared/models/platform-choice.ts';
 import { publisherDisplayName, effectivePublicationStatus, activePublicationJob, releasesOf, effectiveReleases, ACTION_LABELS, releaseLabel, publicationKey } from './publication.js';
 import { dropdownModel, textModel } from './platform-slots.js';
 import { packageSetupSettledStatus, packageSetupSettled, platformFlow, actionPills, actionPillTimers, handPresetStatus } from '../detail.js';
@@ -246,8 +247,7 @@ export function packageModel(p, lastPublicationText = null) {
   const needsPublication = packageNeedsPublication(p);
   const publicationPending = needsPublication && (publicationState === 'checking' || publicationState === 'pending');
   if (needsPublication && (publicationPending ? lastPublicationText : !packagePublicationReady(p))) {
-    const label = pk.packager === 'desktop-package' ? 'Desktop' : state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager;
-    return { ...none, publicationText: `Publish this app before building for ${label}.` };
+    return { ...none, publicationText: `Publish this app before building for ${packagerLabel(pk.packager, pluginsView())}.` };
   }
   const usesHands = appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest);
   const preset = appHandPresetId(p, p.manifest);
@@ -268,7 +268,7 @@ export function packageModel(p, lastPublicationText = null) {
   // So does Setup for a packager last known to need setup, when its checklist is remembered: the press opens the
   // checklist at once from those steps, and the checklist updates when the check lands.
   const recheckingSetup = checking && settled === 'setup-required' && !!packageSetupSettledStatus.get(setupKey(p))?.steps?.length;
-  const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
+  const label = packagerLabel(p.packaging.packager, pluginsView());
   // A check with nothing pressable yet: the button keeps its own name, disabled, with why on hover and the shared
   // spinner after it. Setup unless this platform was last known ready (then Build). No hint line: it would only repeat it.
   if (checking && !recheckingReady && !recheckingSetup) {
