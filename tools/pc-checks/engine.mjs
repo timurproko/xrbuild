@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectAppearance, collectInputs } from './observations.mjs';
-import { freshImmersion } from './immersive.mjs';
+import { headsetWaitText, LaunchEnded, launchHeadset } from './immersive.mjs';
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -411,14 +411,20 @@ export class AppRun {
     this.started = true;
     const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null };
     try {
-      const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
-      const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
+      // XR Build Dev answers this request only at the first frame, so the waits below read the run while it is open.
+      let started = null, startFailure = null;
+      api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000).then(answer => { started = answer; }, error => { startFailure = error; });
+      let jobId = null;
       // A reload of an earlier Run, or of this Run before the edit, must never count as the draw that followed the edit.
       const waitForDraw = async (previousDocument, duration) => {
         const deadline = Date.now() + duration;
-        let prompted = false;
+        let shown = '';
         do {
+          if (startFailure) throw startFailure;
+          if (started) jobId = typeof started.id === 'number' && started.kind ? started.id : null;
           const { state } = await api(this.port, 'GET', '/api/run');
+          const text = headsetWaitText(state, this, !!jobId && state.phase === 'idle');
+          if (previousDocument === null && text !== shown) { shown = text; context().instruction?.(text); }
           if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
             if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
             const { frameReady, frameDocument, automatic } = state.headset ?? {};
@@ -426,18 +432,13 @@ export class AppRun {
               if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
               return { document: frameDocument, runtime: automatic === true };
             }
-            if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
-              prompted = true;
-              context().instruction?.('Press Enter in Meta Browser on the headset to continue the check.');
-              this.note('Press Enter in Meta Browser on the headset to continue the check.');
-            }
           }
           if (state.phase === 'idle' && jobId) {
             const job = await api(this.port, 'GET', `/api/jobs/${jobId}`);
-            if (['failed', 'cancelled'].includes(job.state)) throw new Error(job.error ?? job.state);
-          } else if (state.phase === 'idle') break;
+            if (['failed', 'cancelled'].includes(job.state)) throw new LaunchEnded(job.error ?? state.warning ?? job.state);
+          } else if (state.phase === 'idle' && started) throw new LaunchEnded(state.warning || `Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
           await sleep(250);
-        } while (Date.now() < deadline);
+        } while (Date.now() < deadline || !started && !startFailure);
         throw new Error(`Dev server did not confirm an immersive draw${previousDocument ? ' in a new document after reload' : ''} over ${connection}.`);
       };
       const first = await waitForDraw(null, 600000);
@@ -511,8 +512,7 @@ export class AppRun {
       return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
     };
     try {
-      const job = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-      const head = await freshImmersion(this, job, api, sleep, step);
+      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step);
       const read = async () => {
         const {state} = await api(this.port,'GET','/api/run');
         if (state.startedMs !== this.startedMs || state.projectId !== this.project.id || state.headset?.frameDocument !== head.frameDocument || !state.headset.frameReady) throw new Error('The rendered document changed before readback.');
@@ -569,8 +569,7 @@ export class AppRun {
     if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
     this.started = true;
     try {
-      const job = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
-      const drawn = await freshImmersion(this, job, api, sleep, step);
+      const { head: drawn } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step);
       await sleep(seconds * 1000);
       const state = await this.state(), now = state.headset;
       if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
@@ -1173,7 +1172,7 @@ async function withRelaunch(run, launch) {
   try { return await launch(); }
   catch (error) {
     const {recover,signal,jobs} = context();
-    if (!recover || signal?.aborted || !/did not (draw|confirm|become ready)|without an immersive frame|did not report a fresh|manual entry did not/i.test(error.message)) throw error;
+    if (!recover || signal?.aborted || !(error instanceof LaunchEnded) && !/did not (draw|confirm|become ready)|without an immersive frame|did not report a fresh|manual entry did not/i.test(error.message)) throw error;
     for (const [id,port] of jobs) {
       const job = await api(port,'GET',`/api/jobs/${id}`);
       if (['queued','running'].includes(job.state)) throw error;
@@ -1184,7 +1183,7 @@ async function withRelaunch(run, launch) {
     return launch();
   }
 }
-const observationIO = (run, step) => ({ step, api, sleep, ask, relaunch: action=>withRelaunch(run, action), reading: value => {
+const observationIO = (run, step) => ({ step, api, sleep, ask, advance: () => context().advance?.(), relaunch: action=>withRelaunch(run, action), reading: value => {
   run.log.record(JSON.stringify(value)); context().reading?.(value);
 } });
 const RUNNERS = {
@@ -1210,11 +1209,13 @@ const RUNNERS = {
       let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
       if (view.platform !== platform) view = await run.runOnDesktop(view, platform);
       const route = platform === 'headset' ? 'headset-run' : platform === 'browser' ? 'preview' : 'run';
-      const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) }, 600000);
-      run.started = true; run.startedMs = null;
+      const request = { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) };
       if (platform === 'headset') {
-        previous = (await freshImmersion(run, job, api, sleep, step, previous)).frameDocument;
+        run.started = true; run.startedMs = null;
+        previous = (await launchHeadset(run, request, api, sleep, step, previous)).head.frameDocument;
       } else {
+        const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, request, 600000);
+        run.started = true; run.startedMs = null;
         const deadline = Date.now() + 240000;
         for (;;) {
           const state = await run.state();

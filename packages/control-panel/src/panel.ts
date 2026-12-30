@@ -4039,7 +4039,7 @@ ${target.identity.slug}`;
         if (!live()) throw stopped();
         warn(error instanceof RuntimeLaunchCrash
           ? 'Meta Browser crashed. Close its error dialog in the headset if it is still open.'
-          : 'XR Build Dev could not start immersive mode. Switching to Meta Browser.');
+          : `XR Build Dev could not start immersive mode (${reason}). Switching to Meta Browser.`);
         await start(browser);
       };
       function change(reload: boolean, reason?: HeadsetError) {
