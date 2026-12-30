@@ -267,15 +267,19 @@ small { font-weight: var(--ds-font-weight-regular); }
 .ds-sidebar-resizing, .ds-sidebar-resizing * { cursor: col-resize !important; user-select: none; }
 /* Start / Stop: persistent button chrome, with the accessible label announced and shown as a tooltip. */
 button.ds-run-button { display: inline-grid; place-items: center; width: var(--ds-header-control-h); height: var(--ds-header-control-h); min-width: 0 !important; min-height: 0; padding: 0; margin: 0; border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); box-shadow: none; color: var(--ds-interactive); }
-button.ds-run-button:hover:not(:disabled) { background: var(--ds-interactive-subtle); border-color: var(--ds-hover-line); color: var(--ds-text-primary); }
+button.ds-run-button:hover:not(:disabled, [aria-disabled="true"]) { background: var(--ds-interactive-subtle); border-color: var(--ds-hover-line); color: var(--ds-text-primary); }
 button.ds-run-button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; box-shadow: none; }
-button.ds-run-button:disabled { color: var(--ds-text-secondary); opacity: var(--ds-opacity-muted); }
+/* A run button that cannot act is grey, whether it is disabled or only aria-disabled (while the panel reloads, so hovering
+   still shows why), and it answers no pointer: the shared button hover and press fills are put back to its resting fill. */
+button.ds-run-button:is(:disabled, [aria-disabled="true"]) { color: var(--ds-text-secondary); opacity: var(--ds-opacity-muted); cursor: default; }
+button.ds-run-button[aria-disabled="true"]:is(:hover, :active) { background: var(--ds-surface-subtle); border-color: var(--ds-border-default); }
 button.ds-run-button svg { width: var(--ds-header-control-icon-size); height: var(--ds-header-control-icon-size); }
 /* Run control: Start/Stop and its live status as one fixed-width pill centred in the header, so neither moves as the state changes. */
 .ds-run-control { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: stretch; height: var(--ds-header-control-h); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); overflow: hidden; }
 .ds-run-control[hidden] { display: none; }
 .ds-run-control button.ds-run-button { height: 100%; border: 0; border-right: 1px solid var(--ds-border-default); border-radius: 0; background: transparent; }
 .ds-run-control button.ds-run-button:hover:not(:disabled) { border-color: var(--ds-border-default); }
+.ds-run-control button.ds-run-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
 .ds-run-control button.ds-run-button:focus-visible { outline-offset: -2px; }
 /* Pause sits between Start/Stop and the status; while paused it stays pressed in. */
 .ds-run-control button.ds-run-pause[aria-pressed="true"], .ds-run-control button.ds-run-pause[aria-pressed="true"]:hover:not(:disabled) { color: var(--ds-text-on-dark); background: color-mix(in srgb, var(--ds-surface-media) 55%, var(--ds-surface-subtle)); box-shadow: var(--ds-shadow-pressed); }
@@ -553,6 +557,9 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 .ds-code-block:empty { display: none; }
 .ds-segmented { display: flex; width: max-content; max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .ds-segmented > button { flex: none; min-height: 36px; padding: var(--ds-space-6) var(--ds-space-12); border-radius: 0; font-size: var(--ds-font-size-md); font-weight: var(--ds-font-weight-semibold); background: transparent; }
+/* In a labeled field a segmented control is as tall as an input or select, so a row of tabs is as tall as a row of fields
+   and whatever follows sits at the same place whichever control the row holds. */
+:is(label, .ds-field-label) .ds-segmented > button { min-height: var(--ds-select-h); }
 .ds-segmented > button + button { margin-left: calc(-1 * var(--ds-space-1)); }
 .ds-segmented > button:first-child { border-radius: var(--ds-radius-md) 0 0 var(--ds-radius-md); }
 .ds-segmented > button:last-child { border-radius: 0 var(--ds-radius-md) var(--ds-radius-md) 0; }
@@ -765,8 +772,10 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .dropdown-btn[aria-invalid="true"] { border-color: var(--ds-error); }
 .dropdown-btn[aria-expanded="true"], .dropdown-btn:focus-visible, .dropdown-btn:hover:not(:disabled):is([aria-expanded="true"], :focus-visible) { outline: none; border-color: var(--ds-interactive); box-shadow: var(--ds-shadow-selected); }
 .dropdown-btn[aria-expanded="true"]::after, .dropdown-btn[aria-expanded="true"]:hover:not(:disabled)::after { border-color: var(--ds-interactive); transform: translateY(-30%) rotate(225deg); }
-.dropdown:has(select[aria-busy="true"]) .dropdown-btn, .dropdown[aria-busy="true"] .dropdown-btn { padding-right: 56px; }
-.dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 0; bottom: 0; right: 34px; margin: auto 0; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
+/* While a choice saves, the 14px spinner takes the chevron's place, centred where the chevron's centre is, so the button
+   keeps its width instead of growing for the spinner. */
+.dropdown:has(select[aria-busy="true"]) .dropdown-btn::after, .dropdown[aria-busy="true"] .dropdown-btn::after { visibility: hidden; }
+.dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - 14px / 2); margin: auto 0; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 @keyframes ds-spin { to { transform: rotate(360deg); } }
 /* An icon button whose action is running (Refresh while checking) spins its icon. */
 /* Spinning is its own state, apart from busy (aria-busy, for assistive technology) and disabled: an icon button sets

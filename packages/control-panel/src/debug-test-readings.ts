@@ -41,7 +41,7 @@ function missingReadings(row: Record<string, unknown>, diag: unknown) {
 
 /** Project runtime evidence into the shareable vocabulary. Neither raw leases nor preset names leave this PC. */
 export function shareReading(row: Record<string, unknown>) {
-  const diag = typeof row.diagnostic === 'string' ? /^diagnostic:(\d{1,12}):([atx]{4}):(off|simple|realistic):(off|loaded|failed|pending|none):([01]):(-1|\d{1,8})$/.exec(row.diagnostic) : null;
+  const diag = typeof row.diagnostic === 'string' ? /^diagnostic:(\d{1,12}):([atx]{4}):(off|simple|realistic):(off|loaded|failed|pending|none):([01]):(-1|\d{1,8})(?::(-1|\d{1,8}))?$/.exec(row.diagnostic) : null;
   const states: Record<string,string> = {a:'active',t:'tracked-only',x:'absent'};
   const byKind = (i: number) => diag ? {left:states[diag[2][i]],right:states[diag[2][i+1]]} : null;
   const render = (value: unknown) => {
@@ -63,7 +63,7 @@ export function shareReading(row: Record<string, unknown>) {
     ...(row.saved ? { saved:savedReadback(row.saved) } : {}),
     recordingFiles:count(row.files),recordingBytes:count(row.bytes),engine:pick(row.engine,['cuda','tensorrt']),benchmark:pick(row.command,['turn','fresh','sweep']),pageFps:number(row.pageRate),trackingHz:number(row.trackingRate),
     hands:count(row.hands),controllers:count(row.controllers),trackedControllers:count(row.tracked),
-    diagnostic:diag ? {frame:Number(diag[1]),hands:byKind(0),controllers:byKind(2),effectiveControllerModels:diag[3],modelLoad:diag[4],hit:diag[5]==='1',dotToAimMm:diag[6]==='-1'?null:Number(diag[6])} : null,
+    diagnostic:diag ? {frame:Number(diag[1]),hands:byKind(0),controllers:byKind(2),effectiveControllerModels:diag[3],modelLoad:diag[4],hit:diag[5]==='1',dotToAimMm:diag[6]==='-1'?null:Number(diag[6]),dotToTipMm:diag[7]===undefined||diag[7]==='-1'?null:Number(diag[7])} : null,
     renderBefore:render(row.before),renderAfter:Array.isArray(row.after) ? row.after.map(render) : null, installedBuild:typeof row.executableSha256==='string' && /^[a-f0-9]{64}$/.test(row.executableSha256) ? row.executableSha256 : null,
     movedOn:row.movedOn === true, missing:row.movedOn === true ? missingReadings(row,diag) : [],
     samples:count(row.samples), trackingSamples:count(row.trackingSamples), handSamples:count(row.handSamples) };

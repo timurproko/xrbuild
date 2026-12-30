@@ -35,7 +35,7 @@ test('the apps step of Rebuild rebuilds every workspace app that needs it, skips
   await app(workspace, 'broken', 'Broken', "throw new Error('the app does not build');");
   await app(workspace, 'static', 'Static', null);
   const panel = new Panel(core, workspace, new EventHub());
-  const step = (panel as unknown as { rebuildStaleApps(ctx: JobContext): Promise<AppsStep> }).rebuildStaleApps.bind(panel);
+  const step = panel.rebuild.rebuildStaleApps.bind(panel.rebuild);
   const lines: string[] = [];
   const ctx: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('not used'); } };
   // The real per-app Rebuild runs pnpm; this test runs only the app's build script.
@@ -77,7 +77,7 @@ test('a change only in the core runtime makes a workspace app with a current bui
   await fs.cp(runtime, path.join(dir, 'runtime'), { recursive:true });
   const panel = new Panel(core, workspace, new EventHub());
   t.after(() => panel.dispose());
-  const step = (panel as unknown as { rebuildStaleApps(ctx: JobContext): Promise<AppsStep> }).rebuildStaleApps.bind(panel);
+  const step = panel.rebuild.rebuildStaleApps.bind(panel.rebuild);
   const lines: string[] = [], ctx: JobContext = { line:text=>lines.push(text), run:async()=>{ throw new Error('not used'); } };
   (panel as unknown as { executeBrowserBuild(p: { dir:string }): Promise<void> }).executeBrowserBuild = async p => {
     const version = await fs.readFile(path.join(p.dir, 'runtime/src/stereo.ts'), 'utf8');
@@ -102,8 +102,8 @@ test('Rebuild and Rebuild all run the apps step after the host steps and return 
   server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening'); t.after(() => server.close());
   const order: string[] = [], apps: AppsStep = { rebuilt: ['Headset sample'], current: ['Static page'], failed: [] };
   panel.prepareFor = async () => { order.push('host steps'); return false; };
-  panel.rebuildStaleApps = async () => { order.push('apps'); return apps; };
-  panel.appsNeedingRebuild = async () => ['Headset sample'];
+  panel.rebuild.rebuildStaleApps = async () => { order.push('apps'); return apps; };
+  panel.rebuild.appsNeedingRebuild = async () => ['Headset sample'];
   for (const all of [false, true]) {
     order.length = 0;
     const reply = await fetch(`${origin}/api/host/rebuild`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ all }) });

@@ -69,7 +69,7 @@ wiredSliders = new WeakSet();
 settingsView = state.settingsView;
 
 settingsActions = {
-  animateHeights: (render) => animateDetailHeights(render),
+  animateHeights: (render, card) => animateDetailHeights(render, card),
   presetsSlot,
   syncRunPresets: (slot) => syncRunPresets(slot),
   // The controller map stays imperative (controller-mapping.js): the island is filled and wired here, and undone on removal.

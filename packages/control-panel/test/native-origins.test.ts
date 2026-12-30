@@ -603,7 +603,7 @@ test('native run preparation and rebuild jobs exclude each other before native e
   panel.hostArgs = async () => [];
   panel.runner.start = async () => { starting(); await gate; };
   const run = panel.run(project, 'built'); await ready;
-  await assert.rejects(panel.route('POST', ['host', 'rebuild'], {} as never, {} as never), /starting host/);
+  assert.match(await panel.rebuild.hostRebuildRefusal() ?? '', /starting host/, 'Rebuild of the host is refused while the host starts');
   release(); await run;
   await panel.run(project, 'built'); // Preparation reservation must be released after completion.
 });

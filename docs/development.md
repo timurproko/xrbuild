@@ -243,7 +243,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
-  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). The files lane sets `XRB_CORE` and `XRB_PLUGIN_API` to the checkout and runs each round through `pnpm test:focus`, so embedded plugin owner tests run there too. It publishes no `CI required` check; the pull request's own CI stays the merge gate.
+  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). The files lane sets `XRB_CORE` and `XRB_PLUGIN_API` to the checkout and runs each round through `pnpm test:focus`, so embedded plugin owner tests run there too; naming a hand-tracking sample test file also installs that sample's own dependencies from the embedded workspace. It publishes no `CI required` check; the pull request's own CI stays the merge gate.
   A ready pull request that adds an unarchived OpenSpec change plans no test job until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
   The hosted control-panel groups set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. The planner (see [CI build gates](ci-build-gates.md)) gives each group the control-panel test files its change reaches, its previous run's failed files and the smoke list. Two guard files also run in the public build job, and the Host build and tests job names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive, as is that of the
@@ -274,8 +274,14 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   Chrome's startup counts inside the test's own time limit, so a browser test's limit is the fixture's startup
   allowance, `BROWSER_STARTUP_MS` (60 s), for each Chrome it starts, plus the time its own steps need, as in
   `timeout: BROWSER_STARTUP_MS + 30000`. On loaded hosted runners Chrome has taken over 30 s to load its launch page.
-  A test's time limit ends when its browser is ended. Chrome's helper processes keep the profile open after that,
-  on a loaded runner for over a minute, so each test file waits for them and removes the profiles after its last test.
+  A test's time limit ends when its browser is ended. The ending asks Chrome to close, also after a failed test, and
+  gives it 10 s to exit by itself: Chrome ended from outside while it starts an unsandboxed helper leaves that helper
+  suspended for good, outside Chrome's job and naming the profile, because Chromium adds a helper to its job only
+  after creating it. A browser that does not exit in time, or exits with a failure, is ended with its process tree,
+  and on Windows so is every process whose `--user-data-dir` is its profile. A browser whose test never reached its
+  own ending, as one stopped at its time limit, is ended that way when its file ends. Chrome's helper processes keep
+  the profile open after the browser exits, on a loaded runner for over a minute, so each test file waits for them and
+  removes the profiles after its last test.
 - `.xrbuild` - ignored independent private clone: projects, plugins and pinned Git LFS dependencies, with its own
   `.git` and LFS hooks; credentials, installed packages and generated builds stay ignored in that repository.
 - `tools/add-to-start.vbs` - adds the ordinary "XR Build" user-workspace shortcut; `--repo` and `--user` can
@@ -798,7 +804,7 @@ and the swap cases in `rebuild-components.test.ts`.
 When the host and plugins are current, Rebuild also asks each selected plugin's `native-rebuild` contribution whether
 it is current (its optional `nativeCurrent(context)` export, in a fresh worker; one without it is never current) and
 runs only the contributions when one is not, such as a missing or outdated camera bridge. Run and Build do not ask.
-Background rebuilds (`src/background-rebuild.ts`, wired in `Panel`): a keeper schedules a check 2 s after the last
+Background rebuilds (the keeper in `src/background-rebuild.ts`; the rebuild feature in `src/features/rebuild/service.ts`, wired in `Panel`): a keeper schedules a check 2 s after the last
 watched change (app folders, core sources, plugin sources, components; noise such as `node_modules`, build output and
 backup copies is filtered), at panel start, when a job or run ends and after a request that changes something. Only
 the content checks decide. When the panel is fully idle it starts one job per stale piece in preparation-list order
@@ -937,6 +943,8 @@ Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwi
   tree in `<run>/b`, runs the named test executables and downstream fixtures (`--env=NAME[=<file>]` points a fixture
   variable at the build output), then removes the run. It never moves the product host cache, plugin install roots,
   receipts or published runtimes. An explicit `--build-dir` is yours and is never deleted.
+- When a `pnpm test:focus` command fails or is stopped, every process still using a browser profile (`--user-data-dir`)
+  inside its run is ended first (Windows), since a test file stopped from outside never ended its browsers.
 - The run is removed after success, failure and Ctrl+C, after the child has exited; its exit status is kept, and a
   removal failure is printed and makes a passing run fail. `--keep` or `XRB_TEST_KEEP_OUTPUT=1` keeps it and prints
   where; kept workflow output still follows the workflow's own task cleanup.
