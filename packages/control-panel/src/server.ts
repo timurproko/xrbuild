@@ -754,8 +754,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     workspace: workspaceRoutePort,
     screenshots: panel.screenshotService,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
-    hands: { sessions: panel.handSessions, tools: handsTools,
-      pageRoute: (method, path, req, res) => panel.route(method, path.split('/'), req, res) },
+    hands: { sessions: panel.handSessions, tools: handsTools, page: panel.handsRouteService },
     projects: {
       list: async discoveryPending => {
         const publicationStatusRevision = panel.publicationStatusRevision;

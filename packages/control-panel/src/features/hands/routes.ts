@@ -20,7 +20,7 @@ export function handsApiRoutes(ports: HandsApiPorts): Route[] {
     throw new HttpError(404, 'not found');
   };
   const panelRoute: Route['handle'] = async ({ method, path, req, res }) => {
-    if (!await ports.pageRoute(method, path, req, res)) throw new HttpError(404, 'not found');
+    if (!await ports.page.pageRoute(method, path, req, res)) throw new HttpError(404, 'not found');
     return { handled: true };
   };
   const page = (method: string, path: string, discovery: 'wait' | 'sync' | 'independent') => defineRoute(method, path, 'hands', discovery, false, panelRoute);
