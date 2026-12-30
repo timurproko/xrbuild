@@ -75,6 +75,7 @@ import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
 import { immersivePreview } from './immersive-preview.ts';
+import { XrOpaqueBackground } from './xr-opaque-background.ts';
 import { detectMode, detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
@@ -412,6 +413,11 @@ export class Runtime {
   private xrEndRequests = new WeakMap<XrSessionLike, Promise<void>>();
   private xrFrames = 0;
   private immersiveRun: ReturnType<typeof immersivePreview> = null;
+  private readonly xrOpaqueBackground = new XrOpaqueBackground();
+  private xrAppearance: 'mr' | 'vr' = 'mr';
+  private xrModeRequest: HeadsetPointerChoice['mode'];
+  private xrReportedMode = '';
+  private xrSwitchable = false;
   private _controllerSchema: BakedControllerSchema | null = null;
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
@@ -484,6 +490,7 @@ export class Runtime {
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
+    this.xrAppearance = this.xrInputs.mode ?? 'mr';
     // Present whenever controllers are on, so Realistic can be chosen while the app runs; it asks for no file until then.
     this.controllerModelsObject = this.xrInputs.controllers || this.xrInputs.live ? new ControllerModels() : null;
     this.controllerModelsObject?.setEnabled(this.xrInputs.controllers && this.xrInputs.controllerModels === 'realistic');
@@ -753,8 +760,20 @@ export class Runtime {
     let session: XrSessionLike;
     // A Run can turn either input on while it plays, so it asks for both inputs' features whatever Input it started with.
     try { session = await xr.requestSession(mode, { optionalFeatures: xrSessionFeatures(this.xrInputs.live ? { hands: true, controllers: true } : this.xrInputs) }); }
-    catch (error) { this.immersiveRun?.report('rejected'); this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }
+    catch (error) {
+      const recovered = !!this.immersiveRun && this.xrInputs.live && mode === 'immersive-ar' && await this.offerNativeVr(xr);
+      if (!recovered) {
+        this.immersiveRun?.report('rejected');
+        this.showHandProblem(`Hand provider failed: ${(error as Error).message}`);
+      }
+      throw error;
+    }
     if (!current()) { await this.endXrSession(session); return; }
+    if (this.immersiveRun && this.xrInputs.live && mode === 'immersive-ar' && session.environmentBlendMode !== 'alpha-blend') {
+      await this.endXrSession(session);
+      if (!await this.offerNativeVr(xr)) this.immersiveRun?.report('rejected');
+      return;
+    }
     this.xrPendingSession = session;
     this.handProblemNotice?.remove(); this.handProblemNotice = null;
     this.renderer.xr.enabled = true;
@@ -773,6 +792,7 @@ export class Runtime {
     } finally { this.xrBinding = null; }
     if (!current() || this.xrEndRequests.has(session)) { await this.endXrSession(session).catch(() => {}); this.renderer.xr.enabled = false; return; }
     this.immersiveRun?.report('session');
+    if (this.xrSwitchable) this.immersiveRun?.report('mode-available');
     this.applyFoveation();
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
@@ -849,6 +869,17 @@ export class Runtime {
     return this.xrControllerStates;
   }
 
+  private async offerNativeVr(xr: XrSystemLike): Promise<boolean> {
+    if (!await detectXrMode(xr, 'immersive-vr') || this.disposed || !this.immersiveRun?.usable()) return false;
+    this.xrMode = 'immersive-vr';
+    this.xrSwitchable = false;
+    this.xrAppearance = 'vr';
+    this.immersiveRun.report('vr-recovery');
+    if (!this.xrButton) this.addXrButton();
+    if (this.xrButton) this.xrButton.textContent = 'Enter VR';
+    return true;
+  }
+
   private async detectXr(): Promise<void> {
     const preview = this.immersiveRun = immersivePreview();
     let entered = false;
@@ -863,11 +894,14 @@ export class Runtime {
     // A page the panel stamped with a Mode takes it over the app's own `xr.mode`; any other page keeps `xr.mode`.
     const managed = this.xrInputs.mode;
     let fellBack = false;
-    if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, managed));
+    this.xrSwitchable = !!preview && this.xrInputs.live && this.xrOptions.passthroughBackground !== false;
+    if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, this.xrSwitchable ? 'mr' : managed));
     else this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
     if (preview) {
       if (this.xrMode && managed === 'mr') preview.report(fellBack ? 'mr-fallback' : 'mr-active');
+      if (this.xrSwitchable && this.xrMode !== 'immersive-ar') { this.xrSwitchable = false; this.xrAppearance = 'vr'; }
+      if (this.xrInputs.live && !this.xrSwitchable) preview.report('mode-unavailable');
       if (this.xrMode) {
         if (preview.automatic) enterAutomatic();
         else this.addXrButton();
@@ -921,6 +955,7 @@ export class Runtime {
   }
 
   private xrEnded(): void {
+    this.xrReportedMode = '';
     this.xrReadbackPending = false;
     this.drawnXrRendering = null;
     this.handIngress.reset();
@@ -967,6 +1002,7 @@ export class Runtime {
    */
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
+    if (this.xrSwitchable && choice.mode) this.xrModeRequest = choice.mode;
     const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
     const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;
     // A deliberate switch off is not tracking loss: it releases touch holds and hand pointers now, not after the dropout grace.
@@ -1360,6 +1396,7 @@ export class Runtime {
     // Hand frames reach the page before a hand does, so their start leaves time to compile the hand visual. A page
     // without hand input compiles nothing extra.
     if (this.lastFrameAt > 0 && this.handsObject.parent && (this.liveHandCapture !== null || replayHands)) this.handShaders.start();
+    if (trackedXrFrame && this.xrSwitchable && this.xrModeRequest) this.xrAppearance = this.xrModeRequest.mode;
     const drawQpc = trace?.drawBegin();
     const t0 = performance.now();
     // Before the draw's visibility choices below, so the visual takes the path a hand would take.
@@ -1382,6 +1419,11 @@ export class Runtime {
     if (trackedXrFrame) {
       this.reportDrawnXrRendering();
       this.immersiveRun?.frame();
+      const request = this.xrModeRequest;
+      if (this.xrSwitchable && request && request.mode === this.xrAppearance && request.requestId !== this.xrReportedMode) {
+        this.immersiveRun?.report(`mode:${request.mode}:${request.requestId}`);
+        this.xrReportedMode = request.requestId;
+      }
     }
     const drawEnd = performance.now();
     this.renderMs = drawEnd - t0;
@@ -1690,7 +1732,8 @@ export class Runtime {
     // The headset's projections are in metres; the rig scales metres to scene units.
     this.xrCamera.near = camera.near / panel.scale;
     this.xrCamera.far = camera.far / panel.scale;
-    const passthrough = this.xrMode === 'immersive-ar' && this.xrOptions.passthroughBackground !== false;
+    const opaqueRun = this.xrSwitchable && this.xrMode === 'immersive-ar' && this.xrAppearance === 'vr';
+    const passthrough = this.xrMode === 'immersive-ar' && this.xrOptions.passthroughBackground !== false && !opaqueRun;
     const background = scene.background, clearAlpha = this.renderer.getClearAlpha();
     if (passthrough) {
       scene.background = null;
@@ -1708,10 +1751,21 @@ export class Runtime {
       if (cursor.visible && cursor.parent) deferred.push(cursor);
     }
     try {
+      if (opaqueRun) {
+        this.renderer.clippingPlanes = [];
+        const color = background instanceof THREE.Color ? background : this.renderer.getClearColor(new THREE.Color());
+        this.xrOpaqueBackground.draw(this.renderer, this.xrCamera, color);
+        this.renderer.autoClear = false;
+        if (background instanceof THREE.Color) scene.background = null;
+      }
       this.renderer.clippingPlanes = crop;
       for (const object of deferred) object.visible = false;
       this.rendererTopic?.beforePass();
       this.renderer.render(scene, this.xrCamera);
+      if (opaqueRun) {
+        this.renderer.clippingPlanes = [];
+        this.xrOpaqueBackground.seal(this.renderer, this.xrCamera);
+      }
       this.rendererTopic?.pass();
       if (controllers) {
         this.renderer.autoClear = false;
@@ -1727,10 +1781,8 @@ export class Runtime {
       for (const object of deferred) object.visible = true;
       this.renderer.autoClear = autoClear;
       this.renderer.clippingPlanes = previousClipping;
-      if (passthrough) {
-        scene.background = background;
-        this.renderer.setClearAlpha(clearAlpha);
-      }
+      if (passthrough || opaqueRun) scene.background = background;
+      if (passthrough) this.renderer.setClearAlpha(clearAlpha);
     }
   }
 
@@ -1833,6 +1885,7 @@ export class Runtime {
     if (this.disposed) return;
     this.disposed = true;
     this.immersiveRun?.dispose(); this.immersiveRun = null;
+    this.xrOpaqueBackground.dispose();
     this.nativeRecordedInput?.dispose(); this.nativeMouse?.dispose(); this.nativeHands?.dispose();
     this.offIconControls?.(); this.offIconServing?.();
     if (this.iconStage) disposeObject(this.iconStage.scene);
