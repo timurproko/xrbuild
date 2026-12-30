@@ -17,7 +17,7 @@ Defines the one script used for every check that needs the PC with the 3D displa
 
 #### Scenario: Unknown check
 
-- **WHEN** a person types `99` at the menu
+- **WHEN** a person types `20` at the menu
 - **THEN** the script lists every available check and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
@@ -384,21 +384,6 @@ The installed-package check SHALL launch the selected packaged executable direct
 - **WHEN** the selected executable writes its startup log but the tracker fails before reporting hand frames
 - **THEN** the report includes the tracker failure and the current host log, without claiming hand tracking ran
 
-### Requirement: Selectable comparisons share one execution engine
-The panel and CLI SHALL dispatch real checks through one registry. A check SHALL run its full ordered comparison or independently prepare a named part. A check SHALL NOT replace missing measurements or wearer observations with a pass.
-
-#### Scenario: An independent later part
-- **WHEN** a later part is selected before any other part
-- **THEN** the engine prepares its prerequisites and runs only that part without requiring earlier results
-
-#### Scenario: Full comparison
-- **WHEN** all steps is selected
-- **THEN** every required variant runs in order with automatic setting changes and one attributable report
-
-#### Scenario: A stopped or stalled run
-- **WHEN** preparation fails, the user stops, or a fresh frame fails to arrive
-- **THEN** the engine records the stage, retires only owned work, and preserves unrelated settings and applications
-
 ### Requirement: The wake check reports only what the run log shows
 
 Check 15, `wake`, SHALL let the headset sleep and press Play over the cable without touching the headset. It SHALL credit Play with a wake only from one attempt in the log written before the check's own Stop: the first power reading read as asleep, an acknowledged put-on, an awake reading, one launch, an admitted page and the sensor's hand-back, in that order. Page admission, a manual Enter and a confirmed draw SHALL be reported on separate lines.
@@ -451,3 +436,18 @@ After the panel confirms a draw, check 15 SHALL wait a fixed time with the app o
 
 - **WHEN** the run ends after the survival observation and the wearer's answer
 - **THEN** the result keeps the observation and the answer and adds that the run ended afterwards
+
+### Requirement: Selectable comparisons share one execution engine
+The panel and CLI SHALL dispatch real checks through one registry. A check SHALL run its full ordered comparison or independently prepare a named part. A check SHALL NOT replace missing measurements or wearer observations with a pass.
+
+#### Scenario: An independent later part
+- **WHEN** a later part is selected before any other part
+- **THEN** the engine prepares its prerequisites and runs only that part without requiring earlier results
+
+#### Scenario: Full comparison
+- **WHEN** all steps is selected
+- **THEN** every required variant runs in order with automatic setting changes and one attributable report
+
+#### Scenario: A stopped or stalled run
+- **WHEN** preparation fails, the user stops, or a fresh frame fails to arrive
+- **THEN** the engine records the stage, retires only owned work, and preserves unrelated settings and applications

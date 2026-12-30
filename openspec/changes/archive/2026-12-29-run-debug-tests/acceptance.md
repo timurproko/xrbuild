@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-29-run-debug-tests/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-29-run-debug-tests/acceptance.md",
   "finalizedDate": "2026-12-29",
-  "specBaseSha": "092790416125120b39493f17b8bd6aa6179e18a7",
+  "specBaseSha": "93c0ab10978a50042bf080197c95026005fa3d86",
   "acceptanceScenarios": [
     "Debug and the command line select from the same twenty checks and fifty-seven parts.",
     "The test dialog records answers and offers Stop without placing raw logs in the test workspace.",
     "Report references name a specific finalized file, and a mismatched report is refused instead of replaced."
   ],
   "archiveDigest": "5d780530ca842c36fbf88eb9e16f5e171356d90961084448369fe06237136069",
-  "specDigest": "95a2ad15aa5c533a550a3553ced3233ae18fa34f17a642687f5a18828a3def09",
+  "specDigest": "df7a4b5a796d2a45f81375e8a16b79671ca10ab4226dda12257d3dcae57bd88e",
   "tasksDigest": "60d4bc64bd6d2ce15ebd958f72825fceca84dc85b59039fba979b5fc2a04fa19",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
