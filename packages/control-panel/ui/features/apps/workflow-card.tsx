@@ -47,15 +47,10 @@ function TextField({ label, name, value, className, id, disabled, readOnly, titl
   );
 }
 
-function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowActions }) {
-  const embed = toggle.id === 'act-embed';
+function Toggle({ toggle }: { toggle: ToggleModel }) {
   return (
     <TogglePill compact className={toggle.runParam ? 'dev-server-toggle' : undefined} busy={toggle.busy} tooltip={toggle.tooltip}
-      id={toggle.id} data-run-param={toggle.runParam} defaultChecked={toggle.checked} disabled={toggle.disabled}
-      onChange={embed ? ({ currentTarget: input }) => {
-        const checked = input.checked;
-        actions.embed(checked, () => { input.checked = !checked; });
-      } : undefined}>{toggle.label}</TogglePill>
+      id={toggle.id} data-run-param={toggle.runParam} defaultChecked={toggle.checked} disabled={toggle.disabled}>{toggle.label}</TogglePill>
   );
 }
 
@@ -305,8 +300,7 @@ function WorkflowTabs({ model, tools }: { model: WorkflowModel; tools: ReactNode
   }));
   return (
     <Tabs label="Project workflow" stripId={`project-workflow-${model.projectId}`} className="project-workflow-tabs" tabs={models} selected={surface}
-      onSelect={key => { const tab = present.find(entry => entry.key === key); if (tab && !tab.disabled && tab.key !== surface) actions.selectSurface(tab.key); }}
-      stripProps={{ 'data-panel-height-managed': '' }}>
+      onSelect={key => { const tab = present.find(entry => entry.key === key); if (tab && !tab.disabled && tab.key !== surface) actions.selectSurface(tab.key); }}>
       <span className="spacer" /><div className="hero-actions ds-card-edge-actions">{tools}</div>
     </Tabs>
   );
@@ -373,7 +367,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
               <div className="settings-tools"><span className="display-options">
                 {headset ? <HeadsetConnectionSelect /> : null}
                 {model.packageMode ? <PackageModeSelect mode={model.packageMode} actions={actions} /> : null}
-                {model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}
+                {model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} />)}
               </span></div>
             ) : null}
           </Flex>

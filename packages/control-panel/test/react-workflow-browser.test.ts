@@ -10,6 +10,7 @@ import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { choosePackageMode, PACKAGE_MODE_LABEL } from './package-mode.fixture.ts';
 
 const skip = !process.env.XRB_TEST_BROWSER;
 
@@ -42,11 +43,13 @@ test('the Run, Build and Publish tabs draw their fields, action row and lists wi
     assert.equal(await evaluate(`document.querySelector('#build-settings input[name="plugins.desktop.title"]').value`), 'Sample');
     assert.equal(await evaluate(`document.querySelector('#act-version').value`), '0.1.0');
     assert.equal(await evaluate(`document.querySelector('#build-settings input[name="plugins.desktop.id"]').readOnly`), true);
-    assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), true);
+    assert.equal(await evaluate(PACKAGE_MODE_LABEL), 'Embedded');
     assert.equal(await evaluate(`document.querySelector('.project-actions #act-package').textContent`), 'Build');
     assert.equal(await evaluate(`document.querySelector('#packages-count').textContent`), '1');
     assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'Sample.zip · 0.1.5 · 1.85 GB');
-    await evaluate(`document.querySelector('#act-package').click(); document.querySelector('#act-embed').click(); document.querySelector('#packages .package-delete').click()`);
+    await evaluate(`document.querySelector('#act-package').click()`);
+    await choosePackageMode(evaluate, 'Published');
+    await evaluate(`document.querySelector('#packages .package-delete').click()`);
     assert.equal(await evaluate(`document.documentElement.dataset.pressed`), 'build,embed,deletePackage');
     // The chevron folds the list, remembers it, and a second press opens it again.
     await evaluate(`document.querySelector('[data-collapse="builds"]').click()`);
