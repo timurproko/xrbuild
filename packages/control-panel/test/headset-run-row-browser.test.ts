@@ -58,7 +58,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Refresh USB connection' });
     // The approved recovery pill stays retryable when a fresh USB inventory is still empty.
     await evaluate(`document.querySelector('[data-headset-status]').focus()`);
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: String.fromCharCode(13) });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await until(`document.querySelector('[data-headset-problem]')?.textContent.includes('still not detected over USB')`);
     assert.equal(await evaluate(`document.activeElement === document.querySelector('[data-headset-status]')`), true);
