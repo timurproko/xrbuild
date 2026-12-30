@@ -5,6 +5,7 @@ import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 
 import { prep } from './parts.mjs';
+import { movable } from './next.mjs';
 
 const exec = promisify(execFile);
 const ID = 'dev.embeddedcheck.app';
@@ -30,7 +31,7 @@ export async function headsetPackageAdb(workspace) {
   throw new Error(`The selected workspace has no recorded Android platform-tools. ${setup}`);
 }
 
-export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading }) {
+export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading, advance, signal }) {
   const root = run.workspace, adb = run.packageAdb;
   const status=await api(run.port,'GET','/api/headset/device?connection=cable');
   if(!status.quest || status.quest.transport!=='usb' || status.problem)throw new Error(status.reason ?? 'Connect one Quest by USB and allow debugging.');
@@ -67,7 +68,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     if(view.platform!=='headset')view=await run.runOnDesktop(view,'headset');
     const receipt=(await api(run.port,'GET',`/api/projects/${run.id}/portable-run/build`)).receipt;
     const major=Math.floor(Date.now()/1000)%200000+1,version=`${major}.0.0`;
-    step('building the embedded test package', prep.build);
+    step('building the embedded test package. This part cannot be cut short.', prep.build);
     const started=await api(run.port,'POST',`/api/projects/${run.id}/package`,{receipt,version},600000);
     let job;const until=Date.now()+1800000;
     do { job=await api(run.port,'GET',`/api/jobs/${started.id}`); if(['done','failed','cancelled'].includes(job.state))break; await sleep(1000); } while(Date.now()<until);
@@ -106,11 +107,13 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     if(!wants('library'))await open();
     step('keeping the app open for ten minutes, then reading its page through adb');
     await command('forward','--no-rebind',`tcp:${port}`,`tcp:${port}`);forwarded=true;
-    await sleep(600000);
+    // Next ends only this wait. The page is still read once, so the step says what it saw when it was moved on.
+    const next=movable(advance,signal),since=Date.now();
+    let moved;try { moved=await next.pause(600000); } finally { next.end(); }
     const page=await fetch(`http://127.0.0.1:${port}/`,{headers:{host:`localhost:${port}`},signal:AbortSignal.timeout(10000)});
     if(!page.ok || !(await page.text()).length)throw new Error(`The embedded page was unavailable after ten minutes (HTTP ${page.status}).`);
-    reading?.({label:'Serving after ten minutes'});
-    results.push('Embedded page still serving after ten minutes.');
+    reading?.({label:'Serving after ten minutes',...(moved ? { movedOn: true } : {})});
+    results.push(moved ? `Moved on by the person after ${Math.round((Date.now()-since)/1000)} s of the ten minutes; the embedded page was serving then.` : 'Embedded page still serving after ten minutes.');
     }
     if(begin('offline')) {
     step('reopening the embedded app with Wi-Fi off');
@@ -127,5 +130,8 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     await open();reading?.({label:'Offline activity resumed'});results.push(await observe('Offline launch'));
     }
     return {phases:[],results};
-  } finally { await cleanup();run.cleanup=null; }
+  } finally {
+    if(wifiChanged||forwarded||installed)step('restoring the Quest\'s Wi-Fi, removing the adb forward and the test app. This cannot be cut short, so Next waits until it is done.');
+    await cleanup();run.cleanup=null;
+  }
 }
