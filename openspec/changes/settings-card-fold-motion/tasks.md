@@ -5,4 +5,4 @@
 
 ## 2. Build's Fullscreen requirement matches what Build shows
 
-- [ ] 2.1 Describe Fullscreen on Build as General's Run value, with no toggle beside the package mode dropdown.
+- [x] 2.1 Describe Fullscreen on Build as General's Run value, with no toggle beside the package mode dropdown.

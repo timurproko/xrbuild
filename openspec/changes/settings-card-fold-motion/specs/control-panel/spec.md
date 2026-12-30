@@ -19,3 +19,17 @@ Selected tab text/icons and sidebar choices SHALL use the theme foreground, whit
 #### Scenario: Runtime or App card fold
 - **WHEN** the person folds or unfolds the Runtime or App card with its chevron
 - **THEN** that card eases to its new height with the same transition as a tab switch, what is below it follows its edge on every frame, and it ends at its natural height
+
+### Requirement: Build offers Fullscreen per platform
+
+Build SHALL show no Fullscreen toggle of its own beside the package mode dropdown. For an app that runs on the desktop display, General SHALL show Fullscreen on Build as the same saved Desktop Run value that Run and Publish show, and a Desktop package SHALL open fullscreen exactly when it is on. A package for a platform whose packager declares that its packages always run fullscreen (Station) SHALL open fullscreen whatever General shows.
+
+#### Scenario: Choosing Fullscreen for Desktop
+
+- **WHEN** the person turns on Fullscreen in General on Run or Build and builds for Desktop
+- **THEN** Run, Build and Publish all show Fullscreen on, and the package's frozen configuration opens its window fullscreen
+
+#### Scenario: Building for Station
+
+- **WHEN** the person selects Station on Build
+- **THEN** the Platform row shows no Fullscreen toggle, and the Station package opens fullscreen whatever General's Fullscreen shows
