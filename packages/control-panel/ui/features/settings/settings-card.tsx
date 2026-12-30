@@ -87,7 +87,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
   const HeaderAction = !collapsed ? first?.HeadingAction : undefined;
   const showCard = !!first || !!model.recovery;
   return (
-    <form key={epoch} id="component-settings" className="ds-card-stack" data-dropdown-scope={model.scope}>
+    <form key={model.scope} id="component-settings" className="ds-card-stack" data-dropdown-scope={model.scope}>
       {showCard ? (
         <Card className="component-settings-card" aria-labelledby="component-settings-title" collapsible collapseMode="tabs"
           data-settings-owner={model.ownerId} collapsed={!!ordered.length && collapsed}>
@@ -95,14 +95,14 @@ function SettingsCard({ host }: { host: HTMLElement }) {
             <h2 id="component-settings-title" className={first && collapsed ? 'ds-visually-hidden' : undefined}>{!collapsed ? (first ? first.tabLabel ?? first.title : 'Runtime') : 'Runtime'}</h2>
             <FoldingTabControls label="Settings sections" stripId="settings-sections" className="settings-section-tabs" idPrefix="settings-tab-"
               tabs={tabs} selected={active} onSelect={select} collapseName="settings" collapseLabel="runtime" collapsed={collapsed} onToggle={toggle}>
-              {first && HeaderAction ? <span className="ds-inline-icons" data-section-heading-action=""><HeaderAction model={model} entry={first} /></span> : null}
+              {first && HeaderAction ? <span className="ds-inline-icons" data-section-heading-action=""><HeaderAction key={epoch} model={model} entry={first} epoch={epoch} /></span> : null}
               <span ref={anchor} hidden data-run-presets-anchor="" />
             </FoldingTabControls>
           </CardHeading>
           <Stack ref={pane} id="settings-sections">
             {model.recovery ? <RunSettingsRecovery recovery={model.recovery} /> : null}
             {ordered.map((entry, index): ReactNode => {
-              const props = { model, entry }, Action = entry.HeadingAction, Body = entry.Component, current = active === entry.key;
+              const props = { model, entry, epoch }, Action = entry.HeadingAction, Body = entry.Component, current = active === entry.key;
               return (
                 <Stack key={entry.key} id={`settings-section-${entry.key}`} data-settings-key={entry.key} data-settings-section={entry.key} hidden={collapsed && !current}
                   className={`component-settings-group${entry.className ? ` ${entry.className}` : ''}${index > 0 ? ' ds-section-divider' : ''}`}
@@ -110,17 +110,17 @@ function SettingsCard({ host }: { host: HTMLElement }) {
                   {collapsed || index > 0 ? (Action ? (
                     <div className="component-settings-heading">
                       {!collapsed ? <h2>{entry.tabLabel ?? entry.title}</h2> : null}
-                      <Action {...props} />
+                      <Action key={epoch} {...props} />
                     </div>
                   ) : !collapsed ? <h2>{entry.tabLabel ?? entry.title}</h2> : null) : null}
-                  <Body {...props} />
+                  <Body key={entry.key === 'general' ? entry.key : epoch} {...props} />
                 </Stack>
               );
             })}
           </Stack>
         </Card>
       ) : null}
-      <AppCard model={model} host={host} />
+      <AppCard key={epoch} model={model} host={host} />
     </form>
   );
 }

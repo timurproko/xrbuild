@@ -24,13 +24,13 @@ export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boole
  * The Run declaration's dropdowns a column each, then its switches on a line of their own, two or three to a column
  * (Fullscreen and Camera share one).
  */
-function General({ model }: SectionProps) {
+function General({ model, epoch }: SectionProps) {
   const { dropdowns, switches, modeWarning } = model.general!;
   return (
     <div className="settings-grid ds-field-grid inline runtime-settings">
-      {dropdowns.map(({ modeStatus, modeAnnouncement, ...dropdown }) => <Fragment key={dropdown.name}><SelectField {...dropdown} />{dropdown.name === 'headsetMode' ? <span role="status" className="ds-visually-hidden">{modeStatus || modeAnnouncement}</span> : null}</Fragment>)}
+      {dropdowns.map(({ modeStatus, modeAnnouncement, ...dropdown }) => <Fragment key={dropdown.name === 'headsetMode' ? dropdown.name : `${dropdown.name}:${epoch}`}><SelectField {...dropdown} />{dropdown.name === 'headsetMode' ? <span role="status" className="ds-visually-hidden">{modeStatus || modeAnnouncement}</span> : null}</Fragment>)}
       {modeWarning ? <Alert className="runtime-switches" role="status">{modeWarning}</Alert> : null}
-      {switches.length ? <div className="runtime-switches">{packFields(switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })))}</div> : null}
+      {switches.length ? <div key={epoch} className="runtime-switches">{packFields(switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })))}</div> : null}
     </div>
   );
 }
