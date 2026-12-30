@@ -40,8 +40,6 @@ export function featureOf(file: string): string | null {
  */
 export const ALLOWANCE: ReadonlyArray<readonly [file: string, target: string]> = [
   // src reads ui/ only through ui/shared/models; these are the other ui files it reads today.
-  ['src/headset-adb.ts', 'ui/shared/headset-notices.ts'],
-  ['src/panel.ts', 'ui/shared/headset-notices.ts'],
   ['src/server.ts', 'ui/gallery/fixtures/prerequisite-setup-fixture.js'],
   // A helper reaches the app layer: public entries that re-export the server or Panel, and type imports of its options.
   ['src/dev.ts', 'src/server.ts'],
@@ -51,7 +49,6 @@ export const ALLOWANCE: ReadonlyArray<readonly [file: string, target: string]> =
   ['src/panel-front-lifecycle.ts', 'src/server.ts'],
   ['src/panel-handoff.ts', 'src/server.ts'],
   ['src/panel-worker.ts', 'src/server.ts'],
-  // A shared model imports a ui module that is not a model.
 ];
 
 /** Why an import from `file` (in layer `from`) to `to` breaks a rule, or null when it does not. */

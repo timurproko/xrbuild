@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { packageEmbedded, packageNeedsPublication, packagePublicationReady, withPackageEmbed } from '../ui/shared/models/package-embed.js';
+import { packageEmbedded, packageNeedsPublication, packagePublicationReady, withPackageEmbed } from '../ui/shared/models/package-embed.ts';
 
 test('captain request: unpublished packages need a notice only when Embedded is off', () => {
   for (const platform of ['desktop-package', 'station', 'headset']) {

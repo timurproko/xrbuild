@@ -6,7 +6,7 @@ import { installDropdowns, installIcons, installNumberSteppers, installRanges, i
 import { showBuilds, showWorkflowCard } from '/features/apps/workflow-card.tsx';
 import { CONNECTION_KEY, markHeadsetToolsInstalling, refreshHeadsetStatus, type HeadsetStatus } from '../../features/apps/headset-link.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_ANDROID_TOOLS_SETUP, HEADSET_BROWSER_UNAVAILABLE, HEADSET_CABLE_FIRST, HEADSET_MULTIPLE,
-  HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING, headsetDebugging } from '../../shared/headset-notices.ts';
+  HEADSET_WIFI_FIRST, HEADSET_WIFI_WAITING, headsetDebugging } from '../../shared/models/headset-notices.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? 'run';
 const surface = state.startsWith('publish') ? 'publish' : state.startsWith('build') || state.startsWith('locked') ? 'build' : 'display';
@@ -19,7 +19,7 @@ const note = (name: string) => () => { pressed.push(name); document.documentElem
 const actions = {
   selectSurface: note('selectSurface'), choosePlatform: note('choosePlatform'), openTools: note('openTools'), wirePlatform: () => {}, wireForm: () => {},
   embed: note('embed'), build: note('build'), setup: note('setup'), publish: note('publish'), activate: note('activate'),
-  unpublish: note('unpublish'), installHeadsetTools: note('installHeadsetTools'), installHeadsetRuntime: note('installHeadsetRuntime'), removeHeadsetRuntime: note('removeHeadsetRuntime'), animateHeights: (render: () => void) => render(), animating: () => {},
+  unpublish: note('unpublish'), installHeadsetTools: note('installHeadsetTools'), installHeadsetRuntime: note('installHeadsetRuntime'), removeHeadsetRuntime: note('removeHeadsetRuntime'), retryHeadsetRun: note('retryHeadsetRun'), animateHeights: (render: () => void) => render(), animating: () => {},
 };
 const text = (label: string, name: string, value: string, extra: object = {}) => ({ label, name, value, ...extra });
 const dropdown = (label: string, name: string, value: string, options: string[], labels: Record<string, string>, extra: object = {}) => ({ label, name, value, options, labels, raw: true, ...extra });

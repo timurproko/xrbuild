@@ -32,7 +32,10 @@ function purityProblems(fileName: string, source: string, siblings: ReadonlySet<
   };
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      specifier(node.moduleSpecifier.text);
+      // A type-only import is erased before the file runs, so a package used for its types reads nothing at runtime.
+      const erased = (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly === true)
+        || (ts.isExportDeclaration(node) && node.isTypeOnly);
+      if (!erased || SIBLING.test(node.moduleSpecifier.text)) specifier(node.moduleSpecifier.text);
     } else if (ts.isImportEqualsDeclaration(node)) {
       problems.push(`${fileName} uses import = require`);
     } else if (node.kind === ts.SyntaxKind.ImportKeyword && ts.isCallExpression(node.parent)) {
@@ -72,12 +75,15 @@ test('the purity check flags a page read, a node import and an outside import, a
     "const text = 'localStorage in a string is fine';",
     "import { runRegistry } from './run-model.ts';",
     "import { readFileSync } from 'node:fs';",
+    "import type { Shape } from '@app/runtime';",
+    "import { value } from '@app/runtime';",
     "import { ago } from '../shared/panel-format.js';",
     "export const width = window.innerWidth;",
     "export const cells = document.querySelectorAll('td');",
   ].join('\n');
   assert.deepEqual(purityProblems('broken.ts', broken, siblings), [
     'broken.ts imports node:fs: only sibling model files',
+    'broken.ts imports @app/runtime: only sibling model files',
     'broken.ts imports ../shared/panel-format.js: only sibling model files',
     'broken.ts uses window',
     'broken.ts uses .querySelectorAll',
