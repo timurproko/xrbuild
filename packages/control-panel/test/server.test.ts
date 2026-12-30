@@ -1079,7 +1079,8 @@ test('a run whose selected hand plugin is not built in the workspace starts with
   const before = await fs.readFile(profile).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   try {
     await saveHandsState(repo, repo, { owner: 'workspace:some-tracker', id: 'some-tracker' }, (await readHandsState(repo, repo)).revision);
-    await fake.run(await p, 'built');
+    // The run may end in a host build the fixture cannot make; the notices it started with are what this test asserts.
+    await panel.panel.jobs.wait(await fake.run(await p, 'built'));
     assert.deepEqual(started.map(request => request.notices), [['Hands: Selected hand provider workspace:some-tracker/some-tracker is missing; choose a provider in Hands; running without hand input.']]);
   } finally { if (before) await fs.writeFile(profile, before); else await fs.rm(profile, { force: true }); }
 });
