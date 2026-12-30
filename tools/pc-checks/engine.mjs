@@ -2139,7 +2139,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
+const STEP_COUNTS = { wake: 5, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */

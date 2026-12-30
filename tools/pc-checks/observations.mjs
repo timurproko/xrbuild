@@ -37,17 +37,18 @@ export async function collectInputs(run, variant, io) {
 
 export async function collectAppearance(run, part, presets, io) {
   const { step, api, sleep, ask, reading, relaunch } = io;
-  const [mode] = part.id.split('-'), style = part.name.split(' · ')[0];
-  const preset = presets.find(p => p.name === style && p.id !== 'default');
-  if (!preset) throw new Error(`The required ${style} Hands preset is not available. No other preset was substituted.`);
-  if (style === 'Meta OS') await ask('Look at your hands in the headset system menu. Bend your fingers and inspect the wrist edge, then return.', ['Reference seen','Reference unavailable']);
-  return relaunch(() => observeHeadset(run, { general: { mode, inputs: ['hand'] }, hands: { presetId: preset.id } }, api, sleep, step, async (read, settings) => {
-    reading({ ...settings, style });
+  const mode = part.id;
+  await ask('Look at your hands in the headset system menu. Bend your fingers and inspect the wrist edge, then return.', ['Reference seen','Reference unavailable']);
+  // Naming no preset keeps the copy's saved Headset Hands choice, so the run uses what the app's Headset Hands tab shows.
+  return relaunch(() => observeHeadset(run, { general: { mode, inputs: ['hand'] } }, api, sleep, step, async (read, settings) => {
+    // The tab's order: the app's choice, else the first listed preset, else the base default.
+    const presetName = settings.preset ? presets.find(p => p.id === settings.preset)?.name ?? null : presets.find(p => p.id !== 'default')?.name ?? 'Default';
+    reading({ ...settings, presetName });
     if (mode !== settings.mode) throw new Error(`The requested ${mode.toUpperCase()} appearance is unavailable in this session.`);
-    const choices = style === 'Meta OS' ? ['Matches reference','Different','No hands','Could not compare'] : style === 'Off' ? ['Not visible','Still visible','Could not tell'] : ['Skeleton visible','Unexpected appearance','No hands','Could not tell'];
-    await ask(`${style} in ${mode.toUpperCase()}: bend your fingers. How do they look?`, choices);
-    await ask('Look at the wrist edge. What do you see?', choices);
+    const choices = ['Matches reference','Different','No hands','Could not compare'];
+    await ask(`Hands in ${mode.toUpperCase()}: bend your fingers. How do they look next to the Quest's own hands?`, choices);
+    await ask('Look at the wrist edge. How does it look next to the Quest\'s own hands?', choices);
     for (const side of ['left','right']) await ask(`Touch a button with your ${side} hand. Did it respond?`, ['Responded','Did not respond','Could not tell']);
-    return { requested: style, mode: settings.mode, observed: true };
+    return { preset: presetName, mode: settings.mode, observed: true };
   }));
 }
