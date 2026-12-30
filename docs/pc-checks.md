@@ -1,10 +1,10 @@
 # PC checks
 
-Open **Debug** and select **Test** at the right of the header. Search the catalog by check name, command ID, platform or part. Choose the platform, then the app (initially the selection from Apps). Changing it here does not change Apps. For Installed Windows package, select the local `.exe` instead. Review **Prerequisites**; an unsupported target stays selected until you change it.
+Open **Debug** and select **Tests** at the right of the header. Search the catalog by check name, command ID, platform or part. Choose the platform, then the app (initially the selection from Apps). Changing it here does not change Apps. For Installed Windows package, select the local `.exe` instead. Review **Prerequisites**; an unsupported target stays selected until you change it.
 
 Select **All steps** for an automatic comparison, or any named step to run just that part. Press the header play button. Preparation runs first; for example, the offline package step still builds, installs and verifies its own package, but does not run the ten-minute step. Follow the instruction in the dialog. Use an answer button or **Other** for a short observation. **Stop** ends the run; refreshing the tab reconnects. A page load is not an immersive frame, and a frame is not proof of what the wearer saw.
 
-**Done** means the run ended, not that it passed. **History** shows the recorded outcome and the files actually saved for this check. Expand a run, then the chevron beside a report. The row copy action copies the reference; the code block copies all text. The folder reveals that file. The tab strip's **Actions** menu offers **Copy local path** and **Open Logs**. Logs contains events, not files. Keep raw host logs, camera data and hand timelines on the PC. Debug retains at most 100 finalized runs for 30 days; expiring a run removes its report and private capture folder together. Console output is not part of this archive.
+**Done** means the run ended, not that it passed. **Results** shows the recorded outcome and the files actually saved for this check. Expand a run, then the chevron beside a report. The row copy action copies the reference; the code block copies all text. The folder reveals that file. The tab strip's **Actions** menu offers **Copy local path** and **Open Logs**. Logs contains events, not files. Keep raw host logs, camera data and hand timelines on the PC. Debug retains at most 100 finalized runs for 30 days; expiring a run removes its report and private capture folder together. Console output is not part of this archive.
 
 ## Console automation
 
@@ -51,7 +51,7 @@ The `wake` check needs the same set-up as `headset`. Play reads the headset's po
 
 1. Install the package you were given. Close any running package and stop any app running through the panel so the
    installed host can use the display and cameras. Do not clear the app data or the hand engine cache.
-2. In **Debug → Test**, choose **Installed Windows package** on Desktop. In Prerequisites choose the installed `.exe` beside `app.json`, not an installer, shortcut or development host. Press Play.
+2. In **Debug → Tests**, choose **Installed Windows package** on Desktop. In Prerequisites choose the installed `.exe` beside `app.json`, not an installer, shortcut or development host. Press Play.
 3. When prompted, move your hand in front of the cameras. The check waits up to six minutes for hand frames before a 60-second capture. Inspect the outcome and copy its report reference in History; keep the raw log on this PC.
 
 From Command Prompt, the same check is `pc-checks.cmd installed-package --exe "C:\Installed Apps\SampleStation\SampleStation.exe"`.
