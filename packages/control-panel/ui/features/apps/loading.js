@@ -13,7 +13,7 @@ import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
 import { servicesOf, withKnownServices } from '../../shared/models/known-services.ts';
 import { serialReads } from '../../shared/models/serial-reads.ts';
 import { redrawSettingsCard } from './run-params.js';
-import { observeLiveMode } from './detail/live-mode.js';
+import { observeLiveMode } from './detail/live-mode.ts';
 
 
 

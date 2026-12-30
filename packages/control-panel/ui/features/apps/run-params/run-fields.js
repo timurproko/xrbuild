@@ -9,7 +9,7 @@ import { buildsForHeadset } from './settings-models.js';
 import { devPreference } from './preferences.js';
 import { handsProblem, withHeadsetInput } from '../../../shared/models/headset-inputs.ts';
 import { pendingRunValues } from '../run-params.js';
-import { liveModeView } from '../detail/live-mode.js';
+import { liveModeView } from '../detail/live-mode.ts';
 
 // ---- Run parameters: one renderer for every platform's declaration (run-page-model.js decides, this draws) ----
 

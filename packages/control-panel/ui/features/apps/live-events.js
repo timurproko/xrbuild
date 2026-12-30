@@ -12,7 +12,7 @@ import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.ts';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
 import { redrawSettingsCard, settleRunValues } from './run-params.js';
-import { observeLiveMode } from './detail/live-mode.js';
+import { observeLiveMode } from './detail/live-mode.ts';
 import { loadDebug, renderJobsSoon } from './debug.js';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
 

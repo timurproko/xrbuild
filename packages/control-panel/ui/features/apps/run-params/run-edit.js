@@ -17,7 +17,7 @@ import { LIVE_RUN_PARAMS } from '../detail/run-overrides.js';
 import { beginPointerSave } from './pointer-saves.ts';
 import { redrawSettingsCard } from './settings-card.js';
 import { refreshWorkflow, wireWorkflowDom } from '../workflow/card.js';
-import { changeLiveMode, liveModeView } from '../detail/live-mode.js';
+import { changeLiveMode, liveModeView } from '../detail/live-mode.ts';
 
 /** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
 export function followRunningView(p, preference, input) {

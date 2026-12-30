@@ -17,7 +17,7 @@ import { renderModel } from './rendering-model.js';
 import { POINTER_DOT_SCALE, POINTER_DOT_STYLES, pointerLook } from '../../../shared/models/headset-pointer.ts';
 import { pointerFieldSaving } from './pointer-saves.ts';
 import { sharedRun } from './presets.js';
-import { liveModeView } from '../detail/live-mode.js';
+import { liveModeView } from '../detail/live-mode.ts';
 
 /**
  * Whether the Build tab packages this app for a WebXR platform: a platform whose packager declares the WebXR target
