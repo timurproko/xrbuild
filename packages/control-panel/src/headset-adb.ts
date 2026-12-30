@@ -208,6 +208,7 @@ export interface HeadsetLinkOptions {
   wifi: { read(): Promise<string | null>; write(address: string): Promise<void> };
   /** A long-lived process that ends when the Quest goes away; it is the run the panel's Stop ends. */
   hold?: (serial: string) => ChildProcess;
+  cableTransition?: (finished: boolean) => void;
 }
 
 export class HeadsetLink {
@@ -265,7 +266,7 @@ export class HeadsetLink {
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
-  async status(connection: HeadsetConnection, runtime?: (device: AdbDevice) => Promise<HeadsetStatus['runtime']>): Promise<HeadsetStatus> {
+  async status(connection: HeadsetConnection, runtime?: (device: AdbDevice) => Promise<HeadsetStatus['runtime']>, confirmed?: (device: AdbDevice) => void): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
     let quests: AdbDevice[], remembered: string | null = null;
     try {
@@ -282,6 +283,7 @@ export class HeadsetLink {
     if (candidates.length > 1) return { tools: true, quest: null, reason: HEADSET_MULTIPLE, problem: true };
     if (candidates.length === 1) {
       const device = candidates[0];
+      if (connection === 'cable') confirmed?.(device);
       const asleep = connection === 'cable' && await this.power(device.serial) === 'asleep';
       const quest: NonNullable<HeadsetStatus['quest']> = {
         name: questName(device), transport: device.transport, ...(asleep ? { asleep: true } : {}),
@@ -296,6 +298,15 @@ export class HeadsetLink {
     if (blocked) return { tools: true, quest: null, reason: connection === 'cable' ? cableBlocker(blocked) : headsetDebugging(blocked.state), problem: true };
     if (connection === 'wifi' && remembered) return { tools: true, quest: null, reason: HEADSET_WIFI_WAITING, problem: false, waiting: true };
     return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
+  }
+
+  async reconnectOfflineCable(serial: string | null, idle: () => boolean): Promise<void> {
+    if (!serial || !this.o.run) return;
+    const inventory = await this.run(['devices', '-l'], { timeoutMs: CABLE_READ_MS });
+    if (inventory.code !== 0) throw new DeviceInventoryError(inventory);
+    const devices = cableDevices(parseDevices(inventory.stdout));
+    if (devices.length !== 1 || devices[0].serial !== serial || devices[0].state !== 'offline' || !idle()) return;
+    await this.run(['-s', serial, 'reconnect'], { timeoutMs: 3_000 });
   }
 
   /** A warm hint may use only an already connected, unambiguous transport. Never enables ADB over Wi-Fi. */
@@ -357,7 +368,10 @@ export class HeadsetLink {
     if (target !== remembered && await headsetStep(timing, 'connect to USB-discovered Wi-Fi', () => this.tryWifi(target, 3_000)))
       return finish(await headsetStep(timing, 'confirm Wi-Fi transport', () => this.confirmedWifi(target, 'setup')));
     log('Turning on ADB over Wi-Fi through the cable');
-    const tcpip = await headsetStep(timing, 'enable Wi-Fi ADB over USB', () => this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]));
+    this.o.cableTransition?.(false);
+    let tcpip: AdbResult;
+    try { tcpip = await headsetStep(timing, 'enable Wi-Fi ADB over USB', () => this.run(['-s', serial, 'tcpip', String(WIFI_PORT)])); }
+    finally { this.o.cableTransition?.(true); }
     if (tcpip.code !== 0) throw new HeadsetError(`The Quest did not switch to ADB over Wi-Fi: ${said(tcpip)}`);
     // Let adbd return before retrying. If USB stays gone, the known address still allows the Wi-Fi attempt.
     await headsetStep(timing, 'wait for Android after switching ADB', () => this.run(['-s', serial, 'wait-for-device'], { timeoutMs: 3_000 }).catch(() => undefined));

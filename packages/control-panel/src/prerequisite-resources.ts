@@ -338,7 +338,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // The dialog close glyph uses equal corner insets for ordinary and progress headers. No marker changes.
   // Neighbouring chips share one spacing token across filters, tooltips and header rates. No marker changes.
   // Update conflict dialog adds only ds-prefixed layout and scroll rules; setup draws none of them, and no marker is added.
-  'design-system.css': ['8bf94bb66540b955777c5c5bc46195800bdebe76098701cb7693f145b7cc1d60', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Action badges add button.state hover, focus and spinner rules; the setup view has no action badge. No markers, text, imports or URLs change.
+  'design-system.css': ['fe24ac36c13ab2c60365147f8ba27245c11a1e56aa77386510fc7162f7bd9b68', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

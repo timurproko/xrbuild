@@ -945,7 +945,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname === '/api/headset/device' && method === 'GET') {
       const connection = url.searchParams.get('connection') ?? 'cable';
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
-      return sendJson(res, 200, await panel.headsetStatus(connection));
+      return sendJson(res, 200, await panel.headsetStatus(connection, url.searchParams.get('fresh') === '1'));
+    }
+    if (url.pathname === '/api/headset/device/refresh' && method === 'POST') {
+      return sendJson(res, 200, await panel.refreshCableStatus());
     }
     if (url.pathname === '/api/headset/prepare' && method === 'POST') {
       const body = await readJson<{ projectId?: unknown; connection?: unknown; mode?: unknown }>(req);

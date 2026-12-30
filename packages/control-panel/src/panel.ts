@@ -3318,7 +3318,7 @@ ${target.identity.slug}`;
   /** The adb Headset setup installed, found at each use so a tool installed meanwhile counts. Tests replace it. */
   headsetAdb: () => Promise<HeadsetLink> = async () => {
     const exe = await pinnedAdb(this.workspace);
-    return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });
+    return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')), cableTransition: finished => { this.invalidateCableStatus(); if (finished) void this.headsetStatus('cable').catch(() => {}); } });
   };
   /**
    * One record per verified Quest, named by a private fingerprint (never a serial or address) and written and removed only
@@ -3401,6 +3401,8 @@ ${target.identity.slug}`;
     }
   }
   private headsetShot: { link: HeadsetLink; serial: string } | null = null;
+  private confirmedCableSerial: string | null = null;
+  private cableRefresh: Promise<HeadsetStatus> | null = null;
   private readonly headsetStatusReads = new Map<HeadsetConnection, { availability: string; expiresAt: number; status: Promise<HeadsetStatus> }>();
   private readonly headsetRuntimeStatusReads = new Map<HeadsetConnection, { key: string; startedAt: number; finishedAt?: number; result: Promise<HeadsetStatus['runtime']> }>();
 
@@ -3409,16 +3411,40 @@ ${target.identity.slug}`;
     this.headsetRuntimeStatusReads.clear();
   }
 
+  private invalidateCableStatus() {
+    this.headsetStatusReads.delete('cable');
+    this.headsetRuntimeStatusReads.delete('cable');
+  }
+
+  refreshCableStatus(): Promise<HeadsetStatus> {
+    if (this.cableRefresh) return this.cableRefresh;
+    this.invalidateCableStatus();
+    const work = (async () => {
+      const first = await this.headsetStatus('cable');
+      if (!first.quest) {
+        const link = await this.headsetAdb();
+        await link.reconnectOfflineCable(this.confirmedCableSerial, () => !this.runner.busy && !this.preparingPreview && !this.preparingNativeRun && !this.jobs.active().length);
+        this.invalidateCableStatus();
+        return this.headsetStatus('cable');
+      }
+      return first;
+    })().finally(() => { if (this.cableRefresh === work) this.cableRefresh = null; });
+    this.cableRefresh = work;
+    return work;
+  }
+
   /** Share the response for one second, but let a browser retry replace a stalled read. */
-  headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
+  headsetStatus(connection: HeadsetConnection, fresh = false): Promise<HeadsetStatus> {
+    if (fresh && connection === 'cable') this.invalidateCableStatus();
     const availability = JSON.stringify(this.pluginServicesAvailability()), read = this.headsetStatusReads.get(connection), now = performance.now();
     if (read && read.availability === availability && now < read.expiresAt) return read.status;
     if (read && read.availability !== availability) this.headsetRuntimeStatusReads.delete(connection);
     const runtime = this.headsetRuntime();
     const current = () => this.headsetStatusReads.get(connection) === reading;
     const status: Promise<HeadsetStatus> = this.headsetAdb().then(link => link.status(connection, runtime ? device => current()
-      ? this.readHeadsetRuntimeStatus(connection, device, link, runtime) : Promise.resolve(undefined) : undefined)).then(async found => {
-      if (!found.quest && current()) this.headsetRuntimeStatusReads.delete(connection);
+      ? this.readHeadsetRuntimeStatus(connection, device, link, runtime) : Promise.resolve(undefined) : undefined, device => { if (current()) this.confirmedCableSerial = device.serial; })).then(async found => {
+      if (!current()) return this.headsetStatus(connection);
+      if (!found.quest) this.headsetRuntimeStatusReads.delete(connection);
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;

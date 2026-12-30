@@ -6,8 +6,8 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, Text, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
-import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
+import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, Icon, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, Text, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { refreshCableConnection, setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { useStore } from '../../state/store.ts';
@@ -70,11 +70,15 @@ function PackageModeSelect({ mode, actions }: { mode: NonNullable<WorkflowModel[
 
 /** After the Headset tab: whether the Quest Run starts on is connected. Its name, or why it is not, shows on hover. */
 function HeadsetStatus() {
-  const { status } = useHeadset();
+  const { status, connection, cableRefreshing } = useHeadset();
   const quest = status?.quest;
-  return <Flex as="span" style={{ gap: 'var(--ds-space-chip)' }}>
-    <Badge tone={quest?.asleep ? 'warn' : quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
-      {!status ? 'Refreshing' : quest?.asleep ? 'Asleep' : quest ? 'Connected' : 'Disconnected'}
+  const retry = connection === 'cable' && !!status && !quest;
+  const label = cableRefreshing || !status ? 'Refreshing' : quest?.asleep ? 'Asleep' : quest ? 'Connected' : 'Disconnected';
+  return <Flex as="span" role="status" aria-live="polite" style={{ gap: 'var(--ds-space-chip)' }}>
+    <Badge tone={quest?.asleep ? 'warn' : quest ? 'ok' : 'neutral'} data-headset-status="" data-connected={quest ? '' : undefined}
+      action={retry ? { run: () => void refreshCableConnection(), busy: cableRefreshing } : undefined}
+      aria-label={retry ? `${label}. Refresh USB connection` : undefined} {...tip(retry ? 'Refresh USB connection' : quest?.name ?? status?.reason ?? undefined)}>
+      {label}{retry ? <Icon name="refresh" size="sm" /> : null}
     </Badge>
     {status?.quest && status.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
       {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
@@ -100,7 +104,8 @@ function HeadsetConnectionSelect() {
  * in shows nothing.
  */
 function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
-  const { status, installing } = useHeadset();
+  const { status, installing, connection, cableRefreshNotice } = useHeadset();
+  if (connection === 'cable' && cableRefreshNotice) return <Notice role="status" data-headset-problem="" message={cableRefreshNotice} />;
   if (!status?.problem || !status.reason) return null;
   return status.setup ? <HeadsetSetupNotice message={status.reason} installing={installing} onInstall={actions.installHeadsetTools} />
     : <Notice data-headset-problem="" message={status.reason} />;
