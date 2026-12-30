@@ -116,7 +116,7 @@ export interface WorkflowActions {
   wirePlatform(group: HTMLElement): (() => void) | void;
   /** Wires a form's input, change and submit handling, once per element; returns what to undo on removal. */
   wireForm(form: HTMLFormElement): (() => void) | void;
-  embed(input: HTMLInputElement): void;
+  embed(embedded: boolean, undo?: () => void): void;
   build(button: HTMLButtonElement): void;
   setup(): void;
   /** Installs Headset setup's platform-tools step for a Headset Run, after its license. */
@@ -143,6 +143,7 @@ export interface WorkflowModel {
   /** The platform tab, on Run and Build. */
   platform: PlatformModel | null;
   toggles: ToggleModel[];
+  packageMode?: { embedded: boolean; busy: boolean };
   /** Names the dropdowns' scope: which app and platform the shown values belong to. */
   scope: string;
   /** The Run form's general error line. */

@@ -33,6 +33,7 @@ const noTools = { tools: false, quest: null, reason: HEADSET_ANDROID_TOOLS_SETUP
 const adbSetup = { ...noTools, reason: HEADSET_ANDROID_TOOLS, setup: { label: 'Android platform-tools (adb)', termsUrl: 'https://developer.android.com/studio/terms' } };
 const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset': connected,
+  'run-headset-asleep': { ...connected, quest: { ...connected.quest, asleep: true } },
   'run-headset-cable': { ...disconnected, reason: HEADSET_CABLE_FIRST },
   'run-headset-wifi': { ...disconnected, reason: HEADSET_WIFI_FIRST },
   'run-headset-wifi-waiting': { ...disconnected, reason: HEADSET_WIFI_WAITING, waiting: true },
@@ -108,7 +109,8 @@ const models: Record<string, object> = {
   'locked-run': { ...build, lock: 'run' },
   // A Build started over out-of-date components prepares in its own job: no dialog, the step shows after the button.
   'build-preparing': { ...build, action: { button: { id: 'act-package', label: 'Build', disabled: true, busy: true }, spinner: 'Building' } },
-  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' }, toggles: [], build: null, action: null,
+  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' }, toggles: [],
+    packageMode: { embedded: false, busy: false }, build: null, action: null,
     buildPublicationText: 'Publish this app before building for Headset.' },
   'manifest-errors': { ...base, manifest: false, tabs: null, notices: { tags: [], errors: [{ field: 'name', message: 'is required' }] } },
 };

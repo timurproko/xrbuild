@@ -6,8 +6,8 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, Text, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
-import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
+import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, Icon, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, Text, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { refreshCableConnection, setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { useStore } from '../../state/store.ts';
@@ -46,23 +46,39 @@ function TextField({ label, name, value, className, id, disabled, readOnly, titl
   );
 }
 
-/** A group of Run options beside the platform field: a compact pill per switch (Dev server) and Build's Embedded. */
 function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowActions }) {
   const embed = toggle.id === 'act-embed';
   return (
     <TogglePill compact className={toggle.runParam ? 'dev-server-toggle' : undefined} busy={toggle.busy} tooltip={toggle.tooltip}
       id={toggle.id} data-run-param={toggle.runParam} defaultChecked={toggle.checked} disabled={toggle.disabled}
-      onChange={embed ? event => actions.embed(event.currentTarget) : undefined}>{toggle.label}</TogglePill>
+      onChange={embed ? ({ currentTarget: input }) => {
+        const checked = input.checked;
+        actions.embed(checked, () => { input.checked = !checked; });
+      } : undefined}>{toggle.label}</TogglePill>
   );
+}
+
+const PACKAGE_MODE_LABELS = { embedded: 'Embedded', published: 'Published' };
+
+function PackageModeSelect({ mode, actions }: { mode: NonNullable<WorkflowModel['packageMode']>; actions: WorkflowActions }) {
+  const value = mode.embedded ? 'embedded' : 'published';
+  return <Select pill fitOptions name="" attributes={{ id: 'package-mode-value' }} title="Include the built app or open its published address"
+    buttonAttributes={{ id: 'act-embed', 'aria-label': `Package mode: ${PACKAGE_MODE_LABELS[value]}` }}
+    value={value} options={Object.keys(PACKAGE_MODE_LABELS)} labels={PACKAGE_MODE_LABELS} busy={mode.busy} disabled={mode.busy}
+    onChange={choice => actions.embed(choice === 'embedded')} />;
 }
 
 /** After the Headset tab: whether the Quest Run starts on is connected. Its name, or why it is not, shows on hover. */
 function HeadsetStatus() {
-  const { status } = useHeadset();
+  const { status, connection, cableRefreshing } = useHeadset();
   const quest = status?.quest;
-  return <Flex as="span" style={{ gap: 'var(--ds-space-chip)' }}>
-    <Badge tone={quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
-      {!status ? 'Refreshing' : quest ? 'Connected' : 'Disconnected'}
+  const retry = connection === 'cable' && !!status && !quest;
+  const label = cableRefreshing || !status ? 'Refreshing' : quest?.asleep ? 'Asleep' : quest ? 'Connected' : 'Disconnected';
+  return <Flex as="span" role="status" aria-live="polite" style={{ gap: 'var(--ds-space-chip)' }}>
+    <Badge tone={quest?.asleep ? 'warn' : quest ? 'ok' : 'neutral'} data-headset-status="" data-connected={quest ? '' : undefined}
+      action={retry ? { run: () => void refreshCableConnection(), busy: cableRefreshing } : undefined}
+      aria-label={retry ? `${label}. Refresh USB connection` : undefined} {...tip(retry ? 'Refresh USB connection' : quest?.name ?? status?.reason ?? undefined)}>
+      {label}{retry ? <Icon name="refresh" size="sm" /> : null}
     </Badge>
     {status?.quest && status.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
       {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
@@ -88,7 +104,8 @@ function HeadsetConnectionSelect() {
  * in shows nothing.
  */
 function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
-  const { status, installing } = useHeadset();
+  const { status, installing, connection, cableRefreshNotice } = useHeadset();
+  if (connection === 'cable' && cableRefreshNotice) return <Notice role="status" data-headset-problem="" message={cableRefreshNotice} />;
   if (!status?.problem || !status.reason) return null;
   return status.setup ? <HeadsetSetupNotice message={status.reason} installing={installing} onInstall={actions.installHeadsetTools} />
     : <Notice data-headset-problem="" message={status.reason} />;
@@ -368,9 +385,10 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
         <Flex as="form" direction="column" key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
           <Flex className="settings-toolbar">
             {model.platform ? <PlatformField platform={model.platform} actions={actions} showHeadsetStatus={headset && showControls} /> : null}
-            {showControls && (model.toggles.length || headset) ? (
+            {showControls && (model.toggles.length || headset || model.packageMode) ? (
               <div className="settings-tools"><span className="display-options">
                 {headset ? <HeadsetConnectionSelect /> : null}
+                {model.packageMode ? <PackageModeSelect mode={model.packageMode} actions={actions} /> : null}
                 {model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}
               </span></div>
             ) : null}

@@ -173,7 +173,7 @@
   /* The narrowest cell of .ds-compact-fields: an On/Off switch or a number stepper under its label (Ambient sound, Rate step, fps),
      and one holding a switch with words of its own beside the track (Camera's Orthographic). */
   --ds-compact-field-min: 96px; --ds-compact-field-sides-min: 120px;
-  --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --ds-sidebar-min: var(--sidebar-compact-w); --ds-tool-sidebar-w: 340px;
+  --action-button-w: 96px; --card-head-h: 28px; --card-block: var(--ds-space-16); --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --ds-sidebar-min: var(--sidebar-compact-w); --ds-tool-sidebar-w: 340px;
   --ds-workspace-inline: var(--ds-space-24); --ds-workspace-block-start: var(--ds-space-20); --ds-workspace-block-end: var(--ds-space-20); --ds-workspace-gap: var(--ds-space-20);
   --ds-workspace-max: 1760px; --ds-workspace-detail-min: 440px; --ds-card-gap: var(--ds-space-16); --ds-sidebar-head-h: 36px; --ds-sidebar-head-gap: var(--ds-space-16);
   /* An icon button at the end of a header or content row pulls out this far, so every trailing icon (gear, chevron, clear) shares one right edge. */
@@ -382,7 +382,7 @@ button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
 @media (max-width: 1320px) {
   .ds-workspace-grid--sidebar { --ds-sidebar-col: var(--sidebar-compact-w); grid-template-columns: var(--ds-sidebar-col) minmax(0, 1fr); }
 }
-/* Sidebar beside content is the narrowest layout: below it the page scrolls horizontally instead of stacking. */
+/* By default the sidebar stays beside the content even when the viewport must scroll. */
 :root { --ds-workspace-min: calc(var(--sidebar-compact-w) + var(--ds-workspace-detail-min) + var(--ds-workspace-gap) + 2 * var(--ds-workspace-inline)); }
 .ds-workspace-grid--sidebar { min-width: calc(var(--ds-sidebar-col) + var(--ds-workspace-detail-min) + var(--ds-workspace-gap) + 2 * var(--ds-workspace-inline)); }
 .ds-app-bar, .top { min-width: var(--ds-workspace-min); display: flex; align-items: center; gap: var(--ds-space-16); height: var(--top-h); padding: 0 var(--ds-workspace-inline); border-bottom: 1px solid var(--ds-border-default); background: var(--ds-surface-raised); position: sticky; top: 0; z-index: var(--ds-z-chrome); }
@@ -392,6 +392,19 @@ body:not(.plugins-page):not(.settings-page) .top [data-app-run-header] { display
 /* While an app runs, it replaces the page's own idle Start and status; a live Hands session keeps its own Stop. */
 body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-run, .debug-header-run) { display: none !important; }
 .ds-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: var(--ds-space-8); }
+@media (max-width: 620px) {
+  .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
+  .ds-workspace-grid--stackable > .ds-workspace-sidebar,
+  .ds-workspace-grid--stackable > .ds-card-stack > :is(.card, .ds-card):not([data-flush]) { --card-block: var(--ds-space-12); --card-inline: var(--ds-space-12); padding: var(--card-block) var(--card-inline); }
+  .ds-workspace-grid--stackable > .ds-workspace-sidebar { position: static; }
+  .ds-workspace-grid--stackable > .ds-workspace-sidebar > .ds-sidebar-list { max-height: 138px; }
+  .ds-workspace-grid--stackable > .ds-sidebar-splitter { display: none; }
+  /* A hidden stackable workspace must not change the header of the view that replaced it. */
+  .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) {
+    min-width: 0; gap: var(--ds-space-4); padding-inline: var(--ds-space-8);
+  }
+  .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) .ds-run-control { position: static; transform: none; }
+}
 .ds-product-menu, .panel-menu-button { display: inline-flex; align-items: center; gap: var(--ds-space-6); margin: 0; padding: var(--ds-space-2) var(--ds-space-4); border: 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-weight: var(--ds-font-weight-medium); }
 .ds-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .ds-product-menu:hover:not(:disabled), .ds-product-menu[aria-expanded="true"], .panel-menu-button:hover:not(:disabled), .panel-menu-button[aria-expanded="true"] { background: var(--ds-surface-subtle); border-color: transparent; color: var(--ds-text-primary); }
@@ -442,6 +455,8 @@ button.ds-icon-button:hover:not(:disabled), a.ds-icon-button:hover, button.app-d
 .ds-tooltip { position: fixed; inset: auto; margin: 0; z-index: var(--ds-z-tooltip); width: max-content; white-space: pre-line; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 16px)); padding: var(--ds-space-6) var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-sm); background: var(--ds-surface-subtle); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-popover); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-tight); pointer-events: none; }
 /* A tooltip of chips (data-tooltip-chips): the page's own chips, wrapping with the chip gap, on the card surface they sit on. */
 .ds-tooltip.ds-tooltip-chips { display: flex; flex-wrap: wrap; gap: var(--ds-space-chip); max-width: min(320px, calc(100vw - 16px)); padding: var(--ds-space-8); background: var(--ds-surface-raised); white-space: normal; line-height: var(--ds-line-height-normal); }
+button.ds-button-large { min-height: 44px; padding: var(--ds-space-8) var(--ds-space-16); }
+.ds-dialog-instruction { font-size: var(--ds-font-size-lg); margin: 0; }
 button.action-button { min-width: var(--action-button-w); height: 34px; padding: var(--ds-space-6) var(--ds-space-12); }
 input, select { font: inherit; font-size: var(--ds-font-size-base); color: var(--ds-text-primary); background: var(--ds-surface-subtle); border: 1px solid transparent; border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-10); width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
@@ -640,6 +655,14 @@ button.ds-tool-button svg { display: block; flex: none; }
 .ds-error-banner:empty { display: none; }
 .state, .chip { font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); padding: var(--ds-space-4) var(--ds-space-10); border-radius: var(--ds-radius-pill); white-space: nowrap; display: inline-flex; align-items: center; gap: var(--ds-space-6); }
 .chip[role="button"] { cursor: pointer; }
+button.state { border: 0; cursor: pointer; font-family: inherit; }
+button.state:hover:not([aria-disabled="true"]) { color: var(--ds-interactive); background: var(--ds-interactive-subtle); }
+button.state:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
+button.state[aria-disabled="true"] { cursor: default; }
+button.state .ds-icon { color: var(--ds-interactive); }
+button.state .ds-icon svg { width: 13px; height: 13px; }
+button.state[aria-busy="true"] .ds-icon svg { animation: ds-spin var(--ds-duration-spin) linear infinite; }
+@media (prefers-reduced-motion: reduce) { button.state[aria-busy="true"] .ds-icon svg { animation: none; } }
 .state.none, .chip { color: var(--ds-text-secondary); border: 1px dashed var(--ds-border-default); }
 .state.neutral { background: var(--ds-surface-subtle); color: var(--ds-text-secondary); }
 .state.busy, .chip.warn { background: var(--ds-warning-subtle); color: var(--ds-warning); border: 0; }
@@ -799,21 +822,21 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-glyph-detail { --ds-glyph-filter: var(--ds-glyph-detail-filter); }
 
 /* Surfaces and navigation tabs */
-.ds-card, .card { background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: var(--ds-space-16) var(--card-inline); margin-bottom: var(--ds-card-gap); display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
+.ds-card, .card { background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: var(--card-block) var(--card-inline); margin-bottom: var(--ds-card-gap); display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
 .ds-card > p, .card > p { margin: 0; }
 .ds-card > :is(.row, .ds-flex):first-child, .card > :is(.row, .ds-flex):first-child { min-height: var(--card-head-h); }
 /* A non-tab card heading shares the tab row's top rhythm without implying navigation. */
-.ds-card-heading { height: 43px; min-height: 43px !important; margin: calc(-1 * var(--ds-space-16)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); }
+.ds-card-heading { height: 43px; min-height: 43px !important; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); }
 .ds-focus-inset:focus-visible { outline-offset: -3px; }
 /* One toolbar owns tab navigation, centered contextual filters, and trailing actions. */
-.ds-tab-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(28px, 1fr); align-items: center; gap: var(--ds-space-8); min-height: 43px; margin: calc(-1 * var(--ds-space-16)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
+.ds-tab-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(28px, 1fr); align-items: center; gap: var(--ds-space-8); min-height: 43px; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
 .ds-tab-toolbar > .activity-tabs { height: auto; align-self: stretch; margin: 0; padding: 0; border: 0; gap: var(--ds-space-12); }
 .ds-tab-toolbar-center { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .ds-tab-toolbar-center > .ds-filter-group { width: max-content; margin-inline: auto; flex-wrap: nowrap; }
 /* Compensate the 28px button / 16px SVG padding and close-path inset; keep the full hit area. */
 .ds-tab-toolbar-end { justify-self: end; }
 .ds-tab-toolbar-end, .ds-card-edge-actions { margin-inline-end: var(--ds-edge-icon-pull); }
-.ds-tabs, .activity-tabs { position: relative; display: flex; gap: var(--ds-space-20); align-items: stretch; height: 43px; margin: calc(-1 * var(--ds-space-16)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
+.ds-tabs, .activity-tabs { position: relative; display: flex; gap: var(--ds-space-20); align-items: stretch; height: 43px; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
 :where([role="tablist"]) { position: relative; }
 .ds-tab, .activity-tab, .ds-console-title { padding: 0 var(--ds-tab-label-inset); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); text-transform: uppercase; letter-spacing: .08em; }
 .ds-tab, .activity-tab { position: relative; border: 0; border-radius: 0; background: transparent; color: var(--ds-text-secondary); }
@@ -1255,6 +1278,7 @@ button.ds-secondary-tab[aria-selected="true"]:is(:hover, :focus-visible):not(:di
 .ds-console .ds-tab-toolbar-end button.ds-console-clear { margin-left: 0; }
 /* A collapse chevron (down while expanded): the Settings card's and the console's Hide share it. */
 .card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform var(--ds-duration-fast); }
+button[aria-expanded="false"] > .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 @media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }
 /* Progress after a dialog title: (42%) or (4/6). The description never repeats it. */
 .ds-title-progress { font-weight: var(--ds-font-weight-medium); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }

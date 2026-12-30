@@ -21,7 +21,7 @@ import { recorderActions } from '../features/hands/recorder.tsx';
 const $ = id => document.getElementById(id), key = p => p ? `${p.owner}/${p.id}` : '';
 mountPanelSplitter($('hands-workspace'), $('hands-splitter'));
 mountTabOverflow(document.querySelector('.hands-adjustment-tabs'));
-let snapshot = null, view = null, adjustments = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
+let snapshot = null, view = null, session = null, adjustments = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
 let sourceEdit = null, sourceConflict = null, sourceBusy = false, sourceReadError = false, presetsMenu = null;
 const enqueue = handsWriteQueue();
 // The page shows once a state read has drawn it, or failed. A read that a newer one overtook draws nothing: the provider
@@ -71,9 +71,11 @@ function renderSource() {
   presetsMenu?.setRuntime(snapshot.runtime ? snapshot.runningApp : null);
 }
 async function applyViewProfile(data, generation = profileGeneration) {
-  if (!data.profile || !view || view.active || view.replaying || recorder.replaying || generation !== profileGeneration) return;
+  // Start owns the viewport's profile before the viewport begins consuming live frames.
+  const idle = () => !disposed && !(session?.active || view.active || view.replaying || recorder.replaying) && generation === profileGeneration;
+  if (!data.profile || !view || !idle()) return;
   const next = JSON.stringify(data.profile); if (next === profileKey) return;
-  try { if (await view.setProfile(data.profile, { isCurrent: () => !disposed && !view.active && !view.replaying && !recorder.replaying && generation === profileGeneration })) profileKey = next; }
+  try { if (await view.setProfile(data.profile, { isCurrent: idle })) profileKey = next; }
   catch (error) { message(`Saved profile; view unavailable: ${error.message}`); }
 }
 async function mountAdjustments(data) {
@@ -458,7 +460,7 @@ const { createHandsSession } = await import('../features/hands/hands-session.js'
 const { createProviderFormat } = await import('../features/hands/hands-provider-format.js');
 const { decodeMessage } = await import('/sdk/protocol.js');
 const { handProfile } = await import('/sdk/hand-profile.js');
-const session = createHandsSession({ view, replaying: () => recorder.replaying, decode: decodeMessage });
+session = createHandsSession({ view, replaying: () => recorder.replaying, decode: decodeMessage });
 const recordingFormat = createProviderFormat({ decode: decodeMessage, normalize: handProfile });
 const { mountHandsLiveControls } = await import('../features/hands/hands-live-controls.js');
 const liveControls = mountHandsLiveControls({ session, view, load: () => request('GET'),

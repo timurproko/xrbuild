@@ -11,6 +11,7 @@
     "@xr-build/dev-panel": "workspace:*",
     "@xr-build/fetch-deps": "workspace:*",
     "@xr-build/panel-bootstrap": "workspace:*",
+    "@xr-build/pc-checks": "workspace:*",
     "@xr-build/vendored": "workspace:*",
     "acorn": "8.15.0",
     "esbuild": "0.25.12",

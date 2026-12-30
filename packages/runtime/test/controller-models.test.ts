@@ -110,6 +110,7 @@ test('nothing is fetched before a controller appears, and the model loads from t
   assert.deepEqual(h.fetched, ['https://app.local/xr-controllers/manifest.json', 'https://app.local/xr-controllers/p/maker-pad-3/profile.json']);
   assert.deepEqual(h.loaded, ['https://app.local/xr-controllers/p/maker-pad-3/right.glb']);
   assert.ok(h.models.showing);
+  assert.equal(h.models.loadState(-1),'loaded', 'Debug Test reports a loaded model only after it is present');
   const root = shownRoot(h.models);
   assert.deepEqual(new THREE.Vector3().setFromMatrixPosition(root.matrix).toArray(), [0.1, -0.2, 0.3], 'at the grip pose');
   assert.equal(h.warnings.length, 1, 'one warning for the response without nodes');
@@ -120,12 +121,15 @@ test('a missing manifest gives one warning and no model; controllers keep the ra
   const h = harness({});
   const world = new THREE.Matrix4();
   h.models.update([input(), input({ id: -2, handedness: 'left' })], world);
+  assert.equal(h.models.loadState(-1),'pending');
   await settle(); await settle();
   h.models.update([input(), input({ id: -2, handedness: 'left' })], world);
   assert.equal(h.models.showing, false);
   assert.equal(h.warnings.length, 1);
   assert.match(h.warnings[0], /controller models unavailable/);
   assert.deepEqual(h.loaded, []);
+  assert.equal(h.models.loadState(-1),'failed');
+  h.models.setEnabled(false); assert.equal(h.models.loadState(-1),'off');
 });
 
 test('a model that fails to load is replaced by its staged fallback', async () => {

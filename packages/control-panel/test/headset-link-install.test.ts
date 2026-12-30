@@ -11,8 +11,12 @@ async function fixture(t: TestContext, start: HeadsetStatus) {
   const local = new Map<string,string>(), original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   Object.defineProperty(globalThis,'localStorage',{ configurable:true,value:{getItem:(key:string)=>local.get(key),setItem:(key:string,value:string)=>local.set(key,value)} });
   t.after(() => { if (original) Object.defineProperty(globalThis,'localStorage',original); else Reflect.deleteProperty(globalThis,'localStorage'); });
-  const requests: Array<{ connection:string | null; answer(status:HeadsetStatus):void }> = [];
-  t.mock.method(globalThis,'fetch',(url:string) => new Promise(resolve => requests.push({ connection:new URL(url,'http://fixture').searchParams.get('connection'), answer:s=>resolve(Response.json(s)) })));
+  const requests: Array<{ connection: string | null; answer(status: HeadsetStatus): void; fail(): void }> = [];
+  t.mock.method(globalThis, 'fetch', (url: string) => new Promise<Response>((resolve, reject) => requests.push({
+    connection: new URL(url, 'http://fixture').searchParams.get('connection'),
+    answer: status => resolve(Response.json(status)),
+    fail: () => reject(new TypeError('Failed to fetch')),
+  })));
   const link = await import(`../ui/features/apps/headset-link.ts?fixture=${encodeURIComponent(t.name)}`) as typeof import('../ui/features/apps/headset-link.ts');
   const seen: Array<HeadsetStatus | null> = [];
   const done = link.watchHeadset(()=>seen.push(link.headsetStatus()));
@@ -43,6 +47,33 @@ test('polling keeps the known Quest, but a new selection rejects even a late rep
   assert.equal(link.headsetStatus(), null, 'returning to Headset does not reuse an unwatched connection');
   requests.shift()!.answer(ready()); await link.refreshHeadsetStatus();
   assert.deepEqual(link.headsetStatus(), ready());
+});
+
+test('a failed cable check does not claim an unplug and repeated failure blocks Play (Cable recovery plan)', async t => {
+  const { link, requests } = await fixture(t, ready());
+  const miss = async () => {
+    const pending = link.refreshHeadsetStatus();
+    requests.shift()!.fail();
+    await pending;
+  };
+  const answer = async (status: HeadsetStatus) => {
+    const pending = link.refreshHeadsetStatus();
+    requests.shift()!.answer(status);
+    await pending;
+  };
+  await miss();
+  assert.deepEqual(link.headsetStatus(), ready());
+  assert.equal(link.headsetBlocker(), null);
+  await answer(ready());
+  await miss();
+  assert.equal(link.headsetBlocker(), null, 'a successful poll restores the confirmation allowance');
+  await miss();
+  assert.equal(link.headsetStatus()?.quest?.transport, 'usb');
+  assert.equal(link.headsetBlocker(), 'Failed to fetch');
+  await answer(ready());
+  await answer({ tools: true, quest: null, reason: 'Plug in the Quest with a USB cable and turn on Developer Mode', problem: false });
+  assert.equal(link.headsetStatus()?.quest, null);
+  assert.match(link.headsetBlocker()!, /Plug in the Quest/);
 });
 
 test('a stalled connection check expires, accepts a retry and ignores its late answer', async t => {
@@ -121,4 +152,18 @@ test('a remembered Wi-Fi Quest that is not answering leaves Play on; a Quest tha
   const next = link.refreshHeadsetStatus();
   requests.shift()!.answer({ tools: true, quest: null, reason: HEADSET_WIFI_FIRST, problem: false }); await next;
   assert.equal(link.headsetBlocker(), HEADSET_WIFI_FIRST);
+});
+
+test('approved Cable refresh coalesces presses and ignores a late result after choosing WiFi', async t => {
+  const disconnected: HeadsetStatus = { tools: true, quest: null, reason: 'Plug in the Quest', problem: false };
+  const { link, requests } = await fixture(t, disconnected);
+  const first = link.refreshCableConnection(), second = link.refreshCableConnection();
+  assert.equal(first, second);
+  assert.equal(requests.length, 1);
+  const cable = requests.shift()!;
+  link.setHeadsetConnection('wifi');
+  const wifi = link.refreshHeadsetStatus(), wireless = requests.shift()!;
+  wireless.answer(ready('wifi')); await wifi;
+  cable.answer(ready()); await first;
+  assert.equal(link.headsetStatus()?.quest?.transport, 'wifi');
 });

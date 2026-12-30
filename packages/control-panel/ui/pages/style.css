@@ -376,8 +376,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 #component-settings-title, #app-settings-title { padding-inline: var(--ds-tab-label-inset); }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--ds-edge-icon-pull); }
-/* A collapsible section (Settings, the builds list): its header's chevron points up while the section is folded. */
-[data-collapsible][data-collapsed] > [data-collapse-heading] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 /* Compact Settings: the section tabs fill the header row up to the chevron, like the RUN / PUBLISH / BUILD tabs; only
    the selected section shows, without its own heading text (the tab names it) or a divider above it. */
 .component-settings-card { position: relative; }

@@ -110,13 +110,16 @@ workflowActions = {
       await saveSettings(p, new FormData(event.currentTarget), input.name);
     }));
   },
-  embed: action(async (input) => {
-    const p = workflowCtx.p, platform = p.packaging.platform, checked = input.checked;
-    // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
-    if (state.embedSaving) { input.checked = !checked; return; }
+  embed: action(async (embedded, undo) => {
+    const p = workflowCtx.p, platform = p.packaging.platform;
+    // One save at a time: if the control changed while a save was already in flight, show its previous value.
+    if (state.embedSaving) { if (undo) undo(); else renderDetail(true); return; }
     const busy = state.embedSaving = { projectId: p.id, platform, key: 'embed' };
-    try { await saveEmbed(p, platform, checked); }
-    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+    try {
+      const saving = saveEmbed(p, platform, embedded);
+      if (state.queuedEmbed && !undo) refreshWorkflow();
+      await saving;
+    } finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }),
   build: action(async () => {
     const p = workflowCtx.p;
@@ -245,7 +248,10 @@ workflowActions = {
         }
       }
       finishRuntimeInstall(latest);
-    } finally { await finishHeadsetRuntimeInstall(ticket); }
+    } finally {
+      await finishHeadsetRuntimeInstall(ticket);
+      renderProgressDialog();
+    }
   }),
   publish: action(async (operation) => { await publishFromPage(workflowCtx.p, operation); }),
   activate: action(async () => {

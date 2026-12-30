@@ -25,7 +25,7 @@ export interface ProjectRoutePort {
   getPackagers(): PackagerDiscovery;
   projectCatalog(): Promise<Project[]>;
   copyProject(project: Project, folder: string, name?: string): Promise<string>;
-  duplicateProject(project: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf, takenIds: TakenIdsOf): Promise<string>;
+  duplicateProject(project: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf, takenIds: TakenIdsOf, req: IncomingMessage): Promise<string>;
   saveManifest(project: Project, body: ProjectManifestWriteBody): Promise<ProjectRouteResult>;
   readIcon(project: Project): Promise<Buffer>;
   saveIcon(project: Project, readPng: () => Promise<Buffer>): Promise<ProjectRouteResult>;

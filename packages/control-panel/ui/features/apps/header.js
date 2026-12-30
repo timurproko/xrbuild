@@ -13,7 +13,8 @@ import { allProjects, loadHost } from './loading.js';
 import { publishFromPage, refreshPackageSetup, selected, startSourceExport } from './detail.js';
 import { PUBLISHER_JOB_TEXT, showPage } from '../plugins/plugin-manager.js';
 import { renderJobsSoon } from './debug.js';
-import { renderDetail } from './workflow.js';
+import { renderDetail, workflowActions } from './workflow.js';
+import { headsetRuntimeInstalling } from './headset-link.ts';
 
 
 
@@ -133,6 +134,7 @@ export function renderProgressDialog() {
   const runtime = progressKind === 'headset-runtime';
   const setup = progressKind === 'setup' || runtime;
   const source = progressKind === 'source';
+  $('#job-progress-retry').disabled = runtime && headsetRuntimeInstalling();
   if (progressKind === 'publish') return renderPublishProgress(job, running, failed);
   if (progressKind === 'publisher') return renderPublisherProgress(job, running, failed);
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
@@ -275,7 +277,7 @@ $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').
 $('#job-progress-retry').addEventListener('click', () => {
   const job = progressJob(), kind = progressKind;
   $('#job-progress').close();
-  if (kind === 'headset-runtime') { $('[data-headset-runtime-install]')?.click(); return; }
+  if (kind === 'headset-runtime') { void workflowActions.installHeadsetRuntime(); return; }
   if (job?.projectId === selected()?.id) {
     const p = selected();
     if (kind === 'source') void startSourceExport(p).catch(report);

@@ -69,6 +69,9 @@ import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
 import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
 import { HandsTools } from './hands-tools.ts';
+import { DebugTests } from './debug-tests.ts';
+import { TestArchive } from './debug-test-archive.ts';
+import { dataDir } from './env.ts';
 import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
@@ -141,6 +144,7 @@ export interface ServerOptions {
   workspace?: string;
   /** the project repository root (explicit value, else the integration workspace) */
   projects?: string;
+  diagnosticsDir?: string;
   port?: number;
   frontPid?: number;
   workspaceKind?: WorkspaceKind;
@@ -641,7 +645,21 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     allow: () => allowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
     disallow: () => disallowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
   };
+  const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(dataDir(), 'diagnostics'), {projects, recycle: async (id,dir) => {
+      const p=await findProject(id).catch(e=>{if(e instanceof HttpError && e.status===404)return null;throw e;});
+      if (p) {
+        if (p.origin==='bundled' || path.relative(dir,p.dir)!=='') throw new HttpError(409,'The disposable project has changed.');
+        await panel.deleteProject(p);
+      } else {
+        // A crash before publishing the manifest leaves only the directory whose identity the archive verified.
+        assertWritablePath(core,projects,dir); await fs.rm(dir,{recursive:true,force:true});
+      }
+      events.emit('projects-changed',{});
+    }}),
+    busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
+    hold: () => panel.acquireTestCapture(), changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) });
   const debugRoutePort: PanelFeaturePorts['debug'] = {
+    tests: ({ req, res, url }) => debugTests.handle(req, res, url.pathname.slice('/api/debug/tests'.length)),
     status: () => debugTools.status(),
     topics: async () => {
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
@@ -770,9 +788,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const source = project.workingRoot ? await panel.prepareProject(project) : project;
         return copyBundledProject(core, projects, source, folder, name);
       }),
-      duplicateProject: (project, folder, name, taken, fieldsOf, takenIds) => withEmbeddedProjectLock(core, projects, project, async () => {
+      duplicateProject: (project, folder, name, taken, fieldsOf, takenIds, req) => withEmbeddedProjectLock(core, projects, project, async () => {
         const source = project.workingRoot ? await panel.prepareProject(project) : project;
-        return duplicateProject(core, projects, source, folder, name, taken, fieldsOf, takenIds);
+        return duplicateProject(core, projects, source, folder, name, taken, fieldsOf, takenIds,
+          debugTests.ownsRequest(req) ? dir => debugTests.reserveCopy(dir) : undefined);
       }),
       saveManifest: (project, body) => saveProjectManifest(project, body, {
         core, projects,
@@ -945,7 +964,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname === '/api/headset/device' && method === 'GET') {
       const connection = url.searchParams.get('connection') ?? 'cable';
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
-      return sendJson(res, 200, await panel.headsetStatus(connection));
+      return sendJson(res, 200, await panel.headsetStatus(connection, url.searchParams.get('fresh') === '1'));
+    }
+    if (url.pathname === '/api/headset/device/refresh' && method === 'POST') {
+      return sendJson(res, 200, await panel.refreshCableStatus());
     }
     if (url.pathname === '/api/headset/prepare' && method === 'POST') {
       const body = await readJson<{ projectId?: unknown; connection?: unknown; mode?: unknown }>(req);
@@ -1022,9 +1044,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         res.end(body);
       };
-      // Built Play already checked the output and pinned its exact generation under the project run lock.
-      // The exact current launch binding is required; Browser preview and icon routes keep normal discovery/build checks.
-      const admitted = managedHeadset && panel.headsetBuiltPreview(url);
+      // An owned Built launch has already prepared this entry. Its document GET cannot start another build:
+      // it comes from the app window, not the diagnostic session that holds capture.
+      const admitted = managedHeadset ? panel.headsetBuiltPreview(url) : panel.testBrowserDocument(url);
       if (admitted) return document(admitted.project, admitted.entry);
       const decoded = parts.slice(1).map(decodeURIComponent);
       const n = /^(?:(?:bundled|workspace):)?archive$/.test(decoded[0]) ? 2 : 1;
@@ -1227,7 +1249,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('access-control-allow-origin', localRead && req.headers.origin === 'https://app.local' ? 'https://app.local' : loopbackOrigin);
       res.setHeader('vary', 'Origin');
     }
-    handlers.set(req, route(req, res).catch((e: unknown) => {
+    const dispatch = () => route(req, res);
+    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch) : dispatch()).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();
@@ -1261,6 +1284,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await managedTools.close();
       await handsTools.close();
       await calibrationTools.close();
+      await debugTests.close();
       await debugSession.close();
       await debugTools.close();
       await panel.dispose();

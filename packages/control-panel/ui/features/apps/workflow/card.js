@@ -76,10 +76,11 @@ export function buildWorkflowModel(p, rp, surface) {
       if (run.headset.mrFallback) model.headsetModeMessage = MR_UNAVAILABLE;
     }
   }
-  // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.
   if (displaySurface) model.toggles = runRowToggles(rp);
   else if (buildSurface && p.packaging?.available && !p.packaging.publishedOnly) {
-    model.toggles = [{ id: 'act-embed', label: 'Embedded', checked: !!shownPackageEmbed(p, m), busy: !!embedSaving(p),
+    const embedded = shownPackageEmbed(p, m), busy = !!embedSaving(p);
+    if (model.platform?.selected === 'webxr:headset') model.packageMode = { embedded, busy };
+    else model.toggles = [{ id: 'act-embed', label: 'Embedded', checked: embedded, busy,
       tooltip: 'Include the built app for offline use. Uncheck to open its published address.' }];
   }
   let packageForm = null;

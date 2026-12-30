@@ -72,6 +72,12 @@ export async function readJobLog(origin, job, fallback = '') {
   }
   return current.lines?.length ? current.lines.join('\n') : fallback;
 }
+export function positionActionPill(button, pill) {
+  const host = button.parentElement;
+  host.classList.add('ds-action-pill-host'); pill.classList.add('ds-action-pill');
+  const box = button.getBoundingClientRect(), parent = host.getBoundingClientRect();
+  pill.style.left = `${box.left - parent.left - 6}px`; pill.style.top = `${box.top - parent.top + box.height / 2}px`;
+}
 const copyTimers = new WeakMap();
 /**
  * The one copy confirmation for every copy block (job logs, error details, setup output, examples): a small grey
@@ -87,6 +93,7 @@ export function showCopyStatus(button, ok = true) {
     pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
     block.insertBefore(pill, button);
   }
+  if (!block.classList.contains('ds-copy-block')) positionActionPill(button,pill);
   pill.textContent = ok ? 'Copied' : 'Copy failed';
   pill.classList.toggle('neutral', ok); pill.classList.toggle('err', !ok);
   pill.classList.add('is-shown');
