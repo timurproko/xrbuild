@@ -1273,7 +1273,7 @@ test('Sign-in and relay poll reads never busy the AI header', options, async t =
     await sleep(330);
     assert.equal(await evaluate(spinner), false, 'a poll read');
     await evaluate(`window.__readsBefore=window.__calls.length; document.querySelector('[data-agents-section]').dataset.drawn='first'`);
-    await evaluate(`import('/features/plugins/plugin-manager.js').then(manager => manager.loadManagedPlugins())`);
+    await evaluate(`import('/features/plugins/plugin-manager.ts').then(manager => manager.loadManagedPlugins())`);
     await wait(`document.querySelector('[data-agents-section]')?.dataset.drawn !== 'first' && window.__calls.length > window.__readsBefore`);
     await sleep(330);
     assert.equal(await evaluate(spinner), false, 'the card drawn again after a plugin list reload');

@@ -224,7 +224,7 @@ that list. The **Workflow card** library page (`ui/gallery/fixtures/workflow-car
 
 ### The Plugins and Settings pages
 
-Apps, Plugins and Settings are drawn only by React. Each page's controller in `ui/features/apps/` (`ui/features/plugins/plugin-manager.js` for the last two) loads
+Apps, Plugins and Settings are drawn only by React. Each page's controller in `ui/features/apps/` (`ui/features/plugins/plugin-manager.ts` for the last two) loads
 data, saves and keeps the selection; it builds a plain model and publishes it with `showPluginList`, `showPluginDetail`,
 `showSettingsFilters` and `showSettingsContent` (`ui/features/plugins/plugins-page.tsx`, `ui/features/settings/settings-page.tsx`). The sidebars of all three
 pages share `SidebarList`, `SidebarSection` and `SidebarItem` (`ui/design-system/composites/sidebar-list.tsx`). The pure rules (ordering, issues,
