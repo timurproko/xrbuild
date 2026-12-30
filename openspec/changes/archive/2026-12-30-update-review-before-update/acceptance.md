@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-30-update-review-before-update/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-30-update-review-before-update/acceptance.md",
   "finalizedDate": "2026-12-30",
-  "specBaseSha": "62c83cc6b303c9a1e7d8cee99e412816f2cd5a32",
+  "specBaseSha": "3ad7030d11c0045cb57021ced3459b4497a4c6e8",
   "acceptanceScenarios": [
     "The dialog lists Core then Workspace changes with number, name and folded details, and offers one primary Update.",
     "The corner close and Escape close the review without starting a job or changing a checkout.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "Nothing new offers only Close, and a failed read offers a primary Retry."
   ],
   "archiveDigest": "dab4524c8885d836dbbbcd2224269e59b749d44250f4aa4052f506818f57f127",
-  "specDigest": "4ca8ee963fcf352f1730f8e7ae9cc8a3780ef99f7749dbce1a4b969d4c07be0a",
+  "specDigest": "0b3c381c9a444efeb7c9a51edb21f1668ecfa4b19e70de3e4046b24839859299",
   "tasksDigest": "d6b59d90308c9491b486ec04f8bc0b0035e9de6bc0bd476fd310fcaeca1d415e",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
