@@ -29,6 +29,8 @@ test('Debug Test: an offline package part without Headset Setup can stop and pub
   const {id}=await started.json() as CheckRun;
   const failed=(await until(s=>s.active?.prompt?.recovery===true)).active!;
   assert.match(failed.instruction,/Headset Setup/); assert.equal(failed.current,null); assert.deepEqual(failed.completed,[]);
+  // A test still preparing holds the host as a running app does: Restart and Rebuild wait and Update queues.
+  assert.equal(app.panel.debugTestHeld,true,'a preparing test holds the host');
   assert.equal((await post('stop',{run:'another-run'})).status,409);
   assert.equal((await post('start',selection)).status,409);
   // The approved Results rows offer Delete only for finished runs; the server refuses the running one too.
@@ -36,6 +38,9 @@ test('Debug Test: an offline package part without Headset Setup can stop and pub
   assert.equal((await post('stop',{run:id})).status,200);
   const completed=(await until(s=>s.history.some(r=>r.id===id))).history.find(r=>r.id===id)!;
   assert.equal(completed.outcome,'stopped'); assert.deepEqual(completed.completed,[]);
+  // The report is saved before the run lets go of its archive lease and then of the host.
+  for (const deadline=Date.now()+30000; app.panel.debugTestHeld && Date.now()<deadline;) await pause(30);
+  assert.equal(app.panel.debugTestHeld,false,'stopping the test releases the host');
   assert.ok(completed.finalized! >= completed.start, 'a result row shows how long its run took');
   assert.equal(app.panel.runner.state().phase,'idle'); assert.equal(app.panel.jobs.list().length,0);
   const artifact=completed.files.find(f=>f.reference)!, raw=completed.files.find(f=>!f.reference)!;
