@@ -43,7 +43,7 @@ test('Run reads Launching from the press until the app draws, then Running, also
   // The native launch is the one stand-in. It sets the run state the way HostRunner.start does and waits for the test at
   // each step a real launch takes: the panel prepares before the runner starts, during which the page shows only what it
   // decided on the press, and the host process is up (phase running) before its page has drawn a frame.
-  let prepared = Promise.withResolvers<void>(), hostUp = Promise.withResolvers<void>(), launched = Promise.withResolvers<void>(), ticker: ReturnType<typeof setInterval> | undefined;
+  let prepared = Promise.withResolvers<void>(), hostUp = Promise.withResolvers<void>(), launched = Promise.withResolvers<void>();
   runner.start = async (req: any) => {
     await prepared.promise;
     runner.set({ platform: req.screenshotPlatform, capture: { epoch: randomUUID(), enabledKinds: [], changedAtMs: performance.now() }, projectId: req.projectId, projectName: req.projectName ?? req.projectId, mode: req.mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
@@ -53,7 +53,6 @@ test('Run reads Launching from the press until the app draws, then Running, also
   };
   // Stop ends the run the way the host's exit does: the run keeps the last status line it reported.
   runner.stop = async () => {
-    clearInterval(ticker);
     runner.set({ phase: 'stopping' });
     runner.set({ phase: 'idle', pid: null, channelUrl: null, devUrl: null, last: { projectId: runner.state().projectId, exitCode: 0, endedMs: Date.now(), lines: [], forced: false }, warning: null, foreign: [] });
   };
@@ -119,15 +118,11 @@ test('Run reads Launching from the press until the app draws, then Running, also
       assert.deepEqual(await evaluate(`[window.__heldRun.phase, window.__heldRun.status?.pageFps]`), ['running', null], 'the snapshot predates the first frame');
       if (!lateRead) await releaseRead();
       await evaluate(afterPaint);
-      // The page draws: the host reports its frame rate about once a second.
+      // Send just one frame-rate reading so a subsequent update cannot hide a regression after the snapshot lands.
       await evaluate(`window.__step = 'drawing'`);
       runner.onHostLine(DRAWING);
-      ticker = setInterval(() => runner.onHostLine(DRAWING), 500);
       await until(`window.__samples.at(-1)?.status === 'Running' && window.__samples.at(-1)?.fps === '60'`, 'the sampler sees Running with the app drawing');
-      if (lateRead) {
-        clearInterval(ticker);
-        await releaseRead();
-      }
+      if (lateRead) await releaseRead();
       const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { step: string; status: string; fps: string }[];
       const early = samples.filter(s => s.step !== 'drawing' && s.status === 'Running');
       assert.deepEqual(early, [], 'Running waits for the page to draw');
