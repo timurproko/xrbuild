@@ -49,12 +49,20 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
       await until(`!!document.querySelector('#component-settings > .app-settings-card')?.getClientRects().length`, 'App is drawn');
-      await sleep(300);
+      // Where the preset's hands run comes with the startup plugin read, which can answer well after App is drawn.
+      await until(`document.body.dataset.panelLoaded !== undefined`, 'the startup reads finished');
     };
     const view = () => evaluate(`(() => { const card = document.querySelector('#component-settings');
       return { tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.dataset.tab),
         stacked: [...card.querySelectorAll('#settings-sections [data-settings-key]')].map(g => g.dataset.settingsKey),
         open: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null }; })()`) as Promise<any>;
+    // A redraw waits for a running card height animation to end, so the tabs the plugin read decides can be drawn just
+    // after the startup reads finish: each check waits for the tabs it expects, and fails naming the tabs drawn.
+    const viewWhen = async (expected: (v: any) => boolean, message: string) => {
+      let v: any;
+      for (let i = 0; i < 150; i++) { v = await view(); if (expected(v)) return v; await sleep(50); }
+      assert.fail(`${message} (${v.tabs.join(', ')})`);
+    };
 
     const generalInputs = () => evaluate(`(async()=>{const d=document.querySelector('#component-settings [name="inputs"]')?.closest('.dropdown');if(!d)return null;d.querySelector('.dropdown-btn').click();await new Promise(r=>setTimeout(r,100));
       const items=[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e=>[e.textContent.trim(),e.getAttribute('aria-selected')]);d.querySelector('.dropdown-btn').click();return items;})()`);
@@ -65,34 +73,31 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
     await choose('webxr', undefined);
     for (const surface of ['display', 'publish'] as const) {
       await open(surface);
-      const v = await view();
-      assert.ok(!v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser ${surface}: no HANDS (${v.tabs.join(', ')})`);
+      const v = await viewWhen(v => !v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser ${surface}: no HANDS`);
       assert.deepEqual(v.tabs.filter((tab: string) => !['general', 'mouse', 'hands', 'debug', 'render'].includes(tab)), [], 'no placeholder tab');
       await until(inputsSettled, `Browser ${surface}: Input knows what runs here`);
       assert.deepEqual(await generalInputs(), [['Mouse', 'true'], ['Keyboard', 'true']], `Browser ${surface}: General does not list the saved Hand input`);
     }
     // HANDS was the open tab: the first remaining tab shows instead.
     await open('display', 'hands');
-    const fallback = await view();
-    assert.ok(!fallback.tabs.includes('hands'));
-    assert.equal(fallback.open, fallback.tabs[0], 'the first remaining tab is open');
+    await viewWhen(v => !v.tabs.includes('hands') && v.open === v.tabs[0], 'no HANDS, and the first remaining tab is open');
     await evaluate(`localStorage.removeItem('panel.appSettingsCollapsed')`);
 
     // Desktop and Station (native): HANDS is there, with its preset selector and the adjustment entry, not inline fields.
     await choose(undefined, undefined);
     await open('display');
-    assert.ok((await view()).tabs.includes('hands'), 'Desktop keeps HANDS');
+    await viewWhen(v => v.tabs.includes('hands'), 'Desktop keeps HANDS');
     assert.equal(await evaluate(`!!document.querySelector('[data-settings-key="hands"] [name="handPreset"]') && !!document.querySelector('[data-settings-key="hands"] [data-hands-adjust]')`), true, 'the preset selector and its gear');
     assert.equal(await evaluate(`document.querySelectorAll('.component-settings-card [data-presets-button]').length`), 1, 'one preset menu: Run presets in the header, no second one for Hands');
     await choose(undefined, 'station');
     await open('build');
     // Station packages Desktop's values whatever Run is on: its lower Settings are Desktop's, and this preset's hands run there.
-    assert.ok((await view()).tabs.includes('hands'), 'Station shows the Desktop settings');
+    await viewWhen(v => v.tabs.includes('hands'), 'Station shows the Desktop settings');
     // Headset: only General and App.
     await choose('webxr', 'headset');
     await open('build');
     // (This fixture's Headset declares no Run fields, so General has nothing to show; settings-sections-locked covers both.)
-    assert.deepEqual((await view()).tabs.filter((tab: string) => !['general'].includes(tab)), [], 'Headset has no Settings tabs besides applicable General fields');
+    await viewWhen(v => v.tabs.every((tab: string) => tab === 'general'), 'Headset has no Settings tabs besides applicable General fields');
     const after = (await f.get()).manifest;
     assert.equal(JSON.stringify({ ...after, target: undefined, platform: undefined }), JSON.stringify({ ...JSON.parse(before), target: undefined, platform: undefined }), 'drawing Settings wrote nothing else');
   });
