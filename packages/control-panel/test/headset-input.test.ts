@@ -12,6 +12,8 @@ import { handPolicyDocument } from '../src/hand-policy-document.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
 import { hostSelection } from './host-selection.ts';
 import { projectRunOperation } from '../src/run-operation-snapshot.ts';
+import { admittedSelection, admitDelivery, deliverySelection } from '../src/features/packaging/service.ts';
+import type { PackagingDeliveryPort } from '../src/features/packaging/contracts.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const webxr: HandProvider = { owner: 'core', id: 'webxr', label: 'WebXR hands', transport: 'webxr', purpose: 'tracked', available: true, reason: '', aliases: [] };
@@ -62,10 +64,19 @@ test('a headset build gets WebXR hands by default without touching Hands; host a
   panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' },
     packager: { name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [], build: async () => ({}) } } as any], problems: [] };
   // What Publish stages for the app, from its admitted Run settings.
+  const delivery: PackagingDeliveryPort = {
+    runSettings: panel.runSettings,
+    registry: panel.packagers,
+    admittedSelection,
+    manifestOf: project => project.manifest!,
+    appControllerMapping: manifest => panel.appControllerMapping(manifest),
+    requirePlatform: async () => {},
+    runtimeConfig: async () => ({ input: 'none', inputs: [], display: 'desktop', platform: '', plugins: {} }),
+  };
   const select = async (m: Manifest) => {
-    const dir = path.join(workspace, 'projects/unsorted/fresh'), deliver = panel as any; await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(m));
-    const p = (await readProject(dir, 'fresh', 'unsorted'))!, { settings } = await deliver.admitDelivery(p, 'publish', {});
-    return { ...await deliver.deliverySelection(projectRunOperation(p.manifest!, settings), settings), notices: settings.notices };
+    const dir = path.join(workspace, 'projects/unsorted/fresh'); await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify(m));
+    const p = (await readProject(dir, 'fresh', 'unsorted'))!, { settings } = await admitDelivery(delivery, p, 'publish', {});
+    return { ...deliverySelection(delivery, projectRunOperation(p.manifest!, settings), settings), notices: settings.notices };
   };
 
   // A fresh app (Mouse only) built for the headset, with no Hands choice saved yet.

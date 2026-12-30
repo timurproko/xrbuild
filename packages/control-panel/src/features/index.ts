@@ -13,6 +13,8 @@ import type { ScreenshotRoutePort } from './screenshots/contracts.ts';
 import { settings, type SettingsRoutePort } from './settings/routes.ts';
 import type { UpdateRoutePort } from './update/contracts.ts';
 import { update } from './update/routes.ts';
+import { packaging } from './packaging/routes.ts';
+import type { PackagingRoutePort } from './packaging/contracts.ts';
 
 export interface PanelFeaturePorts {
   debug: DebugRoutePorts;
@@ -26,10 +28,11 @@ export interface PanelFeaturePorts {
   jobs: JobsRoutePort;
   settings: SettingsRoutePort;
   update: UpdateRoutePort;
+  packaging: PackagingRoutePort;
 }
 
 export const panelFeatures = { debug, calibration, panelExtensions, browserPolicy, navigation, tools, workspace,
-  screenshots: { id: 'screenshots', routes: screenshotRoutes }, jobs, settings, update };
+  screenshots: { id: 'screenshots', routes: screenshotRoutes }, jobs, settings, update, packaging };
 
 export function createPanelRoutes(ports: PanelFeaturePorts): Route[] {
   return [
@@ -44,5 +47,6 @@ export function createPanelRoutes(ports: PanelFeaturePorts): Route[] {
     ...panelFeatures.jobs.routes(ports.jobs),
     ...panelFeatures.settings.routes(ports.settings),
     ...panelFeatures.update.routes(ports.update),
+    ...panelFeatures.packaging.routes(ports.packaging),
   ];
 }

@@ -741,6 +741,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       assertCursorWritable: project => assertWritablePath(core, projectWritableRoot(projects, project), path.join(project.dir, projectManifest(project))),
     }),
     update: panel.updateRoutePort,
+    packaging: { packages: panel.packages, openFolder: async channel => {
+      const out = path.join(panel.workspace, 'builds', channel);
+      await fs.mkdir(out, { recursive: true });
+      panel.openInShell(out);
+      return out;
+    } },
   };
   const panelRouteDispatcher = createDispatcher(createPanelRoutes(featurePorts));
 
