@@ -512,6 +512,7 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery
 - **THEN** the results say the miss did not recur and its cause and recovery are unverified, and say when that Play found ADB over Wi-Fi already on so the leg that can cause the miss did not run
 
 ### Requirement: The live Pointer and Input test changes settings while the headset app runs
+
 The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer and Live Input, each on a disposable Dev server copy over the cable. It SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and take a reading of the page's input counts and controller diagnostic. One report SHALL hold every answer and reading.
 
 #### Scenario: Realistic models from three heights
@@ -520,11 +521,11 @@ The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer
 
 #### Scenario: Pointer changes without Stop
 - **WHEN** the Live Pointer step runs
-- **THEN** it changes Controller models to Off, Simple ray and Realistic, Hand ray off and on, the ray Colour, the ray Dot off and on, and the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
+- **THEN** it turns the Controller switch off and on, sets Ray pointer's Mode to Controllers, Hands, both and None, changes the ray Colour, sets Dot's Mode to Controllers, Hands and None, and changes the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
 
 #### Scenario: Saved values after Stop
 - **WHEN** the Live Pointer step stops its run
-- **THEN** it reads back the saved Input, Controller models, Hand ray and Pointer values, reports any that differ from those it launched with, and reports whether the run's temporary settings are gone
+- **THEN** it reads back the saved Input, Controller models, controller ray, Hand ray and Pointer values, reports any that differ from those it launched with, and reports whether the run's temporary settings are gone
 
 #### Scenario: Input changes without Stop
 - **WHEN** the Live Input step runs from Controllers only with Realistic models
