@@ -984,6 +984,10 @@ The Session card SHALL show **Build version** below Uptime as a normal read-only
 ### Requirement: Focused diagnostic checks in Debug
 Debug SHALL offer Test and Overlay modes. Test SHALL provide a searchable catalog, platform then app selection, applicable prerequisites, independent step selection and header Play and Stop controls. A running check SHALL display its current instruction and large observation controls until stopped or finished, without a live log in the dialog.
 
+#### Scenario: Narrow test catalog
+- **WHEN** a person opens Test in a 390px-wide window
+- **THEN** the catalog stacks above setup and the selectable parts without requiring horizontal scrolling
+
 #### Scenario: A wearer observation
 - **WHEN** a running part needs an answer
 - **THEN** the dialog shows the active part, progress and an actionable question while the state remains Running

@@ -25,6 +25,18 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await evaluate(`${button('History')}.click()`);await wait(evaluate,`!!document.querySelector('#test-results .empty-note')`);assert.equal(await evaluate(`document.querySelector('#test-results .empty-note').textContent`),'Run this test to see its history.');
     await evaluate(`${button('Test steps')}.click()`);
     await wait(evaluate,`!!${button('Open with Wi-Fi off')}`);
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:false,deviceScaleFactor:1});
+    const layout = await evaluate(`(() => {
+      const rect = el => el.getBoundingClientRect();
+      const catalog = rect(document.querySelector('[aria-label="Test catalog"]'));
+      const platform = rect(document.querySelector('[aria-label="Platform"]'));
+      const part = rect(${button('Open with Wi-Fi off')});
+      return {viewport:innerWidth, page:document.scrollingElement.scrollWidth, catalogBottom:catalog.bottom,
+        platformTop:platform.top, partLeft:part.left, partRight:part.right};
+    })()`);
+    assert.equal(layout.page,layout.viewport,'The narrow Debug Test workspace must not require sideways scrolling');
+    assert.ok(layout.catalogBottom <= layout.platformTop && layout.partLeft >= 0 && layout.partRight <= layout.viewport,
+      'The approved narrow view stacks the catalog above setup and the selectable parts');
     await evaluate(`${button('Open with Wi-Fi off')}.click()`);
     assert.equal(await evaluate(`${button('Open with Wi-Fi off')}.getAttribute('aria-pressed')`),'true');
     assert.equal(await evaluate(`${button('All steps')}.querySelector('small').textContent`),'3 parts');

@@ -382,7 +382,7 @@ button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
 @media (max-width: 1320px) {
   .ds-workspace-grid--sidebar { --ds-sidebar-col: var(--sidebar-compact-w); grid-template-columns: var(--ds-sidebar-col) minmax(0, 1fr); }
 }
-/* Sidebar beside content is the narrowest layout: below it the page scrolls horizontally instead of stacking. */
+/* By default the sidebar stays beside the content even when the viewport must scroll. */
 :root { --ds-workspace-min: calc(var(--sidebar-compact-w) + var(--ds-workspace-detail-min) + var(--ds-workspace-gap) + 2 * var(--ds-workspace-inline)); }
 .ds-workspace-grid--sidebar { min-width: calc(var(--ds-sidebar-col) + var(--ds-workspace-detail-min) + var(--ds-workspace-gap) + 2 * var(--ds-workspace-inline)); }
 .ds-app-bar, .top { min-width: var(--ds-workspace-min); display: flex; align-items: center; gap: var(--ds-space-16); height: var(--top-h); padding: 0 var(--ds-workspace-inline); border-bottom: 1px solid var(--ds-border-default); background: var(--ds-surface-raised); position: sticky; top: 0; z-index: var(--ds-z-chrome); }
@@ -392,6 +392,16 @@ body:not(.plugins-page):not(.settings-page) .top [data-app-run-header] { display
 /* While an app runs, it replaces the page's own idle Start and status; a live Hands session keeps its own Stop. */
 body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-run, .debug-header-run) { display: none !important; }
 .ds-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: var(--ds-space-8); }
+@media (max-width: 620px) {
+  .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
+  .ds-workspace-grid--stackable > .ds-workspace-sidebar { position: static; max-height: min(25dvh, var(--ds-sidebar-cap)); }
+  .ds-workspace-grid--stackable > .ds-sidebar-splitter { display: none; }
+  /* A hidden stackable workspace must not change the header of the view that replaced it. */
+  .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) {
+    min-width: 0; gap: var(--ds-space-4); padding-inline: var(--ds-space-8);
+  }
+  .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) .ds-run-control { position: static; transform: none; }
+}
 .ds-product-menu, .panel-menu-button { display: inline-flex; align-items: center; gap: var(--ds-space-6); margin: 0; padding: var(--ds-space-2) var(--ds-space-4); border: 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-weight: var(--ds-font-weight-medium); }
 .ds-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .ds-product-menu:hover:not(:disabled), .ds-product-menu[aria-expanded="true"], .panel-menu-button:hover:not(:disabled), .panel-menu-button[aria-expanded="true"] { background: var(--ds-surface-subtle); border-color: transparent; color: var(--ds-text-primary); }
