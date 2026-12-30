@@ -14,3 +14,5 @@
 
 - [x] 3.1 Exercise fresh inventory and scoped reconnect guards with the existing device stand-in.
 - [x] 3.2 Exercise the disconnected pill and its notice in the existing browser fixture.
+
+- [x] 3.3 Clarify the Cable refresh action and the existing Run tooltip reason.
