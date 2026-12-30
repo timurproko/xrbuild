@@ -26,7 +26,7 @@ test('the live headset pointer route: run-scoped, a change during the run reache
     for (const headset of [{ controllerModels: 'cdn' }, { hands: 'yes' }, { controllers: 1 }, { handRay: 'yes' }, { pointer: { dotScale: 9 } }, { pointer: { rayColor: 'red' } }, { pointer: { dotStyle: 'star' } }, { bogus: 1 }])
       assert.equal((await put({ headset })).status, 400, JSON.stringify(headset));
     assert.equal((await f.get('launcher')).manifest.headset, undefined, 'and nothing is saved');
-    panel.runtime = null;
+    panel.runner.s = { ...panel.runner.state(), startedMs: panel.runner.state().startedMs! + 1 };
     assert.deepEqual((await f.request('GET', scope)).json.pointer, DEFAULT_POINTER_LOOK, 'a new run starts from its admitted values again');
   } finally { panel.previewProjection = null; panel.runner.s = idle; }
   assert.equal((await f.request('GET', scope)).status, 404, 'the run is over');
