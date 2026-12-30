@@ -252,6 +252,9 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
   local ports Chrome asks Windows for fails its connect with `net::ERR_NO_BUFFER_SPACE` (System log: Tcpip 4231),
   which left a panel page without one of its modules. Windows' own port choice does not fail this way.
+  Test Chrome also fails every request to a host other than `localhost` and `127.0.0.1` at once: a panel page links
+  Google Fonts, and a font request that hung held the page's load event, so its content never showed. A test that
+  pauses a request with DevTools interception still gets it first.
   A control-panel group fails before running tests if Chrome is missing. Every planned group stays required by `CI required`. Group durations come from the duration map in `.delivery/ci.json`; until a measured map is committed, the planner balances groups by file count.
   On a browser-fixture failure, the group's `control-panel-<group>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact,

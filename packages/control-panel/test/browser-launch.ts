@@ -31,6 +31,11 @@ export function browserArguments(profile: string, { initialUrl = 'about:blank', 
     // WSAENOBUFS (System log: Tcpip 4231). Chrome ends that request with net::ERR_NO_BUFFER_SPACE, and a lost module
     // leaves the page loading. Chrome reads only its last --disable-features switch: add other features to this one.
     '--disable-features=TcpPortRandomizationWin',
+    // A panel page links Google Fonts, and a font request that hung held the page's load event, which the page waits for
+    // before it shows its content: the test failed with 'Page not ready'. Every host but the test's own servers fails at
+    // once, before any lookup. It is a launch rule rather than Fetch interception, which tests use to pause their own
+    // requests: a request a test pauses still reaches the test first.
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
     ...(logToStderr ? ['--enable-logging=stderr'] : []),
     // A real display scale: CDP device-metrics emulation reports the ratio but keeps 1x border snapping.
     ...(deviceScaleFactor ? [`--force-device-scale-factor=${deviceScaleFactor}`] : []), initialUrl];
