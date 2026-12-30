@@ -211,8 +211,8 @@ export async function packageBuild(port: PackagingBuildPort, project: Project, b
   await port.checkHandPackageSupport(settings);
   const prepare = () => port.withPluginServices(async () => preparePackageBuild(port, await port.prepareProject(project), body, admission));
   if (waiting) return port.startPackageJob(project.id, `Build package: ${manifest.name}`, async context => (await prepare()).work(context));
-  const packageInfo = packagingOf(manifest, port.delivery.registry, packageIdentityOf), packager = selectedPackager(manifest, port.delivery.registry, packageIdentityOf), native = settings.target.startsWith('host:');
-  try { await port.packagePublication(manifest, packageInfo.platform, packager.content); }
+  const packageInfo = packagingOf(manifest, port.delivery.registry, packageIdentityOf), native = settings.target.startsWith('host:');
+  try { await port.packagePublication(manifest, packageInfo.platform, packagerFor(port.delivery.registry, packageInfo.platform)?.packager.content); }
   catch (error) { throw new HttpError(409, (error as Error).message); }
   if (await port.preparationNeeded({ action: 'package', native })) {
     project = await port.prepareProject(project);

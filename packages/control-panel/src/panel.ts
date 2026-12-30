@@ -2985,8 +2985,9 @@ ${target.identity.slug}`;
   private checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> { return getPackageSetupStatus(m, this.packagers, packageIdentityOf); }
 
   private packagingSetupPort(): PackagingSetupPort {
+    const panel = this;
     return {
-      registry: this.packagers,
+      get registry() { return panel.packagers; },
       deliveryManifest: project => this.runSettings.deliveryManifest(project),
       editableManifest: project => this.editableManifest(project),
       setupStatus: (project, manifest) => this.packageSetupStatus(project, manifest),
@@ -3034,9 +3035,10 @@ ${target.identity.slug}`;
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
   private packagingDeliveryPort(): PackagingDeliveryPort {
+    const panel = this;
     return {
       runSettings: this.runSettings,
-      registry: this.packagers,
+      get registry() { return panel.packagers; },
       admittedSelection,
       manifestOf: project => this.manifestOf(project),
       appControllerMapping: manifest => this.appControllerMapping(manifest),
