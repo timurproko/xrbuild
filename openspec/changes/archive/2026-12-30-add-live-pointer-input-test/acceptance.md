@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-30-add-live-pointer-input-test/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-30-add-live-pointer-input-test/acceptance.md",
   "finalizedDate": "2026-12-30",
-  "specBaseSha": "156fbc6872bbc2f15614dba1ffa9d29932e0814f",
+  "specBaseSha": "e8abb54b704605bb5d7f38f93ffd4ef99e86cd18",
   "acceptanceScenarios": [
     "The Headset group in Debug Tests lists Live Pointer and Input with three steps and plain Prerequisites.",
     "Each live change reaches the running app without Stop and is asked about right after it is made.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "Any step selected by itself prepares its own copy and launch."
   ],
   "archiveDigest": "c6f44eaed5c58ccd1b331f4d6543c0388214292ecd0b800bf9e3b03566d91343",
-  "specDigest": "b79612b5d41325de9f37230421473b15bab3517adf2376967f4442dc546f6670",
+  "specDigest": "4c7081c3975cd1cf8a8ccf25ebfb1327cd127f41a840c1b2903077a36514aa73",
   "tasksDigest": "388e680a2aba650453fde8db64121cbb1185ee7b3495a4724bcb33ce84d717b8",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
