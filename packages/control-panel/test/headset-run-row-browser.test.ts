@@ -54,8 +54,15 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
       assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime], [data-headset-runtime-offer]')`), false);
     };
     try { await refreshing(); } finally { first.resolve(); }
-    await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status names the missing Quest');
-    assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Plug in the Quest with a USB cable and turn on Developer Mode' });
+    await until(`${STATUS}?.hint === 'Refresh USB connection'`, 'the status names the missing Quest');
+    assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Refresh USB connection' });
+    // The approved recovery pill stays retryable when a fresh USB inventory is still empty.
+    await evaluate(`document.querySelector('[data-headset-status]').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter' });
+    await until(`document.querySelector('[data-headset-problem]')?.textContent.includes('still not detected over USB')`);
+    assert.equal(await evaluate(`document.activeElement === document.querySelector('[data-headset-status]')`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-headset-status]').getAttribute('aria-label')`), 'Disconnected. Refresh USB connection');
     const badgeGap = `document.querySelector('[data-headset-status]').getBoundingClientRect().left - document.querySelector('.platform-options').getBoundingClientRect().right`;
     assert.equal(await evaluate(badgeGap), 16, 'the disconnected badge uses the same horizontal gap as a field with status');
 
@@ -104,7 +111,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     assert.deepEqual(await evaluate(options), [['Cable', 'false'], ['WiFi', 'true']]);
     await press('Home');
     await press('Enter');
-    await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status answers for the cable again');
+    await until(`${STATUS}?.hint === 'Refresh USB connection'`, 'the status answers for the cable again');
     assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), document.activeElement === ${trigger}]`), ['Cable', 'cable', true]);
 
     // The Quest is plugged in: the badge turns green and names it on hover.

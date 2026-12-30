@@ -302,7 +302,9 @@ export class HeadsetLink {
 
   async reconnectOfflineCable(serial: string | null, idle: () => boolean): Promise<void> {
     if (!serial || !this.o.run) return;
-    const devices = await this.readCable();
+    const inventory = await this.run(['devices', '-l'], { timeoutMs: CABLE_READ_MS });
+    if (inventory.code !== 0) throw new DeviceInventoryError(inventory);
+    const devices = cableDevices(parseDevices(inventory.stdout));
     if (devices.length !== 1 || devices[0].serial !== serial || devices[0].state !== 'offline' || !idle()) return;
     await this.run(['-s', serial, 'reconnect'], { timeoutMs: 3_000 });
   }

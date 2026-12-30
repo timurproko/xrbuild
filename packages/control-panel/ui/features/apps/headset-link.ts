@@ -74,7 +74,12 @@ export function refreshHeadsetStatus(fresh = false): Promise<void> {
     }
     removalCheckAt = 0;
     toolsAvailable = next.tools;
-    status = next;
+    if (connection === 'cable' && next.reason?.startsWith('adb could not list devices:')) {
+      status = { ...next, quest: status?.quest ?? null, reason: 'Could not check the USB connection. Try again.' };
+    } else {
+      status = next;
+      if (next.quest) cableRefreshNotice = null;
+    }
   }, (error: Error) => {
     if (!current()) return;
     if (installation) {
@@ -85,7 +90,7 @@ export function refreshHeadsetStatus(fresh = false): Promise<void> {
       missedCablePoll = true;
       return;
     }
-    status = { tools: true, quest: null, reason: error.message, problem: false };
+    status = { tools: true, quest: connection === 'cable' ? status?.quest ?? null : null, reason: error.message, problem: true };
   }).finally(() => {
     if (reading?.work === work) reading = undefined;
     if (current()) notify();
@@ -121,7 +126,7 @@ export function refreshCableConnection(): Promise<void> {
 
 export function setHeadsetConnection(connection: HeadsetConnection): void {
   writeStored(CONNECTION_KEY, connection);
-  epoch++; installation = null; removalCheckAt = 0; missedCablePoll = false; cableRefreshing = false; cableRefreshNotice = null;
+  epoch++; installation = null; removalCheckAt = 0; missedCablePoll = false; cableRefreshing = false; cableRefreshNotice = null; cableRefreshWork = undefined;
   status = null;
   notify();
   void refreshHeadsetStatus(connection === 'cable');

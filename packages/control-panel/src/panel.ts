@@ -3443,7 +3443,8 @@ ${target.identity.slug}`;
     const current = () => this.headsetStatusReads.get(connection) === reading;
     const status: Promise<HeadsetStatus> = this.headsetAdb().then(link => link.status(connection, runtime ? device => current()
       ? this.readHeadsetRuntimeStatus(connection, device, link, runtime) : Promise.resolve(undefined) : undefined, device => { if (current()) this.confirmedCableSerial = device.serial; })).then(async found => {
-      if (!found.quest && current()) this.headsetRuntimeStatusReads.delete(connection);
+      if (!current()) return this.headsetStatus(connection);
+      if (!found.quest) this.headsetRuntimeStatusReads.delete(connection);
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
