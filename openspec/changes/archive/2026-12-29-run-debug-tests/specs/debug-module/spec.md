@@ -3,6 +3,11 @@
 ### Requirement: Focused diagnostic checks in Debug
 Debug SHALL offer Test and Overlay modes. Test SHALL provide a searchable catalog, platform then app selection, applicable prerequisites, independent step selection and header Play and Stop controls. A running check SHALL display its current instruction and large observation controls until stopped or finished, without a live log in the dialog.
 
+#### Scenario: Built browser app under test
+- **WHEN** a Debug Test opens a built app on Browser
+- **THEN** the owning launch prepares its build and the opened document serves that prepared entry without starting a second build
+- **AND** an unrelated preview still observes the normal build and capture controls
+
 #### Scenario: Narrow test catalog
 - **WHEN** a person opens Test in a 390px-wide window
 - **THEN** the catalog stacks above setup and the selectable parts without requiring horizontal scrolling

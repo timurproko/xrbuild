@@ -490,6 +490,10 @@ export class Panel {
     if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
     return this.diagnosticScope.run(this.diagnosticOwner, operation);
   }
+  private testLaunchOwner(): object | undefined {
+    const owner = this.diagnosticScope.getStore();
+    return owner && owner === this.diagnosticOwner ? owner : undefined;
+  }
   private refuseCaptureConflict(): void {
     const owner = this.captureOwner;
     if (owner !== this.diagnosticScope.getStore()) captureConflictRefusal(owner);
@@ -616,7 +620,7 @@ export class Panel {
   private correctionArtifacts = new HandCorrectionArtifacts();
   private nativeHandObserver: { live: LiveHands; url: string; close: () => void } | null = null;
   private stopPackageWatch: () => void = () => {};
-  private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; headsetBuilt?: { project: Project; entry: string; timing?: HeadsetRunTiming }; /** The app's address, once the window is proven to be on the chosen screen. */ release?: string } | null = null;
+  private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; builtDocument?: { project: Project; entry: string; timing?: HeadsetRunTiming; testOwner?: object }; /** The app's address, once the window is proven to be on the chosen screen. */ release?: string } | null = null;
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
   private readonly settingsFeature: SettingsService;
@@ -3242,14 +3246,15 @@ ${target.identity.slug}`;
     const controllers = connection ? (await headsetStep(timing, 'resolve controller mapping', () => this.admitDelivery(p, 'headset-run', { settings }))).controllers : null;
     timing?.mark('preview settings checked');
     const headset = connection && selection.headsetInputs ? { inputs: { ...selection.headsetInputs, live: true }, controllers: controllers ? stampedControllerMapping(controllers) : null } : undefined;
-    const headsetBuilt = headset && mode === 'built' ? { project: p, entry: bundledOutput?.entry ?? await projectPath(p, m.entry ?? defaultEntry(m.kind)), timing } : undefined;
+    const testOwner = !connection ? this.testLaunchOwner() : undefined;
+    const builtDocument = (headset || testOwner) && mode === 'built' ? { project: p, entry: bundledOutput?.entry ?? await projectPath(p, m.entry ?? defaultEntry(m.kind)), timing, testOwner } : undefined;
     const mouseEnabled = selection.inputs.includes('mouse');
     this.activeHandSource = selection.handSource;
     // Settings/provider reads yielded: another request may have reserved the runner meanwhile.
     if (this.runner.busy) throw new HttpError(409, 'stop the running app first');
     this.activeRun = { projectId: p.id, manifest: m };
     this.previewProjection = { route, token, session, fullscreen, projection,
-      projectId: p.id, handPolicy: selection.handPolicy === 'off' ? 'off' : 'webxr', headset, headsetBuilt };
+      projectId: p.id, handPolicy: selection.handPolicy === 'off' ? 'off' : 'webxr', headset, builtDocument };
     this.activeHandPresetId = selection.handPresetId;
     const previewHands = new LiveHands(selection.handProfile!, selection.handRevision, session);
     previewHands.envelope.correction = selection.handPolicy === 'off' ? null : await this.correctionArtifacts.prepare(this.repo, this.workspace, selection.handCorrection, session, selection.handSource ? handProviderKey(selection.handSource) : 'webxr', new URL(this.panelUrl!).origin);
@@ -3593,15 +3598,24 @@ ${target.identity.slug}`;
 
   headsetControllerAssets(pathname: string): { folder: string; file: string } | null {
     const active = this.previewProjection, assets = this.controllerAssets;
-    if (!active?.headsetBuilt || !assets || assets.route !== active.route) return null;
+    if (!active?.headset || !active.builtDocument || !assets || assets.route !== active.route) return null;
     const prefix = `${assets.route}xr-controllers/`;
     return pathname.startsWith(prefix) ? { folder: path.join(assets.folder, 'xr-controllers'), file: pathname.slice(prefix.length) } : null;
   }
 
-  headsetBuiltPreview(address: URL) {
+  private builtPreviewDocument(address: URL) {
     const active = this.previewProjection;
-    if (!active?.headsetBuilt || (address.pathname !== active.route && address.pathname !== `${active.route}index.html`)) return undefined;
-    return this.headsetPageCurrent(address) ? active.headsetBuilt : undefined;
+    if (!active || (address.pathname !== active.route && address.pathname !== `${active.route}index.html`)) return undefined;
+    return active.builtDocument;
+  }
+  headsetBuiltPreview(address: URL) {
+    const built = this.builtPreviewDocument(address);
+    return built && !built.testOwner && this.headsetPageCurrent(address) ? built : undefined;
+  }
+  testBrowserDocument(address: URL) {
+    const built = this.builtPreviewDocument(address);
+    if (!built?.testOwner || built.testOwner !== this.diagnosticOwner || address.searchParams.has('app-icon')) return undefined;
+    return this.inActivePreview(address) && launchParameters(address.searchParams).get('app-project') === built.project.id ? built : undefined;
   }
 
   headsetPageCurrent(address: URL): boolean {
@@ -4465,7 +4479,7 @@ ${target.identity.slug}`;
               const warmed = headsetRun ? this.takeHeadsetWarm(p.id, runMode, connection as HeadsetConnection) : undefined;
               try {
                 const build = runMode === 'built' && (p.origin === 'bundled' ? !p.readOnly || !(await headsetStep(timing, 'check shipped output', () => requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))
-                  : headsetRun && !await this.currentHeadsetBuilt(p, timing));
+                  : headsetRun ? !await this.currentHeadsetBuilt(p, timing) : !!this.testLaunchOwner());
                 if (build) {
                   await headsetStep(timing, 'Built job (queue and work)', async () => {
                     if (ctx) {

@@ -1041,9 +1041,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         res.end(body);
       };
-      // Built Play already checked the output and pinned its exact generation under the project run lock.
-      // The exact current launch binding is required; Browser preview and icon routes keep normal discovery/build checks.
-      const admitted = managedHeadset && panel.headsetBuiltPreview(url);
+      // An owned Built launch has already prepared this entry. Its document GET cannot start another build:
+      // it comes from the app window, not the diagnostic session that holds capture.
+      const admitted = managedHeadset ? panel.headsetBuiltPreview(url) : panel.testBrowserDocument(url);
       if (admitted) return document(admitted.project, admitted.entry);
       const decoded = parts.slice(1).map(decodeURIComponent);
       const n = /^(?:(?:bundled|workspace):)?archive$/.test(decoded[0]) ? 2 : 1;
