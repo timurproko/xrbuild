@@ -79,7 +79,7 @@ const DESKTOP_RUN = {
       binding: { path: 'plugins.desktop.frameGovernor' }, record: { path: 'frameGovernor' } },
   ],
   // Main is Desktop's alone: Station packages read these values too, Browser and Headset never reach a package's data folder.
-  tabs: [{ feature: 'main', visibleWhen: APP }, ...TABS],
+  tabs: [{ feature: 'main', visibleWhen: { all: [APP, { not: { equals: [{ fact: 'buildsForHeadset' }, true] } }] } }, ...TABS],
 };
 const BROWSER_RUN = {
   version: 1, platform: 'browser', presets: { kind: 'browser', legacy: { match: { platform: 'browser' }, constants: { platform: 'browser', display: 'desktop' } } }, capabilities: {},
