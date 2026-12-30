@@ -250,8 +250,8 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
-/** The live-changeable Headset values: Controller models, Hand ray and the pointer's look. */
-export interface HeadsetLive { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> }
+/** The live-changeable Headset values: Input, Controller models and ray, Hand ray and the pointer's look. */
+export interface HeadsetLive { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; controllerRay?: boolean; handRay?: boolean; pointer?: Partial<PointerLook> }
 
 /** An app's cursor style and scale as runs and packages start it (Runtime > Mouse). */
 /** What a publication stages: the browser hand policy, its profile and the Headset inputs. */
@@ -2538,11 +2538,12 @@ export class Panel {
     return this.settingsFeature.setRunSettings(p, run, body);
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
-  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; handRay: boolean; pointer: PointerLook } | null {
+  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
-    return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels, handRay: live.handRay ?? admitted.handRay, pointer: look };
+    return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
+      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look };
   }
   /** The running app as it was admitted; another app as it is. */
   private runningManifest(p: Project): Manifest { return this.activeRun?.projectId === p.id ? this.activeRun.manifest : this.manifestOf(p); }

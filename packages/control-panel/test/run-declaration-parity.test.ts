@@ -153,7 +153,7 @@ test('migration live Headset input: controllers, none and failure share one snap
   assert.deepEqual(refused.rolledBack, base);
   assert.equal(refused.state.edits.size, 0);
   const restored = runSnapshot(entry.declaration, { manifest: refused.rolledBack! });
-  assert.deepEqual(runFields(entry.declaration, { values: restored.values }).map(f => f.id), ['mode', 'inputs', 'handRay', 'controllerModels']);
+  assert.deepEqual(runFields(entry.declaration, { values: restored.values }).map(f => f.id), ['mode', 'inputs', 'handRay', 'controllerModels', 'controllerRay']);
   const tabs = runFeatureTabs(entry.declaration, { values: restored.stored });
   assert.deepEqual(tabs, ['pointer', 'hands', 'controller-left', 'controller-right']);
   assert.deepEqual(settingsTabSelection(['run', ...tabs], remembered), { active: 'run', remember: null }, 'restoring Controllers does not resurrect LEFT');
@@ -163,9 +163,9 @@ test('migration live Headset input: controllers, none and failure share one snap
 // headset-inputs / run-switch-instant / run-field-layout: all visibility/chip combinations.
 // IDs are declaration order; real half-column layout and switches-line geometry remain page assertions.
 const HEADSET_ROWS = [
-  { name: 'both', hands: true, controllers: true, fields: ['mode', 'inputs', 'handRay', 'controllerModels'], inputChip: 'Hands, Controllers', rayVisible: true, modelsVisible: true, tabs: ['pointer', 'hands', 'controller-left', 'controller-right'] },
+  { name: 'both', hands: true, controllers: true, fields: ['mode', 'inputs', 'handRay', 'controllerModels', 'controllerRay'], inputChip: 'Hands, Controllers', rayVisible: true, modelsVisible: true, tabs: ['pointer', 'hands', 'controller-left', 'controller-right'] },
   { name: 'Hands', hands: true, controllers: false, fields: ['mode', 'inputs', 'handRay'], inputChip: 'Hands', rayVisible: true, modelsVisible: false, tabs: ['pointer', 'hands'] },
-  { name: 'Controllers', hands: false, controllers: true, fields: ['mode', 'inputs', 'controllerModels'], inputChip: 'Controllers', rayVisible: false, modelsVisible: true, tabs: ['pointer', 'controller-left', 'controller-right'] },
+  { name: 'Controllers', hands: false, controllers: true, fields: ['mode', 'inputs', 'controllerModels', 'controllerRay'], inputChip: 'Controllers', rayVisible: false, modelsVisible: true, tabs: ['pointer', 'controller-left', 'controller-right'] },
   { name: 'none', hands: false, controllers: false, fields: ['mode', 'inputs'], inputChip: '', rayVisible: false, modelsVisible: false, tabs: [] },
 ];
 for (const row of HEADSET_ROWS) for (const [models, label] of [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']]) for (const ray of [false, true]) {

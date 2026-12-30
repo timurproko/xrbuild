@@ -37,11 +37,12 @@ test('Desktop and Browser declare the base fields, switches and Dev server in ba
 
 test('the public Headset declaration gives the base Headset fields and is admitted only for its reviewed owner', () => {
   const base = BASELINE_FIELDS.headset, d = shape(HEADSET_DECLARATION);
-  // Declared in summary order (Output, Input, Hand ray, Controller models), Output first as on Desktop; laid out as
-  // dropdowns, then the switches line.
-  assert.deepEqual(d.map((p: any) => p.id), ['mode', 'inputs', 'handRay', 'controllerModels', 'dev']);
+  // Declared in summary order (Output, Input, Hand ray, Controller models), Output first as on Desktop, then the
+  // controller's ray that the Pointer tab's Controller switch added after the baseline; laid out as dropdowns, then the switches line.
+  assert.deepEqual(d.map((p: any) => p.id), ['mode', 'inputs', 'handRay', 'controllerModels', 'controllerRay', 'dev']);
   const laidOut = [...d.filter((p: any) => p.control !== 'switch'), ...d.filter((p: any) => p.control === 'switch')];
-  assert.deepEqual(laidOut.map((p: any) => [p.id, p.label, p.control, p.default]), [...base.fields.map(f => [f.id, f.label, f.control, f.default]), ...base.switches.map(f => [f.id, f.label, 'switch', f.default]), ['dev', 'Dev server', 'switch', false]]);
+  assert.deepEqual(laidOut.map((p: any) => [p.id, p.label, p.control, p.default]), [...base.fields.map(f => [f.id, f.label, f.control, f.default]), ...base.switches.map(f => [f.id, f.label, 'switch', f.default]),
+    ['controllerRay', 'Controller ray', 'switch', true], ['dev', 'Dev server', 'switch', false]]);
   assert.deepEqual(d[3].options, [['off', 'Off'], ['simple', 'Simple ray'], ['realistic', 'Realistic']], 'Off first');
   assert.deepEqual([d[0].label, d[0].default, d[0].options], ['Output', 'mr', [['vr', 'VR'], ['mr', 'MR']]], 'VR then MR, MR by default');
   assert.equal(HEADSET_DECLARATION.parameters.find(p => p.id === 'mode')!.tooltip, "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.");

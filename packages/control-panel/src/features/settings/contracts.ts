@@ -10,7 +10,7 @@ export interface RuntimeSettings {
   rendering?: RenderIntent;
   renderingBaseline?: RenderBaseline;
   cursor?: { cursor?: string; cursorScale?: number };
-  headset?: { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> };
+  headset?: { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; controllerRay?: boolean; handRay?: boolean; pointer?: Partial<PointerLook> };
 }
 
 export interface RuntimeSettingsRun {

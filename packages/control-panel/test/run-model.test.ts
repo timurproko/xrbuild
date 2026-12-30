@@ -128,13 +128,13 @@ test('while the app runs, 2D and Dev server show the running app\'s view and mod
   assert.deepEqual(shown({ busy: true }), [false, false, false, true]);
 });
 
-test('Headset fields: Input stays in Display, Controller models and Hand ray are Pointer fields, each shown with its input', () => {
+test('Headset fields: Input stays in Display, Controller models, its ray and Hand ray are Pointer fields, each shown with its input', () => {
   const fields = (manifest: object, facts = {}) => brief(runFields(HEADSET_DECLARATION, { values: runSnapshot(HEADSET_DECLARATION, { manifest }).values, facts }));
-  assert.deepEqual(fields({}), [['mode', 'dropdowns', 'mr', false, false], ['inputs', 'dropdowns', ['hand', 'controller'], false, false], ['handRay', 'pointer', false, false, false], ['controllerModels', 'pointer', 'realistic', false, false]]);
+  assert.deepEqual(fields({}), [['mode', 'dropdowns', 'mr', false, false], ['inputs', 'dropdowns', ['hand', 'controller'], false, false], ['handRay', 'pointer', false, false, false], ['controllerModels', 'pointer', 'realistic', false, false], ['controllerRay', 'pointer', true, false, false]]);
   assert.deepEqual(fields({ headset: { controllers: false, handRay: true } }), [['mode', 'dropdowns', 'mr', false, false], ['inputs', 'dropdowns', ['hand'], false, false], ['handRay', 'pointer', true, false, false]]);
-  assert.deepEqual(fields({ headset: { hands: false, controllerModels: 'off' } }), [['mode', 'dropdowns', 'mr', false, false], ['inputs', 'dropdowns', ['controller'], false, false], ['controllerModels', 'pointer', 'off', false, false]]);
+  assert.deepEqual(fields({ headset: { hands: false, controllerModels: 'off' } }), [['mode', 'dropdowns', 'mr', false, false], ['inputs', 'dropdowns', ['controller'], false, false], ['controllerModels', 'pointer', 'off', false, false], ['controllerRay', 'pointer', true, false, false]]);
   assert.deepEqual(fields({ headset: { hands: false, controllers: false } }), [['mode', 'dropdowns', 'mr', false, false], ['inputs', 'dropdowns', [], false, false]]);
-  assert.deepEqual(fields({}, { running: true }).map(f => f[3]), [true, false, false, false], 'Output locks while the app runs; Input and the Pointer fields change that run live');
+  assert.deepEqual(fields({}, { running: true }).map(f => f[3]), [true, false, false, false, false], 'Output locks while the app runs; Input and the Pointer fields change that run live');
   const models = runFields(HEADSET_DECLARATION, { values: runSnapshot(HEADSET_DECLARATION, {}).values }).find(f => f.id === 'controllerModels')!;
   assert.deepEqual(models.options, [{ value: 'off', label: 'Off' }, { value: 'simple', label: 'Simple ray' }, { value: 'realistic', label: 'Realistic' }]);
   assert.equal(models.tooltip, 'How controllers look in the headset: no ray (only the dot where it points), a simple ray, or realistic models with their buttons moving.');
@@ -223,8 +223,8 @@ test('Headset Input combinations: the same fields in the Run tab and the Run dia
   const rows: Array<[string[], string[], object]> = [
     [[], ['mode', 'inputs'], { headset: { hands: false, controllers: false } }],
     [['hand'], ['mode', 'inputs', 'handRay'], { headset: { controllers: false } }],
-    [['controller'], ['mode', 'inputs', 'controllerModels'], { headset: { hands: false } }],
-    [['hand', 'controller'], ['mode', 'inputs', 'handRay', 'controllerModels'], {}],
+    [['controller'], ['mode', 'inputs', 'controllerModels', 'controllerRay'], { headset: { hands: false } }],
+    [['hand', 'controller'], ['mode', 'inputs', 'handRay', 'controllerModels', 'controllerRay'], {}],
   ];
   for (const [chosen, ids, manifest] of rows) {
     const values = freeze({ ...runSnapshot(HEADSET_DECLARATION, {}).values, inputs: chosen });

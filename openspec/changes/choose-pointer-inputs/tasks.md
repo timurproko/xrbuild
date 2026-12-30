@@ -3,8 +3,8 @@
 - [x] 1.2 Draw the controller beam only with its ray, each hit dot only with its input's dot, and aim a hand with its dot on even without its ray.
 
 ## 2. Pointer choices are saved, stamped and carried in presets
-- [ ] 2.1 Declare `controllerRay` as a Headset Run parameter and accept the per-input dots in the pointer look, the manifest and portable Run values.
-- [ ] 2.2 Carry them through the live runtime-settings route, Run, Build, Publish, source export, presets and Reset.
+- [x] 2.1 Declare `controllerRay` as a Headset Run parameter and accept the per-input dots in the pointer look, the manifest and portable Run values.
+- [x] 2.2 Carry them through the live runtime-settings route, Run, Build, Publish, source export, presets and Reset.
 
 ## 3. Pointer tab with the Controller switch, two Modes and the round style item
 - [ ] 3.1 Draw Controller, Ray pointer Mode with its colour, Dot Mode with the round style item, colour and Scale, saving and changing them live.

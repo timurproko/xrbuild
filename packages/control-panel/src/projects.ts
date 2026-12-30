@@ -133,6 +133,8 @@ export interface HeadsetSettings {
   handRay?: boolean;
   /** how tracked controllers are drawn: `realistic` models (unset), a `simple` ray, or `off` (cursor only) */
   controllerModels?: ControllerModelsMode;
+  /** a realistic model's ray; on unless `false`, which only the Pointer tab's Controller switch without a ray writes */
+  controllerRay?: boolean;
   /** the ray's colour and the dot's look; each field unset reads as today's look (`DEFAULT_POINTER_LOOK`) */
   pointer?: Partial<PointerLook>;
   /** what the session shows behind the app: `mr` (unset) the room when the browser can, or `vr` the app's own background */
@@ -142,12 +144,14 @@ export const HEADSET_MODES = ['vr', 'mr'] as const;
 export type HeadsetMode = typeof HEADSET_MODES[number];
 export const CONTROLLER_MODES = ['realistic', 'simple', 'off'] as const;
 export type ControllerModelsMode = typeof CONTROLLER_MODES[number];
-export interface HeadsetInputs { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode; mode: HeadsetMode; pointer: PointerLook }
-/** The headset inputs of an app: hands and controllers on unless `false`, the hand ray off unless `true`, realistic controller models unless set. */
+export interface HeadsetInputs { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode; mode: HeadsetMode; pointer: PointerLook;
+  /** present only as `false`: a realistic model without its ray */
+  controllerRay?: false }
+/** The headset inputs of an app: hands, controllers and a model's ray on unless `false`, the hand ray off unless `true`, realistic controller models unless set. */
 export function headsetInputsOf(m: Pick<Manifest, 'headset'>): HeadsetInputs {
   const mode = m.headset?.controllerModels;
   return { hands: m.headset?.hands !== false, controllers: m.headset?.controllers !== false, handRay: m.headset?.handRay === true,
-    controllerModels: mode && CONTROLLER_MODES.includes(mode) ? mode : 'realistic', mode: m.headset?.mode === 'vr' ? 'vr' : 'mr', pointer: resolvePointerLook(m.headset?.pointer) };
+    controllerModels: mode && CONTROLLER_MODES.includes(mode) ? mode : 'realistic', ...(m.headset?.controllerRay === false ? { controllerRay: false as const } : {}), mode: m.headset?.mode === 'vr' ? 'vr' : 'mr', pointer: resolvePointerLook(m.headset?.pointer) };
 }
 
 /** Each stored field of `headset.pointer` with the reason it is refused; an unknown field is refused too. */
@@ -156,7 +160,7 @@ export function pointerErrors(value: unknown): [string, string][] {
   const out: [string, string][] = [];
   for (const [key, v] of Object.entries(value)) {
     if (key === 'rayColor' || key === 'dotColor') { if (!isPointerColor(v)) out.push([key, `headset.pointer.${key} must be a colour like #ffffff`]); }
-    else if (key === 'rayDot') { if (typeof v !== 'boolean') out.push([key, 'headset.pointer.rayDot must be true or false']); }
+    else if (key === 'rayDot' || key === 'handDot' || key === 'controllerDot') { if (typeof v !== 'boolean') out.push([key, `headset.pointer.${key} must be true or false`]); }
     else if (key === 'dotStyle') { if (!isPointerDotStyle(v)) out.push([key, `headset.pointer.dotStyle must be one of ${POINTER_DOT_STYLES.join(', ')}`]); }
     else if (key === 'dotScale') { if (!isCursorScale(v)) out.push([key, `headset.pointer.dotScale must be a number from ${CURSOR_SCALE.min} to ${CURSOR_SCALE.max} in steps of ${CURSOR_SCALE.step}`]); }
     else out.push([key, `headset.pointer.${key} is not a pointer setting`]);
@@ -222,7 +226,7 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
       if (k === 'controllerModels') { if (!CONTROLLER_MODES.includes(h[k] as ControllerModelsMode)) err(`headset.${k}`, `headset.${k} must be one of ${CONTROLLER_MODES.join(', ')}`); }
       else if (k === 'mode') { if (!HEADSET_MODES.includes(h[k] as HeadsetMode)) err(`headset.${k}`, `headset.${k} must be one of ${HEADSET_MODES.join(', ')}`); }
       else if (k === 'pointer') pointerErrors(h[k]).forEach(([field, message]) => err(`headset.pointer.${field}`, message));
-      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay, controllerModels, mode or pointer`);
+      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay' && k !== 'controllerRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay, controllerModels, controllerRay, mode or pointer`);
       else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);
     }
   }

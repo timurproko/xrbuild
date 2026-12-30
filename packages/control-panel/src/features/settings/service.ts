@@ -188,14 +188,14 @@ export class SettingsService {
       const headset = body.headset as Record<string, unknown> | null;
       if (!headset || typeof headset !== 'object' || Array.isArray(headset)) throw new HttpError(400, 'headset must be an object');
       if (!this.ports.isHeadsetRun(project.id)) throw new HttpError(409, 'This run is not a headset run');
-      for (const key of Object.keys(headset)) if (!['hands', 'controllers', 'controllerModels', 'handRay', 'pointer'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
+      for (const key of Object.keys(headset)) if (!['hands', 'controllers', 'controllerModels', 'controllerRay', 'handRay', 'pointer'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
       if (headset.controllerModels !== undefined && !CONTROLLER_MODES.includes(headset.controllerModels as ControllerModelsMode)) throw new HttpError(400, `controllerModels must be one of ${CONTROLLER_MODES.join(', ')}`);
       if (headset.handRay !== undefined && typeof headset.handRay !== 'boolean') throw new HttpError(400, 'handRay must be true or false');
-      for (const key of ['hands', 'controllers'] as const) if (headset[key] !== undefined && typeof headset[key] !== 'boolean') throw new HttpError(400, `${key} must be true or false`);
+      for (const key of ['hands', 'controllers', 'controllerRay'] as const) if (headset[key] !== undefined && typeof headset[key] !== 'boolean') throw new HttpError(400, `${key} must be true or false`);
       if (headset.pointer !== undefined) { const errors = pointerErrors(headset.pointer); if (errors.length) throw new HttpError(400, errors[0][1], errors.map(([field, message]) => ({ field: `pointer.${field}`, message }))); }
       const held = current.headset ?? {};
       next.headset = { ...held, ...(headset.hands !== undefined ? { hands: headset.hands as boolean } : {}), ...(headset.controllers !== undefined ? { controllers: headset.controllers as boolean } : {}), ...(headset.controllerModels !== undefined ? { controllerModels: headset.controllerModels as ControllerModelsMode } : {}), ...(headset.handRay !== undefined ? { handRay: headset.handRay } : {}),
-        ...(headset.pointer !== undefined ? { pointer: { ...held.pointer, ...headset.pointer as Partial<PointerLook> } } : {}) };
+        ...(headset.controllerRay !== undefined ? { controllerRay: headset.controllerRay as boolean } : {}), ...(headset.pointer !== undefined ? { pointer: { ...held.pointer, ...headset.pointer as Partial<PointerLook> } } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];
     const after = this.ports.run();

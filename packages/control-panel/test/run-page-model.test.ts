@@ -90,19 +90,21 @@ test('Browser fields read monitors only and keep Desktop wording-free names', ()
   ]);
 });
 
-test('Headset fields come from its declaration in its own namespace: Output, Input and Controller models, then Hand ray', () => {
+test('Headset fields come from its declaration in its own namespace: Output, Input and Controller models, then Hand ray and the controller ray', () => {
   const names = (manifest: object, dialog = false) => runFieldViews(view(manifest), { dialog }).map(f => [f.id, f.group, f.value, f.tooltip !== null, f.dom]);
   assert.deepEqual(names(HEADSET), [
     ['mode', 'dropdowns', 'mr', true, { name: 'headsetMode', attributes: {} }],
     ['inputs', 'dropdowns', ['hand', 'controller'], false, { name: 'headsetInputs', attributes: {} }],
     ['handRay', 'pointer', false, false, { labelId: 'settings-headset-hand-ray-label', id: 'act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
     ['controllerModels', 'pointer', 'realistic', true, { name: 'headsetControllerModels', attributes: {} }],
+    ['controllerRay', 'pointer', true, false, { labelId: 'settings-headset-controller-ray-label', id: 'act-headset-controllerRay', attributes: { 'data-headset-input': 'controllerRay' } }],
     ['dev', 'platform-row', false, true, { id: 'act-dev', attributes: {} }],
   ]);
   assert.deepEqual(names({ ...HEADSET, headset: { hands: false } }, true), [
     ['mode', 'dropdowns', 'mr', true, { name: 'headsetDialogMode', attributes: {} }],
     ['inputs', 'dropdowns', ['controller'], false, { name: 'headsetDialogInputs', attributes: {} }],
     ['controllerModels', 'pointer', 'realistic', true, { name: 'headsetDialogControllerModels', attributes: {} }],
+    ['controllerRay', 'pointer', true, false, { labelId: 'dialog-settings-headset-controller-ray-label', id: 'dialog-act-headset-controllerRay', attributes: { 'data-headset-input': 'controllerRay' } }],
   ]);
   assert.deepEqual(names({ ...HEADSET, headset: { controllers: false, handRay: true } }, true).map(([id, , value, , dom]) => [id, value, dom]), [
     ['mode', 'mr', { name: 'headsetDialogMode', attributes: {} }],
@@ -110,7 +112,7 @@ test('Headset fields come from its declaration in its own namespace: Output, Inp
     ['handRay', true, { labelId: 'dialog-settings-headset-hand-ray-label', id: 'dialog-act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
   ]);
   // The declaration locks only Output while an app runs; Input is limited to the active Headset Run by the page, and the Pointer fields change live.
-  assert.deepEqual(runFieldViews(view(HEADSET, { facts: { running: true } })).map(f => [f.id, f.disabled]), [['mode', true], ['inputs', false], ['handRay', false], ['controllerModels', false]]);
+  assert.deepEqual(runFieldViews(view(HEADSET, { facts: { running: true } })).map(f => [f.id, f.disabled]), [['mode', true], ['inputs', false], ['handRay', false], ['controllerModels', false], ['controllerRay', false]]);
 });
 
 test('field edits write exactly what the Display, Input and Headset fields always wrote', () => {

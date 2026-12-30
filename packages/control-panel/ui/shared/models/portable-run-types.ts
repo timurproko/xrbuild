@@ -15,12 +15,12 @@ export type HeadsetInput = 'hand' | 'controller';
 export interface GeneralHost { monitor?: MonitorChoice; inputs?: PointerInput[]; fullscreen?: boolean; perspective?: boolean }
 /** The desktop host's own switch, whether the page frame rate may drop while camera tracking falls behind, and its steppers. */
 export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number }
-/** Hand ray and Controller models stay saved whatever the inputs are. */
-export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple'; mode?: 'vr' | 'mr' }
+/** Hand ray, Controller models and the controller ray stay saved whatever the inputs are. */
+export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple'; controllerRay?: boolean; mode?: 'vr' | 'mr' }
 /** Both controllers' bindings, whole: an input a hand does not name does nothing. Absent, the app's own mapping applies. */
 export type PortableControllers = SchemaBindings;
 /** The headset's ray colour and dot look (`headset.pointer`); an absent field is today's look. */
-export interface PortablePointer { rayColor?: string; rayDot?: boolean; dotStyle?: 'dot' | 'ring' | 'ring-dot'; dotScale?: number; dotColor?: string }
+export interface PortablePointer { rayColor?: string; rayDot?: boolean; dotStyle?: 'dot' | 'ring' | 'ring-dot'; dotScale?: number; dotColor?: string; handDot?: boolean; controllerDot?: boolean }
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }
 export interface PortableHands { presetId: string }
 export interface PortableDebug { layoutIds: string[] }

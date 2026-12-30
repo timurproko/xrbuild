@@ -20,15 +20,20 @@ export const RUN_DECLARATION = Object.freeze({
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],
       binding: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, elideDefault: true },
       record: { membership: { hand: 'headset.hands', controller: 'headset.controllers' }, list: 'inputs' } },
-    // Far pointing with a tracked hand; off by default, only while Hands is selected. It turns rays on, so it sits in the
-    // Pointer tab with Controller models, and changes while the app runs.
+    // The Pointer tab draws these three as its Controller switch and Ray pointer's Mode, and each changes while the app runs.
+    // Hands in the Mode: far pointing with a tracked hand's drawn ray; off by default, only while Hands is selected.
     { id: 'handRay', label: 'Hand ray', control: 'switch', default: false, visibleWhen: HANDS, placement: 'pointer',
       binding: { path: 'headset.handRay', elideDefault: true }, record: { path: 'headset.handRay' } },
-    // Off, Simple ray, then Realistic (default); only while Controllers is selected. Off draws no ray, only the dot.
+    // The Controller switch and Controllers in the Mode, stored as the earlier Style so saved apps keep their look: Realistic
+    // (default) is the model and its ray, Simple ray the ray alone, Off neither. Only while Controllers is selected.
     { id: 'controllerModels', label: 'Controller models', control: 'dropdown', default: 'realistic', visibleWhen: CONTROLLERS, placement: 'pointer',
       tooltip: 'How controllers look in the headset: no ray (only the dot where it points), a simple ray, or realistic models with their buttons moving.',
       options: [{ value: 'off', label: 'Off' }, { value: 'simple', label: 'Simple ray' }, { value: 'realistic', label: 'Realistic' }],
       binding: { path: 'headset.controllerModels', elideDefault: true }, record: { path: 'headset.controllerModels' } },
+    // A realistic model without its ray: stored only as `false`, with the Controller switch on and Controllers out of the Mode.
+    // Controller models' chip already names the controller's look, so this adds none.
+    { id: 'controllerRay', label: 'Controller ray', control: 'switch', default: true, summary: false, visibleWhen: CONTROLLERS, placement: 'pointer',
+      binding: { path: 'headset.controllerRay', elideDefault: true }, record: { path: 'headset.controllerRay' } },
     // The same switch Desktop has: edits show live on the headset instead of the last build. Core keeps the choice on this PC.
     { id: 'dev', label: 'Dev server', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run from source with live reload instead of the last build.',
       preset: false, summary: false, placement: 'platform-row', live: true, visibleWhen: { equals: [{ fact: 'devAvailable' }, true] },
