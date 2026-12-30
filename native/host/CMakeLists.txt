@@ -120,6 +120,13 @@ add_dependencies(host-tests app-host)  # runs from the same folder as libcef.dll
 # Pure managed-document policy; also exercised by host-tests, without enabling a replay lane.
 add_executable(recorded-input-authority-tests tests/recorded_input_authority_tests.cpp)
 target_compile_features(recorded-input-authority-tests PRIVATE cxx_std_20)
+add_executable(package-storage-tests tests/package_storage_tests.cpp src/host_config.cpp src/log.cpp)
+target_compile_features(package-storage-tests PRIVATE cxx_std_20)
+target_compile_options(package-storage-tests PRIVATE /EHsc)
+target_compile_definitions(package-storage-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN JSON_DIAGNOSTICS=1)
+target_include_directories(package-storage-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
+target_link_libraries(package-storage-tests PRIVATE shell32 ole32 uuid)
+
 # Frame-rate governor and page-frame pacer (CEF-free headers); also exercised by host-tests.
 add_executable(frame-governor-tests tests/frame_governor_tests.cpp)
 target_compile_features(frame-governor-tests PRIVATE cxx_std_20)

@@ -8,7 +8,7 @@ const PAGE_NOT_READY = 'The headset browser started loading the app, but the app
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
 /** `mrFallback`: the saved Mode is MR, the browser has no mixed reality, and the page runs in VR. Per run, never saved. */
-export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean }
+export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; diagnostic?: string; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean }
 /** What the page's session reports of its input sources: hands drawn, active controllers, controllers only tracked. Per run, never saved. */
 export interface HeadsetInputsSeen { hands: number; controllers: number; tracked: number }
 export interface HeadsetReport { token?: unknown; stage?: unknown; document?: unknown; previous?: unknown }
@@ -23,6 +23,7 @@ export class ManualHeadsetStartup {
   private pageLoaded = false;
   private pageStarted = false;
   private mrFallback = false;
+  private diagnostic?: string;
   private inputs: HeadsetInputsSeen | null = null;
   private mode: HeadsetReadiness['mode'];
   private modeAvailable: boolean | undefined;
@@ -51,12 +52,12 @@ export class ManualHeadsetStartup {
     clearTimeout(this.leaseTimer);
     if (this.stopped) return;
     const frameDocument = this.phase === 'immersive' ? this.owner?.receipt : undefined;
-    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
+    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
     if (!this.owner || (this.phase !== 'session' && this.phase !== 'immersive')) return;
     // Lease expiry retires frame readiness, not the loaded page. Resume the frame deadline on the next lease.
     this.leaseTimer = setTimeout(() => {
       if (this.phase === 'session') { clearTimeout(this.deadline); this.deadline = undefined; }
-      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
+      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
     }, Math.max(0, this.owner.until - Date.now()));
     this.leaseTimer.unref();
   }
@@ -122,6 +123,7 @@ export class ManualHeadsetStartup {
         this.vrRecovery = false;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
+        this.diagnostic = undefined; this.inputs = null;
         this.pageLoaded = true;
       } else owner.until = now + LEASE_MS;
       this.publish();
@@ -140,6 +142,10 @@ export class ManualHeadsetStartup {
       if (this.phase !== 'immersive') return 404;
       this.mode = { mode: mode[1] as 'mr' | 'vr', requestId: mode[2]! };
       this.publish();
+      return 204;
+    }
+    if (typeof input.stage === 'string' && /^diagnostic:\d{1,12}:[atx]{4}:(off|simple|realistic):(off|loaded|failed|pending|none):[01]:(-1|\d{1,8})$/.test(input.stage)) {
+      if (this.phase === 'immersive') { this.diagnostic = input.stage; this.publish(); }
       return 204;
     }
     const seen = /^inputs:(\d{1,2}):(\d{1,2}):(\d{1,2})$/.exec(String(input.stage));
@@ -170,7 +176,7 @@ export class ManualHeadsetStartup {
         if (this.phase !== 'session' && this.phase !== 'immersive') return 404;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
-        this.inputs = null;
+        this.inputs = null; this.diagnostic = undefined;
         this.mode = undefined;
         this.modeAvailable = undefined;
         break;

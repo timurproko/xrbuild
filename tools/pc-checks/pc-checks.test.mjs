@@ -1,5 +1,5 @@
 // The ask behind these tests: one standard script for PC checks, where the person picks a check by an argument or a
-// menu number, the script starts the app, and every log lands in the script's own folder to send back.
+// menu number, the script starts the app, and every log lands in the script's own folder for local inspection.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -37,7 +37,7 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['20']), /There is no check 20\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\)\./);
+  assert.throws(() => parseCommand(['22']), /There is no check 22\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\), 20 \(handlook\), 21 \(launch\)\./);
   assert.throws(() => parseCommand(['99']), /There is no check 99\..*15 \(wake\), 16 \(headset-package\)/);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
@@ -170,7 +170,7 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   const text = fs.readFileSync(path.join(out, logs[0]), 'utf8');
   assert.match(text, /Step 1 of 5: finding the XR Build control panel/);
   assert.match(text, new RegExp(`Stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.`));
-  assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nSend this file to the agent; it keeps everything up to the stop:\\n`));
+  assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nLocal file saved up to the stop:\\n`));
   assert.match(stdout, /Stopped: No XR Build panel answers/);
 });
 
@@ -199,7 +199,7 @@ test('the turn results give the table, each run with its turn wait totals, and t
   ];
   const lines = turnResults({ recording: { folder: 'D:\\pc-checks\\pc-check-turn-x-recording', files: 3, bytes: 2.1e9 }, table: TURN_TABLE, runs, saved: 'D:\\bench\\results\\turn-2026-12-23-pc-check-x.json' });
   assert.deepEqual(lines, [
-    'Recording: D:\\pc-checks\\pc-check-turn-x-recording (3 files, 2.10 GB). It holds camera images and stays on this PC: send only this log.',
+    'Recording: D:\\pc-checks\\pc-check-turn-x-recording (3 files, 2.10 GB). It holds camera images and stays on this PC: keep the raw files local.',
     "bench:hands turn replayed it with Sync render with tracking on, once per engine with the tracker's turn wait off and once on:",
     ...TURN_TABLE,
     '',
@@ -306,7 +306,23 @@ test('the turn check records, replays with bench:hands turn and writes the table
   assert.match(results, /CUDA, turn wait on: tracking 38\.6 fps, page 44\.9 fps, Sync render on \| turn wait: 2290 passes waited, 64 timed out, mean 5\.8 ms \| host followed tracking in 88% of its pacing reports/);
   assert.match(results, /Verdict, does the turn wait help:\r?\nTensorRT: yes\r?\nCUDA: no: tracking does not rise beyond 5% \(0\.6 fps\), page fps -0\.2\r?\n/);
   assert.match(results, new RegExp(`bench:hands report of turn-cuda-wait-on-pc-check-${stamp}:\\r?\\n# Hand-load benchmark: turn-cuda-wait-on-pc-check-${stamp}`));
-  assert.match(results, /Finished\. Send this file to the agent:/);
+  assert.match(results, /Finished\. Saved locally:/);
+});
+
+// Debug Test must attribute each replay of the same recording, whether it runs all steps or just one later part.
+for (const [check, part, expected] of [
+  ['turn','all',['capture','trt','cuda']], ['turn','cuda',['cuda']],
+  ['tune','all',['capture','0-tensorrt','0-cuda','1-tensorrt','1-cuda','2-tensorrt','2-cuda']], ['tune','2-cuda',['2-cuda']],
+]) test(`Debug Test begins and measures ${check} / ${part} in order`, windowsOnly, async t => {
+  const workspace = await standInWorkspace(t), out = await temporaryDirectory(t,{prefix:'pc-checks-selection'});
+  const port = await standInPanel(t,{workspace,host:{...currentTracker,exe:path.join(workspace,'host','app-host.exe')}});
+  const starts=[], completed=[], measured=new Set();
+  await executeCheck(parseCommand([check,'--part',part,'--port',String(port),'--out',out,'--seconds','10']), {
+    part:id=>starts.push(id), completed:id=>completed.push(id),
+    reading:(row,id)=>{ if (row.label==='Benchmark replay' && Number.isFinite(row.trackingRate)) measured.add(id); },
+  });
+  assert.deepEqual(starts,expected); assert.deepEqual(completed,expected);
+  assert.deepEqual([...measured],expected.filter(id=>id!=='capture'));
 });
 
 test('the turn check stops before recording when the host or the hand tracker needs Rebuild', windowsOnly, async t => {
@@ -795,7 +811,7 @@ test('a panel that does not switch the Run platform stops the check with its ans
   await assert.rejects(check(), /^Error: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop \(PUT \/api\/projects\/apps\/ascendis\/active-run-slot answered 404: no \/api\/projects\/apps\/ascendis\/active-run-slot\)\. Set it to Desktop in the panel, then run this again\.$/);
   assert.equal(requests.some(({ route }) => route.endsWith('/run')), false);
   // The window ends with the reason, so it is the last thing the person reads before Enter opens Explorer.
-  assert.match(log(), /The check stopped: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop .*\nSend this file to the agent; it keeps everything up to the stop:\n {2}.+pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt\n$/);
+  assert.match(log(), /The check stopped: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop .*\nLocal file saved up to the stop:\n {2}.+pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt\n$/);
 });
 
 // The ask: bench:hands record needs the tracker's input-tracker-bench.exe, so a check that records stops before asking
@@ -834,7 +850,7 @@ test('the turn check records with the bench exe that XRB_TRACKER_BENCH_EXE names
   assert.equal(code, 0, log);
   assert.match(log, new RegExp(`Camera recorder: ${escape(benchExe)}`));
   assert.equal(names.filter(name => name.endsWith('-recording')).length, 1);
-  assert.match(log, /Finished\. Send this file to the agent:/);
+  assert.match(log, /Finished\. Saved locally:/);
 });
 
 // The ask for the scene check: run the app at Scene detail High, Medium and Low for 40 s each while a hand moves, and
@@ -1386,7 +1402,7 @@ test('headset Render check records startup 0, live 1, live 0 and a fresh startup
     const body = async () => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString()); };
     switch (`${req.method} ${req.url}`) {
       case 'GET /api/run/state': return send({ phase, projectId: 'ui-kit', startedMs });
-      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true } } });
+      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true, frameDocument: `document-${startedMs}` } } });
       case 'GET /api/projects/ui-kit/portable-run': return send({ platform: 'headset', workingRevision: 'render-variant', receipt: {} });
       case 'PUT /api/projects/ui-kit/portable-run': saved = (await body()).values.render.foveation; return send({});
       case 'GET /api/headset/device?connection=cable': return send({ quest: { transport: 'usb' } });
@@ -1528,14 +1544,14 @@ const WOKEN_RUN = [
 ];
 // `ends`: 'before-draw' ends the run before any draw, 'during-wait' after its draw, 'after-observation' once the check has
 // read the run after the wait.
-async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, afterStop = [] } = {}) {
+async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, afterStop = [], panel = false } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-wake' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
   let phase = 'idle', connection, copy, id, runReads = 0, stopped = false;
-  const requests = [], receipt = { platform: 'headset', revision: 'r'.repeat(64) };
+  const readings = [], requests = [], receipt = { platform: 'headset', revision: 'r'.repeat(64) };
   const gone = () => ends === 'before-draw' || ends === 'during-wait' && runReads >= 1 || ends === 'after-observation' && runReads >= 2;
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
@@ -1550,30 +1566,37 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
       fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
       return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
     }
-    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', receipt });
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: {} });
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', workingRevision: receipt.revision, receipt });
     if (route?.startsWith('/api/headset/device')) return send({ quest: route.endsWith('cable') ? { name: 'Meta Quest 3', transport: 'usb' } : null, reason: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       requests.push(`start ${body.connection}`); connection = body.connection; phase = 'running';
       return send({ url: 'http://127.0.0.1:5321/' });
     }
-    if (route === '/api/run/state') return send({ phase: gone() ? 'idle' : phase, projectId: id });
+    if (route === '/api/run/state') return send({ phase: gone() ? 'idle' : phase, projectId: id, startedMs: connection ? 1 : null });
     if (route === '/api/run') {
       const ended = gone() || phase === 'idle';
       runReads++;
-      const state = ended ? { phase: 'idle', projectId: id } : { phase, projectId: id, startedMs: 1, headset: { automatic: lane === 'XR Build Dev', frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } };
+      const state = ended ? { phase: 'idle', projectId: id, startedMs: connection ? 1 : null } : { phase, projectId: id, startedMs: 1, headset: { automatic: lane === 'XR Build Dev', frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } };
       return send({ state, log: stopped ? [...log, ...afterStop] : log });
     }
-    if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; stopped = true; return send({ phase }); }
+    if (route === '/api/run/stop-owned' && (body.projectId !== id || body.startedMs !== 1)) return send({error:'Wrong run'},409);
+    if (route === (panel ? '/api/run/stop-owned' : '/api/run/stop')) { requests.push(`stop ${connection}`); phase = 'idle'; stopped = true; return send({ phase }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
     return send({ error: `Unexpected ${req.method} ${route}` }, 404);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
+  const waits = { ...WAKE_WAIT_S };
+  t.after(() => Object.assign(WAKE_WAIT_S, waits));
   Object.assign(WAKE_WAIT_S, { asleep: 0, again: 0 });
   const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
-  const [file] = await runCheck({ ...parseCommand(['wake', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 })
+  const options = { ...parseCommand(['wake', '--app', 'launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 };
+  const [file] = await (panel ? executeCheck({ ...options, id:'wake-selection', part:'cable', platform:'headset' }, {
+    ownedOnly: true, answer: async (_question, choices) => choices[0], reading: row => readings.push(row),
+  }) : runCheck(options))
     .catch(error => { if (!error.logged) throw error; return error.files; });
-  return { requests, log: fs.readFileSync(file, 'utf8'), copy };
+  return { readings, requests, log: fs.readFileSync(file, 'utf8'), copy };
 }
 
 test('the wake check qualifies one attempt from the first reading through the admitted page and hand-back, and reports entry and draw apart', async t => {
@@ -1630,4 +1653,98 @@ test('a cable run that ends before a draw stops the check with the attempt unqua
   assert.match(log, /Wake attempt: not qualified: no page was admitted after the awake reading\./);
   assert.match(log, /Page admission: no admitted page was logged\./);
   assert.match(log, /Survival after hand-back: not measured: the check stopped before the survival wait\./);
+});
+
+// Debug Test and the CLI must qualify the same logged attempt, including a hand-back that only Stop caused.
+test('the selected cable part records an ordered wake and keeps the wearer answer when the run ends later', async t => {
+  const { readings, log } = await wakeCheck(t, { panel: true, ends: 'after-observation' });
+  assert.deepEqual(readings.find(row => row.label === 'Wake on Play'), {
+    label: 'Wake on Play', lane: 'XR Build Dev', asleep: true, woke: true, handedBack: true,
+    page: 'XR Build Dev', entry: 'automatic', drew: true, lease: true, wearer: true,
+  });
+  assert.match(log, /the wearer saw the app drawing; the run ended later \(idle\), after this observation/);
+});
+
+test('the selected cable part does not credit Play with the hand-back caused by its own Stop', async t => {
+  const { readings, requests } = await wakeCheck(t, { panel: true,
+    log: WOKEN_RUN.filter(line => !line.includes('proximity sensor handed back')), afterStop: [wakeTiming('proximity sensor handed back', 9210)] });
+  assert.deepEqual(requests, ['start cable','stop cable']);
+  const observation = readings.find(row => row.label === 'Wake on Play');
+  assert.equal(observation.woke, false);
+  assert.equal(observation.handedBack, false);
+});
+
+// XR2-984 found that Hand appearance (handlook) looked up workspace Hands presets named Meta OS, Skeleton and Off, which
+// nothing creates, so it stopped at its first step. It must run the copy with the preset the app's Headset Hands tab shows.
+// `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice.
+async function handlookCheck(t, { presets, chosen }) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-handlook' });
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  const headset = { general: { mode: 'mr', inputs: ['hand', 'controller'] }, ...(chosen ? { hands: { presetId: chosen } } : {}) };
+  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' };
+  const launches = [], readings = [], questions = [];
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/hands/presets') return send({ presets, selected: 'default', revision: 'h1' });
+    if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: headset });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
+    }
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
+    if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') {
+      if (body.revision !== saved.revision) return send({ error: 'stale' }, 409);
+      saved = { values: body.values, revision: `${saved.revision}+` }; return send({});
+    }
+    if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      launches.push(structuredClone(saved.values)); phase = 'running'; startedMs++;
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
+    if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `document-${startedMs}` } }, log: [] });
+    if (route === '/api/run/stop-owned' && body.projectId === id && body.startedMs === startedMs) { phase = 'idle'; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
+  const options = parseCommand(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
+  await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, {
+    ownedOnly: true, answer: async (question, choices) => { questions.push(question); return choices[0]; }, reading: row => readings.push(row),
+  });
+  return { launches, readings, questions, copy };
+}
+
+test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, and logs its name', async t => {
+  const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }] });
+  assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'vr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
+  assert.deepEqual(none.launches.map(values => values.hands), [undefined, undefined], 'no preset is named, so the run uses the base default');
+  assert.deepEqual(none.readings.map(row => [row.mode, row.presetName]), [['vr', 'Default'], ['mr', 'Default']]);
+  assert.ok(!fs.existsSync(none.copy), 'the disposable copy is removed');
+  const reference = 'Look at your hands in the headset system menu. Bend your fingers and inspect the wrist edge, then return.';
+  assert.deepEqual(none.questions, ['VR', 'MR'].flatMap(mode => [reference,
+    `Hands in ${mode}: bend your fingers. How do they look next to the Quest's own hands?`,
+    'Look at the wrist edge. How does it look next to the Quest\'s own hands?',
+    'Touch a button with your left hand. Did it respond?', 'Touch a button with your right hand. Did it respond?']));
+
+  const listed = [{ id: 'default', name: 'Default' }, { id: 'p-studio', name: 'Studio' }, { id: 'p-lab', name: 'Lab' }];
+  const first = await handlookCheck(t, { presets: listed });
+  assert.deepEqual(first.launches.map(values => values.hands), [undefined, undefined]);
+  assert.deepEqual(first.readings.map(row => row.presetName), ['Studio', 'Studio'], 'with no choice saved, the run uses the first listed preset');
+
+  const picked = await handlookCheck(t, { presets: listed, chosen: 'p-lab' });
+  assert.deepEqual(picked.launches.map(values => values.hands), [{ presetId: 'p-lab' }, { presetId: 'p-lab' }]);
+  assert.deepEqual(picked.readings.map(row => row.presetName), ['Lab', 'Lab']);
 });

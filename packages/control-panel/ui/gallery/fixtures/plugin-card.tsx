@@ -76,7 +76,7 @@ try {
     notifyPluginUi();
     mountSettingsPage({ nav: document.createElement('nav'), content });
     showSettingsContent({
-      filter: 'sample-tracking', plugins: [plugin as never], theme: window.xrbTheme.get(), appDataFolder: 'Apps',
+      filter: 'sample-tracking', plugins: [plugin as never], theme: window.xrbTheme.get(),
       ctx: { choice: () => undefined, busy: () => null }, onConfigSubmit: event => event.preventDefault(),
     });
   }

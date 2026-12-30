@@ -24,6 +24,7 @@ export interface Packaging {
   packager: string | null;
   setupSupported?: boolean;
   fields: IdentityField[];
+  packageId?: string;
   fullscreen?: boolean;
   publishedOnly?: boolean;
   errors: FieldError[];

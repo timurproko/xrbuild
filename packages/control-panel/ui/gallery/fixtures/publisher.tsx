@@ -47,7 +47,7 @@ try {
   notifyPluginUi();
   mountSettingsPage({ nav: document.createElement('nav'), content: document.querySelector<HTMLElement>('#settings-content')! });
   showSettingsContent({
-    filter: plugin.id, plugins: [plugin as never], theme: window.xrbTheme.get(), appDataFolder: 'Apps', onConfigSubmit: event => event.preventDefault(),
+    filter: plugin.id, plugins: [plugin as never], theme: window.xrbTheme.get(), onConfigSubmit: event => event.preventDefault(),
     ctx: {
       choice: (_plugin, setting) => ({ loading: false, options: state.problem ? [] : OPTIONS[setting.key] ?? [], problem: state.problem ?? '' }),
       busy: () => state.busy ?? null,

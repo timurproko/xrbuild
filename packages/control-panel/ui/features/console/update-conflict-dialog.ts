@@ -39,7 +39,12 @@ export async function openUpdateConflict(origin: string, { job = null, review: s
   const model: ConflictModel = { files: review.files, revision: review.token, incoming: `origin/${review.defaultBranch}`, mode: 'held',
     description: `${coreText}Your copies of these workspace files and origin/${review.defaultBranch} change the same lines, so Update left them as they are.`,
     log: job?.lines?.join('\n') || 'No Update log is available.' };
-  const paint = () => { view.render({ ...model }); dialog.setAttribute('aria-labelledby', dialog.querySelector('h3')?.id || ''); };
+  const paint = () => {
+    // Chrome gives a close request without new user activation (a second Escape, or a page never clicked) no cancelable
+    // cancel event, so only closedby keeps a busy Update, and the person watching it, on screen.
+    if (model.mode === 'busy') dialog.setAttribute('closedby', 'none'); else dialog.removeAttribute('closedby');
+    view.render({ ...model }); dialog.setAttribute('aria-labelledby', dialog.querySelector('h3')?.id || '');
+  };
   const updateLog = (next: ConflictJob) => {
     const reading = ++logRead;
     void readJobLog(origin, next, model.log).then(log => { if (!closed && reading === logRead) { model.log = log; paint(); } }).catch(() => {});

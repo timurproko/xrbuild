@@ -593,16 +593,22 @@ test('More\'s checkboxes keep tab visibility across pages and follow a drag with
 test('opening and closing the console leaves the side panel in place on Apps, Plugins, Settings, Hands and Debug', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     const sidePanel = `(async()=>{const find=()=>document.querySelector('#projects, #plugin-nav, #settings-nav, .hands-panel, #debug-sidebar');for(let i=0;i<250&&!(find()?.getBoundingClientRect().height>0);i++)await new Promise(r=>setTimeout(r,20));const e=find();const r=e.getBoundingClientRect();return {id:e.id,top:Math.round(r.top),left:Math.round(r.left)}})()`;
     const toggleLog = `document.querySelector('[data-console-item="log"]').click()`;
     const settled = (open: boolean) => `(async()=>{for(let i=0;i<100&&document.body.classList.contains('ds-console-open')!==${open};i++)await new Promise(r=>setTimeout(r,20));await new Promise(requestAnimationFrame);return ${sidePanel}})()`;
-    for (const page of ['/', '/plugins/', '/settings/', '/hands/', '/debug/']) {
+    const views = ['/', '/plugins/', '/settings/', '/hands/', '/debug/'].map(page => ({ page, width: 1280 }));
+    views.push({ page: '/debug/', width: 1920 });
+    for (const { page, width } of views) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
       const closed = await evaluate(sidePanel);
       await evaluate(toggleLog);
       const opened = await evaluate(settled(true));
       const isOpen = await evaluate(`document.body.classList.contains('ds-console-open')`);
+      if (page === '/debug/') {
+        const gutters = await evaluate(`(()=>{const r=document.querySelector('#debug-root').getBoundingClientRect();return [r.left,innerWidth-r.right]})()`);
+        assert.deepEqual(gutters, [0, 0], `${width}px: the open console leaves both window edges inside the Overlay scrollport`);
+      }
       await evaluate(toggleLog);
       const closedAgain = await evaluate(settled(false));
       assert.ok(closed.id, `${page}: a side panel is on the page`);

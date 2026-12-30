@@ -129,7 +129,7 @@ function derivedId(field: IdentityField, title: string): string {
  * Duplicates a live workspace or embedded app as a new workspace project in the source's section (Unsorted for none),
  * under its own folder and identity. The project appears only once complete; a failed copy removes what it reserved.
  */
-export async function duplicateProject(core: string, projects: string, p: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf, takenIds?: TakenIdsOf): Promise<string> {
+export async function duplicateProject(core: string, projects: string, p: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf, takenIds?: TakenIdsOf, reserved?: (directory: string) => Promise<void>): Promise<string> {
   if (!p.manifest || isArchivedId(p.id)) throw new HttpError(409, 'Only live projects with a valid manifest can be duplicated');
   checkCopyNames(folder, name);
   if (p.origin !== 'bundled') assertEditableProject(core, projects, p);
@@ -137,7 +137,7 @@ export async function duplicateProject(core: string, projects: string, p: Projec
   const wanted = p.section ?? UNSORTED;
   const section = (await sectionFolders(projects)).find(existing => existing.toLowerCase() === wanted.toLowerCase()) ?? wanted;
   const manifest = duplicateManifest(p.manifest, name.trim(), fieldsOf, takenIds);
-  return copyProjectFolder(core, projects, p, folder, manifest, section, duplicateSkip(p.manifest), true);
+  return copyProjectFolder(core, projects, p, folder, manifest, section, duplicateSkip(p.manifest), true, reserved);
 }
 
 // Duplicate keeps every authored file and leaves out only generated or private state (Copy's portable policy is broader).
@@ -156,7 +156,7 @@ export function duplicateSkip(manifest: Manifest): (relative: string, name: stri
   };
 }
 
-async function copyProjectFolder(core: string, projects: string, p: Project, folder: string, manifest: Manifest, section: string, skip: (relative: string, name: string) => boolean, removeOnFailure = false): Promise<string> {
+async function copyProjectFolder(core: string, projects: string, p: Project, folder: string, manifest: Manifest, section: string, skip: (relative: string, name: string) => boolean, removeOnFailure = false, reserved?: (directory: string) => Promise<void>): Promise<string> {
   if (p.workingRoot) assertEditableProject(core, projects, p);
   const bundled = p.origin === 'bundled';
   const owner = bundled ? p.workingRoot ?? await fs.realpath(path.join(core, 'embedded')) : await fs.realpath(projects);
@@ -239,6 +239,7 @@ async function copyProjectFolder(core: string, projects: string, p: Project, fol
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, 'The destination already exists'); throw error; }
   // Copy leaves an interrupted, reserved folder for inspection; Duplicate removes the folder it reserved, which has no manifest yet.
   try {
+  await reserved?.(destination);
   for (const relative of files) {
     const from = await sourceFile(relative), to = path.join(destination, relative);
     assertWritablePath(core, projects, to);

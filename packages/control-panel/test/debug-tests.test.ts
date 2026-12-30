@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import { setTimeout as pause } from 'node:timers/promises';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { TestArchive } from '../src/debug-test-archive.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { REPO } from '../src/env.ts';
+import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
+import { resolveReport } from '@xr-build/pc-checks/reports';
+
+test('Debug Test: an offline package part without Headset Setup can stop and publish only its own failed preparation', async t => {
+  const workspace = await temporaryDirectory(t,{prefix:'test-preparation'}), diagnosticsDir = path.join(workspace,'diagnostics');
+  const app = createServer({ repo:REPO, workspace, diagnosticsDir, port:await freePort() });
+  await new Promise<void>(resolve=>app.server.listen(app.port,'127.0.0.1',resolve));
+  t.after(()=>app.close());
+  const post = (route:string,body:object) => fetch(`${app.url}api/debug/tests/${route}`, {method:'POST',headers:{origin:new URL(app.url).origin,'content-type':'application/json'},body:JSON.stringify(body)});
+  const state = async () => (await (await fetch(app.url+'api/debug/tests')).json()) as TestState;
+  const until = async (condition:(s:TestState)=>boolean) => {
+    const deadline=Date.now()+30000;
+    for (;;) { const current=await state(); if(condition(current))return current; if(Date.now()>deadline)assert.fail(`Test did not reach expected state: ${current.active?.instruction}`); await pause(30); }
+  };
+  const selection = {check:'headset-package',part:'offline',platform:'headset',app:'bundled:ui-kit'};
+  assert.equal((await post('start',{...selection,platform:'browser'})).status,400);
+  const started=await post('start',selection); assert.equal(started.status,202);
+  const {id}=await started.json() as CheckRun;
+  const failed=(await until(s=>s.active?.prompt?.recovery===true)).active!;
+  assert.match(failed.instruction,/Headset Setup/); assert.equal(failed.current,null); assert.deepEqual(failed.completed,[]);
+  assert.equal((await post('stop',{run:'another-run'})).status,409);
+  assert.equal((await post('start',selection)).status,409);
+  assert.equal((await post('stop',{run:id})).status,200);
+  const completed=(await until(s=>s.history.some(r=>r.id===id))).history.find(r=>r.id===id)!;
+  assert.equal(completed.outcome,'stopped'); assert.deepEqual(completed.completed,[]);
+  assert.equal(app.panel.runner.state().phase,'idle'); assert.equal(app.panel.jobs.list().length,0);
+  const artifact=completed.files.find(f=>f.reference)!, raw=completed.files.find(f=>!f.reference)!;
+  assert.ok(raw.name.endsWith('.txt')); assert.equal((await post('file',{run:id,artifact:raw.id})).status,403);
+  const read=(key:string)=>fs.readFile(path.join(diagnosticsDir,'test-runs',key));
+  const bytes=await resolveReport(read,artifact.reference), report=JSON.parse(bytes.toString());
+  assert.equal(report.run,id);assert.equal(report.scope,'offline');assert.equal(report.outcome,'stopped');
+  assert.ok(!bytes.toString().includes(workspace)); assert.deepEqual(report.completed,[]);
+  const request={source:report.source,check:report.check,app:report.app,scope:report.scope,platform:report.platform,build:report.build,after:report.start,seen:[]};
+  assert.deepEqual(await resolveReport(read,request),bytes);
+  await assert.rejects(resolveReport(read,{...request,seen:[id]}),/No matching/);
+  await assert.rejects(resolveReport(read,{...request,build:'different'}),/No matching/);
+  await assert.rejects(resolveReport(read,artifact.reference!.replace(/\/report$/,'/'+raw.id)),/Invalid/);
+  await fs.appendFile(path.join(diagnosticsDir,'test-runs',id,'report.json'),' ');
+  await assert.rejects(resolveReport(read,artifact.reference),/manifest/);
+  assert.equal((await post('file',{run:id,artifact:'report'})).status,409);
+});
+
+function admission(): CheckRun {
+  return {id:randomUUID(),check:'headset',part:'wifi',platform:'headset',app:'bundled:ui-kit',start:Date.now(),build:'unavailable',status:'Running',outcome:'running',current:null,completed:[],instruction:'Preparing',attempt:1,prompt:null,files:[]};
+}
+
+test('Debug Test recovery retains the admitted selection when the last journal is torn and removes only its reserved copy', async t=>{
+  const workspace=await temporaryDirectory(t,{prefix:'debug-test-restart'}), diagnosticsDir=path.join(workspace,'diagnostics');
+  for (const replace of [false,true]) {
+    const run=admission(), archive=new TestArchive(diagnosticsDir,{projects:workspace,recycle:async()=>assert.fail('first panel did not restart')});
+    const lease=await archive.lock();
+    try {
+      await archive.begin(run);
+      const directory=path.join(workspace,'projects','apps',`pc-headset-${run.id}`);
+      await fs.mkdir(directory,{recursive:true}); await archive.reserveCopy(run.id,directory);
+      if (replace) { await fs.rename(directory,directory+'-moved'); await fs.mkdir(directory); }
+      await fs.writeFile(path.join(archive.folder(run.id),'journal.json'),'{');
+    } finally {await lease.release();}
+    const panel=createServer({repo:REPO,workspace,diagnosticsDir,port:await freePort()});
+    await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve));
+    try {
+      const response=await fetch(panel.url+'api/debug/tests');assert.equal(response.status,200);
+      const {history}=await response.json() as TestState, recovered=history.find(row=>row.id===run.id);
+      assert.ok(recovered); assert.equal(recovered.outcome,'interrupted'); assert.equal(recovered.part,'wifi'); assert.deepEqual(recovered.completed,[]);
+      const copy=path.join(workspace,'projects','apps',`pc-headset-${run.id}`);
+      if (replace) assert.ok((await fs.stat(copy)).isDirectory()); else await assert.rejects(fs.stat(copy),{code:'ENOENT'});
+    } finally {await panel.close();}
+  }
+});
+
+test('Debug Test points to an existing owner workspace but finalizes an interrupted test once its workspace moves', async t=>{
+  const root=await temporaryDirectory(t,{prefix:'debug-test-owner'}), original=path.join(root,'original'), workspace=path.join(root,'other'), diagnosticsDir=path.join(root,'diagnostics');
+  const archive=new TestArchive(diagnosticsDir,{projects:original,recycle:async()=>assert.fail('the original panel is not recovering')}), run=admission();
+  const relative=path.join('projects','apps',`pc-headset-${run.id}`);
+  await fs.mkdir(path.join(original,relative),{recursive:true}); await fs.mkdir(workspace);
+  const lease=await archive.lock();
+  try { await archive.begin(run); await archive.reserveCopy(run.id,path.join(original,relative)); } finally { await lease.release(); }
+  const other=createServer({repo:REPO,workspace,diagnosticsDir,port:await freePort()});
+  await new Promise<void>(resolve=>other.server.listen(other.port,'127.0.0.1',resolve)); t.after(()=>other.close());
+  const state=async()=>await (await fetch(other.url+'api/debug/tests')).json() as TestState;
+  const held=await state(); assert.equal(held.busy,true); assert.match(held.error ?? '',/Open the workspace that owns the interrupted test/);
+  const moved=path.join(root,'moved'); await fs.rename(original,moved);
+  const recovered=await state(); assert.equal(recovered.busy,false); assert.equal(recovered.error,null);
+  assert.equal(recovered.history.find(row=>row.id===run.id)?.outcome,'interrupted');
+  assert.ok((await fs.stat(path.join(moved,relative))).isDirectory());
+  await assert.rejects(fs.stat(path.join(archive.folder(run.id),'copy.json')),{code:'ENOENT'});
+});
+
+test('Debug Test retention expires the published report and private capture together',async t=>{
+  const root=await temporaryDirectory(t,{prefix:'debug-test-expiry'}), archive=new TestArchive(root), run=admission();
+  const lease=await archive.lock();
+  try { await archive.begin(run); run.status='Done';run.outcome='stopped';await archive.finish(run,[],[]); }
+  finally {await lease.release();}
+  const captured=path.join(archive.folder(run.id),'recording');await fs.mkdir(captured);await fs.writeFile(path.join(captured,'camera.frames'),'private');
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+31*86400000});
+  await archive.recoverIfIdle(); assert.deepEqual(await archive.index(),[]);
+  for (const directory of [archive.folder(run.id),path.join(archive.publicRoot,run.id)]) await assert.rejects(fs.stat(directory),{code:'ENOENT'});
+});
+
+test('Debug Test keeps its catalog on a report-save failure and retries recovery on the next read',async t=>{
+  const workspace=await temporaryDirectory(t,{prefix:'debug-test-save'}), root=path.join(workspace,'diagnostics');
+  const archive=new TestArchive(root), run=admission(), lock=await archive.lock();
+  try {await archive.begin(run);} finally {await lock.release();}
+  const blocked=path.join(archive.publicRoot,run.id,'report.json'); await fs.mkdir(blocked,{recursive:true});
+  const panel=createServer({repo:REPO,workspace,diagnosticsDir:root,port:await freePort()});
+  await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(()=>panel.close());
+  const read=async()=>{const r=await fetch(panel.url+'api/debug/tests');assert.equal(r.status,200);return await r.json() as TestState;};
+  const failure=await read();assert.match(failure.error??'',/recover the last report/);assert.ok(failure.catalog.some(c=>c.id===run.check));assert.deepEqual(failure.history,[]);
+  await fs.rmdir(blocked);
+  const restored=await read();assert.equal(restored.error,null);assert.equal(restored.history.find(r=>r.id===run.id)?.outcome,'interrupted');
+});

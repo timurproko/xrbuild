@@ -176,7 +176,7 @@ jobs:
           name: failed-tests-native
           path: ${{ runner.temp }}/failed-tests/failed-tests.json
           retention-days: 7
-      # Files lane: the same browser and mesh supervisor setup as a control-panel shard.
+      # Files lane: the same browser and mesh supervisor setup and per-file limit as a control-panel shard.
       - if: inputs.lane == 'files'
         run: pnpm install --frozen-lockfile
       - if: inputs.lane == 'files'
@@ -195,6 +195,7 @@ jobs:
           XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
           XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
           XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
+          XRB_TEST_FILE_LIMIT_MS: '480000'
           XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
           XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
         run: |

@@ -1001,11 +1001,20 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
 Logs: when the panel runs the host it passes `APP_HOST_DATA_DIR` (`%LOCALAPPDATA%\XRBuild`, where the browser cache stays) and
 `APP_HOST_LOG_DIR`, the workspace's `logs\apps\<app id>`, so each app keeps its own `host.log` and `cef.log`; the panel's own
-log is `logs\panel\control-panel.log` there. A packaged app keeps its logs and browser cache in
-`%LOCALAPPDATA%\<shared folder>\<package ID>`. The shared folder is one workspace setting (Settings, Apps, Shared data
-folder; blank is `Apps`) checked at Build and written into the package's `app.json` as `dataFolder`. The host reads that one
-key before anything else, because it opens its log first, and moves the app's earlier `%LOCALAPPDATA%\<package ID>` folder
-in whole: an existing target or a failed move leaves the earlier folder untouched, and a package without `dataFolder` keeps it.
+log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain from App General and its
+package ID. An unassigned package uses `%LOCALAPPDATA%\Apps\<package ID>`; a package assigned a domain uses
+`%LOCALAPPDATA%\..\LocalLow\<domain>\<package ID>`. Windows resolves both known folders directly; the `..` notation is
+only a convenient way to show their relationship on a standard profile. A bare standalone host uses
+`%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles
+and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build reports the title when it rejects one.
+
+No other root is copied, moved, deleted or used as a fallback. For an unassigned app, an existing unmarked destination
+with a host cache or logs is reused in place; the reserved standalone Host is not adopted this way. An assigned app can
+also use an existing Unity folder containing `Player.log`, adding its own files beside Unity's. An empty destination,
+or an interrupted ownership marker in an otherwise claimable destination, can be recovered on the next start. The host refuses
+mismatched ownership markers, other unmarked data, inaccessible destinations and unsafe paths. Existing packages retain
+their frozen `dataFolder` behavior, including its legacy migration; the old workspace setting remains saved but no longer
+controls new Windows packages. Domain names must not contain Cyrillic letters.
 
 The panel confirms **Session closed** with bounded health and preparation probes, not the maintenance-status read.
 After closure, recovery waits for `/api/panel` rather than only a live ping. The shell, job and package reads and Stop do

@@ -1,6 +1,6 @@
 import { showHeadsetEnded } from './headset-ended.ts';
 
-type Report = 'unsupported' | 'rejected' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited' | 'mr-fallback' | 'mr-active' | 'vr-recovery' | 'mode-available' | 'mode-opt-out' | 'mode-no-ar' | `inputs:${number}:${number}:${number}` | `mode:${'mr' | 'vr'}:${string}`;
+type Report = 'unsupported' | 'rejected' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited' | 'mr-fallback' | 'mr-active' | 'vr-recovery' | 'mode-available' | 'mode-opt-out' | 'mode-no-ar' | `diagnostic:${string}` | `inputs:${number}:${number}:${number}` | `mode:${'mr' | 'vr'}:${string}`;
 
 const loopback = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !!url.port && !url.username && !url.password;
 
@@ -76,6 +76,7 @@ class ManualImmersivePreview {
 
   report(stage: Report): void {
     if (!this.endpoint || this.stopped) return;
+    if (stage.startsWith('diagnostic:') && this.reports.some(report => report.startsWith('diagnostic:'))) return;
     this.reports.push(stage);
     void this.poll();
   }

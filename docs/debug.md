@@ -1,6 +1,8 @@
 # Debug
 
-The **Debug** page (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
+Select **Test** in the header to [run a PC or Quest check](pc-checks.md), select one part, or inspect its saved reports. **Overlay** keeps the existing widgets, settings and background diagnostics.
+
+The **Overlay** workspace (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
 and save as a **preset**. Each supported app keeps a **Debug** card across Develop, Publish, Build and Settings.
 Its header's right-hand dropdown selects the preset without a tooltip. Cards use the same responsive grid,
 spacing and preset order as the Debug page, with fewer columns in narrower space and equal card heights per row. Two cards sit side by side once each can be 260 px wide, so the Debug page shows two columns beside its sidebar at the sidebar's default width. They show live values while
@@ -13,7 +15,7 @@ Debug's dependency-free module and browser assets load directly from the selecte
 independently of the shared application-component cache. Opening Debug and changing its browser UI need no app,
 native or service rebuild. Server-side module changes may require a panel restart, not a rebuild. Other installed
 components still enforce their own cache/readiness checks, so an unrelated Rebuild notice may remain.
-Opening the Debug page starts nothing and writes nothing.
+Opening Debug does not launch a test or a device. Tests reconciles an interrupted journal when it first reads history.
 
 ## The board
 

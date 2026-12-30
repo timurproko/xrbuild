@@ -43,6 +43,18 @@
   },
   {
     "method": "DELETE",
+    "path": "debug/tests",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
+    "path": "debug/tests/start",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "DELETE",
     "path": "debug/tools/unmapped.mjs",
     "feature": "debug",
     "discovery": "independent"
@@ -254,6 +266,18 @@
   {
     "method": "GET",
     "path": "debug/shortcut",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tests",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "debug/tests/start",
     "feature": "debug",
     "discovery": "independent"
   },
@@ -757,6 +781,18 @@
   },
   {
     "method": "HEAD",
+    "path": "debug/tests",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
+    "path": "debug/tests/start",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "HEAD",
     "path": "debug/tools/cards.mjs",
     "feature": "debug",
     "discovery": "independent"
@@ -823,6 +859,18 @@
   },
   {
     "method": "OPTIONS",
+    "path": "debug/tests",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "debug/tests/start",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "OPTIONS",
     "path": "debug/tools/unmapped.mjs",
     "feature": "debug",
     "discovery": "independent"
@@ -884,6 +932,18 @@
   {
     "method": "PATCH",
     "path": "debug/session/example/nested",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/tests",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PATCH",
+    "path": "debug/tests/start",
     "feature": "debug",
     "discovery": "independent"
   },
@@ -1034,6 +1094,18 @@
   {
     "method": "POST",
     "path": "debug/session/example",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/tests",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "debug/tests/start",
     "feature": "debug",
     "discovery": "independent"
   },
@@ -1568,6 +1640,18 @@
   {
     "method": "PUT",
     "path": "debug/shortcut",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/tests",
+    "feature": "debug",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "debug/tests/start",
     "feature": "debug",
     "discovery": "independent"
   },

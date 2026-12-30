@@ -8,6 +8,7 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
+import { checkedDomain } from './package-storage.ts';
 import { appSettingSectionErrors, type AppSettingSection } from '../ui/shared/models/app-setting-sections.ts';
 import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isPointerColor, isPointerDotStyle, POINTER_DOT_STYLES, resolvePointerLook, type PointerLook, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, selectRendering, type RenderingChoice } from '@app/runtime';
 import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
@@ -30,6 +31,7 @@ export interface Manifest extends ComponentMetadata {
   name: string;
   /** Optional launcher card copy; empty omits the description. */
   description?: string;
+  domain?: string;
   kind: ProjectKind;
   /** Explicit run capability: prepare the local library's authored icons before opening this app. */
   catalog?: boolean;
@@ -182,6 +184,10 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return [{ field: '', message: 'manifest must be a JSON object' }];
   const o = m as Record<string, unknown>;
   if (typeof o.name !== 'string' || !o.name.trim()) err('name', 'name is required');
+  if (o.domain !== undefined) {
+    if (typeof o.domain !== 'string') err('domain', 'Domain must be text');
+    else try { checkedDomain(o.domain); } catch (error) { err('domain', (error as Error).message); }
+  }
   if (o.handPreset !== undefined && !validAppHandPreset(o.handPreset)) err('handPreset', 'handPreset must be Default, custom or a stable preset id');
   if (o.controllerMapping !== undefined && !isControllerSchemaId(o.controllerMapping)) err('controllerMapping', 'controllerMapping must be a built-in or saved schema id');
   if (o.controllerActions !== undefined) for (const e of appActionsErrors(o.controllerActions)) err(e.path, `${e.path}: ${e.message}`);

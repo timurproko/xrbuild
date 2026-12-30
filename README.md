@@ -357,7 +357,7 @@ providers and plugin settings), else `<exe>\app.json` (a package has one), else 
 desktop display and no input. Stop a running host with `taskkill /PID <pid>` (never `/F`: it skips the
 providers' cleanup, and a 3D display may stay in 3D).
 
-Logs: the workspace's `logs\apps\<app id>` when the panel runs the host (`host.log`) and `logs\panel` for the panel; a packaged app uses `%LOCALAPPDATA%\<shared folder>\<package ID>\logs` (the shared folder is a Settings choice, `Apps` by default).
+Logs: the workspace's `logs\apps\<app id>` when the panel runs the host (`host.log`) and `logs\panel` for the panel. New Windows packages use `%LOCALAPPDATA%\Apps\<package ID>\logs`, or `%LOCALAPPDATA%\..\LocalLow\<domain>\<package ID>\logs` when Domain is set in App. A bare host uses `%LOCALAPPDATA%\Apps\Host\logs`. Existing packages retain their frozen layout.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/separator-dark.svg"><img src="docs/assets/readme/separator.svg" alt="" width="280"></picture></p>
 
@@ -418,9 +418,7 @@ pnpm native:check --source=native/host --test=host-tests.exe
 
 Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
 
-A check that needs the PC with the 3D display, hand tracker and cameras uses one script: double-click
-`tools\pc-checks\pc-checks.cmd` on that PC, pick the check, move a hand when asked, and send back the log it writes
-beside itself. See [PC checks](docs/pc-checks.md).
+For a check on the PC with the display, hand tracker or cameras, open **Debug → Test**. Choose the app and a step (or the full comparison), then press Play. Raw captures stay on the PC; History gives the finalized report reference. See [PC checks](docs/pc-checks.md).
 
 Keep core paths and files neutral: no vendor, product, client or person names outside `.xrbuild/` (the rule in
 [docs/confidentiality.md](docs/confidentiality.md)). The entire private `.xrbuild/` subtree is exempt, including
