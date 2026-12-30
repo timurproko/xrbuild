@@ -8,7 +8,7 @@ import type { RunState } from '../../host-runner.ts';
 import { controllerMappingsPayload } from '../../controller-mappings-state.ts';
 import { correctionChoice, liveCorrectionRegistry, saveCorrectionChoice } from '../../hand-correction-state.ts';
 import { HandCorrectionArtifacts } from '../../hand-correction-artifacts.ts';
-import { discoverHandProviders, handProviderKey, sameHandProvider } from '../../hand-providers.ts';
+import { discoverHandProviders, handProviderKey, sameHandProvider, type HandProviderKey } from '../../hand-providers.ts';
 import { discoverHandMeshPlugins } from '../../hand-mesh-plugins.ts';
 import { meshChoice, meshKey, saveMeshChoice } from '../../hand-mesh-state.ts';
 import { HAND_APPEARANCE_DEFAULTS } from '@app/runtime/core';
@@ -46,7 +46,7 @@ export interface HandsServicePorts {
   nativeProviders: Parameters<typeof discoverHandProviders>[2];
   preparingNativeRun(): boolean;
   preparingPreview(): boolean;
-  pluginConsumers(): boolean;
+  pluginConsumers(): number;
   changingPlugins(): boolean;
   savingHands(): boolean;
   setSavingHands(value: boolean): void;
@@ -61,7 +61,7 @@ export interface HandsServicePorts {
   meshSetupInputs: Map<string, { owner: string; file: string }>;
   meshSetupAbort(): AbortController | null;
   setMeshSetupAbort(value: AbortController | null): void;
-  designSetupHelp?: () => Promise<SetupHelpLink>;
+  designSetupHelp?: () => Promise<SetupHelpLink | undefined>;
   openSetupHelp(url: string): Promise<void>;
   startJob(...args: Parameters<JobRunner['start']>): Job;
 }
@@ -82,7 +82,7 @@ export class HandsService {
   private get nativeProviders(): HandsServicePorts['nativeProviders'] { return this.ports.nativeProviders; }
   private get preparingNativeRun(): boolean { return this.ports.preparingNativeRun(); }
   private get preparingPreview(): boolean { return this.ports.preparingPreview(); }
-  private get pluginConsumers(): boolean { return this.ports.pluginConsumers(); }
+  private get pluginConsumers(): number { return this.ports.pluginConsumers(); }
   private get changingPlugins(): boolean { return this.ports.changingPlugins(); }
   private get savingHands(): boolean { return this.ports.savingHands(); }
   private set savingHands(value: boolean) { this.ports.setSavingHands(value); }
@@ -415,7 +415,7 @@ export class HandsService {
           preset = await this.customHandsEdit(req, preset, body);
           const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
           if (body.registryRevision !== registry.revision) throw new HttpError(409, 'Hand providers changed; reload before saving');
-          if (body.provider !== null && (!validHandProviderKey(body.provider) || !registry.providers.some(p => p.available && sameHandProvider(p, body.provider as import('./hand-providers.ts').HandProviderKey))))
+          if (body.provider !== null && (!validHandProviderKey(body.provider) || !registry.providers.some(p => p.available && sameHandProvider(p, body.provider as HandProviderKey))))
             throw new HttpError(400, 'Choose an installed enabled hand provider');
           const saved = await saveHandsState(this.repo, this.workspace, body.provider, body.revision, this.presetWriter(preset.id));
           this.events.emit('hands-changed', { revision: saved.revision });
@@ -425,6 +425,7 @@ export class HandsService {
       }
       return false;
     }
+    return false;
   }
 
   handsInUse(catalog: PluginCatalog): Array<{ text: string; running: boolean }> {

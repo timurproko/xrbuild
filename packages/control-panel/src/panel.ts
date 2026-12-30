@@ -71,6 +71,7 @@ import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
 import { closeServices, pluginReloadMode, STATUS_DRAIN_MS, within, type LoadedFrom, type LoadedService } from './plugin-reload.ts';
 import { openSetupHelp } from './setup-help.ts';
+import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
@@ -676,7 +677,7 @@ export class Panel {
       activeHandPresetId: () => this.activeHandPresetId, sessionHandPresetId: () => this.sessionHandPresetId, setSessionHandPresetId: value => { this.sessionHandPresetId = value; },
       currentRunHands: () => this.currentRunHands(), requireRunHands: id => this.requireRunHands(id), settingsInUse: this.settingsInUse,
       meshRun: () => this.meshRun, setMeshRun: run => { this.meshRun = run; }, meshStatus: value => { this.meshStatus = value; }, meshRetirement: this.meshRetirement,
-      events: this.events, jobs: this.jobs, nativeProviders: this.nativeProviders,
+      events: this.events, jobs: this.jobs, nativeProviders: (...args) => this.nativeProviders(...args),
       preparingNativeRun: () => this.preparingNativeRun, preparingPreview: () => this.preparingPreview,
       pluginConsumers: () => this.pluginConsumers, changingPlugins: () => this.changingPlugins,
       savingHands: () => this.savingHands, setSavingHands: value => { this.savingHands = value; },
@@ -685,7 +686,7 @@ export class Panel {
       handsDelivery: id => this.handsDelivery(id), deliverRunHands: live => this.deliverRunHands(live),
       runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
       meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
-      designSetupHelp: this.designSetupHelp, openSetupHelp: this.openSetupHelp, startJob: (...args) => this.startJob(...args) });
+      designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
     this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
