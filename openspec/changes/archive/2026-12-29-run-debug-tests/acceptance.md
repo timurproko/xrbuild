@@ -22,8 +22,8 @@ The maintainer integration decision accepts these scenarios:
     "The test dialog records answers and offers Stop without placing raw logs in the test workspace.",
     "Report references name a specific finalized file, and a mismatched report is refused instead of replaced."
   ],
-  "archiveDigest": "2f9b0cd1132ab856c7463d14a84b2ce20cadb72f8f757c3c718477b4cc5d54b5",
-  "specDigest": "ae883335308d7b02e8c4af48406f92f52d7302270f3845ace679ba12d2cd0e05",
+  "archiveDigest": "60e3beb19d2a6d70d75e6661a246e1ad7a66e3ece3c91112fdab405ba330ae7c",
+  "specDigest": "88d7b319483e5176bd4b421d9dbb5a5e7e7449669b009f47e83a0db30d31a3dd",
   "tasksDigest": "60d4bc64bd6d2ce15ebd958f72825fceca84dc85b59039fba979b5fc2a04fa19",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
