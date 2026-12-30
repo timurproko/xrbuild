@@ -19,6 +19,7 @@ import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 
 import { wakeCheck } from './wake.mjs';
+import { isWakeEvidence } from './wake-evidence.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
@@ -58,7 +59,7 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
-  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then measures whether the app survives the headset sleeping again; holds the run for ${s} s`, minutes: 15 },
+  { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
@@ -398,26 +399,31 @@ export class AppRun {
     this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). ${options.beforeStart ? 'Leave the headset asleep: Play wakes it.' : 'Put on the headset before Dev server starts.'}`);
     await options.beforeStart?.();
     context().signal?.throwIfAborted();
+    const previous = options.evidence ? await this.state() : null;
+    let runStartedMs;
+    const belongsToAttempt = state => state.projectId === this.project.id && Number.isFinite(state.startedMs)
+      && !(previous?.projectId === state.projectId && previous.startedMs === state.startedMs)
+      && (runStartedMs === undefined || state.startedMs === runStartedMs);
     this.started = true;
-    const result = { connection, quest: device.quest, lines: [], lane: null, enterPrompted: false, ended: null };
+    const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null };
     try {
       const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
       const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
       // A reload of an earlier Run, or of this Run before the edit, must never count as the draw that followed the edit.
-      let runStartedMs;
       const waitForDraw = async (previousDocument, duration) => {
         const deadline = Date.now() + duration;
         let prompted = false;
         do {
           const { state } = await api(this.port, 'GET', '/api/run');
-          if (state.projectId === this.project.id) {
+          if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
+            if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
             const { frameReady, frameDocument, automatic } = state.headset ?? {};
             if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument && (previousDocument === null || state.startedMs === runStartedMs)) {
               if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
               return { document: frameDocument, runtime: automatic === true };
             }
             if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) {
-              prompted = result.enterPrompted = true;
+              prompted = true;
               context().instruction?.('Press Enter in Meta Browser on the headset to continue the check.');
               this.note('Press Enter in Meta Browser on the headset to continue the check.');
             }
@@ -465,11 +471,22 @@ export class AppRun {
       if (after.phase !== 'running' || after.projectId !== this.project.id) throw new Error(`The Quest run ended over ${connection} (${after.phase}).`);
       return result;
     } finally {
-      const active = await this.state();
-      if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
+      // Stop can itself hand back the sensor. Only this launch's snapshot taken before Stop can qualify the wake.
+      const snapshot = options.evidence ? await api(this.port, 'GET', '/api/run') : null;
+      const active = snapshot?.state ?? await this.state();
+      if (snapshot && !belongsToAttempt(active)) this.started = false;
+      if (snapshot && this.started) {
+        this.startedMs = runStartedMs = active.startedMs;
+        result.lines = snapshot.log.filter(isWakeEvidence);
+      }
+      if (this.started && active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
       const { state, log } = await api(this.port, 'GET', '/api/run');
-      result.lines = log.filter(line => options.beforeStart && /headset power|headset (?:asleep|awake)|proximity/.test(line));
-      for (const line of log.filter(line => line.startsWith('[panel]') || result.lines.includes(line))) this.log.record(`${connection}: ${line}`);
+      if (options.evidence) {
+        if (this.started && belongsToAttempt(state)) result.afterStop = log.filter(line => isWakeEvidence(line) && !snapshot.log.includes(line));
+        options.evidence(result);
+      }
+      if (!snapshot || this.started && belongsToAttempt(state))
+        for (const line of log.filter(line => line.startsWith('[panel]'))) this.log.record(`${connection}: ${line}`);
       if (state.phase !== 'idle') throw new Error(`The ${connection} check did not leave the panel idle.`);
       this.started = false;
       this.note(`Stop left the panel idle after ${connection}. Check that the headset left XR.`);
@@ -2122,7 +2139,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 4, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
+const STEP_COUNTS = { wake: 5, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */

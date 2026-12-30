@@ -77,6 +77,7 @@ export interface RunState {
   /** The platform the run's screenshots belong to; set when the run starts. */
   platform?: ScreenshotPlatform;
   headset?: import('./headset-startup.ts').HeadsetReadiness;
+  headsetLaunchError?: string;
   handTimeline?: TimelineStatus;
   capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
   projectId: string | null;
@@ -563,6 +564,7 @@ export class HostRunner extends EventEmitter {
   private set(patch: Partial<RunState>): void {
     // A new or ended run is never paused.
     if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
+    if (patch.phase === 'starting' && patch.startedMs != null) patch = { ...patch, headsetLaunchError: undefined };
     if (patch.phase === 'idle') patch = { ...patch, handPresetId: undefined, headset: undefined };
     if(patch.capture&&patch.capture.epoch!==this.s.capture?.epoch)this.pauseWork=Promise.resolve();
     const capture=patch.capture??this.s.capture;
@@ -729,8 +731,10 @@ export class HostRunner extends EventEmitter {
     this.set({ headset, phase: headset.pageLoaded ? 'running' : 'starting' });
   }
 
-  previewFailure(child: ChildProcess, message: string): void {
-    if (this.preview === child && this.s.phase !== 'stopping') this.set({ warning: message });
+  previewFailure(child: ChildProcess, message: string, terminalHeadsetLaunch = false): void {
+    if (this.preview === child && this.s.phase !== 'stopping') {
+      this.set({ warning: message, ...(terminalHeadsetLaunch ? { headsetLaunchError: message } : {}) });
+    }
   }
 
   private async onPreviewExit(browser: ChildProcess, code: number | null, cleanup?: () => Promise<void>): Promise<void> {

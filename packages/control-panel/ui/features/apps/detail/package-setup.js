@@ -8,7 +8,7 @@ import { renderDetail } from '../workflow.js';
 import { servicesWait, quietJobs } from '../loading.js';
 import { preparationStepText } from '../../../shared/models/job-lines.ts';
 import { handBuildReason } from '../../../shared/models/hand-package-support.ts';
-import { packageNeedsPublication, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.js';
+import { packageNeedsPublication, packagePublicationReady, packagePublicationStatus } from '../../../shared/models/package-embed.ts';
 import { publisherDisplayName, effectivePublicationStatus, activePublicationJob, releasesOf, effectiveReleases, ACTION_LABELS, releaseLabel, publicationKey } from './publication.js';
 import { dropdownModel, textModel } from './platform-slots.js';
 import { packageSetupSettledStatus, packageSetupSettled, platformFlow, actionPills, actionPillTimers, handPresetStatus } from '../detail.js';

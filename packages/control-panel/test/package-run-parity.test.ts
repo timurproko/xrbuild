@@ -12,6 +12,8 @@ import { portableHostConfig } from '../src/package-content.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { barrier } from './run-operation.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
+import { admittedSelection, admitDelivery, deliveryInputs } from '../src/features/packaging/service.ts';
+import type { PackagingDeliveryPort } from '../src/features/packaging/contracts.ts';
 
 type Recorded = { config: any; plugins: string[]; selection: any; m: any };
 const provider = (name: string, role: string) => ({ name, role, builtin: false, path: null, description: '', version: '1' });
@@ -29,16 +31,47 @@ async function fixture(t: TestContext, manifest: object) {
   panel.preparationNeeded = async () => false;
   await panel.remoteUpdates.pause();
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve)); onTeardown(t, () => server.close());
-  const recorded: Recorded[] = [], shared = panel.deliveryInputs.bind(panel), client = runSettingsClient(server.url);
-  panel.deliveryInputs = async (...args: unknown[]) => { const result = await shared(...args); recorded.push(structuredClone({ config: result.config, plugins: result.plugins, selection: result.selection, m: result.m })); return result; };
-  const settled = async () => { for (const job of panel.jobs.active()) await panel.jobs.wait(job); };
-  const through = async (action: 'package' | 'export-source') => {
-    recorded.length = 0;
-    const reply = await client.act('sample', action); await settled();
-    assert.equal(recorded.length, 1, `${action} resolved its run configuration once: ${JSON.stringify(reply.json)}`);
-    return recorded[0];
+  const captures: any[] = [], runtimeCalls: Array<{ manifest: any; selection: any }> = [];
+  const capture = panel.runSettings.capture.bind(panel.runSettings);
+  panel.runSettings.capture = async (...args: any[]) => {
+    const settings = await capture(...args);
+    captures.push(structuredClone(settings));
+    return settings;
   };
-  return { workspace, dir, file, app, server, panel, providers, recorded, client, settled, through };
+  const runtimeConfig = panel.runtimeConfig.bind(panel);
+  panel.runtimeConfig = async (manifest: any, selection: any) => {
+    runtimeCalls.push(structuredClone({ manifest, selection }));
+    return runtimeConfig(manifest, selection);
+  };
+  const delivery = (): PackagingDeliveryPort => ({
+    runSettings: panel.runSettings,
+    registry: panel.packagers,
+    admittedSelection,
+    manifestOf: project => project.manifest!,
+    appControllerMapping: manifest => panel.appControllerMapping(manifest),
+    requirePlatform: async () => {},
+    runtimeConfig: (manifest, selection) => runtimeConfig(manifest, selection),
+  });
+  const recorded: Recorded[] = [], client = runSettingsClient(server.url);
+  const settled = async () => { for (const job of panel.jobs.active()) await panel.jobs.wait(job); };
+  const recordCaptured = async (action: 'package' | 'export-source') => {
+    const project = (await readProject(dir, 'sample', 'unsorted'))!, operation = action === 'package' ? 'build' : 'export';
+    const settings = captures.at(-1);
+    assert.ok(settings, `${action} captured its admitted Run settings`);
+    const port = delivery(), admission = await admitDelivery(port, project, operation, { settings }), result = await deliveryInputs(port, project.manifest!, admission);
+    const actual = runtimeCalls.at(-1);
+    assert.ok(actual, `${action} resolved its run configuration through the real route`);
+    assert.deepEqual(actual.manifest, result.m, `${action} used the admitted app manifest`);
+    assert.deepEqual(actual.selection, result.selection, `${action} used the admitted Run selection`);
+    recorded.push(structuredClone({ config: result.config, plugins: result.plugins, selection: result.selection, m: result.m }));
+    return recorded.at(-1)!;
+  };
+  const through = async (action: 'package' | 'export-source') => {
+    recorded.length = 0; captures.length = 0; runtimeCalls.length = 0;
+    await client.act('sample', action); await settled();
+    return recordCaptured(action);
+  };
+  return { workspace, dir, file, app, server, panel, providers, recorded, client, settled, through, recordCaptured, captures, runtimeCalls, delivery };
 }
 const packaged = (r: Recorded) => portableHostConfig({ plugins: r.plugins, selection: r.selection, config: r.config } as any) as any;
 
@@ -92,6 +125,7 @@ for (const wait of ['host rebuild', 'preparation'] as const) test(`a Build waiti
   let rebuild: any;
   if (wait === 'host rebuild') rebuild = panel.jobs.start('host-rebuild', null, 'fixture rebuild', () => gate.opened);
   else { panel.preparationNeeded = async () => true; panel.prepareFor = () => gate.opened; }
+  f.recorded.length = 0; f.captures.length = 0; f.runtimeCalls.length = 0;
   const reply = await client.act('sample', 'package');
   assert.equal(reply.status, 202, JSON.stringify(reply.json)); assert.deepEqual(f.recorded, []);
   // Everything it was made from changes while it waits.
@@ -100,7 +134,7 @@ for (const wait of ['host rebuild', 'preparation'] as const) test(`a Build waiti
   await client.choose('sample', { general: { fullscreen: true, perspective: false, inputs: ['keyboard'] }, mouse: { cursor: 'ring' } });
   await client.platform('sample', 'browser');
   gate.open(); if (rebuild) await panel.jobs.wait(rebuild);
-  const job = await panel.jobs.wait(panel.jobs.get(reply.json.id)), [made] = f.recorded, host = packaged(made);
+  const job = await panel.jobs.wait(panel.jobs.get(reply.json.id)), made = await f.recordCaptured('package'), host = packaged(made);
   assert.equal(f.recorded.length, 1); assert.equal(made.selection.platform, '');
   assert.deepEqual([host.plugins.desktop.fullscreen, host.cameraProjection, host.inputs, host.cursor], [false, undefined, ['mouse'], undefined]);
   assert.equal(job.state, 'failed', 'this workspace has no host to package');
@@ -136,7 +170,7 @@ test('a Headset build packages no host configuration, and the discovered owner p
   const plugins = (await f.client.request('GET', '/api/plugins')).json;
   assert.deepEqual(plugins.platformRuns.headset, JSON.parse(JSON.stringify(HEADSET_DECLARATION)), 'the bundled packager publishes exactly the fixture declaration');
   await f.client.choose('sample', { general: { inputs: ['controller'], controllerModels: 'simple' } });
-  const own = (await readProject(f.dir, 'sample', 'unsorted'))!, admission = await f.panel.admitDelivery(own, 'build', {}), made = await f.panel.deliveryInputs(own.manifest, admission);
+  const own = (await readProject(f.dir, 'sample', 'unsorted'))!, port = f.delivery(), admission = await admitDelivery(port, own, 'build', {}), made = await deliveryInputs(port, own.manifest!, admission);
   assert.equal(made.config, undefined); assert.deepEqual(made.plugins, []);
   assert.deepEqual(made.selection.headsetInputs, { hands: false, controllers: true, handRay: false, controllerModels: 'simple', mode: 'mr', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } }); assert.equal(made.selection.handPolicy, 'off');
 });
