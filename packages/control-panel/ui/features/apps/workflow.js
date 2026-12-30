@@ -278,7 +278,7 @@ workflowActions = {
     const yes = await ask({ title: 'Unpublish WebXR app?', message: `The public route will stop working, including installed packages that open it.${retained}`, ok: 'Unpublish', danger: true });
     if (yes) await startPublicationJob(p, 'unpublish', { publisher });
   }),
-  animateHeights: (render) => animateDetailHeights(render),
+  animateHeights: (render, card) => animateDetailHeights(render, card),
   animating: (ms) => { state.detailAnimationUntil = performance.now() + ms; },
 };
 

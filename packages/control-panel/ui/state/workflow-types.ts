@@ -127,8 +127,8 @@ export interface WorkflowActions {
   publish(operation: 'publish' | 'update'): void;
   activate(): void;
   unpublish(publisher: string): void;
-  /** Runs `render` between measuring the card's height and animating to its new one (the Builds and Live chevrons). */
-  animateHeights(render: () => void): void;
+  /** Runs `render` between measuring `card`'s height and easing it to its new one (the Builds and Live chevrons). */
+  animateHeights(render: () => void, card?: HTMLElement): void;
   /** A height transition of `ms` milliseconds started: a redraw that arrives meanwhile waits for it. */
   animating(ms: number): void;
 }
