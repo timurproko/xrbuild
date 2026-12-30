@@ -56,6 +56,12 @@ test('Runtime is its own card under Run on every tab, with shared dividers and n
       await evaluate(`${theme}.value = 'default'; ${theme}.dispatchEvent(new Event('change', { bubbles: true }))`);
       await until(`fetch('/api/projects/launcher/runtime-settings').then(r=>r.json()).then(v=>v.componentSettings?.['bundled:ui-kit']?.theme==='default')`);
       assert.equal(await evaluate(`${theme}.value`), 'default');
+      // A redraw of the card's own, a fold here or an AI settings read arriving, keeps showing the run's value.
+      await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
+      await until(`document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`);
+      await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
+      await until(`!document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`);
+      assert.equal(await evaluate(`${theme}.value`), 'default', 'a live edit is not undone by the card\'s own redraw');
       assert.equal((await f.get()).manifest.componentSettings['bundled:ui-kit'].theme, 'accent');
     } finally { runState(idle); }
     await until(`${theme}?.value==='accent' && !document.querySelector('[data-locked-by-run]')`);
