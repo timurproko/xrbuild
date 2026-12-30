@@ -1516,14 +1516,27 @@ test('the handpresets check stops before starting the app when fewer than two Ha
 });
 
 // The captain's ask on XR2-763 part g-wake-on-play: a check that lets the headset sleep, presses Play and reports whether it woke.
-async function wakeCheck(t, { power = true, endCable = false } = {}) {
+// The run log lines are the panel's own (HeadsetRunTiming through HostRunner.note, with HeadsetWake's labels), in the order a
+// cable Play on a sleeping Quest writes them with XR Build Dev installed.
+const wakeTiming = (label, ms) => `[panel] [Headset timing] ${label} +${ms}ms from click`;
+const WOKEN_RUN = [
+  '[panel] [Headset timing] click → request 41ms', wakeTiming('runner reserved', 52), `${wakeTiming('Quest connection check', 310)} (240ms)`,
+  wakeTiming('headset power asleep/sleep', 702), wakeTiming('headset asleep, put-on simulated', 731), wakeTiming('headset power awake/standby', 1745),
+  wakeTiming('headset power awake/running', 3760), wakeTiming('headset awake', 3760), wakeTiming('VIEW sent', 3912), wakeTiming('loaded', 6120),
+  wakeTiming('proximity sensor handed back', 6305), wakeTiming('xr-requested', 6410), wakeTiming('session', 6650), wakeTiming('first immersive frame', 6801),
+  '[panel] Headset app drew its first immersive frame (XR Build Dev: first immersive frame after 2.9s (0.2s since progress))',
+];
+// `ends`: 'before-draw' ends the run before any draw, 'during-wait' after its draw, 'after-observation' once the check has
+// read the run after the wait.
+async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, afterStop = [] } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-wake' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
-  let phase = 'idle', connection, copy, id, unplugged = false, drew = false;
+  let phase = 'idle', connection, copy, id, runReads = 0, stopped = false;
   const requests = [], receipt = { platform: 'headset', revision: 'r'.repeat(64) };
+  const gone = () => ends === 'before-draw' || ends === 'during-wait' && runReads >= 1 || ends === 'after-observation' && runReads >= 2;
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     const chunks = [];
@@ -1538,23 +1551,19 @@ async function wakeCheck(t, { power = true, endCable = false } = {}) {
       return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
     }
     if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', receipt });
-    if (route?.startsWith('/api/headset/device')) {
-      const cable = route.endsWith('cable');
-      if (cable && requests.includes('stop wifi')) unplugged = true;
-      return send({ quest: cable && unplugged ? null : { name: 'Meta Quest 3', transport: cable ? 'usb' : 'wifi' }, reason: null });
-    }
+    if (route?.startsWith('/api/headset/device')) return send({ quest: route.endsWith('cable') ? { name: 'Meta Quest 3', transport: 'usb' } : null, reason: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       requests.push(`start ${body.connection}`); connection = body.connection; phase = 'running';
       return send({ url: 'http://127.0.0.1:5321/' });
     }
-    if (route === '/api/run/state') return send({ phase: endCable && connection === 'cable' && drew ? 'idle' : phase, projectId: id });
+    if (route === '/api/run/state') return send({ phase: gone() ? 'idle' : phase, projectId: id });
     if (route === '/api/run') {
-      const gone = endCable && connection === 'cable' && drew;
-      drew = true;
-      const log = ['[panel] Headset app drew its first immersive frame (XR Build Dev: frame after 2.3s)', ...(power ? ['[Headset timing] headset power asleep/sleep +5ms', '[Headset timing] headset asleep, put-on simulated +10ms', '[Headset timing] headset awake +1200ms', '[Headset timing] proximity sensor handed back +1300ms'] : ['[Headset timing] headset power awake/running +5ms'])];
-      return send({ state: { phase: gone ? 'idle' : phase, projectId: id, startedMs: 1, headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } }, log });
+      const ended = gone() || phase === 'idle';
+      runReads++;
+      const state = ended ? { phase: 'idle', projectId: id } : { phase, projectId: id, startedMs: 1, headset: { automatic: lane === 'XR Build Dev', frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } };
+      return send({ state, log: stopped ? [...log, ...afterStop] : log });
     }
-    if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; return send({ phase }); }
+    if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; stopped = true; return send({ phase }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
     return send({ error: `Unexpected ${req.method} ${route}` }, 404);
   });
@@ -1562,29 +1571,63 @@ async function wakeCheck(t, { power = true, endCable = false } = {}) {
   t.after(() => new Promise(resolve => server.close(resolve)));
   Object.assign(WAKE_WAIT_S, { asleep: 0, again: 0 });
   const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
-  const [file] = await runCheck({ ...parseCommand(['wake', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
+  const [file] = await runCheck({ ...parseCommand(['wake', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 })
+    .catch(error => { if (!error.logged) throw error; return error.files; });
   return { requests, log: fs.readFileSync(file, 'utf8'), copy };
 }
 
-// The captain's ask on XR2-763 part g-wake-on-play: a check that lets the headset sleep, presses Play and reports whether it woke.
-test('the wake check lets the Quest sleep before each Play, over the cable, and reports the app after it slept again', async t => {
+test('the wake check qualifies one attempt from the first reading through the admitted page and hand-back, and reports entry and draw apart', async t => {
   const { requests, log, copy } = await wakeCheck(t);
   assert.deepEqual(requests, ['start cable', 'stop cable']);
   assert.match(log, /Leave the headset asleep: Play wakes it/);
-  assert.match(log, /After the headset slept again the panel shows the run running and still drawing/);
-  assert.match(log, /Cable: Meta Quest 3, first power reading asleep\/sleep; read as asleep, then the put-on was acknowledged, then an awake reading followed; the app drew in XR Build Dev; no Enter prompt was seen while polling; the proximity sensor was handed back after the awake reading\./);
-  assert.match(log, /Survival after hand-back: the second sleep is unconfirmed \(the check only waited 0 min\); the panel's run is running and reports a drawn frame \(its lease, not a wearer’s view\); no wearer answered\./);
-  assert.match(log, /cable: \[Headset timing\] headset asleep, put-on simulated/);
+  assert.match(log, /Step 5 of 5: results/);
+  assert.match(log, /Cable: Meta Quest 3\. First power reading at Play: asleep\/sleep, which the panel read as asleep\./);
+  assert.match(log, /Wake attempt: qualified\. In one attempt the headset was read as asleep, acknowledged the put-on \(a command reply, not proof it woke\), was then read as awake, one launch was sent, its page was admitted and the proximity sensor was handed back, in that order, before the check stopped the run\./);
+  assert.match(log, /Page admission: the panel admitted the XR Build Dev page\./);
+  assert.match(log, /Manual Enter: not needed\. The XR Build Dev page requested XR by itself\./);
+  assert.match(log, /Draw: the panel confirmed an immersive draw in XR Build Dev, and the log holds a first immersive frame after the admitted page\./);
+  assert.match(log, /cable: \[panel\] \[Headset timing\] headset asleep, put-on simulated \+731ms from click/);
   assert.equal(fs.existsSync(copy), false, 'the disposable copy is removed');
 });
 
-test('the wake check does not claim a wake when the headset was never read as asleep', async t => {
-  const { log } = await wakeCheck(t, { power: false });
-  assert.match(log, /Cable: Meta Quest 3, first power reading awake\/running; not read as asleep before Play, so waking was not exercised/);
-  assert.doesNotMatch(log, /then an awake reading followed/);
+test('the survival result gives the timed wait and the panel\'s lease, never a second sleep or a drawing app', async t => {
+  const { log } = await wakeCheck(t);
+  assert.match(log, /After the 0-minute wait the panel shows the run running with its frame lease current; the check does not know whether the headset slept\./);
+  assert.match(log, /Survival after hand-back: after a timed 0-minute wait with the app open \(the check does not know whether the headset slept again\), the panel's run was running and its frame lease was current \(the page still renewed it; this is not a view of the headset\); no wearer answered\./);
+  assert.doesNotMatch(log, /slept again the panel|still drawing/);
 });
 
-test('a cable run that ends before the headset sleeps again keeps an explicit not-measured result', async t => {
-  const { requests, log } = await wakeCheck(t, { endCable: true });
-  assert.match(log, /Survival after hand-back: not measured: the run ended \(idle\) before the headset slept again\./);
+test('the wake check does not claim a wake when the headset was never read as asleep, and reports a Meta Browser Enter as manual', async t => {
+  const { log } = await wakeCheck(t, { lane: 'Meta Browser', log: [wakeTiming('headset power awake/running', 702), wakeTiming('VIEW sent', 760),
+    wakeTiming('manual page ready', 2900), wakeTiming('first immersive frame', 9400)] });
+  assert.match(log, /First power reading at Play: awake\/running\./);
+  assert.match(log, /Wake attempt: not exercised: the panel did not read the headset as asleep at Play, so there was nothing to wake\./);
+  assert.match(log, /Manual Enter: needed\. The Meta Browser page waited for Enter, so Play alone did not enter XR\./);
+  assert.match(log, /Survival \(Play took no proximity sensor\): /);
+});
+
+test('a hand-back that only the check\'s own Stop caused does not qualify the attempt', async t => {
+  const { log } = await wakeCheck(t, { log: WOKEN_RUN.filter(line => !line.includes('proximity sensor handed back')), afterStop: [wakeTiming('proximity sensor handed back', 9210)] });
+  assert.match(log, /Wake attempt: not qualified: no hand-back followed the admitted page before the check stopped the run; the sensor was handed back only once the check stopped the run\./);
+  assert.match(log, /Survival \(no hand-back was logged before the observation\): /);
+});
+
+test('a run that ends during the survival wait gives an explicit not-measured result', async t => {
+  const { log } = await wakeCheck(t, { ends: 'during-wait' });
+  assert.match(log, /Survival after hand-back: not measured: the run ended \(idle\) by the end of the 0-minute wait, before the observation\./);
+});
+
+test('a run that ends after the survival observation keeps that observation and says when it ended', async t => {
+  const { log } = await wakeCheck(t, { ends: 'after-observation' });
+  assert.match(log, /Survival after hand-back: after a timed 0-minute wait .*the panel's run was running and its frame lease was current .*; no wearer answered; the run ended later \(idle\), after this observation\./);
+  assert.match(log, /Wake attempt: qualified\./);
+});
+
+test('a cable run that ends before a draw stops the check with the attempt unqualified and survival not measured', async t => {
+  const { requests, log } = await wakeCheck(t, { ends: 'before-draw', log: WOKEN_RUN.slice(0, WOKEN_RUN.indexOf(wakeTiming('loaded', 6120))) });
+  assert.deepEqual(requests, ['start cable']);
+  assert.match(log, /Stopped: Cable failed: Dev server did not confirm an immersive draw over cable\. Results so far: /);
+  assert.match(log, /Wake attempt: not qualified: no page was admitted after the awake reading\./);
+  assert.match(log, /Page admission: no admitted page was logged\./);
+  assert.match(log, /Survival after hand-back: not measured: the check stopped before the survival wait\./);
 });
