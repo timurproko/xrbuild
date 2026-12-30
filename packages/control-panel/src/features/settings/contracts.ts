@@ -1,5 +1,5 @@
 import type { AppSettingValues } from '@app/runtime';
-import type { RenderBaseline, RenderIntent } from '../../../ui/shared/models/render-settings.js';
+import type { RenderBaseline, RenderIntent } from '../../../ui/shared/models/render-settings.ts';
 import type { ControllerModelsMode } from '../../projects.ts';
 import type { PointerLook } from '@app/runtime/core';
 

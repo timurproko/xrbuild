@@ -4,7 +4,7 @@ import {
   type RenderingChoice, type AppSettingValues,
 } from '@app/runtime';
 import path from 'node:path';
-import { patchRenderIntent, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../../../ui/shared/models/render-settings.js';
+import { patchRenderIntent, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../../../ui/shared/models/render-settings.ts';
 import { CONTROLLER_MODES, buildTargetOf, ManifestConflictError, pointerErrors, projectManifest, readProject, saveManifest, type ControllerModelsMode, type Manifest, type Project } from '../../projects.ts';
 import { readProjectRunSettings, saveProjectRunSettings, withRunSettings, type ProjectRunSettings } from '../../project-run-settings.ts';
 import { withEmbeddedProjectLock } from '../../embedded-project-state.ts';
