@@ -198,6 +198,10 @@ export class DebugTests {
         const accept = this.respond; this.respond = null; accept(value.trim());
       }
       sendJson(res,200,{ accepted:true });
+    } else if (route === '/delete' && typeof body.run === 'string') {
+      if (this.active?.id === body.run) throw new HttpError(409,'Stop the test before deleting its result.');
+      await this.ports.archive.remove(body.run);
+      sendJson(res,200,{ deleted:true });
     } else if (['/file','/locate','/path'].includes(route) && typeof body.run === 'string' && typeof body.artifact === 'string') {
       const file = await this.ports.archive.file(body.run, body.artifact, route === '/file');
       if (route === '/locate') {

@@ -7,7 +7,8 @@ import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
 import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, Icon, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, Text, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
-import { refreshCableConnection, setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
+import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
+import { HeadsetStatus } from './headset-status.tsx';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { useStore } from '../../state/store.ts';
@@ -66,23 +67,6 @@ function PackageModeSelect({ mode, actions }: { mode: NonNullable<WorkflowModel[
     buttonAttributes={{ id: 'act-embed', 'aria-label': `Package mode: ${PACKAGE_MODE_LABELS[value]}` }}
     value={value} options={Object.keys(PACKAGE_MODE_LABELS)} labels={PACKAGE_MODE_LABELS} busy={mode.busy} disabled={mode.busy}
     onChange={choice => actions.embed(choice === 'embedded')} />;
-}
-
-/** After the Headset tab: whether the Quest Run starts on is connected. Its name, or why it is not, shows on hover. */
-function HeadsetStatus() {
-  const { status, connection, cableRefreshing } = useHeadset();
-  const quest = status?.quest;
-  const retry = connection === 'cable' && !!status && !quest;
-  const label = cableRefreshing || !status ? 'Refreshing' : quest?.asleep ? 'Asleep' : quest ? 'Connected' : 'Disconnected';
-  return <Flex as="span" role="status" aria-live="polite" style={{ gap: 'var(--ds-space-chip)' }}>
-    <Badge tone={quest?.asleep ? 'warn' : quest ? 'ok' : 'neutral'} data-headset-status="" data-connected={quest ? '' : undefined}
-      action={retry ? { run: () => void refreshCableConnection(), busy: cableRefreshing } : undefined}
-      aria-label={retry ? `${label}. Refresh USB connection` : undefined} {...tip(retry ? 'Refresh USB connection' : quest?.name ?? status?.reason ?? undefined)}>
-      {label}{retry ? <Icon name="refresh" size="sm" /> : null}
-    </Badge>
-    {status?.quest && status.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
-      {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
-  </Flex>;
 }
 
 const HEADSET_CONNECTION_LABELS = { cable: 'Cable', wifi: 'WiFi' };
@@ -277,7 +261,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
         <ItemList ref={list} id="packages" hidden={collapsed}>
           {rows.map((row: BuildRowModel) => (
             <Item key={row.key} tone={row.tone} className={row.className} elapsed={row.animationElapsed} title={row.title} detail={row.detail}
-              value={<IconButton icon="trash" tone="danger" label="Delete package" className="package-delete" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
+              value={<IconButton icon="trash" tone="danger" label="Delete package" className="package-delete ds-item-reveal" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
                 onClick={() => model!.onDelete(row)} />} />
           ))}
         </ItemList>
@@ -297,7 +281,7 @@ function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: Workflo
               <a className="publication-live-link" href={row.url} target="_blank" rel="noopener" data-publisher={row.publisher} data-tooltip={row.linkTooltip}>{row.host}</a>
               {row.tail ? <span className="publication-live-tail"> · {row.tail}</span> : null}
             </>} value={<>
-              <IconButton icon="trash" tone="danger" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="package-delete publication-live-unpublish" data-publisher={row.publisher}
+              <IconButton icon="trash" tone="danger" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="package-delete ds-item-reveal publication-live-unpublish" data-publisher={row.publisher}
                 aria-busy={row.busy ? true : undefined} disabled={row.locked} onClick={() => actions.unpublish(row.publisher)} />
             </>} />
           ))}

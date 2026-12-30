@@ -398,6 +398,10 @@ button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
 body:not(.plugins-page):not(.settings-page) .top [data-app-run-header] { display: none; }
 /* While an app runs, it replaces the page's own idle Start and status; a live Hands session keeps its own Stop. */
 body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-run, .debug-header-run) { display: none !important; }
+/* A running Debug test keeps its own Stop and status, which take the app's capture slot (test-workspace.tsx), so the
+   app's header with its Pause stays hidden; with no test running, an app's run replaces the Tests Start as above. */
+body[data-test-run="active"] [data-app-run-header] { display: none !important; }
+body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { display: none !important; }
 .ds-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: var(--ds-space-8); }
 @media (max-width: 620px) {
   .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
@@ -785,6 +789,10 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 /* Secondary text after an option label (data-details), e.g. when a release was created. */
 .ds-option-detail { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); white-space: nowrap; }
 .dropdown-btn .ds-option-detail { margin-left: var(--ds-space-8); }
+/* An option's picture (data-icons), such as an app's icon: a square one line of text tall, so rows and the button keep
+   their height, and nothing moves while it loads. */
+.ds-option-icon { flex: none; width: 1lh; height: 1lh; object-fit: contain; }
+.dropdown-btn .ds-option-icon { margin-right: var(--ds-space-10); vertical-align: top; }
 .dropdown-list [role="option"][aria-selected="true"] { color: var(--ds-interactive); }
 .dropdown-list [role="option"][aria-selected="true"]::after { content: ""; width: 7px; height: 4px; border: solid currentColor; border-width: 0 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke); }
 /* Keep the check inset from the row edge, aligned with the chevron in lists without a gutter. */
@@ -838,6 +846,10 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-card > :is(.row, .ds-flex):first-child, .card > :is(.row, .ds-flex):first-child { min-height: var(--card-head-h); }
 /* A non-tab card heading shares the tab row's top rhythm without implying navigation. */
 .ds-card-heading { height: 43px; min-height: 43px !important; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); }
+/* Inside a card the heading is the card's header: a tab row's divider and label type, so every card header reads the same.
+   The card's 12px stack gap plus the end margin puts the body 16px below the divider. */
+:is(.ds-card, .card) > .ds-card-heading { display: flex; align-items: center; gap: var(--ds-space-8); margin-block-end: var(--ds-space-4); border-bottom: 1px solid var(--ds-border-default); color: var(--ds-text-secondary); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; }
+:is(.ds-card, .card) > .ds-card-heading > h2 { margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 .ds-focus-inset:focus-visible { outline-offset: -3px; }
 /* One toolbar owns tab navigation, centered contextual filters, and trailing actions. */
 .ds-tab-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(28px, 1fr); align-items: center; gap: var(--ds-space-8); min-height: 43px; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }
@@ -1067,10 +1079,26 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item details { position: relative; }
 .item details summary { cursor: pointer; font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); padding-right: var(--ds-space-32); }
 .item details .ds-copy-block { margin-top: var(--ds-space-6); }
+/* An output list (ItemList output: Jobs, Debug test results). A row's status pill and its actions share the value line at
+   the top, a neutral pill stands out from the row, an open output keeps the row's end padding below it, and the output's
+   time sits at the right of its summary line, so the title lines up with the pill and the row stays short. */
+.ds-output-list .item > .aside { align-self: start; }
+.ds-output-list .item .value { display: flex; align-items: center; gap: var(--ds-space-8); }
+.ds-output-list .state.neutral { background: var(--ds-surface-raised); }
+.ds-output-list .item:has(> .body > details[open]) { --ds-item-block-end: var(--ds-space-12); }
+.ds-output-list .item details > summary .job-time { position: absolute; top: 0; right: 0; font-family: var(--font-mono); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+/* A row action shown while its row is hovered or holds focus (a delete); without hover (touch) it always shows. */
+.item .ds-item-reveal { opacity: 0; transition: opacity var(--ds-duration-fast); }
+.item:is(:hover, :focus-within) .ds-item-reveal { opacity: 1; }
+@media (hover: none) { .item .ds-item-reveal { opacity: 1; } }
 
 dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: var(--ds-space-20); max-width: 920px; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; box-shadow: var(--ds-shadow-overlay); }
 dialog::backdrop { background: var(--ds-surface-scrim); }
 dialog.ds-dialog-small { width: min(420px, calc(100vw - 32px)); }
+/* A floating dialog (use-floating-dialog.ts) leaves the page usable: no scrim, placed by the top and left it sets, above the
+   header and under the console drawer and menus, dragged by its header. */
+dialog.ds-dialog-floating { position: fixed; inset: auto; margin: 0; z-index: var(--ds-z-overlay); }
+dialog.ds-dialog-floating .ds-dialog-header { cursor: move; touch-action: none; user-select: none; }
 dialog.ds-dialog-small.is-stacked::backdrop { background: var(--ds-surface-page); }
 .ds-dialog-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
 .ds-dialog-description, .ds-dialog-error-line { margin: 0; overflow-wrap: anywhere; }

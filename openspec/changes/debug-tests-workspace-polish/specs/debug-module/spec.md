@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Focused diagnostic checks in Debug
-Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable catalog with folding groups, a platform that follows the selected test, app selection, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. A running check SHALL display its current instruction and large observation controls until stopped or finished, without a live log in the dialog.
+Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable catalog with folding groups, a platform that follows the selected test with the Apps headset status beside it, app selection showing each app's icon, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. The header SHALL read Ready whenever no test runs and SHALL offer no Pause during a test. A running check SHALL display its current instruction and large observation controls until stopped or finished, without a live log in the dialog. That dialog SHALL leave the page undimmed and usable, open below the header, move by its header and stay inside the window.
 
 #### Scenario: Built browser app under test
 - **WHEN** a Debug Test opens a built app on Browser
@@ -38,6 +38,19 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: Run control wording
 - **WHEN** a person points at the Tests run button
 - **THEN** its tooltip and name read Start, or Stop while a test runs, and a blocked Start shows the reason as its tooltip
+
+#### Scenario: Header between runs
+- **WHEN** a test stops, fails or completes
+- **THEN** the header reads Ready, the outcome shows in Results, and no Pause appeared while the test ran
+
+#### Scenario: Move the test dialog
+- **WHEN** a person drags the running test's dialog by its header and the next step or question appears
+- **THEN** the dialog stays where it was dropped, the header's Stop and capture stay visible and usable, and the dialog's answers stay reachable by keyboard
+- **AND** a smaller window moves the dialog back inside it, while a confirmation such as deleting a result still dims the page
+
+#### Scenario: App icons in the App list
+- **WHEN** a person opens the Tests App dropdown
+- **THEN** each app shows the icon it shows in Apps, and an app whose icon cannot load shows the shared fallback icon
 
 ### Requirement: Local diagnostic history and exact report references
 The Results tab SHALL list finalized runs by test as Jobs items coloured by the run's real outcome. A run SHALL open into where it ended and why, each step with its result and answers, the report in the Jobs output box with copy, and its files with reveal and reference copy. Raw captures SHALL remain local; the Logs drawer SHALL show events only. A finished run SHALL be deletable after confirmation.

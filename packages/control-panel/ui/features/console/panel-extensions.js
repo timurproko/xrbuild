@@ -30,10 +30,14 @@ export function mountPanelExtensions(doc, drawer, origin) {
         if (current && (!current.element.isConnected || current.target.generation !== target.generation)) { current.stop(); slots.delete(host); }
         if (slots.has(host)) continue;
         const pause = host.querySelector('[data-run-pause],.ds-run-pause'), chip = host.querySelector('.ds-run-status');
-        if (!pause || !chip) continue;
+        if (!chip) continue;
         const abort = new AbortController();
         const element = doc.createElement('span'); element.className = 'ds-run-extension'; element.hidden = !shown();
-        (behind ? [...host.querySelectorAll('.ds-run-extension')].at(-1) ?? pause : pause).after(element);
+        // Contributions follow Pause, or a control's own last run button where it has no Pause (Debug Tests), so their
+        // order is the same in every run control.
+        const own = pause ?? [...host.children].filter(child => child.matches('.ds-run-button')).at(-1);
+        const after = (behind ? [...host.querySelectorAll('.ds-run-extension')].at(-1) : null) ?? own;
+        if (after) after.after(element); else chip.before(element);
         let override = null, base = chip.textContent, last = base, stop = null, dead = false;
         const paint = () => {
           const blocked = !target.active || terminal(base) || chip.dataset.tone === 'err';

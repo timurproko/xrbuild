@@ -8,6 +8,7 @@
 // selected shows everything; selected chips show only their items (OR within a group, AND across groups).
 // The console owns the jobs store; a page (Apps) passes its own Map so both read and write one set of jobs.
 import { whenShown } from '../../shared/prerender.js';
+import { duration } from '../../shared/duration.ts';
 import { requireConsoleViews } from './console-views.js';
 import { jobLogCopyHandler, readJobLog } from '../../design-system/enhancers/job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
@@ -65,7 +66,6 @@ const ERROR_TEXT = /\b(error|crash|failed|fail:)\b/i;
 
 /** A log row's source tag: the first letter capitalised, the rest as is. */
 const tagText = (badge) => { const text = String(badge); return text.charAt(0).toUpperCase() + text.slice(1); };
-const dur = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(0)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`);
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour12: false });
 const read = (key, fallback = null) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
 const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable: this page only */ } };
@@ -379,7 +379,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
         // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
         cancel: active ? { disabled: !(j.cancellable && !j.cancelling) || cancelPending.has(j.id),
           tooltip: j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled' } : null,
-        note: j.startedMs ? dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)) : '',
+        note: j.startedMs ? duration((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)) : '',
         lines: (j.lines ?? []).join('\n'),
       };
     });

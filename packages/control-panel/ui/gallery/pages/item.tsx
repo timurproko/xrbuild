@@ -1,9 +1,9 @@
-import { Badge, Button, CodeBlock, IconButton, Item, Notice, Stack } from '/design-system/components/index.ts';
+import { Badge, Button, CodeBlock, IconButton, Item, ItemList, Notice, Stack } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
-  description: 'A list row with a coloured stripe, a title or a regular-weight message, a detail line and a value. Messages reserve the same height with or without a small action and grow when the text wraps.',
-  usedIn: 'Builds, Jobs, AI and Headset setup notices',
+  description: 'A list row with a coloured stripe, a title or a regular-weight message, a detail line and a value. Messages reserve the same height with or without a small action and grow when the text wraps. In an output list, a row opens to its output with the time on the right, and its delete action shows on hover or keyboard focus.',
+  usedIn: 'Builds, Jobs, Debug Tests results, AI and Headset setup notices',
   variants: [
     { label: 'Ok', node: <Item tone="ok" title="Ready" detail="build-1.2.0.zip" /> },
     { label: 'Warn', node: <Item tone="warn" title="Needs attention" detail="build-1.1.0.zip" /> },
@@ -17,9 +17,12 @@ export default definePage({
     { label: 'Notice between controls', node: <Stack><div><Button size="sm">Key storage</Button></div>
       <Notice message="Add a key to use Anthropic." value={<Button size="sm">Add key</Button>} /><div><Button size="sm">Default model</Button></div></Stack> },
     { label: 'With body', node: <Item tone="err" title="Failed" value={<Badge tone="err">Failed</Badge>} body={<details><summary>output</summary><CodeBlock variant="log">Build failed.</CodeBlock></details>} /> },
+    { label: 'Output list', node: <ItemList output aria-label="Results"><Item tone="neutral" title="All steps" detail="UI Kit · Headset · Dec 30, 12:05 PM"
+      value={<><IconButton icon="trash" tone="danger" className="ds-item-reveal" label="Delete result" tooltip="Delete" /><Badge tone="neutral">stopped</Badge></>}
+      body={<details open><summary>report<span className="job-time">1 min 32 s</span></summary><CodeBlock variant="log">Stopped during Controllers only.</CodeBlock></details>} /></ItemList> },
   ],
   usage: {
-    import: "import { Button, Item, Notice } from '/design-system/components/index.ts';",
+    import: "import { Button, Item, ItemList, Notice } from '/design-system/components/index.ts';",
     code: '<Item tone="ok" title="Ready" detail="build-1.2.0.zip" />\n<Notice message="Install Android tools on this PC to use a headset." value={<Button size="sm">Install</Button>} />',
   },
 });

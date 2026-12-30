@@ -8,7 +8,7 @@ component when another page can use it, and the Design gallery shows the new opt
 **Goals:** fix the wrapped dropdown for every dropdown; make the Tests workspace read like Apps and Jobs; keep saved
 run history, internal mode ids and links working.
 
-**Non-Goals:** pausing a running test (Pause stays unavailable during a test, and test timers are unchanged).
+**Non-Goals:** pausing a running test (the Tests header has no Pause, and test timers are unchanged).
 
 ## Decisions
 
@@ -20,6 +20,13 @@ run history, internal mode ids and links working.
 - Results rows reuse the Jobs item and its output box. The outcome maps to the Jobs colours: completed is ok,
   failed and interrupted are err, stopped is neutral like a cancelled job, incomplete is warn.
 - Deleting a run removes its saved report and local folder together, refuses a running run and rewrites the index.
+- The running test's dialog is a non-modal dialog: the header's run control and capture stay usable, so the dialog
+  gets no second run control. It opens below the header, moves by its header, keeps its place as steps change and is
+  moved back inside the window when the window shrinks. Confirmations stay modal.
+- The Pointer tab's group switches use the section heading action the AI section already uses. Hand ray turns on the
+  hands' ray only, since a controller always points; its tooltip says so. Ray pointer's Color stays while a controller
+  draws a ray, and goes, as Dot's fields do, only when nothing draws one. The setting keys and their labels in the
+  Run declaration are unchanged; Pointer names Controller models Style inside its Controller group.
 
 ## Risks / Trade-offs
 

@@ -25,18 +25,24 @@ export interface MouseModel {
   dot: { on: boolean } | null;
 }
 
-/** Pointer sources and their shared look in the Runtime card. */
+type PointerColour = { name: string; label: string; swatchLabel: string; value: string; disabled: boolean };
+
+/** The Runtime card's Pointer tab: the Controller, Ray pointer and Dot groups. */
 export interface PointerModel {
-  sources: {
-    controllerModels: (SelectModel & { label: string }) | null;
-    handRay: RunSwitchModel | null;
-  };
-  rayColour: { name: string; label: string; value: string; disabled: boolean };
+  /** Controller models, labelled Style; null while Controllers is off. */
+  controller: (SelectModel & { label: string }) | null;
+  /** Null while nothing can draw a ray: Hands off and Controllers off or drawing none. */
+  ray: {
+    /** Hand ray, the group's switch; null while Hands is off. */
+    toggle: RunSwitchModel | null;
+    /** The colour of every ray; null while no ray is drawn. */
+    colour: PointerColour | null;
+  } | null;
   dot: {
     toggle: RunSwitchModel;
     fields: {
       style: SelectModel;
-      colour: { name: string; label: string; value: string; disabled: boolean };
+      colour: PointerColour;
       scale: { name: string; value: number; min: number; max: number; step: number; disabled: boolean };
     } | null;
   };

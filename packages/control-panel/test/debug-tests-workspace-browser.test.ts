@@ -10,7 +10,8 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // A workspace app whose name is longer than the space right of the App dropdown in a 390 px window.
-const LONG_APP = 'Warehouse Picking Trainer for Meta Quest 3';
+// Wider than a 390 px window, so the list must stop at the window's edge and cut it there.
+const LONG_APP = 'Warehouse Picking and Packing Trainer for Meta Quest 3 and Quest Pro';
 
 async function panel(t: any) {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-workspace' });
@@ -22,12 +23,18 @@ async function panel(t: any) {
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve)); t.after(() => server.close());
   return server;
 }
+// The fixture's navigate waits for a new document, which a URL differing only in its fragment never loads: each visit
+// to the Tests workspace names itself in the query.
+let visits = 0;
+const testsPage = (server: { url: string }) => `${server.url}debug/?visit=${++visits}#test`;
 const until = async (evaluate: (expression: string) => Promise<unknown>, expression: string) => {
   for (const end = Date.now() + 20000; Date.now() < end;) { if (await evaluate(expression)) return; await sleep(50); }
   assert.fail(expression);
 };
 // Each label's text as line boxes: a label that wraps returns one rectangle per line.
-const OPTION_LINES = `Array.from(document.querySelectorAll('.dropdown-list [role=option]')).map(option=>{const label=option.querySelector('.ds-option-label'),range=document.createRange();range.selectNodeContents(label);return {label:label.textContent,lines:range.getClientRects().length};})`;
+// Chrome gives a label cut with an ellipsis a second box on the same line, so lines are counted by their tops.
+const LINES = `new Set(Array.from(range.getClientRects(),box=>Math.round(box.top))).size`;
+const OPTION_LINES = `Array.from(document.querySelectorAll('.dropdown-list [role=option]')).map(option=>{const label=option.querySelector('.ds-option-label'),range=document.createRange();range.selectNodeContents(label);return {label:label.textContent,lines:${LINES}};})`;
 const LIST_BOX = `(()=>{const r=document.querySelector('.dropdown-list').getBoundingClientRect();return {left:r.left,right:r.right,viewport:innerWidth};})()`;
 
 // The captain's report: in a narrow window the Debug workspace list wrapped its selected option as "Overla / y". They asked
@@ -58,11 +65,11 @@ test('a long app name stays on one line inside a 390 px window and shows whole a
     const longOption = `Array.from(document.querySelectorAll('.dropdown-list [role=option] .ds-option-label')).find(l=>l.textContent===${JSON.stringify(LONG_APP)})`;
     for (const width of [390, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
-      await navigate(server.url + 'debug/#test', `!!document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-item')`);
+      await navigate(testsPage(server), `!!document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-item')`);
       await openApps();
-      const label = await evaluate(`(()=>{const label=${longOption},range=document.createRange();range.selectNodeContents(label);return {lines:range.getClientRects().length,clipped:label.scrollWidth>label.clientWidth};})()`) as { lines: number; clipped: boolean };
+      const label = await evaluate(`(()=>{const label=${longOption},range=document.createRange();range.selectNodeContents(label);return {lines:${LINES},clipped:label.scrollWidth>label.clientWidth};})()`) as { lines: number; clipped: boolean };
       assert.equal(label.lines, 1, `${width} px: the long name keeps one line`);
-      if (width === 1440) assert.equal(label.clipped, false, 'with room to spare the list grows to the whole name');
+      assert.equal(label.clipped, width === 390, width === 390 ? 'a name wider than the window is cut at its edge' : 'with room to spare the list grows to the whole name');
       const list = await evaluate(LIST_BOX) as { left: number; right: number; viewport: number };
       assert.ok(list.left >= 0 && list.right <= list.viewport, `${width} px: the open list stays inside the window: ${JSON.stringify(list)}`);
     }
@@ -75,14 +82,15 @@ test('Tests groups fold by click, Enter and Space, keep the selection, stay fold
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const header = (title: string) => `Array.from(document.querySelectorAll('[aria-label="Test catalog"] .ds-sidebar-list-fold')).find(b=>b.textContent.trim()===${JSON.stringify(title)})`;
     const rows = (title: string) => `${header(title)}.closest('.ds-sidebar-list-section').querySelector('.ds-sidebar-list-items')`;
-    const press = async (key: string, code: string, keyCode: number) => {
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode });
+    // A key event carries its text, as a real key press does: Chrome activates a button on Enter's typed character.
+    const press = async (key: string, code: string, keyCode: number, text: string) => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, text });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
     };
     const alignment = `(()=>{const chevron=${header('Headset')}.querySelector('.card-chevron').getBoundingClientRect(),count=document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-item small').getBoundingClientRect();return {chevron:chevron.right,count:count.right};})()`;
     for (const width of [390, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
-      await navigate(server.url + 'debug/#test', `!!document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-fold')`);
+      await navigate(testsPage(server), `!!document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-fold')`);
       for (const scrolled of [false, true]) {
         await evaluate(`document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list').scrollTop=${scrolled ? 40 : 0}`);
         const { chevron, count } = await evaluate(alignment) as { chevron: number; count: number };
@@ -96,12 +104,12 @@ test('Tests groups fold by click, Enter and Space, keep the selection, stay fold
     assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'false');
     assert.equal(await evaluate(`${rows('Desktop')}.getClientRects().length`), 0, 'a folded group hides its tests');
     assert.equal(await evaluate(`document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-item[aria-current="true"] code').textContent`), 'handpresets', 'folding keeps the selected test');
-    await navigate(server.url + 'debug/#test', `!!document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-fold')`);
+    await navigate(testsPage(server), `!!document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-fold')`);
     assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'false', 'the fold is remembered');
     await evaluate(`${header('Desktop')}.focus()`);
-    await press('Enter', 'Enter', 13);
+    await press('Enter', 'Enter', 13, '\r');
     await until(evaluate, `${header('Desktop')}.getAttribute('aria-expanded')==='true'`);
-    await press(' ', 'Space', 32);
+    await press(' ', 'Space', 32, ' ');
     await until(evaluate, `${header('Desktop')}.getAttribute('aria-expanded')==='false'`);
   });
 });
@@ -112,7 +120,7 @@ test('Platform follows the selected test and keeps the last cross-platform choic
   const server = await panel(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
-    await navigate(server.url + 'debug/#test', `!!document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-item')`);
+    await navigate(testsPage(server), `!!document.querySelector('[aria-label="Test catalog"] .ds-sidebar-list-item')`);
     const choose = (title: string) => evaluate(`Array.from(document.querySelectorAll('[aria-label="Test catalog"] .ds-sidebar-list-item')).find(b=>b.querySelector('code').previousElementSibling.textContent===${JSON.stringify(title)}).click()`);
     const platforms = () => evaluate(`Array.from(document.querySelectorAll('[aria-label="Platform"] button')).map(b=>[b.textContent,b.getAttribute('aria-pressed'),b.disabled])`);
     await choose('Hands');
@@ -129,8 +137,51 @@ test('Platform follows the selected test and keeps the last cross-platform choic
     await choose('App launch');
     await until(evaluate, `document.querySelector('[aria-label="Platform"] button[aria-pressed="true"]')?.textContent==='Browser'`);
     assert.deepEqual(await platforms(), [['Desktop', 'false', false], ['Browser', 'true', false], ['Headset', 'false', false]]);
-    await navigate(server.url + 'debug/#test', `!!document.querySelector('[aria-label="Platform"] button[aria-pressed="true"]')`);
+    await navigate(testsPage(server), `!!document.querySelector('[aria-label="Platform"] button[aria-pressed="true"]')`);
     await choose('App launch');
     await until(evaluate, `document.querySelector('[aria-label="Platform"] button[aria-pressed="true"]')?.textContent==='Browser'`);
+  });
+});
+
+// The captain asked for each app's icon before its name in the Tests App list and its closed button, from the same
+// source as the Apps list, so an app looks the same on both pages.
+test('the Tests App list and its button show each app with the icon the Apps list shows', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await panel(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
+    await navigate(server.url, `!document.body.classList.contains('workspace-pending') && document.querySelectorAll('.proj img[src]').length===3`);
+    const apps = await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('.proj')).map(row=>[row.querySelector('.name').textContent,row.querySelector('img').getAttribute('src')]))`) as Record<string, string>;
+    assert.deepEqual(Object.keys(apps).sort(), ['Launcher', 'UI Kit', LONG_APP].sort());
+    await navigate(testsPage(server), `!!document.querySelector('[name="test-app"]')?.closest('.dropdown').querySelector('.dropdown-btn img')`);
+    const button = await evaluate(`(()=>{const img=document.querySelector('[name="test-app"]').closest('.dropdown').querySelector('.dropdown-btn').firstElementChild;return [img.nextElementSibling.textContent,img.getAttribute('src')];})()`) as [string, string];
+    assert.equal(button[1], apps[button[0]], `the button shows ${button[0]} with its Apps icon`);
+    await evaluate(`document.querySelector('[name="test-app"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+    await until(evaluate, `document.querySelectorAll('.dropdown-list [role=option] img.ds-option-icon').length===3`);
+    assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('.dropdown-list [role=option]')).map(option=>[option.querySelector('.ds-option-label').textContent,option.querySelector('img.ds-option-icon').getAttribute('src')]))`), apps);
+    await until(evaluate, `Array.from(document.querySelectorAll('.dropdown-list [role=option] img.ds-option-icon')).every(img=>img.complete&&img.naturalWidth>0)`);
+  });
+});
+
+// The captain's pictures: the Results card's three-dot menu sat too high and too far from the right edge. They asked for
+// it centred in its header row and at the right inset of the panel's other cards, such as Apps' Display card.
+test('the Results menu sits centred in its tab row at the right inset of the Display card, at 390 and 1440 px', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await panel(t);
+  // The last icon of a card's header row: how far its centre sits from the row's, and its inset from the card's right edge.
+  const place = (row: string) => `(()=>{const row=${row},card=row.closest('.card'),icons=[...row.querySelectorAll('button,a')].filter(e=>e.getClientRects().length),icon=icons[icons.length-1];
+    const r=row.getBoundingClientRect(),i=icon.getBoundingClientRect(),c=card.getBoundingClientRect();
+    return {label:icon.getAttribute('aria-label'),offset:Math.round((i.top+i.height/2-(r.top+r.height/2))*4)/4,inset:Math.round((c.right-i.right)*4)/4,padding:parseFloat(getComputedStyle(card).paddingRight)};})()`;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');` });
+    for (const width of [390, 1440]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
+      await navigate(`${server.url}?visit=${++visits}`, `!!document.querySelector('#component-settings .component-settings-card .ds-card-heading button')`);
+      const display = await evaluate(place(`document.querySelector('#component-settings .component-settings-card .ds-card-heading')`)) as { label: string; offset: number; inset: number; padding: number };
+      await navigate(testsPage(server), `!!document.querySelector('[role=tablist][aria-label="Test results"]')`);
+      const results = await evaluate(place(`document.querySelector('[role=tablist][aria-label="Test results"]')`)) as { label: string; offset: number; inset: number; padding: number };
+      assert.equal(results.label, 'Actions', `${width} px: the menu is the Results row's last icon`);
+      // At 390 px the Tests cards keep their narrower 12 px padding, so the menu matches Display's place within the padding.
+      assert.deepEqual([results.offset, results.padding - results.inset], [display.offset, display.padding - display.inset], `${width} px: the menu sits as Display's ${display.label} does`);
+      if (width === 1440) assert.equal(results.inset, display.inset, 'with the same card padding, the same inset from the edge');
+    }
   });
 });

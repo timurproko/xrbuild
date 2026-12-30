@@ -22,25 +22,36 @@
 ## 5. Card headers, menus and prerequisites
 
 - [x] 5.1 Add a trailing actions slot to the shared tab strip and use it for the Results menu
-- [ ] 5.2 Give Prerequisites the shared card header and show do-before-Play lines as the shared warning notice
-- [ ] 5.3 Rewrite every test's prerequisites in plain words, with live status where the panel can tell
+- [x] 5.2 Give Prerequisites the shared card header and show do-before-Play lines as the shared warning notice
+- [x] 5.3 Rewrite every test's prerequisites in plain words, with live status where the panel can tell
 
 ## 6. App icons in the App dropdown
 
-- [ ] 6.1 Let shared dropdown options carry a small icon in the list and the closed button
-- [ ] 6.2 Show each app's own icon in the Tests App dropdown
+- [x] 6.1 Let shared dropdown options carry a small icon in the list and the closed button
+- [x] 6.2 Show each app's own icon in the Tests App dropdown
 
 ## 7. Results rows
 
-- [ ] 7.1 Draw Results runs as Jobs items coloured by the run's real outcome
-- [ ] 7.2 Open a run into where it ended, its steps and answers, the report box and its files
+- [x] 7.1 Draw Results runs as Jobs items coloured by the run's real outcome
+- [x] 7.2 Open a run into where it ended, its steps and answers, the report box and its files
 
 ## 8. Delete a result
 
-- [ ] 8.1 Add a server route that deletes one finished run's report and local files
-- [ ] 8.2 Offer the hover delete with confirmation on each Results row
+- [x] 8.1 Add a server route that deletes one finished run's report and local files
+- [x] 8.2 Offer the hover delete with confirmation on each Results row
 
 ## 9. Headset status and run group
 
-- [ ] 9.1 Show the Apps headset status beside Platform on Tests
-- [ ] 9.2 Use the Apps run group in the Tests header, with Pause unavailable during a test
+- [x] 9.1 Show the Apps headset status beside Platform on Tests
+- [x] 9.2 Use the Apps run group in the Tests header, reading Ready between runs and with no Pause during a test
+
+## 10. Floating test dialog
+
+- [x] 10.1 Show the running test's dialog without dimming, below the header, moved by its header and kept in the window
+- [x] 10.2 Keep the dialog's place and keyboard focus as steps change; keep confirmations modal
+
+## 11. Pointer tab
+
+- [x] 11.1 Group Pointer as Controller, Ray pointer and Dot, with Hand ray and Dot as heading switches and Color labels
+- [x] 11.2 Draw the preview's hand at the controller's scale, with its ray from the fingertips
+- [x] 11.3 Update the Pointer docs and specs for the new names
