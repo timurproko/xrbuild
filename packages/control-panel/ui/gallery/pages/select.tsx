@@ -1,15 +1,17 @@
 import { Button, Field, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';
-import { APP_ICON_FALLBACK, appIconSrc } from '/features/apps/app-icon.ts';
+import { APP_ICON_FALLBACK } from '/features/apps/app-icon.ts';
 import { definePage } from '../library.ts';
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 
 const examples = ['Aurora 2','Aurora-Pro','Aurora_Vision','Nova 1','Nova.2-Pro','Nova Vision','Vega Mini','Vega 2 XL','Vega-Pro'];
 const modelGroups = Object.fromEntries(examples.map(model => [model, model.split(/[ ._-]/)[0]]));
-// The panel's two embedded apps, whose icons it always serves; the third address does not exist, so its fallback shows.
-const apps = ['bundled:launcher', 'bundled:ui-kit', 'missing'];
-const appLabels = { 'bundled:launcher': 'Launcher', 'bundled:ui-kit': 'UI Kit', missing: 'Icon that failed to load' };
-const appIcons = { 'bundled:launcher': appIconSrc({ id: 'bundled:launcher' }), 'bundled:ui-kit': appIconSrc({ id: 'bundled:ui-kit' }), missing: '/shared/no-such-icon.svg' };
+// The gallery reads nothing from the panel, so its sample apps carry their own pictures rather than the panel's app icons.
+// The third address does not exist, so its fallback shows.
+const appPicture = (fill: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${fill}"/></svg>`)}`;
+const apps = ['sample-blue', 'sample-green', 'missing'];
+const appLabels = { 'sample-blue': 'Sample app', 'sample-green': 'Another app', missing: 'Icon that failed to load' };
+const appIcons = { 'sample-blue': appPicture('#4f7cff'), 'sample-green': appPicture('#2fbf71'), missing: '/shared/no-such-icon.svg' };
 
 export default definePage({
   description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback.',
@@ -32,7 +34,7 @@ export default definePage({
     { label: 'Align end', node: <SelectField label="Align end" {...pick('sample-end', 'one', ['one', 'two'], { compact: true, alignEnd: true })} /> },
     { label: 'Multiple', node: <SelectField label="Multiple" {...pick('sample-multi', ['one', 'three'] as unknown as string, ['one', 'two', 'three'], { multiple: true })} /> },
     { label: 'Marked', node: <SelectField label="Marked options" {...pick('sample-marked', 'ready', ['ready', 'warning', 'failed'], { marks: { ready: 'ok', warning: 'warn', failed: 'err' }, details: { ready: 'Verified', warning: 'Needs review', failed: 'Retry' } })} /> },
-    { label: 'App icons', node: <SelectField label="App" name="sample-app-icons" value="bundled:ui-kit" options={apps} labels={appLabels} icons={appIcons} iconFallback={APP_ICON_FALLBACK} /> },
+    { label: 'App icons', node: <SelectField label="App" name="sample-app-icons" value="sample-green" options={apps} labels={appLabels} icons={appIcons} iconFallback={APP_ICON_FALLBACK} /> },
     { label: 'Spoken status', node: <Select name="sample-signed-in" value="cloud" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare (sample)' }}
       marks={{ cloud: 'ok' }} markLabels={{ cloud: 'Signed in' }} buttonAttributes={{ 'aria-label': 'Key storage', 'aria-description': 'Cloudflare (sample), Signed in' }} /> },
     { label: 'Signed in, local chosen', node: <Select name="sample-signed-in-on-pc" value="local" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare (sample)' }}

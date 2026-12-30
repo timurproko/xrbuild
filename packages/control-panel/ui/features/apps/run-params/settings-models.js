@@ -123,7 +123,7 @@ export function appOwnSections(rp, project = rp) {
     const id = packaging?.packageId;
     const domain = rp.manifest.domain ?? '';
     const target = id && (domain ? `%LOCALAPPDATA%\\..\\LocalLow\\${domain}\\${id}` : `%LOCALAPPDATA%\\Apps\\${id}`);
-    const domainControl = { kind: 'text', label: 'Domain', name: 'domain', value: domain, hint: target ? `Windows package data: ${target}` : undefined, error: state.fieldErrors.domain ?? null, maxLength: 64, url: false };
+    const domainControl = { kind: 'text', label: 'Domain', name: 'domain', value: domain, hint: target || undefined, hintAsWritten: true, error: state.fieldErrors.domain ?? null, maxLength: 64, url: false };
     const general = sections.find(section => section.key === 'general');
     if (general) general.controls.unshift(domainControl);
     else sections.unshift({ key: 'general', title: 'General', controls: [domainControl] });

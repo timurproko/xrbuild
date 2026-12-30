@@ -13,7 +13,10 @@ export function Text({ variant = 'body', tone = 'default', as: Tag = 'span', cla
   return <Tag {...rest} className={join(VARIANT[variant], tone === 'muted' && 'muted', tone === 'error' && 'field-error', className)}>{children}</Tag>;
 }
 
-/** Help or error text under a control, worded as a sentence as enhanceHelpText words it elsewhere. */
-export function Help({ children, error, as: Tag = 'span', className, ...rest }: { children?: string | null; error?: boolean; as?: 'span' | 'p'; className?: string } & HTMLAttributes<HTMLElement>) {
-  return <Tag {...rest} className={join('ds-help', error && 'field-error', className)}>{sentenceText(children ?? '')}</Tag>;
+/**
+ * Help or error text under a control, worded as a sentence as enhanceHelpText words it elsewhere. `asWritten` shows a
+ * value, such as a folder path, exactly as given: no capital and no full stop are added.
+ */
+export function Help({ children, error, asWritten, as: Tag = 'span', className, ...rest }: { children?: string | null; error?: boolean; asWritten?: boolean; as?: 'span' | 'p'; className?: string } & HTMLAttributes<HTMLElement>) {
+  return <Tag {...rest} className={join('ds-help', error && 'field-error', className)}>{asWritten ? children ?? '' : sentenceText(children ?? '')}</Tag>;
 }

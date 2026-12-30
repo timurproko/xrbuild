@@ -32,10 +32,10 @@ export const BASELINE_FIELDS = {
     platformRow: [{ id: 'dev', label: 'Dev server', inDialog: false, inPreset: false, inSummary: false }],
   },
   headset: {
-    // Input and Controller models share one row (half columns); Hand ray is on the following switches line.
+    // Output and Input share one row (half columns), Output first as on Desktop; Hand ray is on the following switches line.
     fields: [
+      { id: 'mode', label: 'Output', control: 'dropdown', options: [['vr', 'VR'], ['mr', 'MR']], default: 'mr' },
       { id: 'inputs', label: 'Input', control: 'multi-select', options: [['hand', 'Hands'], ['controller', 'Controllers']], default: ['hand', 'controller'] },
-      { id: 'mode', label: 'Mode', control: 'dropdown', options: [['vr', 'VR'], ['mr', 'MR']], default: 'mr' },
       { id: 'controllerModels', label: 'Controller models', control: 'dropdown', options: [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']], default: 'realistic', visibleWhen: 'Controllers selected' },
     ],
     switches: [{ id: 'handRay', label: 'Hand ray', default: false, visibleWhen: 'Hands selected' }],

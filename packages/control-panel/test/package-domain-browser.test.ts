@@ -18,7 +18,9 @@ test('approved app domain field persists on an app without declared settings', {
       const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Showroom package hint did not load')); }, 10000); finish();
     })`);
     assert.equal(await evaluate(`document.querySelector('[name="domain"]').value`), '');
-    assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\Apps\\Showroom/);
+    // The captain's ask: the hint is the folder path alone, with no words before it and no full stop after it.
+    const hint = `document.querySelector('[name="domain"]').closest('.ds-field-label').querySelector('.ds-help').textContent`;
+    assert.equal(await evaluate(hint), '%LOCALAPPDATA%\\Apps\\Showroom');
     await send('Network.enable');
     const saved = new Promise<number>((resolve, reject) => {
       const stop = on<{ response: { url: string; status: number } }>('Network.responseReceived', ({ response }) => {
@@ -39,6 +41,6 @@ test('approved app domain field persists on an app without declared settings', {
     assert.equal(await saved, 200);
     assert.equal((await fixture.get()).manifest.domain, 'Example Company');
     await navigate(`${fixture.server.url}?project=launcher`, `document.querySelector('[name="domain"]')?.value === 'Example Company'`);
-    assert.match(await evaluate(`document.querySelector('[name="domain"]').closest('.ds-field-label').textContent`), /%LOCALAPPDATA%\\\.\.\\LocalLow\\Example Company\\Showroom/);
+    assert.equal(await evaluate(hint), '%LOCALAPPDATA%\\..\\LocalLow\\Example Company\\Showroom');
   });
 });
