@@ -17,6 +17,16 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.protocol==='http:') localStorage.setItem('panel.selected','bundled:ui-kit');`});
     await navigate(panel.url+'debug/#test',`!!document.querySelector('[aria-label="Test catalog"]')`);
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:false,deviceScaleFactor:1});
+    const catalogSize = await evaluate(`(() => {
+      const catalog = document.querySelector('[aria-label="Test catalog"]'), list = catalog.querySelector('.ds-sidebar-list');
+      const cards = [catalog, ...document.querySelectorAll('#debug-test-workspace .ds-card-stack > .card')];
+      return {height:list.getBoundingClientRect().height, contentHeight:list.scrollHeight, paddings:cards.map(card=>getComputedStyle(card).padding)};
+    })()`);
+    // The approved narrow prototype caps the scrolling list, not the card that also holds its search controls.
+    assert.equal(catalogSize.height,138);
+    assert.ok(catalogSize.contentHeight > catalogSize.height);
+    assert.deepEqual([...new Set(catalogSize.paddings)],['12px']);
     await evaluate(`document.querySelector('[aria-label="Search tests"]').click()`);
     await wait(evaluate,`document.activeElement?.type==='search'`);
     await send('Input.insertText',{text:'headset-package'});
@@ -25,7 +35,6 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await evaluate(`${button('History')}.click()`);await wait(evaluate,`!!document.querySelector('#test-results .empty-note')`);assert.equal(await evaluate(`document.querySelector('#test-results .empty-note').textContent`),'Run this test to see its history.');
     await evaluate(`${button('Test steps')}.click()`);
     await wait(evaluate,`!!${button('Open with Wi-Fi off')}`);
-    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:false,deviceScaleFactor:1});
     const layout = await evaluate(`(() => {
       const rect = el => el.getBoundingClientRect();
       const catalog = rect(document.querySelector('[aria-label="Test catalog"]'));

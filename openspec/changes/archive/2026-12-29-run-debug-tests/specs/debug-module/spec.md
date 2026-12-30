@@ -6,6 +6,7 @@ Debug SHALL offer Test and Overlay modes. Test SHALL provide a searchable catalo
 #### Scenario: Narrow test catalog
 - **WHEN** a person opens Test in a 390px-wide window
 - **THEN** the catalog stacks above setup and the selectable parts without requiring horizontal scrolling
+- **AND** the catalog and detail cards use 12px padding and the scrolling catalog list is at most 138px tall
 
 #### Scenario: A wearer observation
 - **WHEN** a running part needs an answer

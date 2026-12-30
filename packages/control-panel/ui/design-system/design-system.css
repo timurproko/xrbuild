@@ -394,7 +394,10 @@ body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-r
 .ds-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: var(--ds-space-8); }
 @media (max-width: 620px) {
   .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
-  .ds-workspace-grid--stackable > .ds-workspace-sidebar { position: static; max-height: min(25dvh, var(--ds-sidebar-cap)); }
+  .ds-workspace-grid--stackable > .ds-workspace-sidebar,
+  .ds-workspace-grid--stackable > .ds-card-stack > :is(.card, .ds-card):not([data-flush]) { --card-inline: var(--ds-space-12); padding: var(--card-inline); }
+  .ds-workspace-grid--stackable > .ds-workspace-sidebar { position: static; }
+  .ds-workspace-grid--stackable > .ds-workspace-sidebar > .ds-sidebar-list { max-height: 138px; }
   .ds-workspace-grid--stackable > .ds-sidebar-splitter { display: none; }
   /* A hidden stackable workspace must not change the header of the view that replaced it. */
   .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) {
