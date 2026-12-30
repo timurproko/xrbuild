@@ -315,8 +315,10 @@ test('a Debug test blocks Restart and Rebuild and queues Update as a running app
     const release=panel.panel.acquireTestCapture();
     onTeardown(t,release);
     await until(seen=>seen===held,'a Debug test blocks them with the running app\'s words');
-    // Update pressed now is queued by the panel, so it opens no dialog, not even before the panel answers.
+    // Update pressed now is queued by the panel, so it opens no dialog, not even before the panel answers. The incoming
+    // changes review is answered as by a panel without it, so the press posts at once; its own Update closes the same way.
     await evaluate(`window.__updatePosted=false;const realFetch=window.fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+      if(route==='/api/update/incoming')return Promise.resolve(Response.json({error:'This test drives the queued Update, not the review'},{status:404}));
       if(route==='/api/update/conflict')return Promise.resolve(Response.json({error:'No held update'},{status:404}));
       if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
       if(route==='/api/update'&&init?.method==='POST'){__updatePosted=true;return new Promise(()=>{});}
