@@ -21,11 +21,11 @@ std::wstring packagedDataDir(const std::wstring& base, const std::wstring& stem,
 // APP_HOST_DATA_DIR (the panel's folder), else %LOCALAPPDATA%\<packageFolder>\<exe name>. `packageFolder` is the
 // package's checked `dataFolder`, read before anything else in app.json.
 std::wstring dataDir(const std::wstring& packageFolder = L"", DataMove* move = nullptr);
-// Claims empty folders and permitted legacy folders; rejects mismatched markers and unsafe paths.
+// Only packages may move existing files. The reserved standalone host does not adopt a nonempty unowned root.
 bool ownedStorageDir(const std::wstring& base, const std::wstring& group, const std::wstring& id,
-                     std::wstring* result, std::string* error, bool allowLegacy = false, bool allowUnity = false);
+                     std::wstring* result, std::string* error, bool package = false);
 bool knownStorageDir(bool low, const std::wstring& group, const std::wstring& id,
-                     std::wstring* result, std::string* error);
+                     std::wstring* result, std::string* error, bool package);
 // APP_HOST_LOG_DIR (the panel's per-app folder in its workspace), else <data dir>\logs.
 std::wstring logDir(const std::wstring& dataDir);
 }  // namespace logx
