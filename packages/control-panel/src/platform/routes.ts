@@ -64,6 +64,12 @@ export function defineFeature<Ports>(
   return { id, routes: ports => routes(ports, define) };
 }
 
+/** Literal segments match the decoded path, as the panel's own gate did: an encoded letter names the same route. */
+function decodeSegment(segment: string): string {
+  try { return decodeURIComponent(segment); }
+  catch { return segment; }
+}
+
 function segments(path: string): string[] {
   return path.split('/').filter(Boolean);
 }
@@ -110,7 +116,7 @@ export function match(routes: readonly Route[], method: string, path: string): R
       if (expected.startsWith(':')) {
         try { params[expected.slice(1)] = decodeURIComponent(actual[index]!); }
         catch { matched = false; break; }
-      } else if (expected !== actual[index]) { matched = false; break; }
+      } else if (expected !== decodeSegment(actual[index]!)) { matched = false; break; }
     }
     if (matched) return { route, params };
   }

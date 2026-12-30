@@ -252,8 +252,8 @@ async function handlePluginRequest(port: PluginRoutePort, method: string, api: s
 /**
  * The plugin routes. Each keeps the discovery policy the panel's gate gave it: the icon and the discovery probe answer
  * at once, and a read waits for discovery (the manage list may answer from loaded services). A change is marked
- * independent, which skips only the dispatcher's outer gate: a handler that changes services still synchronizes them
- * inside its own work, such as config choices, which read the services they check.
+ * independent, which skips only the dispatcher's outer gate. A handler that uses the loaded services, such as config
+ * choices or publisher setup, still synchronizes them inside its own work.
  */
 export const plugins = defineFeature<PluginRoutePort>('plugins', (port, route) => {
   const handle = (method: string) => async ({ path: routePath, req, res }: { path: string; req: IncomingMessage; res: ServerResponse }) => {

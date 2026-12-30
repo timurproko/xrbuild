@@ -1086,6 +1086,7 @@ export class Panel {
   pluginDiscoveryRunning(): boolean { return this.plugins.pluginDiscoveryRunning(); }
   pluginDiscoveryReady(): boolean { return this.plugins.pluginDiscoveryReady(); }
   readPluginServices(options?: Parameters<PluginServices['readPluginServices']>[0]): Promise<boolean> { return this.plugins.readPluginServices(options); }
+  readsUseLoadedServices(): boolean { return this.plugins.readsUseLoadedServices(); }
   synchronizePluginServices(force?: boolean, readiness?: Promise<ServiceReadiness>, timing?: HeadsetRunTiming): Promise<void> { return this.plugins.synchronizePluginServices(force, readiness, timing); }
   private refreshPluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> { return this.plugins.refreshPluginServices(expected, prepared); }
   pluginDirs(): Promise<Record<string, string>> { return this.plugins.pluginDirs(); }

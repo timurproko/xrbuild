@@ -199,13 +199,12 @@ test('closing the panel stops a running app without starting the Update queued b
 
 test('XR2-832: plugin-service admission releases only its own activity hold', async t => {
   const f = await serverFixture(t), panel = f.server.panel;
-  await panel.synchronizePluginServices(true);
-  panel.synchronizePluginServices = async () => {};
+  await panel.plugins.synchronizePluginServices(true);
+  panel.plugins.synchronizePluginServices = async () => {};
   const releaseOtherConsumer = panel.activities.hold('pluginConsumers');
   try {
     assert.equal(panel.pluginConsumers, 1);
-    const service = panel as unknown as { withPluginServices<T>(work: () => Promise<T>): Promise<T> };
-    await service.withPluginServices(async () => { assert.equal(panel.pluginConsumers, 2); });
+    await panel.plugins.withPluginServices(async () => { assert.equal(panel.pluginConsumers, 2); });
     assert.equal(panel.pluginConsumers, 1);
   } finally { releaseOtherConsumer(); }
   assert.equal(panel.pluginConsumers, 0);

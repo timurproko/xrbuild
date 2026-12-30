@@ -636,7 +636,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     handle: ({ method, req, res }) => {
       const read = method === 'GET' || method === 'HEAD';
       // A read during a job skips re-reading extension declarations: that catalog work can wait on a slow disk too.
-      return panel.extensions.handle(req, res, { reconcile: !read || !panel.plugins.readsUseLoadedServices() });
+      return panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() });
     },
   };
   const browserPolicyRoutePort: PanelFeaturePorts['browserPolicy'] = {
@@ -1193,7 +1193,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun && !headsetPlay) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
-        // runs (PluginServices.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
+        // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
         // receipt it sends.
         const allowStale = is('GET', 'projects');
         const pending = await waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') });

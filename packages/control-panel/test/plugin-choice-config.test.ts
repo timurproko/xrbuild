@@ -92,4 +92,19 @@ export async function configChoices(context, key, values) {
   await writeUserPluginConfig(root, 'chooser', fields, { subscription: 's1', account: 'gone' }, 'absent');
   const saved = await (await import('../src/plugin-config.ts')).readUserPluginConfigState(root, 'chooser', fields);
   await panel.plugins.checkChoiceValues({ key, id: 'chooser' }, fields, { subscription: 's1', account: 'gone' }, saved.revision);
+
+  // The same options over HTTP, with the plugin's key percent-encoded as the page sends it.
+  const { createServer } = await import('../src/server.ts'), { freePort } = await import('../src/host-runner.ts');
+  const port = await freePort(), app = createServer({ repo: REPO, workspace: root, port });
+  t.after(() => app.close());
+  await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
+  const choices = (body: unknown) => fetch(`http://127.0.0.1:${port}/api/plugins/manage/${encodeURIComponent(key)}/config/choices`, {
+    method: 'POST', headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const offered = await choices({ key: 'subscription', values: {} });
+  assert.equal(offered.status, 200);
+  assert.deepEqual(await offered.json(), { options: [{ value: 's1', label: 'XR Demos' }, { value: 's2', label: 'Other' }] });
+  const unrelated = await choices({ key: 'account', values: { subscription: 's2', unrelated: 'ignored' } });
+  assert.equal(unrelated.status, 200);
+  assert.deepEqual(await unrelated.json(), { options: [], problem: 'No storage accounts in this subscription.' });
 });

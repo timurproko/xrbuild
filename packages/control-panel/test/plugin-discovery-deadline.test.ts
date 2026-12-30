@@ -288,6 +288,12 @@ export function createPanelExtension() {
     assert.equal(navigation.status, 200, 'a gated API read without a grace period answers too');
     assert.equal(navigation.headers.get('x-ds-plugin-discovery'), 'checking');
     assert.deepEqual(await (await request('/api/plugins/discovery')).json(), { checking: true }, 'the check is still running');
+    // The runtime read answers from the loaded services during a job, with the checking header and the same payload shape.
+    const runtimeDuringJob = await request('/api/plugins/runtime');
+    assert.equal(runtimeDuringJob.status, 200, 'a runtime read during a job answers from the loaded services');
+    assert.equal(runtimeDuringJob.headers.get('x-ds-plugin-discovery'), 'checking');
+    const runtimeBody = await runtimeDuringJob.json();
+    assert.deepEqual(Object.keys(runtimeBody).sort(), ['available', 'installed', 'problem']);
 
     finishBuild.resolve();
     await app.panel.jobs.wait(build);
@@ -297,10 +303,13 @@ export function createPanelExtension() {
     const waitingWrite = request(`/api/panel-extensions/${owner}/state`, 5000, {
       method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: '{}',
     }).then(response => { writeAnswered = true; return response; });
+    let runtimeAnswered = false;
+    const waitingRuntime = request('/api/plugins/runtime', 5000).then(response => { runtimeAnswered = true; return response; });
     await delay(300);
     assert.equal(answered, false, 'with no job running, an extension action read waits for the check');
     assert.equal(assetAnswered, false, 'with no job running, an extension asset read waits for the check');
     assert.equal(writeAnswered, false, 'with no job running, an extension write synchronizes with the check');
+    assert.equal(runtimeAnswered, false, 'with no job running, a runtime read waits for the check');
     finish.resolve(); reread.resolve();
     const [settled, settledAsset, settledWrite] = await Promise.all([waiting, waitingAsset, waitingWrite]);
     assert.equal(settled.status, 200);
@@ -313,6 +322,10 @@ export function createPanelExtension() {
     const states = await Promise.all([settled.json(), settledWrite.json()]);
     states.sort((left, right) => left.reads - right.reads);
     assert.deepEqual(states, [{ recording: false, reads: 2 }, { recording: false, reads: 3 }]);
+    const settledRuntime = await waitingRuntime;
+    assert.equal(settledRuntime.status, 200);
+    assert.equal(settledRuntime.headers.get('x-ds-plugin-discovery'), null);
+    assert.deepEqual(await settledRuntime.json(), runtimeBody, 'the same availability payload after the check');
   } finally {
     finish.resolve(); reread.resolve(); finishBuild.resolve();
     await app.panel.jobs.wait(build);
