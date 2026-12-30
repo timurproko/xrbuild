@@ -342,7 +342,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Large answer buttons, dialog instructions and folded chevrons add shared rules without visible text, URLs or branded markers.
   // Setup has no stackable workspace; the responsive layout changes no setup controls or audited markers.
   // Action badges add button.state hover, focus and spinner rules; the setup view has no action badge. No markers, text, imports or URLs change.
-  'design-system.css': ['094f2fd7ea80af535d8be79b5d1ddfa2bf89b7f1f6803e5f33a0abe8733c0a83', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // A saving dropdown draws its spinner in the chevron's place instead of widening its button; the setup view draws no
+  // dropdown. No markers, text, imports or URLs change.
+  'design-system.css': ['3c53924c0a3c05e8257d230f50acd9c8f12323c3fdb72a00e5ac1ce0e67c8afe', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
