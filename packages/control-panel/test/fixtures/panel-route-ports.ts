@@ -4,7 +4,10 @@ import type { PluginRoutePort } from '../../src/features/plugins/routes.ts';
 
 const unused = async () => assert.fail('route inventory and policy tests must not invoke feature ports');
 
-/** A plugin port whose members fail when read, so the table builds without starting services. */
+/**
+ * A plugin port for building the table without starting services. Table construction captures `services` and reads no
+ * member of it; the service proxy and the port itself fail on any member read, so a handler that reaches them fails.
+ */
 function unusedPluginPort(): PluginRoutePort {
   const failing = (): never => assert.fail('route inventory and policy tests must not invoke feature ports');
   const services = new Proxy({}, { get: failing });

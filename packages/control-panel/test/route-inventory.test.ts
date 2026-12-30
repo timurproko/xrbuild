@@ -55,3 +55,16 @@ test('approved panel route matching gives literal segments precedence over param
   assert.equal(match([param], 'GET', 'projects/my%20app/settings')?.params.project, 'my app');
   assert.equal(match([param], 'GET', 'projects/%E0%A4%A/settings'), undefined);
 });
+
+// Source: the approved pure move keeps the encoded plugin paths the panel's gate accepted; other features keep raw literals.
+test('encoded literals match only the plugin routes that accepted them', () => {
+  const dispatcher = createDispatcher(routes);
+  const discovery = dispatcher.match('GET', 'plugins/%64iscovery');
+  assert.equal(discovery?.route.path, 'plugins/discovery');
+  assert.equal(discovery?.route.discovery, 'independent');
+  const icon = dispatcher.match('GET', 'plugins/manage/example/%69con');
+  assert.equal(icon?.route.path, 'plugins/manage/:id/icon');
+  assert.equal(icon?.route.discovery, 'independent');
+  assert.equal(icon?.params.id, 'example');
+  assert.equal(dispatcher.match('GET', '%6Eavigation'), undefined, 'a navigation literal stays raw and unmatched');
+});
