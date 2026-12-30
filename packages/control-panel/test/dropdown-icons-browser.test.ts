@@ -24,14 +24,14 @@ test('dropdown icons sit before labels, keep row height and inset, show as the l
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, mobile: false, deviceScaleFactor: 1 });
     await navigate(`${server.url}design?page=select`, `!!${dropdown('sample-app-icons')}?.querySelector('.dropdown-btn img')`);
-    // Both embedded apps' icons are requested when the page draws, before anyone opens the list.
-    await until(evaluate, `['bundled%3Alauncher','bundled%3Aui-kit'].every(id=>performance.getEntriesByType('resource').some(entry=>entry.name.includes('/api/projects/'+id+'/icon')&&entry.responseEnd>0))`);
+    // Both sample apps' icons are requested when the page draws, before anyone opens the list.
+    await until(evaluate, `['sample-app-blue','sample-app-green'].every(name=>performance.getEntriesByType('resource').some(entry=>entry.name.includes('/gallery/fixtures/'+name+'.svg')&&entry.responseEnd>0))`);
 
     const button = await evaluate(`(()=>{const icons=${dropdown('sample-app-icons')}.querySelector('.dropdown-btn'),plain=${dropdown('sample-select')}.querySelector('.dropdown-btn'),img=icons.firstElementChild;
       return {first:img.className,src:img.getAttribute('src'),next:img.nextElementSibling.textContent,height:icons.getBoundingClientRect().height,plainHeight:plain.getBoundingClientRect().height};})()`) as Record<string, string | number>;
     assert.equal(button.first, 'ds-option-icon', 'the closed button starts with the chosen option’s icon');
-    assert.match(String(button.src), /^\/api\/projects\/bundled%3Aui-kit\/icon\?/);
-    assert.equal(button.next, 'UI Kit');
+    assert.equal(button.src, '/gallery/fixtures/sample-app-green.svg');
+    assert.equal(button.next, 'Another app');
     assert.equal(button.height, button.plainHeight, 'the icon does not make the button taller');
 
     // Opened and read in one task: an icon still loading would show as incomplete here.
@@ -39,7 +39,7 @@ test('dropdown icons sit before labels, keep row height and inset, show as the l
       return Array.from(document.querySelectorAll('.dropdown-list [role=option]')).map(option=>{const img=option.querySelector('img.ds-option-icon'),label=option.querySelector('.ds-option-label'),box=img.getBoundingClientRect();
         return {label:label.textContent,shown:img.complete&&img.naturalWidth>0,before:img.nextElementSibling===label,width:box.width,height:box.height,line:parseFloat(getComputedStyle(label).lineHeight),
           inset:box.left-option.getBoundingClientRect().left,row:option.getBoundingClientRect().height};});})()`) as { label: string; shown: boolean; before: boolean; width: number; height: number; line: number; inset: number; row: number }[];
-    assert.deepEqual(rows.map(row => row.label), ['Launcher', 'UI Kit', 'Icon that failed to load']);
+    assert.deepEqual(rows.map(row => row.label), ['Sample app', 'Another app', 'Icon that failed to load']);
     assert.deepEqual(rows.slice(0, 2).map(row => row.shown), [true, true], 'loaded icons show as soon as the list opens');
     for (const row of rows) {
       assert.ok(row.before, `${row.label}: the icon comes before the label`);

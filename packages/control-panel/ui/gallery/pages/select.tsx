@@ -6,12 +6,11 @@ const pick = (name: string, value: string, options: string[], extra: object = {}
 
 const examples = ['Aurora 2','Aurora-Pro','Aurora_Vision','Nova 1','Nova.2-Pro','Nova Vision','Vega Mini','Vega 2 XL','Vega-Pro'];
 const modelGroups = Object.fromEntries(examples.map(model => [model, model.split(/[ ._-]/)[0]]));
-// The gallery reads nothing from the panel, so its sample apps carry their own pictures rather than the panel's app icons.
-// The third address does not exist, so its fallback shows.
-const appPicture = (fill: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${fill}"/></svg>`)}`;
+// The gallery reads nothing from the panel's API, so its sample apps use the gallery's own pictures rather than the panel's
+// app icons. The third address does not exist, so its fallback shows.
 const apps = ['sample-blue', 'sample-green', 'missing'];
 const appLabels = { 'sample-blue': 'Sample app', 'sample-green': 'Another app', missing: 'Icon that failed to load' };
-const appIcons = { 'sample-blue': appPicture('#4f7cff'), 'sample-green': appPicture('#2fbf71'), missing: '/shared/no-such-icon.svg' };
+const appIcons = { 'sample-blue': '/gallery/fixtures/sample-app-blue.svg', 'sample-green': '/gallery/fixtures/sample-app-green.svg', missing: '/shared/no-such-icon.svg' };
 
 export default definePage({
   description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback.',
