@@ -10,6 +10,8 @@ Done, and controls that looked different from the same controls in Apps.
   Options can show a small icon before the label.
 - Debug names its modes Overlay and Tests, lists Overlay first and opens on Overlay when nothing was chosen.
 - Tests groups fold from their headers; Platform follows the selected test; the result tabs are Tests and Results.
+- The catalog header reads Cases and is drawn as the Apps sidebar header; the first card is titled Run; the Overlay
+  and Tests dropdown is the compact select the Screenshots filter uses.
 - Prerequisites use the shared card header, plain wording and the shared warning notice.
 - Results rows use the Jobs item with the run's real outcome, open into a step summary, the report and its files,
   and can be deleted with confirmation.

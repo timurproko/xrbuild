@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Focused diagnostic checks in Debug
-Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable catalog with folding groups, a platform that follows the selected test with the Apps headset status beside it, app selection showing each app's icon, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. The header SHALL read Ready whenever no test runs and SHALL offer no Pause during a test. A running check SHALL display its current instruction and large observation controls until stopped or finished, without a live log in the dialog. That dialog SHALL leave the page undimmed and usable, open below the header, move by its header and stay inside the window.
+Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable Cases list with folding groups, a Run card with platform then app selection, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. A running check SHALL display its current instruction and large observation controls until stopped or finished, without a live log, in a dialog that leaves the page usable.
 
 #### Scenario: Built browser app under test
 - **WHEN** a Debug Test opens a built app on Browser
@@ -11,7 +11,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: Narrow test catalog
 - **WHEN** a person opens Tests in a 390px-wide window
 - **THEN** the catalog stacks above setup and the selectable parts without requiring horizontal scrolling
-- **AND** the catalog and detail cards use 12px padding and the scrolling catalog list is at most 138px tall
+- **AND** the detail cards use 12px padding, the catalog uses 12px at its sides and bottom with its heading row on its top edge, and the scrolling catalog list is at most 138px tall
 
 #### Scenario: A wearer observation
 - **WHEN** a running part needs an answer
@@ -24,6 +24,16 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: Debug opens with nothing chosen
 - **WHEN** a person opens Debug with no mode remembered for the browser tab, no `#test` link and no running test
 - **THEN** the workspace dropdown shows Overlay, and its list shows Overlay then Tests
+- **AND** the dropdown is the compact select the Screenshots filter uses, centred with the header's run control
+
+#### Scenario: Cases header
+- **WHEN** a person opens Tests at any width, with search closed or open
+- **THEN** the catalog's header reads Cases with its count and has the Apps sidebar header's height, top edge and full-width line
+- **AND** opening search moves neither the header nor the list, and a search with no match reads No matching cases.
+
+#### Scenario: Run card
+- **WHEN** a person opens Tests
+- **THEN** the first card is titled Run in the header Prerequisites uses, and holds Platform, with the Apps headset status beside Headset, then App
 
 #### Scenario: Fold a test group
 - **WHEN** a person clicks a group header, or presses Enter or Space on it
@@ -42,6 +52,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: Header between runs
 - **WHEN** a test stops, fails or completes
 - **THEN** the header reads Ready, the outcome shows in Results, and no Pause appeared while the test ran
+- **AND** the test's dialog had left the page undimmed and usable, opening below the header
 
 #### Scenario: Move the test dialog
 - **WHEN** a person drags the running test's dialog by its header and the next step or question appears

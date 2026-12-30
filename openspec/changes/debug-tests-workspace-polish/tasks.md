@@ -55,3 +55,9 @@
 - [x] 11.1 Group Pointer as Controller, Ray pointer and Dot, with Hand ray and Dot as heading switches and Color labels
 - [x] 11.2 Draw the preview's hand at the controller's scale, with its ray from the fingertips
 - [x] 11.3 Update the Pointer docs and specs for the new names
+
+## 12. Tests page headers
+
+- [x] 12.1 Draw the catalog header as the Apps sidebar header, named Cases, with search opening in place at every width
+- [x] 12.2 Title the first Tests card Run in the Prerequisites card header
+- [x] 12.3 Use the compact select of the Screenshots filter for the Overlay and Tests dropdown

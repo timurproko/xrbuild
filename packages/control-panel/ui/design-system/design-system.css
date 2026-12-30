@@ -405,8 +405,9 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
 .ds-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: var(--ds-space-8); }
 @media (max-width: 620px) {
   .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
-  .ds-workspace-grid--stackable > .ds-workspace-sidebar,
   .ds-workspace-grid--stackable > .ds-card-stack > :is(.card, .ds-card):not([data-flush]) { --card-block: var(--ds-space-12); --card-inline: var(--ds-space-12); padding: var(--card-block) var(--card-inline); }
+  /* The sidebar's top edge stays the shared sidebar's: a heading row sits on it, as in Apps, so opening search moves nothing. */
+  .ds-workspace-grid--stackable > .ds-workspace-sidebar { --card-block: var(--ds-space-12); --card-inline: var(--ds-space-12); padding-inline: var(--card-inline); padding-bottom: var(--card-block); }
   .ds-workspace-grid--stackable > .ds-workspace-sidebar { position: static; }
   .ds-workspace-grid--stackable > .ds-workspace-sidebar > .ds-sidebar-list { max-height: 138px; }
   .ds-workspace-grid--stackable > .ds-sidebar-splitter { display: none; }

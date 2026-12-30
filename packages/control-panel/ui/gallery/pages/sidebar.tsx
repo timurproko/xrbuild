@@ -92,7 +92,7 @@ function Scrolling() {
 
 export default definePage({
   description: 'The list column beside a page: grouped rows, one selected, with an optional add action.',
-  usedIn: 'Apps, Plugins, Settings, Hands Display (status dot), Design',
+  usedIn: 'Apps, Debug Tests Cases, Plugins, Settings, Hands Display (status dot), Design',
   variants: [
     { label: 'Sections', node: <Sections /> },
     { label: 'Items', node: <Items heading={false} /> },

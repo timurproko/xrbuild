@@ -30,4 +30,4 @@ run history, internal mode ids and links working.
 
 ## Risks / Trade-offs
 
-- Two tabs on the Tests page read Tests (the catalog and the results strip), as asked.
+- The catalog's header reads Cases, so the Tests page keeps one Tests tab, in the results strip, as asked.

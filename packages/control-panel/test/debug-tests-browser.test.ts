@@ -17,28 +17,31 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
   const button=(label:string)=>`Array.from(document.querySelectorAll('button')).find(b=>(b.getAttribute('aria-label')===${JSON.stringify(label)} || (b.firstChild?.textContent??'').trim()===${JSON.stringify(label)} || b.textContent.trim()===${JSON.stringify(label)}) && b.getClientRects().length)`;
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.protocol==='http:') localStorage.setItem('panel.selected','bundled:ui-kit');`});
-    await navigate(panel.url+'debug/#test',`!!document.querySelector('[aria-label="Test catalog"]')`);
+    await navigate(panel.url+'debug/#test',`!!document.querySelector('[aria-label="Case catalog"]')`);
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:false,deviceScaleFactor:1});
     const catalogSize = await evaluate(`(() => {
-      const catalog = document.querySelector('[aria-label="Test catalog"]'), list = catalog.querySelector('.ds-sidebar-list');
+      const catalog = document.querySelector('[aria-label="Case catalog"]'), list = catalog.querySelector('.ds-sidebar-list');
       const cards = [catalog, ...document.querySelectorAll('#debug-test-workspace .ds-card-stack > .card')];
-      return {height:list.getBoundingClientRect().height, contentHeight:list.scrollHeight, paddings:cards.map(card=>getComputedStyle(card).padding)};
+      const sides = card => { const s = getComputedStyle(card); return [s.paddingLeft, s.paddingRight, s.paddingBottom].join(' '); };
+      return {height:list.getBoundingClientRect().height, contentHeight:list.scrollHeight, paddings:cards.map(sides), tops:cards.map(card=>getComputedStyle(card).paddingTop)};
     })()`);
     // The approved narrow prototype caps the scrolling list, not the card that also holds its search controls.
     assert.equal(catalogSize.height,138);
     assert.ok(catalogSize.contentHeight > catalogSize.height);
-    assert.deepEqual([...new Set(catalogSize.paddings)],['12px']);
-    await evaluate(`document.querySelector('[aria-label="Search tests"]').click()`);
+    assert.deepEqual([...new Set(catalogSize.paddings)],['12px 12px 12px']);
+    // The catalog's heading row sits on its top edge, as the Apps sidebar's does; the cards keep their 12 px.
+    assert.deepEqual([catalogSize.tops[0], ...new Set(catalogSize.tops.slice(1))],['0px','12px']);
+    await evaluate(`document.querySelector('[aria-label="Search cases"]').click()`);
     await wait(evaluate,`document.activeElement?.type==='search'`);
     await send('Input.insertText',{text:'headset-package'});
-    await wait(evaluate,`document.querySelectorAll('[aria-label="Test catalog"] .ds-sidebar-list-item').length===1`);
+    await wait(evaluate,`document.querySelectorAll('[aria-label="Case catalog"] .ds-sidebar-list-item').length===1`);
     await evaluate(`document.querySelector('.ds-sidebar-list-item').click()`);
     await evaluate(`${resultTab('Results')}.click()`);await wait(evaluate,`!!document.querySelector('#test-results .empty-note')`);assert.equal(await evaluate(`document.querySelector('#test-results .empty-note').textContent`),'Run this test to see its results.');
     await evaluate(`${resultTab('Tests')}.click()`);
     await wait(evaluate,`!!${button('Open with Wi-Fi off')}`);
     const layout = await evaluate(`(() => {
       const rect = el => el.getBoundingClientRect();
-      const catalog = rect(document.querySelector('[aria-label="Test catalog"]'));
+      const catalog = rect(document.querySelector('[aria-label="Case catalog"]'));
       const platform = rect(document.querySelector('[aria-label="Platform"]'));
       const part = rect(${button('Open with Wi-Fi off')});
       const strip = document.querySelector('[role="tablist"][aria-label="Test results"]'), card = strip.closest('.card');
