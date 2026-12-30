@@ -153,6 +153,9 @@ test('the Tests App list and its button show each app with the icon the Apps lis
     assert.deepEqual(Object.keys(apps).sort(), ['Launcher', 'UI Kit', LONG_APP].sort());
     await navigate(testsPage(server), `!!document.querySelector('[name="test-app"]')?.closest('.dropdown').querySelector('.dropdown-btn img')`);
     const button = await evaluate(`(()=>{const img=document.querySelector('[name="test-app"]').closest('.dropdown').querySelector('.dropdown-btn').firstElementChild;return [img.nextElementSibling.textContent,img.getAttribute('src')];})()`) as [string, string];
+    // Alone on its row, the App dropdown runs the Run card's full width, as the captain asked of every lone dropdown.
+    const [appWidth, rowWidth] = await evaluate(`(()=>{const dropdown=document.querySelector('[name="test-app"]').closest('.dropdown'),grid=dropdown.closest('.ds-grid');return [dropdown.getBoundingClientRect().width,grid.getBoundingClientRect().width];})()`) as [number, number];
+    assert.equal(appWidth, rowWidth, 'the App dropdown fills its row');
     assert.equal(button[1], apps[button[0]], `the button shows ${button[0]} with its Apps icon`);
     await evaluate(`document.querySelector('[name="test-app"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     await until(evaluate, `document.querySelectorAll('.dropdown-list [role=option] img.ds-option-icon').length===3`);
