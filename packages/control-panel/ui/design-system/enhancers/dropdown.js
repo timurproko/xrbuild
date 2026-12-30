@@ -38,7 +38,11 @@ export function position(list,owner,search){
  list.classList.toggle('ds-dropdown-list-tight',owner.matches('.ds-select-compact,.ds-select-pill'));
  list.style.minWidth=`${width}px`;list.style.maxWidth=`${Math.max(width,Math.min(fit?innerWidth-16:end?r.right-8:innerWidth-r.left-8,520))}px`;
  if(search&&!search.width){search.width=list.offsetWidth;list.style.width=`${search.width}px`;}
- list.style.left=`${Math.max(8,Math.min(end?r.right-list.offsetWidth:r.left,innerWidth-list.offsetWidth-8))}px`;
+ // The list lines up with the trigger's start edge, or with its end edge where the start would cross the card or panel
+ // around it or the window (end first for align-end); only a list too wide for either sits clamped in the window.
+ const w=list.offsetWidth,area=owner.closest('.ds-card,.card,.ds-workspace-sidebar,dialog')?.getBoundingClientRect(),edges=end?[r.right-w,r.left]:[r.left,r.right-w];
+ const fits=(x,lo,hi)=>x>=lo-0.5&&x+w<=hi+0.5,inArea=x=>fits(x,Math.max(8,area?.left??8),Math.min(innerWidth-8,area?.right??innerWidth));
+ list.style.left=`${edges.find(inArea)??edges.find(x=>fits(x,8,innerWidth-8))??Math.max(8,Math.min(edges[0],innerWidth-w-8))}px`;
  const below=search?.below??(r.bottom+4+list.offsetHeight<=innerHeight);
  if(search)search.below=below;
  list.style.top=`${below?r.bottom+4:Math.max(8,r.top-4-list.offsetHeight)}px`;
