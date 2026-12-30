@@ -1438,10 +1438,9 @@ export class Runtime {
 
   /**
    * Changes the anti-aliasing and render scale while the app runs (the panel's Render settings during a run): the
-   * canvas is resized at the new scale and each eye's passes are rebuilt. The renderer's own multisampling is fixed when
-   * its context is created, so Auto chosen during a run on a context made without it multisamples each eye (4x) instead,
-   * and Off chosen on a context made with it draws each eye through an unsampled target (render-passes.ts). A headset
-   * session takes both through a new layer made with that scale and multisampling, and stays open (xr-layer.ts).
+   * canvas is resized and each eye's passes rebuilt; an open headset session gets a new layer with both (xr-layer.ts).
+   * The context's own multisampling is fixed when it is created, so Auto chosen during a run on a context made without
+   * it multisamples each eye (4x) instead, and Off on a context made with it draws each eye unsampled (render-passes.ts).
    */
   setRendering(choice: RenderingChoice): void {
     const managed = this.managedRendering;
