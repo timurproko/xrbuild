@@ -154,19 +154,33 @@ export function createLog(file, env = process.env) {
     } catch { /* UI retains its own error; diagnostics must not crash the panel. */ }
   }, tail() { try { return fs.readFileSync(file, 'utf8').split('\n').slice(-120).join('\n').slice(-32768); } catch { return ''; } }};
 }
+// On fresh hosted runners the first Windows PowerShell took about 2 s to reach its script, 9.5 s on a busy one and
+// over 10 s once, while the query after it took 0.2 s. Starting and querying therefore each get their own deadline.
+const ownershipStartLimit = 30000, ownershipQueryLimit = 10000;
 function readWindowsOwnership(script, refusal, query = execFile) {
   // Raw subprocess errors can include the command and private paths. Fixed phase markers distinguish a cold shell from a stalled query.
   const entered = 'XRBuild ownership script entered', completed = 'XRBuild ownership query completed';
   const command = `[Console]::Error.WriteLine('${entered}'); ${script}; [Console]::Error.WriteLine('${completed}');`;
-  return new Promise((resolve, reject) => query('powershell.exe', ['-NoProfile','-NonInteractive','-Command',command], {windowsHide:true, timeout:10000}, (error, stdout, stderr = '') => {
-    if (!error) return resolve(stdout);
-    const phases = stderr.split(/\r?\n/);
-    const phase = phases.includes(completed) ? 'after query completion' : phases.includes(entered) ? 'during the query' : 'before script entry was reported';
-    const result = error.killed && error.signal === 'SIGTERM' ? 'deadline expired'
-      : Number.isInteger(error.code) ? `exit code ${error.code}`
-      : ['ENOENT', 'EACCES', 'EPERM', 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].includes(error.code) ? error.code : 'subprocess failed';
-    reject(new Error(refusal, {cause: new Error(`Windows ownership probe: ${result} ${phase}`)}));
-  }));
+  return new Promise((resolve, reject) => {
+    let deadline, early = '';
+    const child = query('powershell.exe', ['-NoProfile','-NonInteractive','-Command',command], {windowsHide:true}, (error, stdout, stderr = '') => {
+      clearTimeout(deadline);
+      if (!error) return resolve(stdout);
+      const phases = stderr.split(/\r?\n/);
+      const phase = phases.includes(completed) ? 'after query completion' : phases.includes(entered) ? 'during the query' : 'before script entry was reported';
+      const result = error.killed && error.signal === 'SIGTERM' ? 'deadline expired'
+        : Number.isInteger(error.code) ? `exit code ${error.code}`
+        : ['ENOENT', 'EACCES', 'EPERM', 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'].includes(error.code) ? error.code : 'subprocess failed';
+      reject(new Error(refusal, {cause: new Error(`Windows ownership probe: ${result} ${phase}`)}));
+    });
+    deadline = setTimeout(() => child.kill(), ownershipStartLimit);
+    child.stderr.on('data', chunk => {
+      if (early === null) return;
+      early = (early + chunk).slice(-4096);
+      if (!early.includes(entered)) return;
+      early = null; clearTimeout(deadline); deadline = setTimeout(() => child.kill(), ownershipQueryLimit);
+    });
+  });
 }
 
 // Use the OS listener, never a pid supplied by an HTTP peer. Creation time guards pid reuse.
