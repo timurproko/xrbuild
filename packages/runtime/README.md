@@ -125,8 +125,10 @@ retain the licence files from those packages next to the distributed output.
 
 Create the renderer with `new THREE.WebGLRenderer(rendererOptions())` (`mountApp` does) so `auto` and `off` take effect.
 Three.js transmission and the app's own render targets do not inherit the choice: give them `samples` yourself. A
-headset session draws through WebXR and its own framebuffer, so Rendering does not apply there. A workspace app's
-`runtime/` copy must include this runtime version for the settings to apply.
+headset session draws through WebXR into its own layer: Render scale and Anti-aliasing (as multisampling) make that
+layer, again whenever they change while the session runs, Foveation sets its fixed foveation, and the runtime's own
+passes do not run there. A workspace app's `runtime/` copy must include this runtime version for the settings to
+apply.
 
 ## AI
 

@@ -92,6 +92,8 @@ function fakeRenderer(poses = new Map<unknown, FakePose>()) {
       },
       getSession: () => session,
       getReferenceSpace: () => (session ? space : null),
+      setReferenceSpace() {},
+      dispatchEvent() {},
       getFrame: () => session && {
         session,
         getViewerPose: () => ({ ...pose(0, 1.6, 0), views: [{ eye: 'left', ...pose(-0.03, 1.6, 0) }, { eye: 'right', ...pose(0.03, 1.6, 0) }] }),
@@ -101,6 +103,9 @@ function fakeRenderer(poses = new Map<unknown, FakePose>()) {
     },
     setPixelRatio() {},
     setSize() {},
+    getContextAttributes: () => ({ antialias: false }),
+    getRenderTarget: () => null,
+    setRenderTarget() {},
     setScissorTest() {},
     setViewport() {},
     setScissor() {},
