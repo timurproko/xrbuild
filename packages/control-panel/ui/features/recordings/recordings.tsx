@@ -17,7 +17,7 @@ type Host = any;
 /** A joint a WebXR page reported as invalid is null; it is neither drawn nor given a position. */
 interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null }
 /** The mode chosen in the capture menu outlives each bar's slot, which the run bars may rebuild; `seen` is the run each bar last named, so a bar that names a different or a new run starts on Photo. */
-interface CaptureChoice { mode: 'photo' | 'video' | 'hands'; seen: WeakMap<Element, string | null> }
+interface CaptureChoice { mode: 'photo' | 'video' | 'hands'; seen: WeakMap<Element, { id: string | null; generation: number }> }
 interface Context { photos: Host; hands: Host; store: Store; refresh(): Promise<void>; choice: CaptureChoice }
 
 const EYE_KEY = 'panel.screenshotEye';
@@ -384,9 +384,10 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
   useEffect(() => {
     const follow = () => {
       if (!host) return;
-      const id = runControlTarget(host).id, before = ctx.choice.seen.get(host);
-      ctx.choice.seen.set(host, id);
-      if (before !== undefined && id !== null && id !== before && !recordingRef.current) setMode('photo');
+      const { id, generation, active } = runControlTarget(host), before = ctx.choice.seen.get(host);
+      ctx.choice.seen.set(host, { id, generation });
+      // The Apps run generation moves for every run, including a rerun of the same app that keeps its id.
+      if (before !== undefined && id !== null && active && generation !== before.generation && !recordingRef.current) setMode('photo');
     };
     follow(); host?.addEventListener('ds-run-target-changed', follow);
     return () => host?.removeEventListener('ds-run-target-changed', follow);
