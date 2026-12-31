@@ -1,9 +1,22 @@
 // The Recorder photo, Hands and video check (Debug Tests only; docs/pc-checks.md): takes a photo of the running app and, where
 // the app offers a Hands recording target, a 5 s Hands recording; a Video part records 6 s of the app's picture. Each is read
 // back from the Recordings library.
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { meanHalves, readEyeHalves } from './eye-halves.mjs';
 import { describeProbe, describeSource, probeClip, toolsBeside } from './clip-probe.mjs';
+
+// The encoder FFmpeg actually used for a format on this PC, asked once of the host program (its `--video-formats=probe` answer).
+const encoders = new Map();
+async function encoderOf(hostExe, format) {
+  if (!hostExe) return undefined;
+  if (!encoders.has(hostExe)) {
+    const answer = await new Promise(resolve => execFile(hostExe, ['--video-formats=probe'], { windowsHide: true, timeout: 60_000 }, (error, out) => resolve(error ? '' : String(out))));
+    const line = answer.split(/\r?\n/).find(entry => entry.startsWith('@video-formats '));
+    try { encoders.set(hostExe, JSON.parse(line.slice('@video-formats '.length)).encoders ?? {}); } catch { encoders.set(hostExe, {}); }
+  }
+  return encoders.get(hostExe)[format];
+}
 
 const FORMAT_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
 
@@ -126,15 +139,15 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     }
     const probes = [];
     const tools = host.exe ? toolsBeside(host.exe) : null;
-    const source = tools ? await probeClip(tools, stored) : null;
-    const halves = tools && clip.layout === 'sbs' ? { left: await probeClip(tools, stored, { half: 'left' }), right: await probeClip(tools, stored, { half: 'right' }) } : null;
-    if (tools) for (const entry of eyes) probes.push(await probeClip(tools, entry.bytes));
-    const failed = [source, ...(halves ? [halves.left, halves.right] : []), ...probes].find(probe => probe?.error);
+    // The stored clip is decoded once, for its frame times, its seek and both halves' first colours; each eye's file once more.
+    const source = tools ? await probeClip(tools, stored, { halves: clip.layout === 'sbs' }) : null;
+    if (tools) for (const entry of eyes.filter(entry => entry.label !== 'picture')) probes.push(await probeClip(tools, entry.bytes));
+    const failed = [source, ...probes].find(probe => probe?.error);
     if (!tools) results.push(`${tag} decoded: not read (the panel did not name the host program).`);
     else if (failed) results.push(`${tag} decoded: FFmpeg could not read it (${failed.error}).`);
     else {
-      results.push(...describeSource(tag, { format, dropped: clip.dropped }, source, halves && { left: halves.left.first, right: halves.right.first }, clip.layout === 'sbs' ? { left: probes[0], right: probes[1] } : null));
-      results.push(...describeProbe(tag, clip, probes[0], probes[1] ?? null, photoHalves));
+      results.push(...describeSource(tag, { format, dropped: clip.dropped, encoder: await encoderOf(host.exe, format) }, source, clip.layout === 'sbs' ? { left: probes[0], right: probes[1] } : null));
+      results.push(...describeProbe(tag, clip, source, probes[0] ?? source, probes[1] ?? null, photoHalves));
     }
     const again = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
     const after = again.ok ? Buffer.from(await again.arrayBuffer()) : Buffer.alloc(0);
@@ -160,10 +173,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     await sleep(3000);
     const changed = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
     const moved = !!viewBefore && !!changed && (viewBefore.stereo !== changed.stereo || viewBefore.eyeW !== changed.eyeW || viewBefore.eyeH !== changed.eyeH);
-    if (!switched.error && !moved) { results.push('Video resize: not tested, the display kept its mode and size when its view was changed.'); }
+    const unproven = !switched.error && !moved;
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
     const library = await listed(), clip = library?.videos.find(entry => entry.id === started.id);
-    results.push(`Video resize: ${switched.error ? `the display could not change view (${switched.error})` : library === null ? 'the library could not be read afterwards' : clip ? `the clip is ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s${clip.reason ? ` (${clip.reason})` : ''}` : 'no clip was kept'}${stopped.error ? `; stopping answered ${stopped.error}` : ''}; the recorder is ${phaseOf(library)}.`);
+    results.push(`Video resize${unproven ? ' NOT PROVEN (the display kept its mode and size when its view was changed, so the clip was not resized)' : ''}: ${switched.error ? `the display could not change view (${switched.error})` : library === null ? 'the library could not be read afterwards' : clip ? `the clip is ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s${clip.reason ? ` (${clip.reason})` : ''}` : 'no clip was kept'}${stopped.error ? `; stopping answered ${stopped.error}` : ''}; the recorder is ${phaseOf(library)}.`);
     step('closing the app while a video records.');
     const second = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
     if (second.error) { results.push(`Video app end: not tested (${second.error}).`); return; }

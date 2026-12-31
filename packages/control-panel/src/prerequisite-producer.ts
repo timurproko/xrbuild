@@ -368,12 +368,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Windows package startup backs up the selected root before opening logs or starting the prerequisite consumer.
 // Marked roots, panel overrides, standalone storage and legacy contracts retain their flows. No change to
 // prerequisite admission, resources, dependencies or the host build recipe.
-// Reviewed for PC video: video_recorder.cpp/.h record the page with FFmpeg on the GPU into a fragmented MP4 (H.264, HEVC or AV1), create
-// their file exclusively and write only what the encoder produced; presenter.cpp/.h tap the page on the render thread; main.cpp adds
+// Reviewed for PC video: video_recorder.cpp/.h record the page with FFmpeg on the GPU into a fragmented MP4 (H.264, HEVC or AV1), adopt
+// the empty file the panel reserved by handle and write only what the encoder produced; presenter.cpp/.h tap the page on the render thread; main.cpp adds
 // the --video-formats key and probe query, which runs before the app host starts and never reaches prerequisite admission; and
 // host_tests.cpp covers the recorder. CMakeLists.txt links FFmpeg's libraries delay-loaded and stages them with ffmpeg.exe and
-// ffprobe.exe beside the host. Setup resources, prerequisite admission and dependency pins other than FFmpeg's are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '719d57467c18c52e10057351e8b657ebe467a8cc99514631a7971444fb5cb0e8';
+// ffprobe.exe beside the host, with FFMPEG-NOTICE.txt tracked as a build input. Setup resources, prerequisite admission and dependency pins other than FFmpeg's are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '1b447d96d343ff90fa7f3f1225f4517ef25907db4931719428da6daea7e23cad';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

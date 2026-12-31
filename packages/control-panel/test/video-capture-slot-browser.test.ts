@@ -55,7 +55,12 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   const service = panel.panel.screenshotService as unknown as { ports: { captureHostPage(file: string): Promise<{ stereo: boolean }> }; video: { ports: { host: VideoHostPort } }; store: { list(): Promise<unknown[]> } };
   service.ports.captureHostPage = async file => { await fs.writeFile(file, PNG); return { stereo: true }; };
   service.video.ports.host = fake;
+  (service.ports as unknown as { videoFormats(): Promise<string[]> }).videoFormats = async () => ['h264'];
   const video = panel.panel.screenshotService.video;
+  // The store's own settlement is held the same way, so the header's Saving state, which follows the host's close, can be read.
+  let holdSave: Promise<void> | null = null;
+  const store = (video as unknown as { store: { finish(...args: unknown[]): Promise<unknown> } }).store, finishNow = store.finish.bind(store);
+  store.finish = async (...args) => { await holdSave; return finishNow(...args); };
   running(1000);
 
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -162,7 +167,12 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     holdStop = new Promise<void>(resolve => { finish = resolve; });
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     await until(`document.querySelector('${STATUS}')?.textContent === 'Stopping'`, 'the header says Stopping until the host has closed the file');
+    let stored!: () => void;
+    holdSave = new Promise<void>(resolve => { stored = resolve; });
     holdStop = null; finish();
+    await until(`document.querySelector('${STATUS}')?.textContent === 'Saving'`, 'the header says Saving until the clip is stored');
+    assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), true, 'the button is busy while the clip is stored');
+    holdSave = null; stored();
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'false'`);
     await ready('Take photo');
     assert.equal((await video.list()).length, 2);
@@ -177,5 +187,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Photo').disabled`), false, 'Photo stays selectable');
     assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /Browser video is off until/);
     await shoot('slot-menu-browser-off');
+    running(5000, 'headset');
+    await ready('Take photo');
+    await openMenu('Photo,Video,Hands');
+    for (let i = 0; i < 300 && !(await evaluate(`(document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? '').startsWith('Headset')`)); i++) { if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); }
+    assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /Headset video is off until/);
+    assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Video').getAttribute('aria-disabled') === 'true' || ${menuItems}.find(i => i.textContent === 'Video').disabled`), true, 'Video stays off on Headset');
   });
 });

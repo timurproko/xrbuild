@@ -410,3 +410,15 @@ test('host launch options become host arguments only when named', () => {
   assert.deepEqual(hostLaunchArgs({ syncRender: true, presentNextRefresh: false }), ['--frame-governor=on', '--present-next-refresh=off']);
   assert.deepEqual(hostLaunchArgs({ presentNextRefresh: false }), ['--present-next-refresh=off']);
 });
+
+// Intent (XR2-1101): a running host whose FFmpeg libraries are missing says Video is off, not that it was built before video.
+test('a host that reports missing video libraries says why Video is off', () => {
+  const runner = new HostRunner(async () => [], async () => {});
+  const state = runner as unknown as { s: { phase: string; status: unknown }; host: unknown };
+  state.s.phase = 'running';
+  state.host = { pid: 1 };
+  state.s.status = { videoCapture: true };
+  assert.equal(runner.videoAvailability(), null);
+  state.s.status = { videoCapture: false, videoOff: "Video is off: FFmpeg's avcodec-62.dll is not beside the app." };
+  assert.equal(runner.videoAvailability(), "Video is off: FFmpeg's avcodec-62.dll is not beside the app.");
+});

@@ -1441,7 +1441,8 @@ int main() {
             st.frameGovernorTargetHz = governor.tuning().targetHz;
             st.frameGovernorStepFps = governor.tuning().stepFps;
             st.debugShortcut = debugShortcut.text;
-            st.videoCapture = true;
+            st.videoOff = videorec::unavailable();
+            st.videoCapture = st.videoOff.empty();
           }
           if (statusDue) {
             nextStatusMs += 1000;

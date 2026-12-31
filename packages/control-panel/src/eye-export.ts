@@ -58,7 +58,10 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
     if (request.signal?.aborted) { reject(new EyeExportError('The export was cancelled')); return; }
     const child = (request.spawn ?? spawn)(request.exe, [...request.prefix ?? [], ...eyeArguments(request)], { windowsHide: true, stdio: [request.bytes === undefined ? 'ignore' : 'pipe', 'ignore', 'pipe'] });
     // A clip with a cut-off tail is read through a pipe, so the program sees exactly the bytes the viewer plays and no more.
-    if (request.bytes !== undefined && child.stdin) createReadStream(request.input, { start: 0, end: request.bytes - 1 }).on('error', () => child.stdin?.destroy()).pipe(child.stdin).on('error', () => {});
+    // The program may reach end of input after a failed read and still exit 0 with a shorter clip, so the export succeeds only once the
+    // whole prefix was fed.
+    let fed = request.bytes === undefined, readFailure = '';
+    if (request.bytes !== undefined && child.stdin) createReadStream(request.input, { start: 0, end: request.bytes - 1 }).on('error', error => { readFailure = error.message; child.stdin?.destroy(); }).pipe(child.stdin).on('finish', () => { fed = true; }).on('error', () => {});
     let out = '';
     let settled = false;
     let ended!: () => void;
@@ -101,7 +104,9 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
     child.on('close', async code => {
       ended();
       if (stopped) { finish(stopped); return; }
+      if (readFailure) { finish(fail(`The video could not be read: ${readFailure}`)); return; }
       if (code !== 0) { finish(fail(out.trim().split(/\r?\n/).at(-1) || 'The export did not finish')); return; }
+      if (!fed) { finish(fail('The export did not read the whole video')); return; }
       if (!await fs.stat(request.output).then(stats => stats.size > 0, () => false)) { finish(fail('The export did not finish')); return; }
       // The size is read once more at the end: an export can pass its budget and finish between two polls.
       const size = request.maxBytes === undefined ? 0 : await fs.stat(request.output).then(stats => stats.size, () => 0);

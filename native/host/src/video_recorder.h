@@ -38,6 +38,8 @@ int bitrateFor(int width, int height, const std::string& format);
 std::string unavailable();
 // The version of the encoder libraries in use, kept with a probe so a changed library is probed again; empty when they are missing.
 std::string identity();
+// Tests: makes the next clip's worker fail once at a step: 1 a frame's GPU conversion, 2 a quiet-page rewrite, 3 the file's close.
+void injectFailure(int kind);
 struct Offered { std::string format, encoder; };
 // The formats a hardware encoder on this device opens, each opened once, with the encoder that opened it. Needs the libraries (unavailable() empty).
 std::vector<Offered> probeFormats(ID3D11Device* device);
@@ -75,6 +77,9 @@ class Recorder {
   Mode mode() const;
   // True once, when the encoder is open: the app loop submits the page again so a quiet page, which never repaints, gets its first frame.
   bool takeFrameRequest();
+  // Tests: keeps the worker from taking queued frames, and names the GPU completion marker each queued frame waits on.
+  void holdWorker(bool on);
+  std::vector<const void*> pendingMarkers() const;
   // The destructor then does not wait for the worker; used by a caller that already spent one shared deadline.
   void abandon();
   // Converts the page on the GPU into an encoder frame and queues it; frames closer than one frame period to the last queued one,

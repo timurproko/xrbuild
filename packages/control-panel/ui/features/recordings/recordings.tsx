@@ -120,7 +120,7 @@ function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context
   return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} title={photo ? photoDetail(photo) : video ? videoDetail(video) : undefined}
     ratio={TILE_RATIO} picture={withStereo} empty={(photo || video) && broken ? 'Cannot be shown' : undefined}
     marks={<>{item.stereo && !video ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
-    name={item.title} meta={video ? `${PLATFORM_LABELS[item.platform]} · ${clock(video.durationMs)}` : PLATFORM_LABELS[item.platform]} />;
+    name={item.title} meta={PLATFORM_LABELS[item.platform]} corner={video ? clock(video.durationMs) : undefined} />;
 }
 
 interface MenuRow { label: string; disabled?: boolean; run(): void }
@@ -255,16 +255,29 @@ const VideoFrame = forwardRef<HTMLVideoElement, { video: Video; src: string; eye
  * clip is never held in memory and a cancelled dialog fetches nothing. A browser without the dialog downloads from the
  * address itself, which streams as well.
  */
+const failureOf = async (response: Response) => ((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not save the video';
 async function saveVideo(name: string, url: string) {
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
-  if (!picker) { const link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove(); return; }
+  // Without the dialog the browser's own download takes the original file; an eye is made on request, so its answer is read first and a failure
+  // is shown instead of being saved under the clip's name.
+  if (!picker) {
+    let href = url, made = '';
+    if (url.includes('video-eye')) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(await failureOf(response));
+      made = href = URL.createObjectURL(await response.blob());
+    }
+    const link = document.createElement('a'); link.href = href; link.download = name; document.body.append(link); link.click(); link.remove();
+    if (made) setTimeout(() => URL.revokeObjectURL(made), 60_000);
+    return;
+  }
   let handle: FileSystemFileHandle;
   try { handle = await picker.call(window, { suggestedName: name, types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] }); }
   catch (error) { if ((error as Error).name === 'AbortError') return; throw error; }
   const file = await handle.createWritable();
   try {
     const response = await fetch(url);
-    if (!response.ok || !response.body) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not save the video');
+    if (!response.ok || !response.body) throw new Error(await failureOf(response));
     await response.body.pipeTo(file);
   } catch (error) { await file.abort().catch(() => {}); throw error; }
 }
@@ -272,15 +285,18 @@ async function saveVideo(name: string, url: string) {
 /** Both eyes of the playing clip drawn in one callback from the video element's current frame, so the two never show different pictures and share its clock. */
 function EyePair({ video, source }: { video: Video; source: React.RefObject<HTMLVideoElement | null> }) {
   const left = useRef<HTMLCanvasElement>(null), right = useRef<HTMLCanvasElement>(null), half = video.width / 2;
+  // The eyes are drawn when the player shows a new frame or lands on a seek, never while it sits still, so a paused Compare costs nothing.
   useEffect(() => {
-    let handle = 0;
-    const draw = () => {
-      const player = source.current;
-      if (player && player.readyState >= 2) for (const [target, x] of [[left.current, 0], [right.current, half + EYE_CROP_PX]] as const) target?.getContext('2d')?.drawImage(player, x, 0, half - EYE_CROP_PX, video.height, 0, 0, target.width, target.height);
-      handle = requestAnimationFrame(draw);
-    };
-    handle = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(handle);
+    const player = source.current;
+    if (!player) return;
+    let handle = 0, live = true;
+    const draw = () => { if (player.readyState >= 2) for (const [target, x] of [[left.current, 0], [right.current, half + EYE_CROP_PX]] as const) target?.getContext('2d')?.drawImage(player, x, 0, half - EYE_CROP_PX, video.height, 0, 0, target.width, target.height); };
+    const frames = () => { handle = player.requestVideoFrameCallback(() => { draw(); if (live) frames(); }); };
+    draw();
+    frames();
+    player.addEventListener('seeked', draw);
+    player.addEventListener('loadeddata', draw);
+    return () => { live = false; player.cancelVideoFrameCallback(handle); player.removeEventListener('seeked', draw); player.removeEventListener('loadeddata', draw); };
   }, [source, half, video.height]);
   return <>
     <Media className="shot-frame" data-eye="left" style={shape(video)}><canvas ref={left} width={Math.round(half)} height={video.height} /></Media>

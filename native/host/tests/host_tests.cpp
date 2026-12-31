@@ -1754,7 +1754,7 @@ static std::wstring toolPath(const wchar_t* name) {
 }
 
 // Runs a tool and returns its standard output; empty when it could not run.
-static std::vector<uint8_t> runTool(const wchar_t* tool, const std::wstring& args) {
+static std::vector<uint8_t> runTool(const wchar_t* tool, const std::wstring& args, bool bareEnvironment = false) {
   std::vector<uint8_t> out;
   SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
   HANDLE read = nullptr, write = nullptr;
@@ -1766,7 +1766,10 @@ static std::vector<uint8_t> runTool(const wchar_t* tool, const std::wstring& arg
   startup.hStdError = INVALID_HANDLE_VALUE;
   std::wstring command = L"\"" + toolPath(tool) + L"\" -v error " + args;
   PROCESS_INFORMATION process{};
-  if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process)) {
+  // A bare environment has no PATH, so a program that runs finds its libraries in its own folder.
+  std::wstring bare(L"SystemRoot=");
+  { wchar_t root[MAX_PATH]; GetEnvironmentVariableW(L"SystemRoot", root, MAX_PATH); bare += root; bare.push_back(L'\0'); }
+  if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, bareEnvironment ? bare.data() : nullptr, nullptr, &startup, &process)) {
     CloseHandle(write);
     uint8_t chunk[65536];
     DWORD got = 0;
@@ -1859,6 +1862,11 @@ static void testVideoRecorder() {
   const std::string missing = videorec::unavailable();
   EXPECT(missing.empty());
   if (!missing.empty()) { std::printf("FFmpeg is not beside the host: %s\n", missing.c_str()); return; }
+  // Intent: verdict ship-runnable-lgpl-tools. Both programs run from the host's folder with no PATH to lean on.
+  for (const wchar_t* tool : {L"ffmpeg.exe", L"ffprobe.exe"}) {
+    const auto banner = runTool(tool, L"-version", true);
+    EXPECT(std::string(banner.begin(), banner.end()).find(" version ") != std::string::npos);
+  }
 
   // A folder of this run alone, so the clean-up never touches another run's files.
   const std::wstring dir = (std::filesystem::temp_directory_path() / (L"xrb-video-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()))).wstring();
@@ -1923,13 +1931,19 @@ static void testVideoRecorder() {
         if (rec.takeFrameRequest()) rec.write({device.Get(), context.Get(), page.Get(), at}, &reason);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
-      for (int i = 1; i < 30; i++) { at += 1000.0 / videorec::kFps; rec.write({device.Get(), context.Get(), page.Get(), at}, &reason); std::this_thread::sleep_for(std::chrono::milliseconds(33)); }
-      std::this_thread::sleep_for(std::chrono::milliseconds(4500));  // the page stays still; nothing is written
+      std::this_thread::sleep_for(std::chrono::milliseconds(4500));  // the page stays still after its one initial picture; nothing is written
       // A file still being written has no total length yet: its last picture's time says how far the readable clip runs.
       const std::string shown = probeText(quiet, L"packet=pts_time");
       double lastShown = 0;
       for (size_t pos = shown.find("pts_time="); pos != std::string::npos; pos = shown.find("pts_time=", pos + 1)) lastShown = (std::max)(lastShown, std::atof(shown.c_str() + pos + 9));
       EXPECT(lastShown > 3.0);  // the clip on disk already runs into the quiet time
+      // A single initial picture decodes inside the hold while the clip is still open, and so does a copy cut short past a committed fragment.
+      std::array<int, 3> live{}, cut{};
+      EXPECT(pixelAt(quiet, 3.0, w, h, w / 4, h / 4, &live) && closeTo(live, 255, 0, 0));
+      const std::wstring cutCopy = dir + L"\\quiet-cut.mp4";
+      std::filesystem::copy_file(quiet, cutCopy, std::filesystem::copy_options::overwrite_existing);
+      std::filesystem::resize_file(cutCopy, std::filesystem::file_size(cutCopy) - 20);
+      EXPECT(pixelAt(cutCopy, 1.5, w, h, w / 4, h / 4, &cut) && closeTo(cut, 255, 0, 0));
       // The writer holds the file it adopted: a file put at its name meanwhile is never written to, and the clip is not lost.
       const std::wstring moved = dir + L"\\quiet-moved.mp4";
       EXPECT(MoveFileW(quiet.c_str(), moved.c_str()));
@@ -1965,6 +1979,47 @@ static void testVideoRecorder() {
         EXPECT(wrong == 0);  // pictures written in quick succession keep their own colour
       } else { std::printf("NOT PROVEN: %llu frames dropped, so the in-flight pictures were not compared\n", static_cast<unsigned long long>(flipped.dropped)); g_liveNotProven++; }
     }
+    // Intent: verdict findings fence-each-frame and commit-quiet-fragments. With the worker held back, each queued picture waits on its own
+    // GPU marker; and a conversion, quiet-page write or close that fails settles the clip once, with no repaint asked for.
+    if (page && !offered.empty()) {
+      const std::string format = offered.front().format;
+      std::string why;
+      const auto draw = [&](videorec::Recorder& r, double at) { r.write({device.Get(), context.Get(), page.Get(), at}, &why); };
+      const auto open = [&](videorec::Recorder& r, const std::wstring& name, bool untilProven) {
+        { std::ofstream reserved(name, std::ios::binary); }
+        if (!r.start(name, device.Get(), w, h, false, format, &why)) return false;
+        for (const auto began = std::chrono::steady_clock::now(); untilProven && !r.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
+          if (r.takeFrameRequest()) draw(r, 1000.0);
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return !untilProven || r.proven();
+      };
+      videorec::Recorder held;
+      EXPECT(open(held, dir + L"\\held.mp4", true));
+      held.holdWorker(true);
+      for (int i = 1; i <= 3; i++) draw(held, 1000.0 + 40.0 * i);
+      const auto markers = held.pendingMarkers();
+      EXPECT(markers.size() == 3 && markers[0] && markers[0] != markers[1] && markers[1] != markers[2] && markers[0] != markers[2]);
+      held.holdWorker(false);
+      EXPECT(held.stop(1200.0).ok);
+      for (int kind : {1, 2, 3}) {
+        videorec::Recorder r;
+        if (kind == 1) videorec::injectFailure(1);
+        EXPECT(open(r, dir + L"\\fail" + std::to_wstring(kind) + L".mp4", false));
+        videorec::Result outcome;
+        bool settled = false, injected = kind == 1, asked = false;
+        for (const auto began = std::chrono::steady_clock::now(); !settled && std::chrono::steady_clock::now() - began < std::chrono::seconds(30);) {
+          if (r.takeFrameRequest()) draw(r, 1000.0);
+          if (!injected && r.proven()) { videorec::injectFailure(kind); injected = true; }
+          if (kind == 3 && injected && !asked) { r.requestStop(1500.0); asked = true; }
+          settled = r.poll(&outcome);
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        EXPECT(settled && !outcome.ok && !outcome.reason.empty());
+        videorec::Result again;
+        EXPECT(!r.poll(&again));  // one outcome
+      }
+    }
     // Intent: a clip that never took a frame leaves no file, and a refused start names why.
     if (page) {
       const std::wstring none = dir + L"\\none.mp4";
@@ -1990,6 +2045,7 @@ int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "video") {
     testVideoRecorder();
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "video tests passed", g_failures);
+    if (!g_failures && g_liveNotProven) { std::printf("not green: the live recording was not proven here\n"); return 3; }
     return g_failures ? 1 : 0;
   }
   if (argc == 2 && std::string(argv[1]) == "hand-timeline") {

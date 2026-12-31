@@ -40,7 +40,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot);
     this.video = new VideoService({
-      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, format: ports.videoFormat ?? (async () => DEFAULT_VIDEO_FORMAT),
+      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, format: ports.videoFormat ?? (async () => DEFAULT_VIDEO_FORMAT), offered: ports.videoFormats && (() => this.ports.videoFormats!()),
       host: ports.videoHost ?? { owner: () => null, writerPid: () => null, availability: () => 'This build cannot record video.', start: () => { throw new Error('This build cannot record video.'); } },
       freeBytes: ports.videoFreeBytes ?? freeBytesOf,
     });

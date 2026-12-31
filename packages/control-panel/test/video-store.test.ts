@@ -74,7 +74,7 @@ test('two panels ending one clip with different outcomes leave one identical rec
   await fs.copyFile(FIXTURE, first.filePath(doomed));
   // The delete lands exactly between the outcome being published and the finisher looking again.
   const link = fs.link;
-  fs.link = async (...args: Parameters<typeof fs.link>) => { await link(...args); await fs.rm(first.filePath(doomed).replace(/\.mp4$/, '.json')); };
+  fs.link = async (...args: Parameters<typeof fs.link>) => { await link(...args); fs.link = link; await first.remove(doomed); };
   try { await first.finish(doomed, {}); } finally { fs.link = link; }
   assert.deepEqual((await first.list()).map(item => item.id), [record.id]);
   assert.deepEqual((await fs.readdir(path.join(first.videoRoot, 'cube'))).filter(name => name.startsWith(doomed.id)), []);
@@ -119,6 +119,22 @@ test('removing a reservation removes the empty file it created and leaves one th
   await store.removeReservation(held);
   assert.deepEqual(await fs.readdir(folder), [`${held.id}.mp4`]);
   assert.equal(await fs.readFile(store.filePath(held), 'utf8'), 'someone else');
+});
+
+// Intent: XR2-979 review finding own-output-from-first-open. The clip is the file the panel reserved, not whatever has its name:
+// a file moved away and replaced between reservation, the host's open and finish is neither listed, published nor deleted.
+test('a clip whose file was moved and replaced is not published, listed or deleted by name', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  await fs.rename(store.filePath(record), path.join(folder, 'moved.mp4'));
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  assert.equal(await store.finish(record, {}), null);
+  assert.deepEqual(await store.list(), []);
+  assert.deepEqual((await fs.readdir(folder)).sort(), [`${record.id}.mp4`, 'moved.mp4']);
+  assert.equal((await fs.stat(store.filePath(record))).size, (await fs.stat(FIXTURE)).size);
+  await store.remove(record);
+  assert.equal((await fs.readdir(folder)).includes(`${record.id}.mp4`), true, 'a file that is not the reserved one survives a delete');
 });
 
 // Intent: XR2-979 review findings own-output-from-first-open and recover-only-abandoned-clips: one owner rule, the reservation

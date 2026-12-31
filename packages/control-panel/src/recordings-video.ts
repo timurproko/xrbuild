@@ -1,8 +1,9 @@
 // Videos of a running app: where they are kept and what is known about each. They live in the person's own user profile
 // (`.xrbuild/recordings/video/<app>/<id>.mp4` with `<id>.json` beside it), never in a workspace, so a clip is never
 // committed by accident. A record is written when the clip starts, marked `recording` and naming the process that writes it;
-// whatever finishes it (the host's answer, the run ending, the panel restarting) replaces it with `complete` or `partial` and,
-// for a partial, the reason. Reading never changes a file: only `finish` and the recovery of a clip whose writer is gone do.
+// whatever finishes it (the host's answer, the run ending, the panel restarting) links one outcome file beside it, `complete` or
+// `partial` with the reason, which stands in its place. The reservation stays as the clip's owner token. Reading never changes a
+// file: only `finish` and the recovery of a clip whose writer is gone do.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -34,6 +35,8 @@ export interface VideoRecord {
   ownerStart?: number;
   /** Where the last whole fragment ends: the clip plays up to here, and anything after it is a cut-short fragment that is never served. */
   playableBytes?: number;
+  /** The device and file number of the empty file the panel created for this clip: a file at the name that is not it is not the clip. */
+  fileId?: string;
 }
 
 const ID = /^[0-9]{8}-[0-9]{6}-[a-z]+-[0-9a-f]{4}$/;
@@ -157,10 +160,20 @@ export class VideoStore {
       // The empty file is created here, exclusively, and handed to the host to adopt: the name is the panel's from this line on.
       const media = path.join(directory, record.file);
       try { await fs.writeFile(media, '', { flag: 'wx' }); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue; throw error; }
+      record.fileId = await this.identity(media);
       if (await this.write(record)) return record;
       await fs.rm(media, { force: true });
     }
     throw new Error('A free video name could not be found.');
+  }
+
+  private async identity(file: string): Promise<string | undefined> {
+    const stats = await fs.lstat(file, { bigint: true }).catch(() => null);
+    return stats?.isFile() ? `${stats.dev}:${stats.ino}` : undefined;
+  }
+  /** Whether the file at the clip's name is the one reserved for it; a moved or replaced file is someone else's and is left alone. */
+  private async owns(record: Pick<VideoRecord, 'app' | 'file' | 'fileId'>): Promise<boolean> {
+    return record.fileId === undefined || record.fileId === await this.identity(this.filePath(record));
   }
 
   /** Links the record into place under a temporary name of its own; false when a record already holds the id. */
@@ -200,6 +213,7 @@ export class VideoStore {
     // alone). Bytes this panel cannot read are never touched and never listed, since whose they are is not known.
     const discard = async (proven: boolean) => { await (proven ? this.remove(record) : this.removeReservation(record)); return null; };
     let found: Fragments | null;
+    if (!await this.owns(kept)) return discard(false);
     try { found = await inspectFragments(await this.readablePath(record)); } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENOENT') return discard(false);
@@ -225,7 +239,9 @@ export class VideoStore {
         throw error;
       }
     } finally { await fs.rm(temporary, { force: true }); }
-    if (!await fs.lstat(this.sidecar(record.app, record.id)).then(() => true, () => false)) { await this.remove(record); return null; }
+    // Only a reservation that is gone means the clip was deleted meanwhile; one that cannot be read decides nothing.
+    const reserved = await fs.lstat(this.sidecar(record.app, record.id)).then(() => true, error => (error as NodeJS.ErrnoException).code !== 'ENOENT');
+    if (!reserved) { await this.remove(record); return null; }
     return record;
   }
 
@@ -239,7 +255,7 @@ export class VideoStore {
       const ended = await fs.lstat(this.ended(app, id)).then(() => true, () => false);
       const record = JSON.parse(await fs.readFile(ended ? await this.regularFile(this.ended(app, id)) : reservation, 'utf8')) as VideoRecord;
       if (record.id !== id || record.app !== app || !isScreenshotPlatform(record.platform) || record.file !== `${id}.mp4` || !['recording', 'complete', 'partial'].includes(record.state)) return null;
-      if (record.state !== 'recording') await this.regularFile(path.join(this.appDir(app), record.file));
+      if (record.state !== 'recording') { await this.regularFile(path.join(this.appDir(app), record.file)); if (!await this.owns(record)) return null; }
       return record;
     } catch { return null; /* a half-written, linked or hand-edited record is not listed */ }
   }
@@ -289,19 +305,21 @@ export class VideoStore {
   }
 
   /** Drops a clip's reservation. The file reserved with it goes too while it is empty; one that holds bytes is left exactly as it is. */
-  async removeReservation(record: Pick<VideoRecord, 'app' | 'id' | 'file'>): Promise<void> {
+  async removeReservation(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
     this.where.delete(record.id);
     try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
     await fs.rm(this.sidecar(record.app, record.id), { force: true });
     const media = await fs.lstat(this.filePath(record)).catch(() => null);
-    if (media?.isFile() && media.size === 0) await fs.rm(this.filePath(record), { force: true });
+    if (media?.isFile() && media.size === 0 && await this.owns(record)) await fs.rm(this.filePath(record), { force: true });
   }
 
-  async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file'>): Promise<void> {
+  async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
     this.where.delete(record.id);
     try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
+    const media = await this.owns(record);
     // The reservation goes first: it is the token every finisher checks, so none can publish an outcome for a clip that is going.
     for (const file of [this.sidecar(record.app, record.id), this.ended(record.app, record.id), this.filePath(record)]) {
+      if (file === this.filePath(record) && !media) continue;
       const stats = await fs.lstat(file).catch(() => null);
       if (stats && !stats.isDirectory()) await fs.rm(file, { force: true });
     }

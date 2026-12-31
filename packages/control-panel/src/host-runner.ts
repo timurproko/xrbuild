@@ -626,6 +626,7 @@ export class HostRunner extends EventEmitter {
   /** Why the running display host cannot record video, or null when it can. */
   videoAvailability(): string | null {
     if (this.s.phase !== 'running' || !this.host) return 'The display host is not running.';
+    if (this.s.status?.videoOff) return this.s.status.videoOff;
     return this.s.status?.videoCapture === true ? null : 'This display host was built before video recording. Rebuild it to record video.';
   }
 

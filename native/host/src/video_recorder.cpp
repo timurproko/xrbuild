@@ -99,13 +99,13 @@ struct Pipeline {
   AVCodecContext* codec = nullptr;
   AVFormatContext* out = nullptr;
   AVStream* stream = nullptr;
-  bool headerWritten = false, fileCreated = false;
+  bool headerWritten = false, fileCreated = false, discarded = false;
   int packets = 0;   // written to the file: what makes a clip real
   int accepted = 0;  // pictures the encoder took in; a busy encoder (EAGAIN) took none
   HANDLE guard = INVALID_HANDLE_VALUE;  // the empty file the panel reserved, adopted by handle: every write and a delete go through it, never through its name again
   ~Pipeline() {
     avcodec_free_context(&codec);
-    if (out) { if (out->pb) { avio_flush(out->pb); av_freep(&out->pb->buffer); avio_context_free(&out->pb); } avformat_free_context(out); }
+    if (out) { if (out->pb) { if (!discarded) avio_flush(out->pb); av_freep(&out->pb->buffer); avio_context_free(&out->pb); } avformat_free_context(out); }
     av_buffer_unref(&qsvFrames);
     av_buffer_unref(&qsv);
     av_buffer_unref(&frames);
@@ -216,7 +216,7 @@ bool openFile(Pipeline* p, const std::wstring& path, bool stereo, std::string* w
   const std::string name = utf8(path);
   // The panel reserved this name by creating an empty file; it is adopted once, and everything after goes through this handle. A file
   // that already holds bytes, or one that is not there, is not the reservation and is left exactly as it is.
-  const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   LARGE_INTEGER size{};
   BY_HANDLE_FILE_INFORMATION info{};
   if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &size) || !GetFileInformationByHandle(file, &info) || size.QuadPart != 0 || info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
@@ -342,7 +342,7 @@ bool encodesDeviceFrame(Pipeline* p, std::string* why) {
 
 std::string identity() {
   const std::string why = unavailable();
-  return why.empty() ? std::to_string(avcodec_version()) : std::string();
+  return why.empty() ? std::string(av_version_info()) + "/" + std::to_string(avcodec_version()) : std::string();
 }
 
 std::vector<Offered> probeFormats(ID3D11Device* device) {
@@ -372,6 +372,7 @@ struct Recorder::Core {
   std::condition_variable wake;
   struct Job { AVFrame* frame; double timeMs; ComPtr<ID3D11Query> converted; };
   std::deque<Job> queue;
+  bool hold = false;  // tests: the worker leaves queued jobs alone
   AVBufferRef* frames = nullptr;  // the worker's; valid while `open`
   bool closing = false, done = false, open = false;
   double stopMs = -1;
@@ -387,6 +388,9 @@ struct Recorder::Core {
 namespace {
 
 // Records why the clip cannot go on, once. The outcome itself is reported by poll() after the file is released.
+std::atomic<int> g_injected{0};
+bool takeInjected(int kind) { return g_injected.compare_exchange_strong(kind, 0); }
+
 void refuse(Recorder::Core& c, const std::string& reason) {
   std::lock_guard<std::mutex> hold(c.lock);
   if (!c.failed) { c.failure = reason; c.failed = true; }
@@ -417,25 +421,26 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
           std::unique_lock<std::mutex> hold(c.lock);
           // A quiet page sends nothing: once a second its last picture is written again and the fragment closed, so the file on
           // disk always holds what was seen and a crash costs at most the last second.
-          const bool woke = c.wake.wait_for(hold, std::chrono::seconds(1), [&] { return c.closing || c.failed || !c.queue.empty(); });
+          const bool woke = c.wake.wait_for(hold, std::chrono::seconds(1), [&] { return c.closing || c.failed || (!c.hold && !c.queue.empty()); });
           if (c.failed) break;
           if (!woke && held) {
             hold.unlock();
             held->pts = (std::max)(lastPts + 1, static_cast<int64_t>(lastPtsMs + std::chrono::duration<double, std::milli>(Clock::now() - lastAt).count()));
             lastPts = held->pts;
-            const int code = encode(&p, held);
+            const int code = takeInjected(2) ? AVERROR(EIO) : encode(&p, held);
             if (code < 0 || av_write_frame(p.out, nullptr) < 0 || (avio_flush(p.out->pb), p.out->pb->error < 0)) refuse(c, code < 0 ? writeFailure(code) : std::string("The video file could not be written."));
             else { std::lock_guard<std::mutex> again(c.lock); c.lastMs = c.firstMs + static_cast<double>(held->pts); }
             continue;
           }
           if (c.queue.empty()) break;
+          if (c.hold && !c.closing) continue;
           job = std::move(c.queue.front());
           c.queue.pop_front();
         }
         if (!c.failed) {
           { std::lock_guard<std::mutex> hold(c.lock); if (c.firstMs < 0) c.firstMs = job.timeMs; }
           // The converter's work was submitted on the app's context; the encoder reads the frame only once the GPU has finished it.
-          if (!waitConverted(c.device.Get(), job.converted.Get())) refuse(c, "The GPU did not finish converting a frame in time.");
+          if (takeInjected(1) || !waitConverted(c.device.Get(), job.converted.Get())) refuse(c, "The GPU did not finish converting a frame in time.");
           else {
             job.frame->pts = (std::max)(lastPts + 1, static_cast<int64_t>(job.timeMs - c.firstMs));
             lastPts = job.frame->pts;
@@ -473,14 +478,17 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
       int code = c.failed ? 0 : encode(&p, nullptr);
 
       // A buffered write that failed later is still a failed clip: the last bytes are flushed and the file's own flush is checked before it is called finished.
-      if (code >= 0 && p.headerWritten) { code = av_write_trailer(p.out); if (code >= 0) avio_flush(p.out->pb); if (code >= 0) code = p.out->pb->error < 0 ? p.out->pb->error : FlushFileBuffers(p.guard) ? 0 : AVERROR(EIO); }
+      if (code >= 0 && p.headerWritten) { code = av_write_trailer(p.out); if (code >= 0) avio_flush(p.out->pb); if (code >= 0) code = p.out->pb->error < 0 ? p.out->pb->error : FlushFileBuffers(p.guard) ? 0 : AVERROR(EIO);
+        // Closing is part of the result: a clip is saved only when its last byte reached the file and the file closed.
+        if (code >= 0 && p.packets > 0) { if (!CloseHandle(p.guard) || takeInjected(3)) code = AVERROR(EIO); p.guard = INVALID_HANDLE_VALUE; }
+      }
       if (code < 0) refuse(c, writeFailure(code));
       else if (p.packets == 0) { c.proven = false; refuse(c, "The encoder took the pictures but made no video."); }
       else { std::lock_guard<std::mutex> hold(c.lock); c.finished = !c.failed; }
     }
     // A clip whose encoder never took a real frame is not a recording: the file this recorder adopted is emptied by its handle, which a
     // delete-sharing open would be needed to remove; the panel that reserved it removes an empty file.
-    if (!c.proven && p.fileCreated) { LARGE_INTEGER start{}; SetFilePointerEx(p.guard, start, nullptr, FILE_BEGIN); SetEndOfFile(p.guard); }
+    if (!c.proven && p.fileCreated && p.guard != INVALID_HANDLE_VALUE) { p.discarded = true; LARGE_INTEGER start{}; SetFilePointerEx(p.guard, start, nullptr, FILE_BEGIN); SetEndOfFile(p.guard); }
     owned.reset();
     std::deque<Recorder::Core::Job> unused;
     { std::lock_guard<std::mutex> hold(c.lock); unused.swap(c.queue); }
@@ -658,6 +666,20 @@ Mode Recorder::mode() const {
   mode.size = core_->coded;
   mode.bitrate = core_->bitrate;
   return mode;
+}
+
+void injectFailure(int kind) { g_injected = kind; }
+
+void Recorder::holdWorker(bool on) {
+  { std::lock_guard<std::mutex> hold(core_->lock); core_->hold = on; }
+  core_->wake.notify_all();
+}
+
+std::vector<const void*> Recorder::pendingMarkers() const {
+  std::lock_guard<std::mutex> hold(core_->lock);
+  std::vector<const void*> markers;
+  for (const auto& job : core_->queue) markers.push_back(job.converted.Get());
+  return markers;
 }
 
 bool Recorder::takeFrameRequest() { return core_ && core_->frameWanted.exchange(false); }

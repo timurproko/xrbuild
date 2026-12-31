@@ -9,6 +9,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { VideoService, type HostClip, type HostVideoStop, type VideoHostPort } from '../src/features/screenshots/video-service.ts';
+import type { VideoFormat } from '../src/video-formats.ts';
 import type { ScreenshotRun } from '../src/features/screenshots/service.ts';
 import type { ScreenshotPlatform } from '../src/screenshots.ts';
 
@@ -17,7 +18,7 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blu
 const STEREO = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 
 function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing: { openMs?: number; closeMs?: number } = {}) {
-  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, formats: [] as string[], noFile: false, displayStereo: null as boolean | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, polls: 0, slowFree: null as null | (() => Promise<void>),
+  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, formats: [] as string[], noFile: false, displayStereo: null as boolean | null, format: 'h264' as VideoFormat, offered: null as VideoFormat[] | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, polls: 0, slowFree: null as null | (() => Promise<void>),
     /** A host that never opens the clip, or refuses it with this reason. */
     openHangs: false, openRefused: null as string | null,
     /** A host that does not answer Stop until `closeClip` is called. */
@@ -42,7 +43,7 @@ function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing:
     },
   };
   return temporaryDirectory(t, { prefix: 'video-svc' }).then(userRoot => {
-    const service = new VideoService({ userRoot, run: () => state.run, host, format: async () => 'h264', processStart: async () => null, freeBytes: async () => { state.polls++; await state.slowFree?.(); return state.free; }, pollMs: 20, openMs: timing.openMs ?? 10_000, closeMs: timing.closeMs ?? 10_000 });
+    const service = new VideoService({ userRoot, run: () => state.run, host, format: async () => state.format, offered: async () => state.offered ?? ['h264', 'hevc', 'av1'], processStart: async () => null, freeBytes: async () => { state.polls++; await state.slowFree?.(); return state.free; }, pollMs: 20, openMs: timing.openMs ?? 10_000, closeMs: timing.closeMs ?? 10_000 });
     t.after(() => { state.closeClip?.({ ok: false }); });
     return { service, state, userRoot, file: () => file };
   });
@@ -307,4 +308,18 @@ test('free space that cannot be read refuses Start, and one that keeps failing e
   await until(() => state.stops > 0, 'the clip to be stopped for the unreadable space');
   await idle(service);
   assert.match((await service.list())[0].reason ?? '', /free space could not be read/);
+});
+
+// Intent (XR2-1101): only formats this PC records are started. A saved choice that is valid but not offered is refused with a reason,
+// no clip is written, and choosing an offered format reaches Start.
+test('a saved format this PC does not offer is refused, and an offered one starts', async t => {
+  const { service, state, userRoot } = await setup(t);
+  state.offered = ['h264'];
+  state.format = 'hevc';
+  await assert.rejects(service.start(), /cannot record MP4 .{1,3} HEVC.*Recorder settings/);
+  assert.deepEqual(state.formats, []);
+  assert.deepEqual(await fs.readdir(path.join(userRoot, 'recordings', 'video')).catch(() => []), []);
+  state.format = 'h264';
+  await service.start();
+  assert.deepEqual(state.formats, ['h264']);
 });

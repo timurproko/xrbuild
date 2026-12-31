@@ -19,9 +19,9 @@ const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) 
 
 /**
  * Reads `bytes` (one clip) and returns its codec and size, how many pictures decode, when they are shown, where a seek to the middle lands and
- * the colour of the first picture (of its left or right half with `half`), or `{ error }`.
+ * the colour of the first picture, or with `halves` of its left and right half at once (`first`, `second`), or `{ error }`.
  */
-export async function probeClip(tools, bytes, { half } = {}) {
+export async function probeClip(tools, bytes, { halves } = {}) {
   const folder = await mkdtemp(path.join(tmpdir(), 'xrb-clip-probe-'));
   try {
     const input = path.join(folder, 'in.mp4');
@@ -33,9 +33,11 @@ export async function probeClip(tools, bytes, { half } = {}) {
     const gaps = times.slice(1).map((time, i) => time - times[i]);
     const middle = (times.at(-1) + FRAME_MS) / 2 / 1000;
     const landed = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${middle}%+#1`, '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input])).split(/\r?\n/).find(Boolean);
-    const colour = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-frames:v', '1', '-vf', `${half ? `crop=iw/2:ih:${half === 'right' ? 'iw/2' : 0}:0,` : ''}scale=1:1:flags=area`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
-    if (colour.length < 3) return { error: 'the first picture could not be read' };
-    return { codec, width: Number(width), height: Number(height), pictures: Number(decoded), packets: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: [...colour.subarray(0, 3)] };
+    // The two halves' colours come from one decode: each is cropped and averaged to a pixel, and the pixels are laid side by side.
+    const filter = halves ? 'split[a][b];[a]crop=iw/2:ih:0:0,scale=1:1:flags=area[l];[b]crop=iw/2:ih:iw/2:0,scale=1:1:flags=area[r];[l][r]hstack' : 'scale=1:1:flags=area';
+    const colour = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-frames:v', '1', '-filter_complex', filter, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
+    if (colour.length < (halves ? 6 : 3)) return { error: 'the first picture could not be read' };
+    return { codec, width: Number(width), height: Number(height), pictures: Number(decoded), packets: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: [...colour.subarray(0, 3)], second: halves ? [...colour.subarray(3, 6)] : null };
   } catch (error) { return { error: error.message }; } finally { await rm(folder, { recursive: true, force: true }); }
 }
 
@@ -46,19 +48,20 @@ const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[
  * middle, and, for a side-by-side clip, the colour of each eye against the photo's matching half. A header-only file, a clip of
  * the wrong eye or a seek that lands nowhere each reads differently here.
  */
-export function describeProbe(tag, clip, left, right, photoHalves) {
+export function describeProbe(tag, clip, source, left, right, photoHalves) {
   const lines = [];
   const kept = clip.durationMs;
-  const pictures = left.pictures;
-  const cadence = left.widestGapMs <= 2 * FRAME_MS ? 'even' : `uneven, the widest gap is ${left.widestGapMs.toFixed(0)} ms`;
-  lines.push(`${tag} decoded: ${pictures} pictures over ${((left.lastMs - left.firstMs) / 1000).toFixed(1)} s of a ${(kept / 1000).toFixed(1)} s clip, cadence ${cadence}${clip.dropped ? `, ${clip.dropped} dropped while recording` : ''}.`);
+  const cadence = source.widestGapMs <= 2 * FRAME_MS ? 'even' : `uneven, the widest gap is ${source.widestGapMs.toFixed(0)} ms`;
+  lines.push(`${tag} decoded: the stored clip's ${source.pictures} pictures over ${((source.lastMs - source.firstMs) / 1000).toFixed(1)} s of a ${(kept / 1000).toFixed(1)} s clip, cadence ${cadence}${clip.dropped ? `, ${clip.dropped} dropped while recording` : ''}.`);
   const middle = kept / 2;
-  lines.push(`${tag} seek: ${left.seekedMs >= 0 ? (Math.abs(left.seekedMs - middle) <= 1000 ? `a seek to the middle showed the picture at ${(left.seekedMs / 1000).toFixed(1)} s` : `a seek to the middle landed at ${(left.seekedMs / 1000).toFixed(1)} s, far from ${(middle / 1000).toFixed(1)} s`) : 'a seek to the middle showed no picture'}.`);
-  if (right) lines.push(`${tag} right-eye seek: ${right.seekedMs >= 0 && Math.abs(right.seekedMs - middle) <= 1000 ? `the right eye's file showed the picture at ${(right.seekedMs / 1000).toFixed(1)} s` : `the right eye's file showed ${right.seekedMs >= 0 ? `a picture at ${(right.seekedMs / 1000).toFixed(1)} s, far from ${(middle / 1000).toFixed(1)} s` : 'no picture'}`}.`);
+  const seek = (who, probe) => `${tag} ${who} seek: ${probe.seekedMs >= 0 ? (Math.abs(probe.seekedMs - middle) <= 1000 ? `a seek to the middle showed the picture at ${(probe.seekedMs / 1000).toFixed(1)} s` : `a seek to the middle landed at ${(probe.seekedMs / 1000).toFixed(1)} s, far from ${(middle / 1000).toFixed(1)} s`) : 'a seek to the middle showed no picture'}.`;
+  lines.push(seek('stored clip', source));
   if (!right) return lines;
+  lines.push(seek('left file', left), seek('right file', right));
   const L = left.first, R = right.first;
   if (near(L, R, 8)) lines.push(`${tag} eyes: the left and right pictures decode to the same colour, so the two eyes were not told apart.`);
   else lines.push(`${tag} eyes: the left and right pictures decode to different colours.`);
+  if (!photoHalves) lines.push(`${tag} eye pixels: not compared with a photo (none could be taken), so only the stored clip's own halves were read.`);
   if (photoHalves) {
     const rightWay = near(L, photoHalves.left) && near(R, photoHalves.right), swapped = near(L, photoHalves.right) && near(R, photoHalves.left);
     lines.push(`${tag} eye pixels: ${rightWay ? 'each eye matches the same half of a photo taken just before' : swapped ? 'the eyes are swapped against a photo taken just before' : 'the eyes do not match a photo taken just before (the app may have changed)'}.`);
@@ -72,13 +75,13 @@ export function describeProbe(tag, clip, left, right, photoHalves) {
  * and, for a side-by-side clip, each saved eye being exactly half the width at the full height and the colour of the stored clip's
  * matching half.
  */
-export function describeSource(tag, expected, source, sourceHalves, eyes) {
+export function describeSource(tag, expected, source, eyes) {
   const lines = [];
   const codec = { h264: 'h264', hevc: 'hevc', av1: 'av1' }[expected.format] ?? expected.format;
-  lines.push(`${tag} source: ${source.codec === codec ? `encoded as ${source.codec}` : `encoded as ${source.codec}, not the ${codec} that was asked for`}, ${source.width}x${source.height}, ${source.pictures} pictures decode${expected.dropped ? `; ${expected.dropped} were dropped while recording` : ' with none dropped'}.`);
+  lines.push(`${tag} source: ${source.codec === codec ? `encoded as ${source.codec}` : `encoded as ${source.codec}, not the ${codec} that was asked for`} by ${expected.encoder ?? 'an encoder this check could not name'}, ${source.width}x${source.height}, ${source.pictures} pictures decode${expected.dropped ? `; ${expected.dropped} were dropped while recording` : ' with none dropped'}.`);
   if (!eyes) return lines;
   for (const [name, eye] of [['left', eyes.left], ['right', eyes.right]]) {
-    lines.push(`${tag} ${name} file: ${eye.width === source.width / 2 && eye.height === source.height ? `half the width, ${eye.width}x${eye.height}` : `${eye.width}x${eye.height}, not half of ${source.width}x${source.height}`}; ${near(eye.first, sourceHalves[name], 12) ? `its colour is the ${name} half of the stored clip` : `its colour is not the ${name} half of the stored clip`}.`);
+    lines.push(`${tag} ${name} file: ${eye.codec === source.codec ? eye.codec : `${eye.codec}, not the stored clip's ${source.codec}`}, ${eye.width === source.width / 2 && eye.height === source.height ? `half the width, ${eye.width}x${eye.height}` : `${eye.width}x${eye.height}, not half of ${source.width}x${source.height}`}; ${near(eye.first, source[name === 'left' ? 'first' : 'second'], 12) ? `its colour is the ${name} half of the stored clip` : `its colour is not the ${name} half of the stored clip`}.`);
   }
   return lines;
 }

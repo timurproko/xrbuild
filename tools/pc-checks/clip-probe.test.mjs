@@ -11,18 +11,18 @@ const decoded = (over = {}) => ({ pictures: 180, firstMs: 0, lastMs: 5970, wides
 const photo = { left: [205, 25, 20], right: [20, 25, 205] };
 
 test('a clip whose eyes match the photo halves reads as the right eyes, evenly paced and seekable', () => {
-  const words = describeProbe('Video 3D', clip, decoded(), decoded({ first: [18, 22, 200] }), photo).join(' ');
+  const words = describeProbe('Video 3D', clip, decoded(), decoded(), decoded({ first: [18, 22, 200] }), photo).join(' ');
   assert.match(words, /cadence even/);
   assert.match(words, /a seek to the middle showed the picture at 3\.0 s/);
   assert.match(words, /each eye matches the same half of a photo/);
 });
 
 test('swapped eyes, one colour twice, a stalled cadence and a lost seek are each named', () => {
-  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200] }), decoded(), photo).join(' '), /eyes are swapped/);
-  assert.match(describeProbe('t', clip, decoded(), decoded(), photo).join(' '), /decode to the same colour/);
-  assert.match(describeProbe('t', clip, decoded({ widestGapMs: 900 }), null, null).join(' '), /uneven, the widest gap is 900 ms/);
-  assert.match(describeProbe('t', clip, decoded({ seekedMs: -1 }), null, null).join(' '), /showed no picture/);
-  assert.match(describeProbe('t', clip, decoded({ seekedMs: 100 }), null, null).join(' '), /far from 3\.0 s/);
+  assert.match(describeProbe('t', clip, decoded(), decoded({ first: [18, 22, 200] }), decoded(), photo).join(' '), /eyes are swapped/);
+  assert.match(describeProbe('t', clip, decoded(), decoded(), decoded(), photo).join(' '), /decode to the same colour/);
+  assert.match(describeProbe('t', clip, decoded({ widestGapMs: 900 }), null, null, null).join(' '), /uneven, the widest gap is 900 ms/);
+  assert.match(describeProbe('t', clip, decoded({ seekedMs: -1 }), null, null, null).join(' '), /showed no picture/);
+  assert.match(describeProbe('t', clip, decoded({ seekedMs: 100 }), null, null, null).join(' '), /far from 3\.0 s/);
 });
 
 // The fixture is the control panel's stereo clip: 2 s at 10 fps, the left half pure red and the right half pure blue, made by ffmpeg.
@@ -35,9 +35,9 @@ test('a real clip reads back with its pictures, its seek and its first colour; b
   const read = await probeClip(tools, bytes);
   assert.equal(read.pictures, 20);
   assert.deepEqual([read.codec, read.width, read.height], ['h264', 320, 120]);
-  const left = await probeClip(tools, bytes, { half: 'left' }), right = await probeClip(tools, bytes, { half: 'right' });
-  assert.ok(left.first[0] > 200 && left.first[2] < 60, `left half ${left.first}`);
-  assert.ok(right.first[2] > 200 && right.first[0] < 60, `right half ${right.first}`);
+  const both = await probeClip(tools, bytes, { halves: true });
+  assert.ok(both.first[0] > 200 && both.first[2] < 60, `left half ${both.first}`);
+  assert.ok(both.second[2] > 200 && both.second[0] < 60, `right half ${both.second}`);
   assert.ok(Math.abs(read.seekedMs - 1000) <= 300, `a seek to the middle landed at ${read.seekedMs} ms`);
   assert.ok(read.widestGapMs <= 2 * 100 + 1, `widest gap ${read.widestGapMs}`);
   // Both eyes are in this picture, so its average is the purple between pure red and pure blue.
@@ -48,16 +48,16 @@ test('a real clip reads back with its pictures, its seek and its first colour; b
 // Intent: verdict finding make-station-log-prove-the-cases: the log reads the stored clip's codec and picture count once, and each
 // saved eye's size and colour against the stored clip's matching half.
 test('a stored clip is read against its format, and each saved eye against half of it', () => {
-  const source = { codec: 'h264', width: 320, height: 120, pictures: 60, first: [128, 0, 128] };
+  const source = { codec: 'h264', width: 320, height: 120, pictures: 60, first: [252, 0, 0], second: [0, 0, 252] };
   const eye = over => ({ codec: 'h264', width: 160, height: 120, pictures: 60, first: [250, 0, 0], ...over });
-  const halves = { left: [252, 0, 0], right: [0, 0, 252] };
-  const good = describeSource('v', { format: 'h264', dropped: 0 }, source, halves, { left: eye(), right: eye({ first: [0, 0, 250] }) }).join(' ');
-  assert.match(good, /encoded as h264, 320x120, 60 pictures decode with none dropped/);
-  assert.match(good, /left file: half the width, 160x120; its colour is the left half/);
-  assert.match(good, /right file: half the width, 160x120; its colour is the right half/);
-  const bad = describeSource('v', { format: 'hevc', dropped: 3 }, source, halves, { left: eye({ width: 320 }), right: eye() }).join(' ');
-  assert.match(bad, /encoded as h264, not the hevc that was asked for/);
+  const good = describeSource('v', { format: 'h264', dropped: 0, encoder: 'libx264' }, source, { left: eye(), right: eye({ first: [0, 0, 250] }) }).join(' ');
+  assert.match(good, /encoded as h264 by libx264, 320x120, 60 pictures decode with none dropped/);
+  assert.match(good, /left file: h264, half the width, 160x120; its colour is the left half/);
+  assert.match(good, /right file: h264, half the width, 160x120; its colour is the right half/);
+  assert.match(good, /by libx264/);
+  const bad = describeSource('v', { format: 'hevc', dropped: 3 }, source, { left: eye({ width: 320 }), right: eye() }).join(' ');
+  assert.match(bad, /encoded as h264, not the hevc that was asked for by an encoder this check could not name/);
   assert.match(bad, /3 were dropped while recording/);
-  assert.match(bad, /left file: 320x120, not half of 320x120/);
-  assert.match(bad, /right file: half the width, 160x120; its colour is not the right half/);
+  assert.match(bad, /left file: h264, 320x120, not half of 320x120/);
+  assert.match(bad, /right file: h264, half the width, 160x120; its colour is not the right half/);
 });

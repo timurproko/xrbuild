@@ -44,6 +44,7 @@ struct HostStatus {
   int clients = 0;
   int pageFpsCap = 0;           // the page's windowless frame-rate limit; 0 when not known
   std::optional<bool> frameGovernor;  // Present only when the managed host can receive live changes.
+  std::string videoOff;  // Why the libraries video needs are missing; empty when they are present.
   std::optional<bool> videoCapture;  // Present when the managed host takes the panel's video start and stop commands.
   int frameGovernorMinFps = 0, frameGovernorTargetHz = 0, frameGovernorStepFps = 0;  // The governor's tuning, reported with frameGovernor.
   std::string governor;         // the frame-rate governor's line for the Debug Session card; empty: not reported

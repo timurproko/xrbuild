@@ -2,6 +2,7 @@
 // and its length; its viewer shows one eye by default, switches eyes, offers
 // each eye in the Save menu and plays the clip served by byte range; Delete in the tile menu removes it.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -74,7 +75,9 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
       const [r, g, b] = await shot(`${tile} .ds-media-card-picture`, `Math.round(f.left + f.width * ${share})`, 'Math.round(f.top + f.height * 0.3)');
       assert.ok(r > 200 && g < 60 && b < 60, `the tile shows the left eye's red at ${share} of its width: ${[r, g, b]}`);
     }
-    assert.equal(await evaluate(`document.querySelector('${tile} .ds-media-card-meta').textContent`), 'Station · 0:02', 'the platform and the length');
+    assert.equal(await evaluate(`document.querySelector('${tile} .ds-media-card-meta').textContent`), 'Station', 'the platform stays after the name');
+    // The length sits in the picture's own bottom right corner, as on the prototype, not after the name.
+    assert.deepEqual(await evaluate(`(() => { const m = document.querySelector('${tile} [data-corner="bottom-right"]'), p = document.querySelector('${tile} .ds-media-card-picture').getBoundingClientRect(), r = m.getBoundingClientRect(); return [m.textContent, r.left > p.left + p.width / 2, r.top > p.top + p.height / 2]; })()`), ['0:02', true, true]);
     assert.equal(await evaluate(`document.querySelector('${tile}').getAttribute('aria-label')`), 'Sample, Station, Video');
 
     await evaluate(`document.querySelector('${tile}').click()`);
@@ -122,8 +125,9 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
 
     // A clip whose file cannot be read stays listed, says "Cannot be shown" in the tile and the viewer, and keeps Save.
     const broken = await store.begin({ app: 'sample', appName: 'Sample', platform: 'desktop', layout: 'single', width: 320, height: 120 });
-    await fs.writeFile(store.filePath(broken), Buffer.alloc(4096, 7));
+    await fs.copyFile(FIXTURE, store.filePath(broken));
     await store.finish(broken, {});
+    await fs.writeFile(store.filePath(broken), Buffer.alloc(4096, 7));  // damaged after it was saved
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`document.querySelectorAll('${tile}').length === 1 && document.querySelector('${tile}').textContent.includes('Cannot be shown')`);
@@ -137,7 +141,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
 // Intent: XR2-979 verdict findings keep-one-video-timeline and make-video-save-stream-and-preserve-source: Compare draws both eyes
 // from the one playing video, so a clip whose colours change shows the same moment in both and keeps its time across the switch;
 // Save offers the original file, streams it into the chosen file, and a cancelled dialog fetches nothing.
-test('Compare shows one moment of the clip in both eyes and keeps its time; Save streams the original file and a cancel fetches nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+test('Compare shows one moment of the clip in both eyes and keeps its time; Save streams the original and each eye in order, a refused eye leaves no file and a cancel fetches nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel, store } = await panelWithClip(t, path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'), 'video-compare');
   const original = await fs.readFile(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'));
 
@@ -165,8 +169,15 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await tab('Compare');
     await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe canvas').length === 2`);
     assert.deepEqual((await eyes()).map(hue), ['green', 'yellow'], 'Compare opens at the time the clip was at, not at its start');
-    await seek(0.3);
-    assert.deepEqual((await eyes()).map(hue), ['red', 'blue'], 'a seek moves both eyes together');
+    // The visible Timeline's keys move the one video: Home, then three 100 ms steps, lands on 0.3 s where the eyes are red and blue.
+    await evaluate(`document.querySelector('dialog.shot-viewer input[aria-label="Position"]').focus()`);
+    for (const [key, code] of [['Home', 36], ['ArrowRight', 39], ['ArrowRight', 39], ['ArrowRight', 39]] as const) {
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: code });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
+    }
+    await until(`Math.abs(document.querySelector('dialog.shot-viewer video').currentTime - 0.3) < 0.05`);
+    await sleep(150);
+    assert.deepEqual((await eyes()).map(hue), ['red', 'blue'], 'a Timeline seek moves both eyes together');
     await press('Play');
     await until(`document.querySelector('dialog.shot-viewer video').currentTime > 1.2`);
     for (let i = 0; i < 6; i++) {
@@ -184,10 +195,20 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await evaluate(`(() => {
       window.fetched = []; window.saved = []; window.choice = 'save';
       const fetchNow = window.fetch; window.fetch = (...args) => { window.fetched.push(String(args[0])); return fetchNow(...args); };
+      // Each write is kept with its time, and so are the close and the abort: a file is complete only after a close.
       window.showSaveFilePicker = async options => {
         if (window.choice === 'cancel') throw new DOMException('cancelled', 'AbortError');
-        const chunks = []; window.saved.push({ name: options.suggestedName, chunks });
-        return { createWritable: async () => new WritableStream({ write(chunk) { chunks.push(chunk.length); } }) };
+        const save = { name: options.suggestedName, chunks: [], times: [], closed: 0, aborted: false };
+        window.saved.push(save);
+        return { createWritable: async () => new WritableStream({ write(chunk) { save.chunks.push(chunk); save.times.push(performance.now()); }, close() { save.closed = performance.now(); }, abort() { save.aborted = true; } }) };
+      };
+      // A chosen eye is made by the panel and answers late; this stands in for that answer, one part every 150 ms, or for its refusal.
+      window.parts = [1, 2, 3, 4].map(n => new Uint8Array(4096).fill(n)); window.eyeAnswer = 'parts';
+      window.fetch = (...args) => {
+        if (!String(args[0]).includes('video-eye')) return fetchNow(...args);
+        window.fetched.push(String(args[0]));
+        if (window.eyeAnswer === 'refused') return Promise.resolve(new Response(JSON.stringify({ error: 'This PC cannot save one eye' }), { status: 409 }));
+        return Promise.resolve(new Response(new ReadableStream({ async start(controller) { for (const part of window.parts) { controller.enqueue(part); await new Promise(resolve => setTimeout(resolve, 150)); } controller.close(); } }), { status: 200 }));
       };
     })()`);
     const choose = async (label: string) => {
@@ -206,6 +227,26 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await until(`window.saved.length === 1 && window.saved[0].chunks.length > 0`);
     await sleep(300);
     assert.equal(await evaluate(`window.saved[0].name`), 'Sample-video.mp4');
-    assert.equal(await evaluate(`window.saved[0].chunks.reduce((a, b) => a + b, 0)`), original.length, 'the whole original file reaches the chosen file');
+    // The bytes, not only their count: the file's own digest reaches the chosen file, and the file is closed once it is complete.
+    const digest = (expr: string) => evaluate(`${expr}.then(bytes => crypto.subtle.digest('SHA-256', bytes)).then(hash => [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join(''))`);
+    const whole = `new Blob(window.saved[0].chunks).arrayBuffer()`;
+    assert.equal(await digest(whole), createHash('sha256').update(original).digest('hex'), 'the whole original file reaches the chosen file, byte for byte');
+    assert.equal(await evaluate(`window.saved[0].closed > 0`), true, 'the file is closed when complete');
+    // Each eye row streams its answer part by part, in order, into the chosen file; the first part is written well before the last arrives.
+    for (const which of ['left', 'right']) {
+      const before = await evaluate(`window.saved.length`) as number;
+      await choose(`Save ${which} eye…`);
+      await until(`window.saved.length === ${before + 1} && window.saved[${before}].closed > 0`);
+      assert.equal(await evaluate(`window.saved[${before}].name`), `Sample-${which}.mp4`);
+      assert.deepEqual(await evaluate(`window.saved[${before}].chunks.map(chunk => [chunk.length, chunk[0]])`), [[4096, 1], [4096, 2], [4096, 3], [4096, 4]], `the ${which} eye arrives in order`);
+      assert.equal(await evaluate(`window.saved[${before}].closed - window.saved[${before}].times[0] > 300`), true, `the ${which} eye is written while it still arrives, not held and written at the end`);
+      assert.equal(await evaluate(`window.fetched.filter(url => url.includes('eye=${which}')).length`), 1);
+    }
+    // A refused eye leaves no finished file and says why; it is never written as a video.
+    await evaluate(`window.eyeAnswer = 'refused'`);
+    const refused = await evaluate(`window.saved.length`) as number;
+    await choose('Save left eye…');
+    await until(`window.saved.length === ${refused + 1} && window.saved[${refused}].aborted`);
+    assert.deepEqual(await evaluate(`[window.saved[${refused}].closed, window.saved[${refused}].chunks.length]`), [0, 0], 'nothing is written and the file is not closed as complete');
   });
 });

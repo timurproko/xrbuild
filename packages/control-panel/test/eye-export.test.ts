@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -141,21 +142,37 @@ test('an export that passes its budget and finishes between two polls is refused
 });
 
 // Intent: XR2-979 review finding serve-and-export-one-playable-clip. A clip cut off inside a fragment saves each eye from the same
-// bytes the viewer plays: both exports decode, are half the width, and are the colour of their own eye.
+// bytes the viewer plays: both exports decode in the shipped H.264 (Media Foundation's encoder, which every Windows PC has), are half
+// the width, are the colour of their own eye a second in, and leave the source as it was.
 const REAL_FFMPEG = path.resolve(import.meta.dirname, '..', '..', '..', '.cache', 'native-deps', 'ffmpeg', 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
 test('each eye of a clip with a cut-off tail is exported from its playable bytes and is its own colour', { skip: !existsSync(REAL_FFMPEG) }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'eye-real' }), source = path.join(root, 'clip.mp4'), clean = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
   await fs.copyFile(clean, source);
   await fs.appendFile(source, Buffer.concat([Buffer.from([0, 0, 19, 136]), Buffer.from('moof'), Buffer.alloc(40)]));
-  const bytes = (await fs.stat(clean)).size, seen: Record<string, number[]> = {};
+  const bytes = (await fs.stat(clean)).size, before = createHash('sha256').update(await fs.readFile(source)).digest('hex'), seen: Record<string, number[]> = {};
   for (const eye of ['left', 'right'] as const) {
     const output = path.join(root, `${eye}.mp4`);
-    await exportEye({ exe: REAL_FFMPEG, input: source, bytes, output, eye, format: 'h264', encoder: 'mpeg4', width: 320, height: 120 });
-    const frame = spawnSync(REAL_FFMPEG, ['-v', 'error', '-i', output, '-frames:v', '1', '-vf', 'scale=2:2', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { windowsHide: true });
+    await exportEye({ exe: REAL_FFMPEG, input: source, bytes, output, eye, format: 'h264', encoder: 'h264_mf', width: 320, height: 120 });
+    const frame = spawnSync(REAL_FFMPEG, ['-v', 'error', '-ss', '1', '-i', output, '-frames:v', '1', '-vf', 'scale=2:2', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { windowsHide: true });
     const size = spawnSync(REAL_FFMPEG, ['-hide_banner', '-i', output], { encoding: 'utf8', windowsHide: true }).stderr.match(/(\d+)x(\d+)/g)?.find(text => text.endsWith('x120'));
     assert.equal(size, '160x120', `${eye} eye is half the width`);
+    assert.match(spawnSync(REAL_FFMPEG, ['-hide_banner', '-i', output], { encoding: 'utf8', windowsHide: true }).stderr, /Video: h264/);
     seen[eye] = [...frame.stdout.subarray(0, 3)];
   }
   assert.ok(seen.left[0] > 200 && seen.left[2] < 60, 'the left eye is red');
   assert.ok(seen.right[2] > 200 && seen.right[0] < 60, 'the right eye is blue');
+  assert.equal(createHash('sha256').update(await fs.readFile(source)).digest('hex'), before, 'the source is unchanged');
+});
+
+// Intent (XR2-979 review, serve-and-export-one-playable-clip): a source that cannot be read to its end never leaves a shortened eye
+// as a finished export, even when the program ends cleanly at the early end of its input.
+test('a clip that cannot be read to its end fails the export though the program exits cleanly', async t => {
+  const { request } = await standIn(t, `
+    const { writeFileSync } = await import('node:fs');
+    process.stdin.resume();
+    process.stdin.on('close', () => { writeFileSync(out, 'short'); });`);
+  await assert.rejects(exportEye({ ...request, eye: 'left', bytes: 100 }), /could not be read/);
+  await fs.writeFile(request.input, Buffer.alloc(100));
+  await exportEye({ ...request, eye: 'left', bytes: 100 });
+  assert.equal(await fs.readFile(request.output, 'utf8'), 'short');
 });

@@ -8,7 +8,7 @@ import { HttpError } from '../../http.ts';
 import type { ScreenshotPlatform } from '../../screenshots.ts';
 import { VideoStore, type VideoRecord } from '../../recordings-video.ts';
 import type { ScreenshotRun } from './service.ts';
-import type { VideoFormat } from '../../video-formats.ts';
+import { VIDEO_FORMATS, type VideoFormat } from '../../video-formats.ts';
 
 export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string;
   /** The host refused to start and never owned the file, so whatever is at that path is not this clip's. */
@@ -38,6 +38,8 @@ export interface VideoPorts {
   host: VideoHostPort;
   /** The video format chosen in the Recorder's settings, read each time a clip starts. */
   format(): Promise<VideoFormat>;
+  /** The formats this PC's GPU records; a clip is refused in any other, whoever chose it. Left out, every format is tried. */
+  offered?: () => Promise<VideoFormat[]>;
   /** When a process started; see `VideoStore`. Read from the system when left out. */
   processStart?: (pid: number) => Promise<number | null>;
   freeBytes(directory: string): Promise<number>;
@@ -100,7 +102,9 @@ export class VideoService {
     if (free === null) throw new HttpError(409, 'The free space where videos are kept could not be read, so recording was not started.');
     if (free < START_FREE_BYTES) throw new HttpError(409, 'Less than 1 GB is free where videos are kept, so recording would soon stop.');
     const format = asked ?? await this.ports.format();
+    const offered = await this.ports.offered?.();
     sameRun();
+    if (offered && !offered.includes(format)) throw new HttpError(409, `This PC cannot record ${VIDEO_FORMATS.find(f => f.value === format)?.label ?? format}. Choose another video format in the Recorder settings.`);
     const app = run.projectId!.replace(/^bundled:/, 'bundled-').replaceAll('/', '-'), platform = run.platform!;
     // The record names the process that writes the clip (the display host) by id and start time, so a recovery waits for that writer, not for this panel.
     const writer = this.ports.host.writerPid();
