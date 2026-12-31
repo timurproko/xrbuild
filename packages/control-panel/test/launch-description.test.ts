@@ -1,5 +1,3 @@
-// Intent: XR2-1062, moving the run's launch description out of Panel changes no behavior: the real Panel's hostArgs
-// writes the config its own runtimeConfig member returns, so a replaced member is not bypassed (source: the move's review).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
