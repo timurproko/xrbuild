@@ -62,6 +62,19 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
     };
+    // Colour of the picture's three inner columns at one side of the frame, read from a real screenshot: the fixture's left eye is
+    // pure red and its right eye pure blue, so any blue in the left view (or red in the right) is the other eye showing.
+    const edge = async (side: 'left' | 'right') => {
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      return await evaluate(`(async () => {
+        const f = document.querySelector('dialog.shot-viewer .shot-frame').getBoundingClientRect();
+        const image = new Image(); image.src = 'data:image/png;base64,${data}'; await image.decode();
+        const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+        const c = canvas.getContext('2d'); c.drawImage(image, 0, 0);
+        const x0 = ${side === 'right' ? 'Math.floor(f.right) - 4' : 'Math.ceil(f.left) + 1'}, y = Math.floor(f.top + f.height / 2);
+        return [0, 1, 2].map(i => [...c.getImageData(x0 + i, y, 1, 1).data.slice(0, 3)]);
+      })()`) as number[][];
+    };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button[data-id="projects/unsorted/sample"], #projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
@@ -82,9 +95,11 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     assert.deepEqual(await evaluate(eyes), [['Left', 'true'], ['Right', 'false'], ['Compare', 'false']]);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer .shot-count').textContent`), '2 of 2');
     await shot('preview-left');
+    for (const [r, , b] of await edge('right')) assert.ok(b < 40 && r > 200, `the left-eye view shows only the left eye at its right edge: ${r},${b}`);
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[1].click()`);
     await until(`document.querySelector('dialog.shot-viewer .shot-frame').dataset.eye === 'right'`);
     await shot('preview-right');
+    for (const [r, , b] of await edge('left')) assert.ok(r < 40 && b > 200, `the right-eye view shows only the right eye at its left edge: ${r},${b}`);
     // Compare lays both eyes over each other behind one divider, each with its label.
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[2].click()`);
     await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe .shot-frame').length === 2`);
@@ -208,5 +223,45 @@ test('Screenshots with none yet says No screenshots yet, centered in the tab', {
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, 'screenshots-empty.png'), Buffer.from(data, 'base64'));
     }
+  });
+});
+
+// Intent (XR2-968 prototype): the capture slot waits disabled while no app runs, and while a Hands recording runs the run
+// status reads "Recording 0:01" and counts each second. The Recorder's state is a stand-in reading 1 s elapsed.
+test('the capture slot is disabled with no app and the run status counts a Hands recording in seconds', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, project } = await fixture(t, { name: 'Sample', kind: 'app', entry: 'dist', target: 'webxr', display: 'desktop', inputs: ['mouse'] });
+  await fs.mkdir(path.join(project, 'dist'));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<h1>Sample</h1>');
+  let preview: (EventEmitter & { pid: number; exitCode: number | null }) | null = null;
+  panel.panel.launchBrowser = async () => (preview = Object.assign(new EventEmitter(), { pid: 43211, exitCode: null })) as any;
+  (panel.panel.runner as any).kill = async () => { if (preview) { preview.exitCode = 0; preview.emit('close', 0); } };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    const shot = async (name: string) => {
+      if (!process.env.XRB_EVIDENCE_DIR) return;
+      const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1280, height: 56, scale: 1 } }) as { data: string };
+      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+    };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const nativeFetch = window.fetch;
+      window.fetch = async (...args) => {
+        if (new URL(args[0], location.href).pathname.endsWith('hand-recorder/state')) return new Response(JSON.stringify({ entries: [], capture: { busy: false, phase: 'idle', targets: [{ headerId: 'h', targetEpoch: 1, eligible: true, reason: '', platform: 'desktop' }], take: window.recording ? { id: 'take-1', headerId: 'h', elapsedMs: 1000, maxMs: 60000 } : null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false }), { headers: { 'content-type': 'application/json' } });
+        return nativeFetch(...args);
+      };` });
+    await navigate(new URL('/', panel.url).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
+    await evaluate(`([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample'))).click()`);
+    const slot = `document.querySelector('#run-dock .ds-run-control .shot-camera')`;
+    const status = `document.querySelector('#run-dock .ds-run-status').textContent.trim()`;
+    await until(`!!${slot} && ${status} === 'Ready'`);
+    assert.equal(await evaluate(`${slot}.disabled`), true, 'the slot waits while no app runs');
+    await shot('slot-disabled');
+    await evaluate('window.recording = true');
+    await evaluate(`document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]').click()`);
+    await until(`${status} === 'Running' || /^Recording 0:0[1-9]$/.test(${status})`);
+    await until(`/^Recording 0:0[1-9]$/.test(${status})`);
+    assert.equal(await evaluate(`${slot}.classList.contains('recorder-record')`), true, 'the pressed slot is red');
+    await shot('slot-recording');
+    await evaluate(`document.querySelector('#run-dock button.ds-run-button[aria-label="Stop"]').click()`);
   });
 });

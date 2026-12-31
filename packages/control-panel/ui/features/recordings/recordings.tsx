@@ -24,8 +24,14 @@ const TILE_RATIO = '16 / 9';
 const typeIcon = { photo: 'camera', hands: 'hand', input: 'video-camera' } as const;
 
 /** The viewer's own image for one eye; a stereo capture holds both side by side and one half shows through the frame. */
+/** Source columns of the eye's inner edge that stay out of view: the filter blends the other eye into them. */
+const EYE_CROP_PX = 1.5;
+function eyeCrop(photo: Photo): React.CSSProperties {
+  const half = photo.width / 2;
+  return { ['--eye-width' as string]: `${200 * half / (half - EYE_CROP_PX)}%`, ['--eye-shift' as string]: `${-100 * (half + EYE_CROP_PX) / (half - EYE_CROP_PX)}%` };
+}
 function Frame({ photo, src, eye, tile, className, ...rest }: { photo: Photo; src: string; eye: Eye; tile?: boolean; className?: string } & Record<string, unknown>) {
-  return <Media className={className ? `shot-frame ${className}` : 'shot-frame'} data-layout={photo.layout} data-eye={eye} style={{ aspectRatio: tile ? TILE_RATIO : ratio(photo) }} {...rest}><img src={src} alt="" draggable={false} /></Media>;
+  return <Media className={className ? `shot-frame ${className}` : 'shot-frame'} data-layout={photo.layout} data-eye={eye} style={{ aspectRatio: tile ? TILE_RATIO : ratio(photo) }} {...rest}><img src={src} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} /></Media>;
 }
 
 async function eyeBlob(photo: Photo, src: string, eye: Eye): Promise<Blob> {
