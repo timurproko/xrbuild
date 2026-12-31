@@ -21,7 +21,6 @@ export interface ScreenshotPorts {
   /** The display host's video recorder; without it video is unavailable on every platform. */
   videoHost?: VideoHostPort;
   videoPollMs?: number;
-  videoEndGraceMs?: number;
   videoFreeBytes?(directory: string): Promise<number>;
   /** Re-encodes one eye of a recorded clip with the display host; absent when this build has no host to do it. */
   exportEye?(input: string, output: string, eye: Eye, signal: AbortSignal): Promise<void>;
@@ -36,8 +35,8 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot);
     this.video = new VideoService({
-      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, endGraceMs: ports.videoEndGraceMs,
-      host: ports.videoHost ?? { owner: () => null, writerPid: () => null, availability: () => 'This build cannot record video.', start: () => Promise.reject(new Error('This build cannot record video.')), stop: () => Promise.reject(new Error('No video is being recorded')), onStopped: () => () => {}, onRunEnded: () => () => {} },
+      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs,
+      host: ports.videoHost ?? { owner: () => null, writerPid: () => null, availability: () => 'This build cannot record video.', start: () => { throw new Error('This build cannot record video.'); } },
       freeBytes: ports.videoFreeBytes ?? freeBytesOf,
     });
   }

@@ -3411,13 +3411,6 @@ export class Panel {
         owner: () => this.runner.videoOwner(),
         writerPid: () => this.runner.videoWriterPid(),
         start: (file, owner) => this.runner.startHostVideo(file, owner),
-        stop: owner => this.runner.stopHostVideo(owner),
-        onStopped: listener => { this.runner.on('video-stopped', listener); return () => { this.runner.off('video-stopped', listener); }; },
-        onRunEnded: (listener, owner) => {
-          const ended = () => { if (this.runner.videoOwner() !== owner) listener(); };
-          this.runner.on('state', ended); this.runner.on('exit', ended);
-          return () => { this.runner.off('state', ended); this.runner.off('exit', ended); };
-        },
       },
       exportEye: async (input, output, eye, signal) => {
         const host = await resolvedHostFreshness(this.repo, this.workspace);
