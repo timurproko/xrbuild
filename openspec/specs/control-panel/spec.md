@@ -5116,6 +5116,10 @@ The panel SHALL lay out switches and number steppers (compact fields) two or thr
 - **WHEN** a switch has a dropdown or another wide field on each side
 - **THEN** it keeps a column of its own
 
+#### Scenario: A lone dropdown
+- **WHEN** a two-column field grid ends with a dropdown that has no field beside it, such as Debug Tests' App or Desktop Render's Eye width
+- **THEN** that dropdown fills one column, as wide as a paired dropdown, and leaves the other column empty
+
 ### Requirement: A narrow column wraps its compact fields
 
 A column too narrow for its compact fields SHALL wrap the last onto the next line, as wide as the others, instead of clipping it.
@@ -6600,19 +6604,3 @@ From a Debug test's preparation to its end, failure or stop, the control panel S
 #### Scenario: Test ends
 - **WHEN** the Debug test ends, fails or is stopped
 - **THEN** Restart and Rebuild become available again on every page
-
-### Requirement: A dropdown alone on its row fills it
-
-In a two-column field grid, a bare dropdown left alone on the last row SHALL run the grid's full width. A field with a status beside it that runs the full row SHALL NOT count toward the pairs. Dropdowns in pairs, dropdowns with a status or actions beside them, and other controls SHALL keep their cell.
-
-#### Scenario: A lone dropdown
-- **WHEN** a two-column field grid ends with a dropdown that has no field beside it, such as Desktop Render's Eye width or Debug Tests' App
-- **THEN** that dropdown is as wide as the grid, and the dropdowns paired above it keep half
-
-#### Scenario: A pair
-- **WHEN** the grid's last row holds two dropdowns
-- **THEN** each keeps half the row
-
-#### Scenario: After a full-row field with a status
-- **WHEN** a field with a status beside it runs the full row of the grid, and three dropdowns follow
-- **THEN** the first two share a row and the third fills its own
