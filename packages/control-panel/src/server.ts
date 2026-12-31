@@ -1320,6 +1320,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await panel.dispose();
       // Other requests, such as a read that waited for a job dispose cancelled, end before close() reports the panel closed.
       await settleHandlers(handlers.keys(), 'Requests in progress');
+      // A request whose body is still unsent after those waits never reaches its handler's end, and a connection with an open
+      // request is not idle, so server.close() would wait on it forever. One with its body fully received is still being served.
+      for (const req of handlers.keys()) if (!req.complete) req.socket.destroy();
       server.closeIdleConnections();
       await closed;
     })();
