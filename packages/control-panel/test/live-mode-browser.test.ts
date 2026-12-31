@@ -166,13 +166,14 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await until(`${field}.value==='vr' && ${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Output could not be changed because the headset or another window changed. Try again.')`);
       await capture('mode-refused.png');
       await resume();
-      await until(`${field}.value==='vr' && !${button}.disabled`);
+      // The chosen Output stays the run's target after a refusal: once the headset answers, the panel sends MR again.
+      await until(`${field}.value==='mr' && !${button}.disabled`);
       await pause();
-      await select('MR');
-      await untilSettings(value => value?.mode?.mode === 'mr');
+      await select('VR');
+      await untilSettings(value => value?.mode?.mode === 'vr');
       await evaluate(`(() => { const input=document.querySelector('[name="appSettings.caption"]'); input.focus(); input.value='Timeout draft'; input.dispatchEvent(new Event('input',{bubbles:true})); window.__timeoutDraft=input; })()`);
       held = await untilSettings(value => !!value?.modeProbe);
-      await until(`${field}.value==='vr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Output')`);
+      await until(`${field}.value==='mr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Output')`);
       assert.equal(await evaluate(`window.__timeoutDraft===document.querySelector('[name="appSettings.caption"]') && window.__timeoutDraft.value==='Timeout draft' && document.activeElement===window.__timeoutDraft`), true, 'a draft in the Application card survives the timeout redraw');
       await evaluate(`window.__timeoutDraft.blur()`);
       await until(`window.__writesInFlight===0`);
@@ -183,10 +184,9 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await evaluateRuntime('window.__connectedMode.holdNext()');
       await resume();
       for (let n = 0; n < 160 && !await evaluateRuntime('!!window.__connectedMode.held()'); n++) await sleep(50);
-      const report = await evaluateRuntime('window.__connectedMode.held()');
-      assert.equal(JSON.parse(report).stage, `mode:vr:${probe}`);
       await evaluateRuntime('window.__connectedMode.release()');
       await until(`${field}.value==='vr' && !${button}.disabled`);
+      assert.equal(await evaluateRuntime(`window.__connectedMode.reports().some(body => JSON.parse(body).stage === 'mode:vr:${probe}')`), true, 'the page answers the check with the chosen VR');
       await select('MR');
       await until(`${field}.value==='mr' && !${button}.disabled`);
       await select('VR');
