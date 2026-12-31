@@ -1,0 +1,10 @@
+This app records and exports video with FFmpeg (https://ffmpeg.org), used under the GNU Lesser General Public
+License, version 2.1 or later. Its licence text is LICENSE.txt in this folder.
+
+The libraries (avcodec, avformat, avutil, swresample and the others in this app's folder) and the ffmpeg and ffprobe
+programs are the unmodified LGPL shared build "ffmpeg-n9.1-70-g8012bd6348-win64-lgpl-shared-9.1" published by the
+BtbN/FFmpeg-Builds project (https://github.com/BtbN/FFmpeg-Builds, release autobuild-2026-12-31-12-43). The app links them
+as separate DLLs, so you may replace them with your own build of FFmpeg 9.1.
+
+Corresponding source: FFmpeg commit 8012bd6348 at https://git.ffmpeg.org/ffmpeg.git (also https://github.com/FFmpeg/FFmpeg),
+and the build scripts of the project above.

@@ -63,6 +63,7 @@
 #include "log.h"
 #include "plugins.h"
 #include "presenter.h"
+#include <dxgi1_4.h>
 #include "providers.h"
 #include "status_report.h"
 #include "video_recorder.h"
@@ -134,21 +135,28 @@ int main() {
   if (int code = CefExecuteProcess(cefArgs, cefApp, nullptr); code >= 0) return code;
   // Only the browser process gets here: plugins are never loaded into CEF's sub-processes.
 
-  // --export-eye=left|right|whole --export-in=<mp4> --export-out=<mp4>: re-encodes one eye of a recorded clip and exits. The control
-  // panel runs it as its own process, so a saved clip can be exported with no app running.
-  if (std::wstring eyeFlag, inFlag, outFlag; rawFlag(argc, argv, L"export-eye", &eyeFlag)) {
-    rawFlag(argc, argv, L"export-in", &inFlag);
-    rawFlag(argc, argv, L"export-out", &outFlag);
-    std::string why;
-    videorec::ClipProbe probe;
-    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    const bool ok = (eyeFlag == L"left" || eyeFlag == L"right" || eyeFlag == L"whole") && !inFlag.empty() && !outFlag.empty() && videorec::exportEye(inFlag, outFlag, eyeFlag == L"right", &why, 240000, &probe, eyeFlag == L"whole");
-    if (SUCCEEDED(com)) CoUninitialize();
-    const std::string reason = ok ? std::string() : why.empty() ? std::string("The export needs an eye, an input and an output.") : why;
-    printf("@video %s\n", nlohmann::json{{"event", "exported"}, {"ok", ok}, {"reason", reason}, {"pictures", probe.pictures}, {"firstMs", probe.firstMs}, {"lastMs", probe.lastMs}, {"widestGapMs", probe.widestGapMs}, {"seekedMs", probe.seekedMs}, {"first", probe.colours[0]}, {"middle", probe.colours[1]}, {"last", probe.colours[2]}}.dump().c_str());
+  // --video-formats=key|probe: what the control panel needs to offer a video format. "key" names the rendering GPU and its driver; "probe"
+  // also opens each format's hardware encoder once on that GPU. It runs as its own process, beside a running host.
+  if (std::wstring modeFlag; rawFlag(argc, argv, L"video-formats", &modeFlag)) {
+    LUID luid{};
+    Microsoft::WRL::ComPtr<IDXGIAdapter> chosen;
+    Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+    if (highPerformanceAdapter(&luid) && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) { Microsoft::WRL::ComPtr<IDXGIFactory4> f4; if (SUCCEEDED(factory.As(&f4))) f4->EnumAdapterByLuid(luid, IID_PPV_ARGS(&chosen)); }
+    DXGI_ADAPTER_DESC desc{};
+    LARGE_INTEGER driver{};
+    if (chosen) { chosen->GetDesc(&desc); chosen->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver); }
+    nlohmann::json answer{{"gpu", narrow(desc.Description)}, {"driver", static_cast<long long>(driver.QuadPart)}, {"formats", nlohmann::json::array()}, {"reason", ""}};
+    if (modeFlag == L"probe") {
+      std::string why = videorec::unavailable();
+      Microsoft::WRL::ComPtr<ID3D11Device> device;
+      if (why.empty() && (!chosen || FAILED(D3D11CreateDevice(chosen.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)))) why = "The GPU could not be opened for video.";
+      if (why.empty()) answer["formats"] = videorec::probeFormats(device.Get());
+      answer["reason"] = why;
+    }
+    printf("@video-formats %s\n", answer.dump().c_str());
     fflush(stdout);
     LocalFree(argv);
-    return ok ? 0 : 1;
+    return 0;
   }
 
   // --list-plugins: a query for tools (the control panel); it runs beside a running host.
@@ -1289,7 +1297,7 @@ int main() {
                   fflush(stdout);
                 }
               } else if (command == 'v' || command == 'x') {
-                // "v<id>,<utf-8 path>\n" starts a video of the page, "x<id>\n" ends it; both answer "@video {json}".
+                // "v<id>,<format>,<utf-8 path>\n" starts a video of the page, "x<id>\n" ends it; both answer "@video {json}".
                 const size_t end = governorCommands.find('\n');
                 if (end == std::string::npos) {
                   if (governorCommands.size() > 1100) governorCommands.clear();
@@ -1311,8 +1319,8 @@ int main() {
                   auto rec = std::make_unique<videorec::Recorder>();
                   if (video) reason = "A video is already recording or still being finished.";
                   else if (!presenter.hasFrame()) reason = "The app has not drawn a frame yet.";
-                  else if (comma + 1 >= line.size()) reason = "The video path is missing.";
-                  else if (rec->start(widen(line.substr(comma + 1)), presenter.device(), pageW, pageH, stereo, &reason)) {
+                  else if (const size_t split = line.find(',', comma + 1); split == std::string::npos || split + 1 >= line.size()) reason = "The video format or path is missing.";
+                  else if (rec->start(widen(line.substr(split + 1)), presenter.device(), pageW, pageH, stereo, line.substr(comma + 1, split - comma - 1), &reason)) {
                     video = std::make_unique<VideoClip>();
                     video->id = id;
                     video->stereo = stereo;
