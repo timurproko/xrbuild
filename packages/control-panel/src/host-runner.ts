@@ -35,6 +35,8 @@ import type { RunMode, HostStatusLine, ForeignHost, RunState, PreviewRequest, Ru
 import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine } from './host-status.ts';
 import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
+import type { HostClip } from './features/screenshots/video-service.ts';
+import { HostVideoClips } from './host-video.ts';
 import { devProcessEnvironment, rawObservationLaunch, freePort, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
 export * from './host-status.ts';
 export * from './host-channel.ts';
@@ -393,6 +395,12 @@ export class HostRunner extends EventEmitter {
           try { if (line.length - shotAt > 4096) throw new Error(); this.shotAnswered(JSON.parse(line.slice(shotAt + 12))); } catch { /* an unreadable answer ends in the capture's own timeout */ }
           return;
         }
+        const videoAt = line.indexOf('@video ');
+        if (videoAt >= 0) {
+          if (videoAt > 0) this.onHostLine(line.slice(0, videoAt));
+          try { if (line.length - videoAt > 4096) throw new Error(); this.videos.answered(JSON.parse(line.slice(videoAt + 7))); } catch { /* an unreadable answer leaves the clip to its own terminal answer */ }
+          return;
+        }
         const inputAt = line.indexOf('@recorded-input ');
         if (inputAt >= 0) {
           if (inputAt > 0) this.onHostLine(line.slice(0, inputAt));
@@ -605,6 +613,30 @@ export class HostRunner extends EventEmitter {
     if (!waiting) return;
     if (answer.ok === true) waiting.resolve(answer.stereo === true);
     else waiting.reject(new Error('The display host could not save its page'));
+  }
+
+  private readonly videos = new HostVideoClips();
+
+  /** Identity of the display host process now running, so a clip can tell its own run from a later one. */
+  videoOwner(): object | null { return this.host; }
+  /** The display host's process id: the writer of a clip, which a recovery must see gone before it touches the file. */
+  videoWriterPid(): number | null { return this.host?.pid ?? null; }
+
+  /** Why the running display host cannot record video, or null when it can. */
+  videoAvailability(): string | null {
+    if (this.s.phase !== 'running' || !this.host) return 'The display host is not running.';
+    return this.s.status?.videoCapture === true ? null : 'This display host was built before video recording. Rebuild it to record video.';
+  }
+
+  /**
+   * Has the running display host start writing an H.264 MP4 of its page to `file`: `opened` settles once its encoder accepted a
+   * first real frame (a few seconds when the first size failed and the paired one is tried), `closed` once the writer is gone.
+   */
+  startHostVideo(file: string, owner: object | null): HostClip {
+    if (owner !== this.host) throw new Error('The run this video was started in has ended');
+    const unavailable = this.videoAvailability();
+    if (unavailable || !this.host) throw new Error(unavailable ?? 'The display host is not running');
+    return this.videos.start(this.host, file);
   }
 
   /**

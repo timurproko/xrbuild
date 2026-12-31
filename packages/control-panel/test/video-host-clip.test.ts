@@ -1,23 +1,22 @@
-// Intent: XR2-979 review finding clip lifecycle. The runner holds one clip from its start request to the host's one terminal
+// Intent: XR2-979 review finding clip lifecycle. The panel holds one clip from its start request to the host's one terminal
 // answer for that id, or the host process ending; a refused or cancelled opening, a repeated Stop, a Stop on a dead pipe and a
 // slow shutdown never make it look closed while a writer may still run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { HostRunner } from '../src/host-runner.ts';
+import { HostVideoClips } from '../src/host-video.ts';
 
 function fixture() {
   const stdin = new PassThrough();
   const lines: string[] = [];
   stdin.on('data', chunk => lines.push(...String(chunk).split('\n').filter(Boolean)));
   const child = Object.assign(new EventEmitter(), { stdin, pid: 4242 });
-  const runner = new HostRunner(async () => [], async () => {}) as unknown as Record<string, any>;
-  runner.host = child;
-  runner.s = { ...runner.s, phase: 'running', status: { videoCapture: true } };
+  const clips = new HostVideoClips();
+  const runner = { videoAnswered: (answer: Record<string, unknown>) => clips.answered(answer) };
   const idOf = () => /^v([0-9a-f]+),/.exec(lines.find(line => line.startsWith('v')) ?? '')![1];
   const settled = (promise: Promise<unknown>) => Promise.race([promise.then(() => true, () => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 25))]);
-  return { runner, child, stdin, lines, idOf, settled, start: () => runner.startHostVideo('C:/clips/a.mp4', child) as ReturnType<HostRunner['startHostVideo']> };
+  return { runner, child, stdin, lines, idOf, settled, start: () => clips.start(child as never, 'C:/clips/a.mp4') };
 }
 
 test('an opening the host refuses rejects with its reason, closes the clip and frees the slot', async () => {
