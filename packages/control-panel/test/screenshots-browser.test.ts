@@ -79,18 +79,21 @@ function realInput({ evaluate, send }: Session) {
 }
 
 /**
- * A page script standing in for the Recorder's state, skeleton and range routes: one two-second Hands take named Pinch,
+ * A page script standing in for the Recorder's state, skeleton (frame table), still and range routes: one two-second Hands take named Pinch,
  * taken at `takenAt`. As in the Recorder, a range save needs the take's current revision and gives it a new one; each save
  * is kept in `window.ranges` and `window.answered` counts the answers.
  */
 const handsStandIn = (takenAt: number) => `
   const nativeFetch = window.fetch;
   const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+  const base64 = array => btoa(String.fromCharCode(...new Uint8Array(array.buffer)));
+  const joints = new Float32Array(63).fill(NaN); joints.set([0, 0, 0, 0.05, 0.05, 0]);
   let take = { id: 'take-1', name: 'Pinch', duration: 2, in: 0, out: 2, revision: 'r1', createdUtc: new Date(${takenAt}).toISOString(), kinds: ['hands'], platform: 'desktop', origin: 'user' };
   window.fetch = async (...args) => {
     const route = new URL(args[0], location.href).pathname;
     if (route.endsWith('hand-recorder/state')) return json({ entries: [take], capture: { busy: false, phase: 'idle', targets: [], take: null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false });
-    if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], frames: [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], [0.05, 0.05, 0]], s: 1 }] }], poster: 0 });
+    if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], slots: ['right'], count: 1, times: base64(new Float64Array([0])), joints: base64(joints) });
+    if (route.endsWith('hand-recorder/still')) return json({ id: 'take-1', bones: [[0, 1]], frames: [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], [0.05, 0.05, 0]] }] }], poster: 0 });
     if (route.endsWith('hand-recorder/range')) {
       const body = JSON.parse(args[1].body); (window.ranges ??= []).push(body);
       await new Promise(done => setTimeout(done, 30));

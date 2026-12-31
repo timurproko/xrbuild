@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, ResizeH
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
+import { JOINT_FLOATS, decodeTable, drawPose, framingOf, poseAt, type FrameTable, type TableAnswer } from './hand-canvas.ts';
 import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, MEDIA_SYNC_NOTE, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
@@ -99,27 +100,32 @@ function Pose({ skeleton, index }: { skeleton: Skeleton; index: number }) {
     </g>)}
   </svg>;
 }
-/** The last frame at or before `ms`; frames are in time order. */
-function frameAt(skeleton: Skeleton, ms: number): number {
-  let low = 0, high = skeleton.frames.length - 1;
-  while (low < high) { const middle = (low + high + 1) >> 1; if (skeleton.frames[middle].t <= ms) low = middle; else high = middle - 1; }
-  return low;
-}
-
-/** A take's frames do not change with its range or name, so a re-read after such an edit keeps the last skeleton on screen. */
-function useSkeleton(host: Host | null, take: Take): Skeleton | null | undefined {
-  const [value, setValue] = useState<{ id: string; skeleton: Skeleton | null }>();
+/** What a tile shows: the take's clearest pose, saved beside it, so showing a tile never reads the take. */
+function useStill(host: Host | null, take: Take): Skeleton | null | undefined {
+  const [value, setValue] = useState<{ id: string; still: Skeleton | null }>();
   useEffect(() => {
     let live = true;
     if (!host) return;
-    host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((next: Skeleton) => { if (live) setValue({ id: take.id, skeleton: next }); }, () => { if (live) setValue({ id: take.id, skeleton: null }); });
+    host.request('still', { method: 'POST', body: { id: take.id } }).then((next: Skeleton) => { if (live) setValue({ id: take.id, still: next }); }, () => { if (live) setValue({ id: take.id, still: null }); });
     return () => { live = false; };
-  }, [host, take.id, take.revision]);
-  return value?.id === take.id ? value.skeleton : undefined;
+  }, [host, take.id]);
+  return value?.id === take.id ? value.still : undefined;
+}
+
+/** A take's frames do not change with its range or name, so only another take asks again. */
+function useFrameTable(host: Host | null, take: Take): FrameTable | null | undefined {
+  const [value, setValue] = useState<{ id: string; table: FrameTable | null }>();
+  useEffect(() => {
+    let live = true;
+    if (!host) return;
+    host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((answer: TableAnswer) => { if (live) setValue({ id: take.id, table: decodeTable(answer) }); }, () => { if (live) setValue({ id: take.id, table: null }); });
+    return () => { live = false; };
+  }, [host, take.id]);
+  return value?.id === take.id ? value.table : undefined;
 }
 
 function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context; current: boolean; onOpen(): void; onMenu(event: MouseEvent): void }) {
-  const skeleton = useSkeleton(item.take ? ctx.hands : null, item.take ?? ({ id: '', revision: '' } as Take));
+  const skeleton = useStill(item.take ? ctx.hands : null, item.take ?? ({ id: '', revision: '' } as Take));
   const [broken, setBroken] = useState(false);
   const photo = item.photo;
   const picture = photo
@@ -316,6 +322,8 @@ function PhotoViewer({ ctx, item, place, onStep, onClose, onDelete }: FormatView
 /** In and Out stay this far apart, so a trimmed take always has something to play. */
 const MIN_SPAN_MS = 100;
 
+/** How often the timeline and the time are told the position while a take plays; the canvas itself draws every display frame. */
+const SHOW_MS = 80;
 const REPEAT_KEY = 'panel.recordingRepeat';
 /** Repeat is on until it is turned off, and the choice holds for every recording, as the eye choice does. */
 function useRepeat(): [boolean, () => void] {
@@ -325,29 +333,50 @@ function useRepeat(): [boolean, () => void] {
 }
 
 function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: FormatViewerProps) {
-  const take = item.take!, skeleton = useSkeleton(ctx.hands, take);
-  const length = skeleton?.durationMs ?? take.duration * 1000;
+  const take = item.take!, table = useFrameTable(ctx.hands, take);
+  const length = table?.durationMs ?? take.duration * 1000;
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(false);
   const [span, setSpan] = useState<[number, number]>([take.in * 1000, take.out * 1000]);
   const [repeat, toggleRepeat] = useRepeat();
   const position = useRef(0), bounds = useRef(span), looping = useRef(repeat); bounds.current = span; looping.current = repeat;
-  const moveTo = (ms: number) => { position.current = ms; setAt(ms); };
+  // The canvas draws from the position ref every display frame; React only hears of the position a few times a second, for
+  // the timeline and the time, so a playing take renders no component per frame.
+  const canvas = useRef<HTMLCanvasElement>(null), drawer = useRef<((ms: number) => void) | null>(null);
+  const moveTo = (ms: number) => { position.current = ms; setAt(ms); drawer.current?.(ms); };
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || !table?.count) return;
+    const context = element.getContext('2d')!, framing = framingOf(table), pose = new Float32Array(table.slots.length * JOINT_FLOATS);
+    let hint = 0, width = 0, height = 0;
+    const style = getComputedStyle(element), colors = { line: style.getPropertyValue('--ds-interactive').trim() || '#3b82f6', joint: style.getPropertyValue('--ds-text-primary').trim() || '#e5e7eb' };
+    const draw = (ms: number) => {
+      hint = poseAt(table, ms, pose, hint);
+      if (framing && width) element.dataset.pose = drawPose(context, table, pose, framing, width, height, colors).toFixed(2);
+    };
+    const fit = new ResizeObserver(([entry]) => {
+      const box = entry.contentBoxSize[0], scale = window.devicePixelRatio || 1;
+      width = element.width = Math.max(1, Math.round(box.inlineSize * scale)); height = element.height = Math.max(1, Math.round(box.blockSize * scale));
+      draw(position.current);
+    });
+    fit.observe(element); drawer.current = draw;
+    return () => { fit.disconnect(); drawer.current = null; };
+  }, [table]);
   // A take opens playing from In; a later read of the same take leaves playback as it is.
   const opened = useRef(false);
-  useEffect(() => { if (!skeleton || opened.current) return; opened.current = true; if (skeleton.frames.length) { moveTo(bounds.current[0]); setPlaying(true); } }, [skeleton]);
+  useEffect(() => { if (!table || opened.current) return; opened.current = true; if (table.count) { moveTo(bounds.current[0]); setPlaying(true); } }, [table]);
   // Play runs from In to Out. At Out it goes on from In while Repeat is on, and otherwise stops there.
   useEffect(() => {
     if (!playing) return;
-    let last = performance.now(), handle = 0;
+    let last = performance.now(), shown = last, handle = 0;
     const tick = (now: number) => {
       const [start, end] = bounds.current, next = position.current + now - last; last = now;
-      if (next < end) moveTo(next);
+      if (next < end) { position.current = next; drawer.current?.(next); if (now - shown >= SHOW_MS) { shown = now; setAt(next); } }
       else if (looping.current) moveTo(start);
       else { moveTo(end); setPlaying(false); return; }
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(handle);
+    return () => { cancelAnimationFrame(handle); setAt(position.current); };
   }, [playing]);
   const fail = (error: unknown) => ctx.hands.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not save In and Out', tone: 'warn' });
   // A drag moves In or Out many times a second, and each save changes the take's revision. One save runs at a time with
@@ -375,11 +404,11 @@ function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: 
     bounds.current = next; setSpan(next); saving.current.next = next; void save();
   };
   const toggle = () => { if (!playing && (position.current >= span[1] || position.current < span[0])) moveTo(span[0]); setPlaying(value => !value); };
-  const readable = !!skeleton?.frames.length;
+  const readable = !!table?.count;
   return (
     <Viewer item={item} place={place} onStep={onStep} onClose={onClose} onReveal={onReveal} onDelete={onDelete}
       transport={{ playing, onToggle: toggle, repeat, onRepeat: toggleRepeat, at, length, step: 50, onSeek: ms => { setPlaying(false); moveTo(ms); }, range: { in: span[0], out: span[1], onChange: edge }, disabled: !readable }}>
-      {skeleton === null ? <EmptyState variant="plain">Cannot be played</EmptyState> : skeleton ? <Pose skeleton={skeleton} index={frameAt(skeleton, at)} /> : null}
+      {table === null ? <EmptyState variant="plain">Cannot be played</EmptyState> : table ? <canvas className="rec-skeleton" ref={canvas} role="img" aria-label={table.count ? 'Hand skeleton' : 'No hand visible'} /> : null}
     </Viewer>
   );
 }
