@@ -10,7 +10,7 @@ import { EventHub } from '../src/http.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import type { JobContext } from '../src/jobs.ts';
-import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
+import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.ts';
 
 type AppsStep = { rebuilt: string[]; current: string[]; failed: { name: string; error: string }[] };
 

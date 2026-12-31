@@ -141,7 +141,7 @@ export async function init() {
 
 
 // ---- live events --------------------------------------------------------------------------
-// The console applies job and run log events (console.js); this page reacts to them here.
+// The console applies job and run log events (console.ts); this page reacts to them here.
 activity.onRunLog((text) => {
   // An app error before the first frame shows a note in Debug that opens Logs (null: the retained log has loaded).
   if (text === null || /\[page\]\s+Uncaught\b/.test(text) && state.status?.pageFps == null) renderRun();

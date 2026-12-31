@@ -57,7 +57,7 @@ export function renderStatsDock(running) {
 export const itemTitle = (...parts) => parts.filter(Boolean).join(' · ');
 
 
-// Jobs show in the console (console.js), which shares state.jobs. After changing a job here, repaint both.
+// Jobs show in the console (console.ts), which shares state.jobs. After changing a job here, repaint both.
 let progressFrame = 0;
 
 // A log line changes no job state the workflow card draws, so only a state change (linesOnly false) redraws the card.
@@ -144,7 +144,7 @@ activity.debug.configure({ settings: runSettings, selected: () => selected(), pr
 
 
 
-// The run log, the Hands history and job lines show in the console's Logs (console.js). This page tells it which input
+// The run log, the Hands history and job lines show in the console's Logs (console.ts). This page tells it which input
 // plugins the selected app uses, so their debug chips show before those plugins log anything.
 activity.configure({ report, debugSources: () => {
   const inputs = selected()?.manifest?.inputs ?? [selected()?.manifest?.input];

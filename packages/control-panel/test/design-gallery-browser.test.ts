@@ -411,7 +411,7 @@ test('Button variants keep the shared width, and the busy spinner is centred on 
     await navigate(`${f.url}design?page=button`,frameReady);
     const tile=(label:string)=>`[...document.querySelectorAll('.design-tile')].find(t=>t.querySelector('.design-tile-label').textContent==='${label}')`;
     const width=(label:string)=>evaluate(`${tile(label)}.querySelector('button').getBoundingClientRect().width`) as Promise<number>;
-    await evaluate(`(async()=>{const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.js');window.progress=rebuildProgressDialog();progress.show({id:1,kind:'update',state:'running',lines:[]});})()`);
+    await evaluate(`(async()=>{const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.ts');window.progress=rebuildProgressDialog();progress.show({id:1,kind:'update',state:'running',lines:[]});})()`);
     const cancel=await evaluate(`document.querySelector('[data-ds-rebuild-cancel]').getBoundingClientRect().width`) as number;
     assert.equal(cancel,96);
     await evaluate('progress.close({restart:false})');

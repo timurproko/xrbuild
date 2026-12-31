@@ -16,7 +16,7 @@ export default definePage({
     { label: 'Session closed', frame: frame('session-closed') },
   ],
   usage: {
-    import: "import { rebuildProgressDialog } from '/features/console/rebuild-dialog.js';",
+    import: "import { rebuildProgressDialog } from '/features/console/rebuild-dialog.ts';",
     code: "rebuildProgressDialog({ idPrefix: 'setup' }).show(job);",
     live: <Text variant="help" as="p">Each tile shows a sample job; no job runs.</Text>,
   },

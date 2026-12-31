@@ -1,0 +1,2 @@
+export function handsRuntimeRequests(send: (method: string, body?: any, endpoint?: string) => Promise<any>): (method: string, body?: any, endpoint?: string) => Promise<any>;
+export function movedPreset(): { request(endpoint: string, body: any): { endpoint: string; body: any; redirected: boolean }; epoch(): number; note(...args: any[]): any; answer(data: any, redirected: boolean): any; clear(): void; adopt(id: string): void; [field: string]: any };

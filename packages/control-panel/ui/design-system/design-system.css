@@ -641,7 +641,7 @@ button.ds-filter-chip:hover:not(:disabled) { background: transparent; border-col
 button.ds-filter-chip:is([aria-pressed="true"], [aria-checked="true"]), button.ds-filter-chip:is([aria-pressed="true"], [aria-checked="true"]):hover:not(:disabled) { background: var(--ds-interactive-subtle); border-color: var(--ds-interactive); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-inset); }
 .ds-filter-label { font-weight: var(--ds-font-weight-semibold); }
 .ds-filter-label + .ds-filter-count { color: var(--ds-text-secondary); }
-/* Counts keep their width (tabular digits; console.js reserves the most digits seen), so a changing count or a pressed
+/* Counts keep their width (tabular digits; console.ts reserves the most digits seen), so a changing count or a pressed
    chip never moves the row; any slack sits after the number. */
 .ds-console button.ds-filter-chip { gap: var(--ds-space-4); }
 .ds-console .ds-filter-count { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }

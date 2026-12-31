@@ -8,20 +8,27 @@ import {toast} from '../../design-system/enhancers/toast.js';
 import {announceUpdateNotice, heldRefusal, repoLabel, updateDetails} from './update-notice.js';
 import {displayJobLines, failureSummary, jobFailureMessage, queuedJobText, stageProgress} from '../../shared/models/job-lines.ts';
 
-const controllers = new WeakMap();
-// Reserve the whole interaction, including slow prerequisite checks, before another click can queue work.
-const maintenance = new Map();
+import type {RebuildRepoResult, RebuildJob, RebuildPresentation, RebuildRecovery, LogReader, ReviewHandlers, RebuildProgressController, JobProgressAction, ReservedJobProgress, JobInPlaceOptions, UpdateRepoStatus, IncomingChangeRecord, IncomingRepoRecord, IncomingReadRecord, ReviewView} from './rebuild-dialog-types.ts';
+export type {RebuildRepoResult, RebuildJob, RebuildPresentation, RebuildRecovery, ReviewHandlers, RebuildProgressController, JobProgressAction, ReservedJobProgress, JobInPlaceOptions, UpdateRepoStatus, IncomingChangeRecord, IncomingRepoRecord, IncomingReadRecord, ReviewView} from './rebuild-dialog-types.ts';
+type PanelDocument = Document & {xrbPanelRestarting?: boolean; xrbConsole?: {appRunning?: boolean; showJob(id?: number): void}; xrbStatusBar?: {noteRestartingUpdate(job: RebuildJob): void}};
+const panelDocument = () => globalThis.document as PanelDocument | undefined;
+type UpdateStepId = 'check' | 'fetch' | 'lfs' | 'pull' | 'setup' | 'rebuild';
+type CheckoutRepo = {role: 'core' | 'workspace'; roles?: Array<'core' | 'workspace'>};
 
-function safePanelOrigin(value) {
+const controllers = new WeakMap<HTMLElement, RebuildProgressController>();
+// Reserve the whole interaction, including slow prerequisite checks, before another click can queue work.
+const maintenance = new Map<string, Promise<RebuildJob | null>>();
+
+function safePanelOrigin(value: string | undefined): string | null {
   try {
-    const url = new URL(value);
+    const url = new URL(value as string);
     return url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname) && url.port
       && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash ? url.origin : null;
   } catch { return null; }
 }
 
-const commitCount = (n) => `${n} commit${n === 1 ? '' : 's'}`;
-function agoText(ms, now) {
+const commitCount = (n: number) => `${n} commit${n === 1 ? '' : 's'}`;
+function agoText(ms: number, now: number) {
   const s = (now - ms) / 1000;
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
@@ -32,10 +39,10 @@ function agoText(ms, now) {
 }
 
 /** Cached status only: a successful explicit Update is what establishes fresh default-branch equality. */
-export function updateTooltip(status, now = Date.now()) {
+export function updateTooltip(status: {core?: UpdateRepoStatus | null; workspace?: UpdateRepoStatus | null} | null, now = Date.now()): string {
   if (!status) return '';
   const {core, workspace} = status;
-  const describe = (repo, label) => {
+  const describe = (repo: UpdateRepoStatus | null | undefined, label: string) => {
     if (!repo) return '';
     if (repo.sameAsCore) return 'Workspace: same checkout as core; updated once.';
     if (repo.held?.length) {
@@ -52,15 +59,15 @@ export function updateTooltip(status, now = Date.now()) {
 }
 
 /** The names Update's review gives a checkout: Core, Workspace, or Core/Workspace when one checkout is both. */
-const checkoutLabel = (repo) => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
-const joinNames = (names) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
+const checkoutLabel = (repo: CheckoutRepo) => (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
+const joinNames = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 
 /**
  * What the Update dialog shows before Update runs. `phase` is `checking` (the last list stays, Update is off) or `result`
  * (a read just ended, or failed with `error`). Pure: the controller draws it, tests read it.
  */
-export function reviewPresentation({ phase, read = null, cached = null, error = '' }, now = Date.now()) {
-  const group = (repo, extra = {}) => ({ key: repo.role, label: checkoutLabel(repo), changes: (repo.changes ?? []).map(change => ({ sha: change.sha, name: change.name, body: change.body, pull: change.pull, ago: agoText(Date.parse(change.at), now) })), ...extra });
+export function reviewPresentation({ phase, read = null, cached = null, error = '' }: {phase: 'checking' | 'result'; read?: IncomingReadRecord | null; cached?: IncomingReadRecord | null; error?: string}, now = Date.now()): ReviewView {
+  const group = (repo: IncomingRepoRecord, extra: {warning?: string} = {}) => ({ key: repo.role, label: checkoutLabel(repo), changes: (repo.changes ?? []).map(change => ({ sha: change.sha, name: change.name, body: change.body, pull: change.pull, ago: agoText(Date.parse(change.at), now) })), ...extra });
   const none = { update: null, retry: null, close: false };
   if (phase === 'checking') return { state: 'running', title: 'Checking for updates', message: 'Refreshing from origin…', groups: (cached?.repositories ?? []).map(repo => group(repo)),
     ...none, update: 'disabled', updateTip: 'Available once the list is refreshed' };
@@ -86,12 +93,12 @@ export function reviewPresentation({ phase, read = null, cached = null, error = 
 }
 
 /** The commit of each checkout a review listed: the one Update is pinned to. A checkout that could not be read has none. */
-export function reviewedCommits(read) {
+export function reviewedCommits(read: IncomingReadRecord | null | undefined): {core?: string; workspace?: string} {
   return Object.fromEntries((read?.repositories ?? []).filter(repo => repo.state === 'ok' && repo.tip).map(repo => [repo.role, repo.tip]));
 }
 
 /** Update steps, in order, as announced by `step <id>` job lines. */
-export const UPDATE_STEPS = Object.freeze([
+export const UPDATE_STEPS: readonly Readonly<{id: UpdateStepId; title: string; message: string}>[] = Object.freeze([
   Object.freeze({id: 'check', title: 'Check', message: 'Check core and workspace'}),
   Object.freeze({id: 'fetch', title: 'Fetch', message: 'Fetch latest changes'}),
   Object.freeze({id: 'lfs', title: 'LFS', message: 'Download LFS files'}),
@@ -101,7 +108,7 @@ export const UPDATE_STEPS = Object.freeze([
 ]);
 
 const UPDATE_SUCCESS_TITLES = new Set(['Updated', 'Updated, restart needed', 'Already up to date']);
-function updatePresentation(job, error, running, failed, phase) {
+function updatePresentation(job: RebuildJob, error: string, running: boolean, failed: boolean, phase: string | undefined) {
   // The job carries its current step: /api/jobs sends only the last lines, which long LFS or build output fills.
   const latest = job?.step ?? [...(job?.lines ?? [])].reverse().find((line) => line.startsWith('step '))?.slice('step '.length);
   const at = Math.max(0, UPDATE_STEPS.findIndex((step) => step.id === latest)), step = UPDATE_STEPS[at];
@@ -143,12 +150,12 @@ function updatePresentation(job, error, running, failed, phase) {
   };
 }
 
-const KEPT_REASONS = {
+const KEPT_REASONS: Record<string, string> = {
   'uncommitted-work': 'Update kept the workspace on its branch because it has uncommitted changes. Preserve them before switching branches.',
   'local-commits': 'Update did not switch the workspace because it found commits missing from the remote default branch.',
 };
 
-function updateProblems(result) {
+function updateProblems(result: RebuildJob['result']) {
   const repos = result?.repositories ?? [];
   // A workspace kept on its branch defers its plugin build by design; only an older panel fails an Update for it alone.
   const kept = repos.find(repo => repo.state === 'failed' && repo.recoveryBlock);
@@ -165,17 +172,17 @@ function updateProblems(result) {
  * Whether Retry can help a failed Update. Retry runs the same Update again, which keeps the workspace on its branch
  * again: offered for that alone, every press would reopen this same dialog.
  */
-export function updateRetryHelps(job, error = '') {
+export function updateRetryHelps(job: RebuildJob | null | undefined, error = '') {
   const { kept, conflict, refused, pending } = updateProblems(job?.result);
   return !!error || !kept || !!conflict || !!refused || pending.length > 0;
 }
 
 /** A failed Update's visible summary and complete diagnostic block. Never reconstruct paths from the short title/log tail. */
-export function updateFailureNotice(job, error = '') {
+export function updateFailureNotice(job: RebuildJob | null | undefined, error = '') {
   const result = job?.result;
   const { kept, conflict, refused, pending } = updateProblems(result);
   const where = refused ? repoLabel(refused).toLowerCase().replace('/', ' and ') : '';
-  const summary = {
+  const summary: Record<string, string> = {
     fetch: `Could not fetch the ${where}. Check remote access, then retry.`,
     lfs: `Could not download files for the ${where}. Check remote access, then retry.`,
     pull: `Could not update the ${where} safely. Check its branch and local changes, then retry.`,
@@ -188,26 +195,26 @@ export function updateFailureNotice(job, error = '') {
   const message = advice ? `The ${repoLabel(conflict).toLowerCase().replace('/', ' and ')} was left as it is. ${named}`
     : conflict ? `Local changes in the ${repoLabel(conflict).toLowerCase().replace('/', ' and ')} would be overwritten. Reconcile them, then retry.`
     : diverged ? `The local and remote branches for the ${where} have diverged. Reconcile them, then retry.`
-    : refused ? summary[refused.step] || 'A repository could not be updated. Review the details, then retry.'
+    : refused ? summary[refused.step ?? ''] || 'A repository could not be updated. Review the details, then retry.'
     : pending.length ? 'Some preparation could not finish. Resolve the listed steps, then retry.'
-    : KEPT_REASONS[kept?.recoveryBlock] ?? 'Update could not complete. Review the details, then retry.';
+    : KEPT_REASONS[kept?.recoveryBlock ?? ''] ?? 'Update could not complete. Review the details, then retry.';
   const lines = updateDetails(result, error);
   if (!lines.length) lines.push(...(job?.lines?.length ? job.lines : [job?.error || 'No further output was reported.']));
   return { title: 'Update needs attention', message, details: lines.join('\n') };
 }
 
 /** The server's cancel contract (JOB_CANCEL_POLICY) publishes whether Cancel applies now and why not. */
-export function cancellableJob(job) {
+export function cancellableJob(job: RebuildJob | null | undefined) {
   return job?.cancellable === true;
 }
 
 /** A finished Rebuild whose new host needs the panel restarted: dismissing its dialog restarts right away. */
-export function restartsOnClose(job) {
+export function restartsOnClose(job: RebuildJob | null | undefined) {
   return job?.kind === 'host-rebuild' && job.state === 'done' && !!(job.result?.restart || job.result?.restartRequired);
 }
 
 /** A successful Update that changed loaded code restarts the panel by itself; failures keep the dialog readable. */
-export function autoRestartsAfter(job) {
+export function autoRestartsAfter(job: RebuildJob | null | undefined): boolean {
   return job?.kind === 'update' && job.state === 'done' && job.result?.restartRequired === true;
 }
 
@@ -215,13 +222,13 @@ export function autoRestartsAfter(job) {
  * A successful Rebuild restarts the panel by itself whenever a restart is needed: its result asks for one, or the
  * panel's own code changed (`/api/panel` outdated). Failures and cancellations never restart.
  */
-export function rebuildRestartsAfter(job, { panelOutdated = false } = {}) {
+export function rebuildRestartsAfter(job: RebuildJob | null | undefined, { panelOutdated = false }: {panelOutdated?: boolean} = {}) {
   return job?.kind === 'host-rebuild' && job.state === 'done' && !job.cancelled && (restartsOnClose(job) || panelOutdated === true);
 }
-const panelOutdated = (origin) => fetch(new URL('/api/panel', origin), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(p => p?.outdated === true).catch(() => false);
+const panelOutdated = (origin: string) => fetch(new URL('/api/panel', origin), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(p => p?.outdated === true).catch(() => false);
 
 /** A `Rebuild: <step>` job line as the dialog's short status: "Prepare application components…", or "Rebuild tracker…" for a plugin key. */
-function rebuildStepText(line) {
+function rebuildStepText(line: string | undefined) {
   if (!line) return '';
   const text = line.slice('Rebuild:'.length).trim().replace(/…$/u, '');
   if (!text) return '';
@@ -234,7 +241,7 @@ function rebuildStepText(line) {
  * Rebuild's own steps, or a plugin; "Checking what changed…" while it has reported none. Never the host's name when only an
  * app builds.
  */
-function runningStepText(lines = []) {
+function runningStepText(lines: string[] = []) {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = String(lines[i]);
     const app = /^(.+?): rebuilding \(/u.exec(line);
@@ -251,7 +258,7 @@ const PIPELINE_STAGES = ['resolve', 'stage', 'verify', 'target'];
  * trimmed lines), else one among its recent lines, or the latest counted install step (`Step X of Y: name`). Percentages and times are log output only,
  * never title progress. Null when the job reports no step of a known total.
  */
-export function jobLineProgress(lines = [], stage = null) {
+export function jobLineProgress(lines: string[] = [], stage: string | null = null): {at: number; total: number} | null {
   const kept = stageProgress(stage);
   if (kept) return kept;
   for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 20; i--, seen++) {
@@ -263,9 +270,9 @@ export function jobLineProgress(lines = [], stage = null) {
   return step ? { at: step.at, total: step.total } : null;
 }
 
-export function rebuildPresentation(job, error = '') {
+export function rebuildPresentation(job: RebuildJob | null, error = ''): RebuildPresentation {
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
-    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind) ? 'Run cancelled' : 'Rebuild cancelled',
+    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind ?? '') ? 'Run cancelled' : 'Rebuild cancelled',
     message: job.error || 'Cancelled', output: displayJobLines(job.lines).join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
   };
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
@@ -273,7 +280,8 @@ export function rebuildPresentation(job, error = '') {
   const setup = job?.kind === 'desktop-setup';
   // Waiting in the queue behind another job: it starts by itself, and Cancel removes it.
   if (!error && job?.state === 'queued') return {
-    state: 'running', title: 'Queued', message: queuedJobText(job), output: job.lines?.length ? displayJobLines(job.lines).join('\n') : 'Waiting to start…',
+    state: 'running', title: 'Queued', message: queuedJobText(job) as string, // always set while the job is queued
+    output: job.lines?.length ? displayJobLines(job.lines).join('\n') : 'Waiting to start…',
     progress: null, running: true, succeeded: false, queued: true,
   };
   if (job?.kind === 'update') {
@@ -311,7 +319,7 @@ export function rebuildPresentation(job, error = '') {
   };
 }
 
-export function rebuildProgressDialog({document: documentRef = globalThis.document, storage = globalThis.localStorage, container = documentRef?.body, idPrefix = 'xrb'} = {}) {
+export function rebuildProgressDialog({document: documentRef = globalThis.document, storage = globalThis.localStorage, container = documentRef?.body, idPrefix = 'xrb'}: {document?: Document; storage?: Storage | null; container?: HTMLElement; idPrefix?: string} = {}): RebuildProgressController {
   if (!documentRef || !container) throw new Error('A document and container are required for rebuild progress');
   if (!/^[a-z][a-z0-9-]*$/.test(idPrefix)) throw new Error('A valid dialog ID prefix is required');
   const existing = controllers.get(container);
@@ -323,29 +331,31 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   dialog.setAttribute('aria-labelledby', `${idPrefix}-rebuilding-title`);
   dialog.setAttribute('aria-describedby', `${idPrefix}-rebuilding-message`);
   const disposeMarkup = requireConsoleViews().drawRebuildDialog(dialog, idPrefix, storage);
-  const status = dialog.querySelector('[data-ds-rebuild-status]');
-  const title = dialog.querySelector('[data-ds-rebuild-title]');
-  const message = dialog.querySelector('[data-ds-rebuild-message]');
-  const output = dialog.querySelector('[data-ds-rebuild-output]');
-  const actions = dialog.querySelector('[data-ds-rebuild-actions]');
-  const autoclose = dialog.querySelector('[data-ds-rebuild-autoclose]');
-  const copyBlock = dialog.querySelector('.ds-copy-block');
-  const close = dialog.querySelector('[data-ds-rebuild-close]');
-  let currentJob = null, cancelPending = false, cancelError = '', restartOnClose = false, skipCloseRestart = false;
+  // The markup this module draws always holds each of these nodes.
+  const part = <T extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector(selector) as T;
+  const status = part('[data-ds-rebuild-status]');
+  const title = part('[data-ds-rebuild-title]');
+  const message = part('[data-ds-rebuild-message]');
+  const output = part('[data-ds-rebuild-output]');
+  const actions = part('[data-ds-rebuild-actions]');
+  const autoclose = part<HTMLInputElement>('[data-ds-rebuild-autoclose]');
+  const copyBlock = part('.ds-copy-block');
+  const close = part('[data-ds-rebuild-close]');
+  let currentJob: RebuildJob | null = null, cancelPending = false, cancelError = '', restartOnClose = false, skipCloseRestart = false;
   // Keep the last owner even after dismissal: an older response must not reclaim a dialog a newer action used.
   let issued = 0, owner = 0;
-  const defaultLogReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
-  let logReader = defaultLogReader;
-  const disposeCopy = installJobLogCopy(dialog.querySelector('[data-ds-rebuild-copy]'), () => logReader(currentJob, output.textContent));
-  let recovery = {};
-  const retry = dialog.querySelector('[data-ds-rebuild-retry]');
-  const restart = dialog.querySelector('[data-ds-rebuild-restart]');
-  const cancel = dialog.querySelector('[data-ds-rebuild-cancel]');
-  const changes = dialog.querySelector('[data-ds-rebuild-changes]');
-  const updateButton = dialog.querySelector('[data-ds-rebuild-update]');
+  const defaultLogReader = (job: RebuildJob | null, fallback: string) => job?.lines?.length ? job.lines.join('\n') : fallback;
+  let logReader: LogReader = defaultLogReader;
+  const disposeCopy = installJobLogCopy(part('[data-ds-rebuild-copy]'), () => logReader(currentJob, output.textContent));
+  let recovery: RebuildRecovery = {};
+  const retry = part<HTMLButtonElement>('[data-ds-rebuild-retry]');
+  const restart = part<HTMLButtonElement>('[data-ds-rebuild-restart]');
+  const cancel = part<HTMLButtonElement>('[data-ds-rebuild-cancel]');
+  const changes = part('[data-ds-rebuild-changes]');
+  const updateButton = part<HTMLButtonElement>('[data-ds-rebuild-update]');
   const changesView = requireConsoleViews().drawUpdateChanges(changes);
   // While Update's review shows: what Update, Retry and dismissing do. Unset once a job draws in the dialog.
-  let review = null;
+  let review: {handlers: ReviewHandlers} | null = null;
   const leaveReview = () => {
     if (!review) return;
     review = null;
@@ -360,7 +370,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     try { await recovery.cancel?.(id); }
     catch (error) {
       if (owner !== requestedBy || currentJob?.id !== id) return;
-      cancelPending = false; cancelError = `Could not cancel: ${error.message || error}. Try Cancel again.`;
+      cancelPending = false; cancelError = `Could not cancel: ${(error as Error).message || error}. Try Cancel again.`;
       controller.render(currentJob);
     }
   });
@@ -374,42 +384,42 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   dialog.addEventListener('close', () => { if (!review) return; const left = review; leaveReview(); left.handlers.dismiss?.(); });
   close.addEventListener('click', () => dialog.close());
   // The corner X (and Escape) only hides the dialog: the job keeps running and stays in Jobs.
-  dialog.querySelector('[data-ds-rebuild-x]').addEventListener('click', () => dialog.close());
+  part('[data-ds-rebuild-x]').addEventListener('click', () => dialog.close());
   container.append(dialog);
 
-  const controller = {
+  const controller: RebuildProgressController = {
     element: dialog,
     reserve() {
       const token = ++issued, owns = () => owner === token;
-      let callbacks = {}, readLog = defaultLogReader;
+      let callbacks: RebuildRecovery = {}, readLog: LogReader = defaultLogReader;
       return {
         get open() { return owns() && dialog.open; },
         get hasOtherProgress() { return owner > token || dialog.open && !owns(); },
-        setLogReader(read) { readLog = read; if (owns()) controller.setLogReader(read); },
-        setRecovery(next) { callbacks = next; if (owns()) controller.setRecovery(next); },
-        addRecovery(next) { this.setRecovery({ ...callbacks, ...next }); },
-        showReview(...args) {
+        setLogReader(read: Parameters<RebuildProgressController['setLogReader']>[0]) { readLog = read; if (owns()) controller.setLogReader(read); },
+        setRecovery(next: RebuildRecovery) { callbacks = next; if (owns()) controller.setRecovery(next); },
+        addRecovery(next: RebuildRecovery) { this.setRecovery({ ...callbacks, ...next }); },
+        showReview(...args: Parameters<RebuildProgressController['showReview']>) {
           if (owner > token) return;
           owner = token;
           controller.showReview(...args);
         },
-        show(...args) {
+        show(...args: Parameters<RebuildProgressController['show']>) {
           if (owner > token) return; // A later action showed progress while this request was pending.
           owner = token;
           controller.setLogReader(readLog);
           controller.setRecovery(callbacks);
           controller.show(...args);
         },
-        render(...args) { if (owns()) return controller.render(...args); },
-        close(...args) { if (owns()) controller.close(...args); },
+        render(...args: Parameters<RebuildProgressController['render']>) { if (owns()) return controller.render(...args); },
+        close(...args: Parameters<RebuildProgressController['close']>) { if (owns()) controller.close(...args); },
       };
     },
-    setLogReader(callback) { logReader = callback; },
-    setRecovery(callbacks) { recovery = callbacks; },
+    setLogReader(callback: Parameters<RebuildProgressController['setLogReader']>[0]) { logReader = callback; },
+    setRecovery(callbacks: RebuildRecovery) { recovery = callbacks; },
     /** Adds or replaces some callbacks, keeping the others (a Retry already set stays). */
-    addRecovery(callbacks) { recovery = { ...recovery, ...callbacks }; },
+    addRecovery(callbacks: RebuildRecovery) { recovery = { ...recovery, ...callbacks }; },
     /** Update's review in this dialog: the list, then Update. Closing it (the corner X, Escape, Close) calls `handlers.dismiss`. */
-    showReview(view, handlers) {
+    showReview(view: ReviewView, handlers: ReviewHandlers) {
       review = { handlers };
       currentJob = null; cancelPending = false; cancelError = '';
       status.dataset.state = view.state;
@@ -418,7 +428,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       copyBlock.hidden = true;
       changes.hidden = false; changesView.render(view.groups);
       actions.classList.remove('is-building');
-      autoclose.closest('label').hidden = true;
+      autoclose.closest('label')!.hidden = true;
       cancel.hidden = restart.hidden = true;
       close.hidden = !view.close; close.classList.add('primary');
       retry.hidden = !view.retry; retry.classList.toggle('primary', view.retry === 'primary');
@@ -426,7 +436,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (view.updateTip) updateButton.dataset.tooltip = view.updateTip; else delete updateButton.dataset.tooltip;
       if (!dialog.open) dialog.showModal();
     },
-    render(job, error = '', showFailure = false) {
+    render(job: RebuildJob | null, error = '', showFailure = false): RebuildPresentation {
       leaveReview();
       const sameJob = !!job?.id && currentJob?.id === job.id;
       if (currentJob?.id !== job?.id) { cancelPending = false; cancelError = ''; }
@@ -461,7 +471,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
       restart.hidden = restartOnClose || presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
       // Update restarts the panel by itself, so its dialog has no autoclose choice.
-      autoclose.closest('label').hidden = job?.kind === 'update';
+      autoclose.closest('label')!.hidden = job?.kind === 'update';
       // The corner X closes the dialog in every state. A finished job also offers Close as its one clear action:
       // on success, or when closing restarts the panel; a failure keeps Retry or Restart instead.
       // Restart is the one action when shown; the corner ✕ still closes the dialog.
@@ -480,7 +490,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if ((presentation.cancelled || presentation.succeeded && !restartOnClose && autoclose.checked && job?.kind !== 'update') && dialog.open) dialog.close();
       return presentation;
     },
-    show(job = null, error = '') {
+    show(job: RebuildJob | null = null, error = '') {
       const presentation = this.render(job, error, true);
       // A log drawn before its dialog opened has no height yet: it starts at its latest line once shown.
       if (!presentation.sharedError && !presentation.cancelled && !dialog.open) { dialog.showModal(); followLog(output).toEnd(); }
@@ -494,11 +504,11 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
 }
 
 /** Reserve before sending the request; an action owns the shared dialog only once it shows progress. */
-export const reserveJobProgress = () => rebuildProgressDialog().reserve();
-const progressNotice = (title, message, id = 'maintenance-progress-failed') => toast({ id, title, message, tone: 'warn' });
+export const reserveJobProgress = (): ReservedJobProgress => rebuildProgressDialog().reserve();
+const progressNotice = (title: string, message: string, id: string = 'maintenance-progress-failed') => toast({ id, title, message, tone: 'warn' });
 
 /** Cancel for the progress dialog: the server stops a cancellable job's process tree and ends it as cancelled. */
-const cancelJob = (safe) => async (id) => {
+const cancelJob = (safe: string) => async (id: number) => {
   const response = await fetch(new URL(`/api/jobs/${id}/cancel`, safe), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -507,10 +517,10 @@ const cancelJob = (safe) => async (id) => {
 };
 
 /** Repeated actions share one pending check/start/follow operation, never a delayed follow-up job. */
-function followJobInPlace(origin, route, placeholder, options, label, setupAction = 'Rebuild') {
+function followJobInPlace(origin: string | undefined, route: string, placeholder: RebuildJob | null, options: JobInPlaceOptions, label: string, setupAction = 'Rebuild'): Promise<RebuildJob | null> {
   const safe = safePanelOrigin(origin);
   if (!safe) return Promise.reject(new Error('Invalid local panel origin'));
-  if (maintenance.has(safe)) return maintenance.get(safe);
+  if (maintenance.has(safe)) return maintenance.get(safe)!;
   const work = startAndFollowJob(safe, route, placeholder, options, label, setupAction).finally(() => {
     if (maintenance.get(safe) === work) maintenance.delete(safe);
   });
@@ -519,8 +529,8 @@ function followJobInPlace(origin, route, placeholder, options, label, setupActio
 }
 
 /** Starts one maintenance job from a menu and follows it in the shared progress dialog. */
-async function startAndFollowJob(origin, route, placeholder, options, label, setupAction) {
-  if (globalThis.document?.xrbPanelRestarting) return null;
+async function startAndFollowJob(origin: string | undefined, route: string, placeholder: RebuildJob | null, options: JobInPlaceOptions, label: string, setupAction: string): Promise<RebuildJob | null> {
+  if (panelDocument()?.xrbPanelRestarting) return null;
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
   const progress = reserveJobProgress();
@@ -531,20 +541,20 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     restart: async () => (await import('../shell/navigation.js')).restartPanelInPlace(safe),
     held: async job => {
       try { await (await import('./update-conflict-dialog.ts')).openUpdateConflict(safe, { ...options, job }); }
-      catch (error) { progressNotice('Update needs attention', error.message || 'Run Update again.'); }
+      catch (error) { progressNotice('Update needs attention', (error as Error).message || 'Run Update again.'); }
     },
   });
   // The panel queues an Update pressed while an app runs or starts or a Debug test holds the host, and that press opens no
   // dialog, not even until the answer arrives. Progress opens only if the panel answers with a started job (the app
   // stopped meanwhile).
-  const waitsForApp = route === '/api/update' && !!globalThis.document?.xrbConsole?.appRunning;
+  const waitsForApp = route === '/api/update' && !!panelDocument()?.xrbConsole?.appRunning;
   let started;
   try {
     if (!waitsForApp) progress.show(placeholder);
     let confirmedChecklist = false;
     if (!await desktopSetupBeforeRebuild(safe, { progress, onJob: options.onJob, action: setupAction,
       onChecklistConfirmed: () => { confirmedChecklist = true; } })) { progress.close(); return null; }
-    if (globalThis.document?.xrbPanelRestarting) { progress.close({ restart: false }); return null; }
+    if (panelDocument()?.xrbPanelRestarting) { progress.close({ restart: false }); return null; }
     // The setup installer can close its own progress. An explicit checklist confirmation starts a fresh action;
     // an ordinary ready preflight does not undo a person's earlier dismissal.
     if (confirmedChecklist && !waitsForApp) progress.show(placeholder);
@@ -561,7 +571,7 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     options.onJob?.(started);
   } catch (error) {
     // A restart racing preflight is not a failed build; the restart dialog owns recovery and fresh-document loading.
-    if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
+    if (panelDocument()?.xrbPanelRestarting || (error as Error | undefined)?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
     const message = error instanceof Error ? error.message : String(error);
     if (progress.open) progress.render(placeholder, message);
     // A refused start has no job to inspect. Do not take focus back after dismissal or handoff.
@@ -575,7 +585,7 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
 }
 
 /** Follow an automatically prepared Run in the same dialog as its rebuild steps. */
-export async function followStartedJobInPlace(origin, started, options = {}) {
+export async function followStartedJobInPlace(origin: string, started: RebuildJob, options: JobInPlaceOptions = {}): Promise<RebuildJob | null> {
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
   const progress = options.progress ?? reserveJobProgress();
@@ -588,8 +598,8 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
   return followJobStatus(safe, started, options, progress);
 }
 
-async function followJobStatus(safe, started, options, progress) {
-  const label = ['run', 'preview-run'].includes(started.kind) ? 'Run' : started.kind === 'update' ? 'Update' : 'Rebuild';
+async function followJobStatus(safe: string, started: RebuildJob, options: JobInPlaceOptions, progress: JobProgressAction): Promise<RebuildJob | null> {
+  const label = ['run', 'preview-run'].includes(started.kind ?? '') ? 'Run' : started.kind === 'update' ? 'Update' : 'Rebuild';
   const deadline = Date.now() + 30 * 60_000;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -597,11 +607,11 @@ async function followJobStatus(safe, started, options, progress) {
       const response = await fetch(new URL('/api/jobs', safe), {cache: 'no-store'});
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `${label} status failed (${response.status})`);
-      const job = body.jobs?.find((candidate) => candidate.id === started.id);
+      const job: RebuildJob | undefined = body.jobs?.find((candidate: RebuildJob) => candidate.id === started.id);
       if (!job) continue;
       if (options.quiet && job.state === 'failed' && !job.cancelled && !progress.open) progress.show(job);
       else if (job.state === 'failed' && !job.cancelled && !progress.open) toast({ id: 'maintenance-progress-failed', title: `${label} needs attention`,
-        message: jobFailureMessage(job), tone: 'err', action: { label: 'Show log', onClick: () => document.xrbConsole?.showJob(job.id) } });
+        message: jobFailureMessage(job), tone: 'err', action: { label: 'Show log', onClick: () => panelDocument()!.xrbConsole?.showJob(job.id) } });
       else progress.render(job);
       options.onJob?.(job);
       if (['done', 'failed', 'cancelled'].includes(job.state)) {
@@ -613,13 +623,13 @@ async function followJobStatus(safe, started, options, progress) {
         announceUpdateNotice(job, { origin: safe });
         if (autoRestartsAfter(job)) {
           // The originating panel owns Update activation even if this page reloads or closes.
-          globalThis.document?.xrbStatusBar?.noteRestartingUpdate(job);
+          panelDocument()?.xrbStatusBar?.noteRestartingUpdate(job);
           progress.close({ restart: false });
         } else if (job.kind === 'host-rebuild' && rebuildRestartsAfter(job, { panelOutdated: restartsOnClose(job) || await panelOutdated(safe) })) {
           const wasOpen = progress.open;
           progress.close({ restart: false });
           let told = false;
-          const outcome = await (await import('../shell/navigation.js')).restartPanelWhenIdle(safe, {onWaiting: (reason) => {
+          const outcome: {refused?: string} | undefined = await (await import('../shell/navigation.js')).restartPanelWhenIdle(safe, {onWaiting: (reason?: string) => {
             if (told) return; told = true;
             toast({title: 'Restarts when the panel is idle', tone: 'info', message: reason || 'Current work is still running.'});
           }});
@@ -631,7 +641,7 @@ async function followJobStatus(safe, started, options, progress) {
         return job;
       }
     } catch (error) {
-      if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
+      if (panelDocument()?.xrbPanelRestarting || (error as Error | undefined)?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
       const message = error instanceof Error ? error.message : String(error);
       if (progress.open) progress.render(started, message);
       else progressNotice(`${label} needs attention`, message);
@@ -645,22 +655,23 @@ async function followJobStatus(safe, started, options, progress) {
 }
 
 /** Rebuild: prepares what is missing or outdated. With `all: true`, Rebuild all: every entry from zero, same dialog and job. */
-export function rebuildHostInPlace(origin = globalThis.location?.origin, options = {}) {
+export function rebuildHostInPlace(origin: string | undefined = globalThis.location?.origin, options: JobInPlaceOptions = {}): Promise<RebuildJob | null> {
   return followJobInPlace(origin, '/api/host/rebuild', null, options, 'Rebuild');
 }
 
 /** Update: report the core, fast-forward the workspace, pull LFS content, rebuild. Git refusals arrive as the job error. */
-export async function updateInPlace(origin = globalThis.location?.origin, options = {}) {
+export async function updateInPlace(origin: string | undefined = globalThis.location?.origin, options: JobInPlaceOptions = {}): Promise<RebuildJob | null> {
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
   const held = maintenance.get(safe), closed = reviews.get(safe);
   if (held && !closed?.closed()) return held;
   // A review's dialog is already closed but its close event has not arrived: that close is the dismissal.
-  if (held) { closed.dismiss(); await held; }
+  if (held) { closed!.dismiss(); await held; }
   const response = await fetch(new URL('/api/update/conflict', safe), { cache: 'no-store' }).catch(() => null);
   if (response?.ok) {
     const review = await response.json();
-    return (await import('./update-conflict-dialog.ts')).openUpdateConflict(safe, { ...options, review });
+    // The held-files dialog's controller is what callers have always received here.
+    return (await import('./update-conflict-dialog.ts')).openUpdateConflict(safe, { ...options, review }) as unknown as RebuildJob;
   }
   const work = reviewUpdate(safe, origin, options).finally(() => { if (maintenance.get(safe) === work) maintenance.delete(safe); });
   maintenance.set(safe, work);
@@ -668,22 +679,22 @@ export async function updateInPlace(origin = globalThis.location?.origin, option
 }
 
 /** The Update review each panel origin has open, so a repeat Update after its close is not taken for the same review. */
-const reviews = new Map();
-const UPDATE_PLACEHOLDER = () => ({kind: 'update', state: 'running', lines: []});
+const reviews = new Map<string, {dismiss: () => void; closed: () => boolean}>();
+const UPDATE_PLACEHOLDER = (): RebuildJob => ({kind: 'update', state: 'running', lines: []});
 
 /**
  * Update first lists what it would bring and starts only on the primary Update, pinned to the commits listed. The dialog
  * stays until that press, or until the corner X or Escape, which stop the read and change nothing. A panel that does not
  * serve the list (an older server) updates at once, as before.
  */
-async function reviewUpdate(safe, origin, options) {
+async function reviewUpdate(safe: string, origin: string | undefined, options: JobInPlaceOptions): Promise<RebuildJob | null> {
   const listed = await fetch(new URL('/api/update/incoming', safe), {cache: 'no-store'}).catch(() => null);
   if (!listed?.ok) return startAndFollowJob(safe, '/api/update', UPDATE_PLACEHOLDER(), options, 'Update', 'Update');
   let last = await listed.json().catch(() => null);
   const progress = reserveJobProgress();
-  return new Promise(resolve => {
-    let reading = null, read = null, starting = false;
-    const draw = (phase, error = '') => progress.showReview(reviewPresentation({phase, read, cached: last, error}), handlers);
+  return new Promise<RebuildJob | null>(resolve => {
+    let reading: AbortController | null = null, read: IncomingReadRecord | null = null, starting = false;
+    const draw = (phase: 'checking' | 'result', error = '') => progress.showReview(reviewPresentation({phase, read, cached: last, error}), handlers);
     const check = async () => {
       reading?.abort();
       const mine = reading = new AbortController();
@@ -709,7 +720,7 @@ async function reviewUpdate(safe, origin, options) {
         if (!read || starting) return;
         starting = true;
         // An Update that queues behind a running app opens no dialog, so this one closes as the press is made.
-        if (globalThis.document?.xrbConsole?.appRunning) progress.close({restart: false});
+        if (panelDocument()?.xrbConsole?.appRunning) progress.close({restart: false});
         resolve(startAndFollowJob(safe, '/api/update', UPDATE_PLACEHOLDER(), {...options, reviewed: reviewedCommits(read)}, 'Update', 'Update'));
       },
     };

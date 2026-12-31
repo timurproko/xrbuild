@@ -4,14 +4,14 @@
 // drawer on that tab; More's checkboxes choose which of those tabs the bar shows.
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
 // Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance.
-import { mountConsole, whenPageReady } from './console.js';
+import { mountConsole, whenPageReady } from './console.ts';
 import { mountPanelExtensions } from './panel-extensions.js';
 import { openFloating, positionFloating } from '../../design-system/design-system.js';
 import { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
-import { autoRestartsAfter } from './rebuild-dialog.js';
+import { autoRestartsAfter } from './rebuild-dialog.ts';
 import { announceUpdateNotice, showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { watchBackgroundFailures } from './background-failure.js';

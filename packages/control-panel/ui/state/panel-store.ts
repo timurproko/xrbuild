@@ -60,7 +60,7 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     status: null,
     /** performance.now() when the current run began drawing steadily (null: not yet); the header meters wait on it. */
     statsSince: null,
-    /** The jobs store, shared with the console (console.js), which loads it and applies live job events. */
+    /** The jobs store, shared with the console (console.ts), which loads it and applies live job events. */
     jobs: new Map(),
     provisionalViews: new Set(),
     shownRunSettings: new Map(),

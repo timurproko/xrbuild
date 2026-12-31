@@ -21,3 +21,4 @@ export function followPanelPreparation(origin?:string,state?:unknown):Promise<'r
 export function rebuildHostInPlace(origin?:string):Promise<void>;
 export function updateInPlace(origin?:string):Promise<void>;
 export function mountToolNavigation(button:HTMLElement,menu:HTMLElement,options:{origin:string;tools?:readonly ToolLink[];current:string;maintenance?:boolean;discover?:boolean}):(()=>void)&{setTools(tools:readonly ToolLink[]):void};
+export function restartPanelWhenIdle(origin?:string,options?:{onWaiting?:(reason?:string)=>void;pause?:(ms:number)=>Promise<void>}):Promise<{refused?:string}|undefined>;

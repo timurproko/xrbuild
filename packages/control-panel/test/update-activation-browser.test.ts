@@ -410,7 +410,7 @@ for (const mode of ['idle', 'app run'] as const) test(`Update with uncommitted w
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     if (mode === 'app run') f.original.panel.jobs.once('end', job => { if (job.kind === 'update') f.setRun(77); });
     const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
-    await evaluate(`import('/features/console/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    await evaluate(`import('/features/console/rebuild-dialog.ts').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
     await evaluate(PRESS_REVIEW_UPDATE);
     // The Update's own Git work can outlast until's bound on a busy computer; only the restart that follows it is bounded.
     assert.equal((await updated).state, 'done');
@@ -450,7 +450,7 @@ for (const tab of [false, true]) test(`Update that holds a conflicting workspace
       new MutationObserver(() => { if (document.querySelector('[data-ds-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
-    await evaluate(`import('/features/console/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    await evaluate(`import('/features/console/rebuild-dialog.ts').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
     await evaluate(PRESS_REVIEW_UPDATE);
     assert.equal((await updated).state, 'done');
     await until(() => !!f.replacement()?.server.listening, 'replacement listening');
@@ -482,7 +482,7 @@ test('Updating again with uncommitted work on a workspace branch stays quiet and
       new MutationObserver(() => { if (document.querySelector('[data-ds-error-dialog][open]')) window.errorDialogs++; })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     for (const round of [1, 2, 3]) {
-      await evaluate(`import('/features/console/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+      await evaluate(`import('/features/console/rebuild-dialog.ts').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
       await until(() => evaluate(`!!${progress}?.querySelector('[data-ds-rebuild-title]').textContent.includes('Already up to date')`), `Update ${round} reviews nothing new`);
       assert.deepEqual(await evaluate(`[...${progress}.querySelectorAll('[data-ds-rebuild-actions] button')].filter(b => b.checkVisibility()).map(b => b.textContent)`), ['Close']);
       assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), false, `Update ${round} shows no notice`);
@@ -643,7 +643,7 @@ test('Update that merges the default into a live branch rebuilds, restarts by it
       new MutationObserver(() => { if (document.querySelector('[data-ds-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
-    await evaluate(`import('/features/console/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    await evaluate(`import('/features/console/rebuild-dialog.ts').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
     await evaluate(PRESS_REVIEW_UPDATE);
     assert.equal((await updated).state, 'done');
     await until(() => !!f.replacement()?.server.listening, 'replacement listening');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
-import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
+import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.ts';
 import { queuedJobText } from '../ui/shared/models/job-lines.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 

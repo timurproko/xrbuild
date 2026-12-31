@@ -41,7 +41,7 @@ test('maintenance Cancel in Chrome', { skip: !process.env.XRB_TEST_BROWSER }, as
         t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
         const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
         await browser.navigate(origin, `document.readyState === 'complete'`);
-        await browser.evaluate(`(async()=>{const {followStartedJobInPlace}=await import('/features/console/rebuild-dialog.js');window.result=followStartedJobInPlace(location.origin,${JSON.stringify(job)});})()`);
+        await browser.evaluate(`(async()=>{const {followStartedJobInPlace}=await import('/features/console/rebuild-dialog.ts');window.result=followStartedJobInPlace(location.origin,${JSON.stringify(job)});})()`);
         for (const [theme, width] of [['light', 1200], ['dark', 1200], ['dark', 360]] as const) {
           await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
           await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });

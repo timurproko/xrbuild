@@ -1,4 +1,4 @@
-// The markup of the host Rebuild and Update progress dialog. rebuild-dialog.js adopts these nodes by their data
+// The markup of the host Rebuild and Update progress dialog. rebuild-dialog.ts adopts these nodes by their data
 // attributes and keeps their text, visibility and buttons current as the job runs.
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { ProgressDialog, type AutocloseStorage, type ProgressParts } from '../../design-system/composites/index.ts';

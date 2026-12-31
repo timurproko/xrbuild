@@ -31,7 +31,7 @@ try {
   }));
   store.update({ ready: true, fields });
   drawAdjustmentsForm(document.querySelector<HTMLElement>('#hands-adjustments-root')!, HANDS_PAGE_PREFIX, true, store.store);
-  // What pages/hands.js adds to the tab strip: the layout that turns the tabs into icons when they do not fit, and the
+  // What pages/hands.ts adds to the tab strip: the layout that turns the tabs into icons when they do not fit, and the
   // presets slot at its end, with no presets saved yet.
   const bar = document.querySelector<HTMLElement>('.hands-adjustment-tabs')!;
   mountTabOverflow(bar);

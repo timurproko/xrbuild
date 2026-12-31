@@ -11,9 +11,9 @@ const css = read('pages/style.css');
 const shared = read('design-system/design-system.css');
 
 test('console labels and ordering match the visible actions', () => {
-  const html = read('pages/index.html'), consoleSource = read('features/console/console.js');
-  assert.match(consoleSource, /export const CONSOLE_TABS = Object\.freeze\(\['jobs', 'log', 'debug'\]\);/, 'Jobs, Logs, Debug');
-  assert.match(consoleSource, /const TAB_LABELS = \{ jobs: 'Jobs', log: 'Logs', debug: 'Debug' \};/);
+  const html = read('pages/index.html'), consoleSource = read('features/console/console.ts');
+  assert.match(consoleSource, /export const CONSOLE_TABS(?:: readonly string\[\])? = Object\.freeze\(\['jobs', 'log', 'debug'\]\);/, 'Jobs, Logs, Debug');
+  assert.match(consoleSource, /const TAB_LABELS(?:: Record<string, string>)? = \{ jobs: 'Jobs', log: 'Logs', debug: 'Debug' \};/);
   assert.doesNotMatch(html, /<h2>Analytics<\/h2>|id="camera-toggle"/);
   assert.doesNotMatch(html, /<h2>Running<\/h2>/);
   assert.doesNotMatch(html, /activity-tab|id="log-card"/, 'the Apps page has no Activity card of its own');
