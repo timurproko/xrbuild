@@ -8,9 +8,11 @@ import { collectAppearance, collectInputs } from './observations.mjs';
 import { collectLive, liveResults } from './live.mjs';
 import { headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
-import { runHeadsetMode as runMode, switchHeadsetModes as switchModes } from './mode-check.mjs';
-import { liveRenderLabel, liveSwitchUnavailableReason, MODE_VARIANTS, modeResults, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
-export { liveSwitchUnavailableReason, MODE_VARIANTS, modeResults, renderResults };
+import { switchHeadsetModes as switchModes } from './mode-check.mjs';
+import { runHeadsetLane as runLane } from './mode-lane.mjs';
+import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
+import { liveRenderLabel, liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
+export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -69,7 +71,7 @@ export const CHECKS = [
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 10 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
-  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy in each saved Output, switches both ways while it runs, and holds each appearance for ${s} s`, minutes: 4 },
+  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable copy on the Quest in every lane (Cable and Wi-Fi, XR Build Dev and Meta Browser by hand, Dev server and Built), switches VR to MR and back by itself in each, holds each appearance for ${s} s and compares with a native VR session; a lane this Quest cannot run is skipped and named`, minutes: 30 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
   { id: 'recordings', number: 24, debugOnly: true, title: 'Recorder photo and Hands', minutes: 3, about: () => 'takes a photo of the running app and, where the app supports it, a short Hands recording while you move a hand; reads both back from the Recordings library and says what was stored' },
@@ -588,15 +590,10 @@ export class AppRun {
   }
 
 
-  /**
-   * One Mode on the Quest, by itself: the disposable app saves the Mode, starts over the cable, and the panel's own reading of the
-   * run is taken once the app has drawn. Resolves to what the run really used: the lane (XR Build Dev or Meta Browser), whether
-   * the panel saw a fallback from MR to VR, and whether XR Build Dev is installed on the Quest.
-   */
-  async runHeadsetMode(mode, seconds, step) {
-    return runMode(this, mode, seconds, step, { api, launchHeadset, sleep, movable, context });
+  /** One lane of the Headset VR and MR matrix (mode-lane.mjs); `native` holds a page that keeps VR native instead of switching. */
+  async runHeadsetLane(lane, seconds, step, { native = false, start = 'vr' } = {}) {
+    return runLane(this, lane, seconds, step, { api, launchHeadset, sleep, movable, context, native, start });
   }
-
 
   /**
    * One Input choice on the Quest, by itself: the disposable app saves the ticks (`inputs`, the Display > Input list; null keeps
@@ -1365,15 +1362,41 @@ const RUNNERS = {
     return { phases: [], results: renderResults(variants) };
   },
 
-  // Each Mode starts the app again, so a refused or unsupported MR in one never reaches the other.
+  // Each lane starts the app again, so a refusal or fallback in one never reaches the next. A lane this Quest cannot run is skipped and named.
   async mode(run, options, step) {
-    const seconds = secondsOf('mode', options), variants = [];
-    for (const variant of MODE_VARIANTS) {
-      if (!begin(options, variant.mode)) continue;
-      step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at whether the room or the app's own background is behind it.`);
-      variants.push({ ...variant, reading: await withRelaunch(run, () => run.runHeadsetMode(variant.mode, seconds, step)) });
+    const seconds = secondsOf('mode', options), rows = [], phases = [];
+    // A lane that starts in both Modes is one step, so its two runs share one phase of the saved measurements.
+    const keep = row => {
+      const samples = (row.phases ?? []).flatMap(p => p.samples), phase = phases.find(p => p.lane === row.id);
+      if (phase) phase.samples.push(...samples); else phases.push({ lane: row.id, name: row.lane ? row.name.replace(/ \(starts in \w+\)$/, '') : row.name, samples });
+      rows.push(row);
+    };
+    // Test-only page marker: the runtime counts the time between its XR frames in a fixed histogram and sends it with its reports.
+    const original = fs.readFileSync(run.headsetSource, 'utf8');
+    fs.appendFileSync(run.headsetSource, '<meta name="app-xr-frame-times" content="on">');
+    let native = null;
+    try {
+    for (const lane of MODE_LANES) for (const start of lane.starts) {
+      if (!begin(options, lane.id)) break;
+      step(`${lane.name}: starting ${run.label} on the Quest${lane.starts.length > 1 ? ` in saved ${start.toUpperCase()}` : ''}. Put on the headset${lane.entry === 'manual' ? ' and press Enter in Meta Browser when the dialog asks' : ''}.`);
+      const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { start }));
+      if (row.skipped) { context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server }); run.log.record(`${lane.name}: skipped, ${row.skipped}`); keep(row); break; }
+      else if (row.drawn && !row.movedOn && context().answer) await ask(`${lane.name}: was the room visible in MR and the app's own background in VR?`, ['Yes, both', 'The room was missing in MR', "The app's background was missing in VR", 'Could not tell']);
+      keep(row);
+      if (row.movedOn) break;
     }
-    return { phases: [], results: modeResults(variants) };
+    if (begin(options, NATIVE_STEP.id)) {
+      const device = await api(run.port, 'GET', '/api/headset/device?connection=cable'), installed = device.runtime?.installed === true;
+      const lane = { id: NATIVE_STEP.id, name: `${NATIVE_STEP.name} (Cable · ${installed ? 'XR Build Dev' : 'Meta Browser (manual)'} · Dev server)`, connection: 'cable', server: 'dev', entry: installed ? 'runtime' : 'manual', lane: installed ? 'XR Build Dev' : 'Meta Browser' };
+      step(`${lane.name}: starting ${run.label} with its page keeping VR native.`);
+      // A test-only page marker: the runtime reads it as the app opting out of passthrough switching, so its VR session is immersive-vr.
+      fs.appendFileSync(run.headsetSource, '<meta name="app-xr-native-vr" content="on">');
+      native = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { native: true }));
+      phases.push({ name: native.name, samples: (native.phases ?? []).flatMap(p => p.samples) });
+    }
+    } finally { fs.writeFileSync(run.headsetSource, original); }
+    // The native reference compares lanes begun in this log; one run in another log is not carried over.
+    return { phases, results: matrixResults(rows, native) };
   },
 
   // Each choice starts the app again, so the ticks of one never reach the next.
@@ -2141,7 +2164,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8 + MODE_VARIANTS.length * 2, inputs: 8, handlook: 5, 'pointer-input': 9, recordings: 5 };
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: (MODE_LANES.length + 1) * 4 + 6, inputs: 8, handlook: 5, 'pointer-input': 9, recordings: 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */

@@ -8,7 +8,9 @@ const PAGE_NOT_READY = 'The headset browser started loading the app, but the app
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
 /** `mrFallback`: the saved Mode is MR, the browser has no mixed reality, and the page runs in VR. Per run, never saved. */
-export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; diagnostic?: string; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean }
+export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; diagnostic?: string; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean; frames?: HeadsetFrameTimes }
+/** The page's XR frame times since its session began, only from a page that carries the test's marker: non-empty 0.5 ms bins [bin, count] (the last bin is 100 ms and over), and the session's refresh rate when it reports one. */
+export interface HeadsetFrameTimes { seq: number; frameRate: number | null; bins: [number, number][] }
 /** What the page's session reports of its input sources: hands drawn, active controllers, controllers only tracked. Per run, never saved. */
 export interface HeadsetInputsSeen { hands: number; controllers: number; tracked: number }
 export interface HeadsetReport { token?: unknown; stage?: unknown; document?: unknown; previous?: unknown }
@@ -24,6 +26,7 @@ export class ManualHeadsetStartup {
   private pageStarted = false;
   private mrFallback = false;
   private diagnostic?: string;
+  private frames?: HeadsetFrameTimes;
   private inputs: HeadsetInputsSeen | null = null;
   private mode: HeadsetReadiness['mode'];
   private modeAvailable: boolean | undefined;
@@ -52,12 +55,12 @@ export class ManualHeadsetStartup {
     clearTimeout(this.leaseTimer);
     if (this.stopped) return;
     const frameDocument = this.phase === 'immersive' ? this.owner?.receipt : undefined;
-    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
+    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.frames ? { frames: this.frames } : {}) });
     if (!this.owner || (this.phase !== 'session' && this.phase !== 'immersive')) return;
     // Lease expiry retires frame readiness, not the loaded page. Resume the frame deadline on the next lease.
     this.leaseTimer = setTimeout(() => {
       if (this.phase === 'session') { clearTimeout(this.deadline); this.deadline = undefined; }
-      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}) });
+      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.frames ? { frames: this.frames } : {}) });
     }, Math.max(0, this.owner.until - Date.now()));
     this.leaseTimer.unref();
   }
@@ -123,7 +126,7 @@ export class ManualHeadsetStartup {
         this.vrRecovery = false;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
-        this.diagnostic = undefined; this.inputs = null;
+        this.diagnostic = undefined; this.inputs = null; this.frames = undefined;
         this.pageLoaded = true;
       } else owner.until = now + LEASE_MS;
       this.publish();
@@ -146,6 +149,14 @@ export class ManualHeadsetStartup {
     }
     if (typeof input.stage === 'string' && /^diagnostic:\d{1,12}:[atx]{4}:(off|simple|realistic):(off|loaded|failed|pending|none):[01]:(-1|\d{1,8})(:(-1|\d{1,8}))?$/.test(input.stage)) {
       if (this.phase === 'immersive') { this.diagnostic = input.stage; this.publish(); }
+      return 204;
+    }
+    const timed = /^frames:(\d{1,9}):(\d{1,3}):((?:\d{1,3}x\d{1,9}(?:,|$))*)$/.exec(String(input.stage));
+    if (timed) {
+      if (this.phase === 'immersive') {
+        const bins = timed[3]!.split(',').filter(Boolean).map(pair => pair.split('x').map(Number) as [number, number]);
+        if (bins.every(([bin]) => bin <= 200)) { this.frames = { seq: Number(timed[1]), frameRate: Number(timed[2]) || null, bins }; this.publish(); }
+      }
       return 204;
     }
     const seen = /^inputs:(\d{1,2}):(\d{1,2}):(\d{1,2})$/.exec(String(input.stage));
@@ -176,7 +187,7 @@ export class ManualHeadsetStartup {
         if (this.phase !== 'session' && this.phase !== 'immersive') return 404;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
-        this.inputs = null; this.diagnostic = undefined;
+        this.inputs = null; this.diagnostic = undefined; this.frames = undefined;
         this.mode = undefined;
         this.modeAvailable = undefined;
         break;

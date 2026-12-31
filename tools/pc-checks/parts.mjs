@@ -1,7 +1,8 @@
+import { MODE_LANES, NATIVE_STEP } from './mode-matrix.mjs';
 const specs = {
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
   handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
-  mode: [['vr','VR → MR → VR'], ['mr','MR → VR → MR']],
+  mode: [...MODE_LANES.map(l => [l.id, l.name]), [NATIVE_STEP.id, NATIVE_STEP.name]],
   render: [['auto','Defaults'], ['aa-on','Anti-aliasing On'], ['aa-off','Anti-aliasing Off'], ['scale-150','Render scale 150%'], ['foveation-live','Foveation 0 at startup, then 1 and 0 while running'], ['foveation-one','Foveation 1'], ['live-layer','Anti-aliasing and Render scale while running']],
   wake: [['cable','Wake on Play and check after a timed wait']],
   headset: [['cable','Cable launch and reload'], ['wifi','Wi-Fi launch and reload']],

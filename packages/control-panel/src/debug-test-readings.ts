@@ -60,6 +60,7 @@ export function shareReading(row: Record<string, unknown>) {
       asleepWorn:count(row.asleepWorn),asleepDark:count(row.asleepDark),darkReads:count(row.darkReads),playPlugged:flag(row.playPlugged),playUnplugged:flag(row.playUnplugged),replugged:flag(row.replugged),
       waited:flag(row.waited),asleep:flag(row.asleep),woke:flag(row.woke),opened:flag(row.opened),wearer:flag(row.wearer),tcpip:flag(row.tcpip),miss:pick(row.miss,['panel','debugging','adb','windows','unknown']),
       connectedBy:pick(row.connectedBy,['fresh read','polling']),recovered:pick(row.recovered,['press','after press']),playAfter:flag(row.playAfter),stopped:row.stopped === true } } : {}),
+    link:pick(row.link,['cable','wifi']),server:pick(row.server,['dev','built']),skipped:row.skipped === true,
     modeAvailable:flag(row.modeAvailable),modeSwitchMs:count(row.elapsedMs),
     ...(row.live ? { live:liveChange(row.live) } : {}),
     ...(row.saved ? { saved:savedReadback(row.saved) } : {}),

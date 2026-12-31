@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export async function switchHeadsetModes(run, document, mode, seconds, step, lane, next, { api, sleep, context }) {
+export async function switchHeadsetModes(run, document, mode, seconds, step, lane, next, { api, sleep, context, hold }) {
   const switches = [];
   const settingsUrl = `/api/projects/${run.id}/runtime-settings`;
   const current = async () => {
@@ -37,41 +37,11 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     const elapsedMs = Date.now() - started;
     switches.push({ mode: target, elapsedMs });
     context().reading?.({ label: 'Live Output', lane, mode: target, document, elapsedMs });
-    if (next) await next.pause(seconds * 1000);
+    if (hold) await hold(target);
+    else if (next) await next.pause(seconds * 1000);
     else await sleep(seconds * 1000);
   }
   if (next?.moved()) context().reading?.({ label: 'Live Output', lane, document, movedOn: true });
   return switches;
 }
 
-
-export async function runHeadsetMode(run, mode, seconds, step, { api, launchHeadset, sleep, movable, context }) {
-  await run.stopAny();
-  let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
-  if (view.platform !== 'headset') view = await run.runOnDesktop(view, 'headset');
-  const { mode: _saved, ...general } = view.values.general ?? {};
-  await api(run.port, 'PUT', `/api/projects/${run.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: mode === 'vr' ? { ...general, mode } : general } });
-  view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
-  const device = await api(run.port, 'GET', '/api/headset/device?connection=cable');
-  if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
-  run.started = true;
-  const next = movable(context().advance, context().signal);
-  try {
-    const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step, undefined, { moved: next.moved });
-    if (!drawn) { context().reading?.({ label: 'Output', movedOn: true }); return { lane: null, runtimeInstalled: device.runtime?.installed ?? null, drawn: false, fellBack: false, stillRunning: false, movedOn: true }; }
-    await next.pause(seconds * 1000);
-    const state = await run.state(), now = state.headset;
-    if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
-    const lane = drawn.automatic ? 'XR Build Dev' : 'Meta Browser';
-    context().reading?.({label:'Output',lane,mode:now.mrFallback?'vr':mode,document:drawn.frameDocument,modeAvailable:now.modeAvailable === true && !now.mrFallback,...(next.moved() ? { movedOn: true } : {})});
-    const maySwitch = !next.moved() && now.modeAvailable === true && !now.mrFallback;
-    const switches = maySwitch ? await switchHeadsetModes(run, drawn.frameDocument, mode, seconds, step, lane, next, { api, sleep, context }) : [];
-    const final = await run.state();
-    return { lane, runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: final.projectId === run.project.id && final.startedMs === run.startedMs && final.phase === 'running' && final.headset?.frameDocument === drawn.frameDocument, switches, unavailableReason: now.modeAvailable === true ? null : now.modeUnavailableReason ?? 'not reported', ...(next.moved() ? { movedOn: true } : {}) };
-  } finally {
-    next.end();
-    const active = await run.state();
-    if (active.projectId === run.project.id && active.phase !== 'idle') await run.stopRun();
-    run.started = false;
-  }
-}

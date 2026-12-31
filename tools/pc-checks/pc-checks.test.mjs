@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, MODE_VARIANTS, modeResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 import { StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
@@ -1542,21 +1542,6 @@ test('headset Render check changes Anti-aliasing and Render scale in one run and
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
-// XR2-763 part b-vr-mr-mode: the mode check says which session each saved Mode really got and which lane started it.
-test('mode results name the session each Mode got and the lane, and ask for the other lane', () => {
-  const reading = (over = {}) => ({ lane: 'XR Build Dev', runtimeInstalled: true, drawn: true, fellBack: false, stillRunning: true, ...over });
-  const text = variants => modeResults(variants).join('\n');
-  assert.deepEqual(MODE_VARIANTS.map(v => v.mode), ['vr', 'mr']);
-  const both = text(MODE_VARIANTS.map(v => ({ ...v, reading: reading() })));
-  assert.match(both, /VR saved: VR, started through XR Build Dev/);
-  assert.match(both, /MR saved: MR, started through XR Build Dev/);
-  assert.match(both, /again with XR Build Dev removed/);
-  assert.match(text([{ ...MODE_VARIANTS[1], reading: reading({ fellBack: true, lane: 'Meta Browser' }) }]), /MR saved: VR \(MR was not available, the blue notice shows\), started through Meta Browser[\s\S]*again with XR Build Dev installed/);
-  assert.match(text([{ ...MODE_VARIANTS[0], reading: reading({ unavailableReason: 'no-ar' }) }]), /Live switches not tested: Mixed reality is not available in this browser\./);
-  assert.match(text([{ ...MODE_VARIANTS[0], reading: reading({ drawn: false }) }]), /no immersive frame was drawn/);
-  assert.match(text([{ ...MODE_VARIANTS[1], reading: null }]), /MR: no reading/);
-});
-
 // XR2-763 part c-hands-and-controllers: the inputs check says what each tick combination really reported and flags an input that works while unticked.
 test('inputs results judge each choice against its ticks and say whether hand and controller were seen together', () => {
   const read = (seen, over = {}) => ({ lane: 'XR Build Dev', seen, stillRunning: true, ...over });
@@ -1873,7 +1858,7 @@ test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset
 // and showed the same general reason when the launch ended. The dialog must say what the person does or what the panel waits for,
 // show the panel's own failure reason, and let the person end the wait with Next.
 // `states`: what GET /api/run answers, one entry per poll, the last repeated; `launch`: how XR Build Dev's headset-run request ends.
-async function questPanel(t, { states, launch, check = 'inputs', part = 'hands' }) {
+async function questPanel(t, { states, launch, check = 'inputs', part = 'hands', device = { quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null } }) {
   const root = await temporaryDirectory(t, { prefix: 'pc-quest-wait' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1899,7 +1884,7 @@ async function questPanel(t, { states, launch, check = 'inputs', part = 'hands' 
     }
     if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
     if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = { values: body.values, revision: `${saved.revision}+` }; return send({}); }
-    if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    if (route?.startsWith('/api/headset/device')) return send(device);
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       launched = true;
       if (launch === 'open-until-frame') { await open; return send({ url: 'http://127.0.0.1:5321/' }); }
@@ -1993,12 +1978,26 @@ test('Next in Render before a frame goes on with the readback missing and the re
 });
 
 test('Next in Mode after the first frame skips the hold but still reads the session and marks it moved on', async t => {
-  const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN], check: 'mode', part: 'vr' });
+  const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN], check: 'mode', part: 'cable-xr-dev' });
   const press = new AbortController(), readings = [], started = Date.now();
   const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
   assert.ok(Date.now() - started < 10000, 'the 15 s Mode hold was cut short');
-  assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'vr', document: 'document-1', modeAvailable: false, movedOn: true }]);
-  assert.match(fs.readFileSync(file, 'utf8'), /VR: moved on by the person, so this is not a measured result\.\r?\n\s+VR saved: VR, started through XR Build Dev/);
+  assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'vr', document: 'document-1', modeAvailable: false, link: 'cable', server: 'dev', movedOn: true }]);
+  assert.match(fs.readFileSync(file, 'utf8'), /Cable · XR Build Dev · Dev server \(starts in VR\): moved on by the person, so this is not a measured result\.\r?\n\s+Cable · XR Build Dev · Dev server \(starts in VR\): XR Build Dev/);
+});
+
+// XR2-963: a lane the Quest cannot run is skipped and named in the log, never counted as a pass, and no app is started for it.
+for (const [name, part, device, reason] of [
+  ['Wi-Fi with no Quest answering', 'wifi-xr-dev', { quest: null, reason: 'No Quest answered over Wi-Fi.' }, /Wi-Fi · XR Build Dev · Dev server: skipped, No Quest answered over Wi-Fi\./],
+  ['XR Build Dev removed from the Quest', 'cable-xr-built', { quest: { name: 'Meta Quest 3', transport: 'usb' }, runtime: { installed: false } }, /Cable · XR Build Dev · Built: skipped, XR Build Dev is not installed on this Quest/],
+]) test(`Headset VR and MR skips ${name} and says why`, async t => {
+  const panel = await questPanel(t, { launch: 'immediate', states: [{ phase: 'idle' }], check: 'mode', part, device });
+  const readings = [];
+  const [file] = await panel.run({ instruction: () => {}, reading: row => readings.push(row) });
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, reason);
+  assert.match(log, /Lanes measured: 0 of 1 begun\. Skipped, not passed: /);
+  assert.deepEqual(readings, [{ label: 'Output', skipped: true, link: part.startsWith('wifi') ? 'wifi' : 'cable', server: part.endsWith('built') ? 'built' : 'dev' }]);
 });
 
 test('Next in App launch before the app draws marks the step moved on instead of confirming a new run', async t => {
