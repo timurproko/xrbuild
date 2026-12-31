@@ -9,6 +9,12 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 
@@ -43,21 +49,40 @@ int bitrateFor(int width, int height) {
 struct Recorder::State {
   ComPtr<IMFSinkWriter> writer;
   DWORD stream = 0;
-  bool started = false, mf = false, failed = false, stereo = false;
+  bool started = false, mf = false, stereo = false;
   Size size;
   int bitrate = 0;
-  double firstMs = -1, lastMs = -1;
-  uint64_t frames = 0;
+  double firstMs = -1, lastMs = -1, queuedMs = -1;
+  uint64_t frames = 0, dropped = 0;
   std::vector<uint8_t> last;  // the newest frame as BGRA, repeated at stop
+  // Encoding runs on its own thread so the render loop only copies rows. The queue is bounded: a frame that finds it full is
+  // dropped, so a slow encoder costs frames of the clip and never frames of the app.
+  struct Job { std::vector<uint8_t> bgra; double timeMs; };
+  std::thread worker;
+  std::mutex lock;
+  std::condition_variable wake;
+  std::deque<Job> queue;
+  bool closing = false;
+  std::atomic<bool> failed{false};
+  std::string failure;
 };
+
+constexpr size_t kQueueDepth = 4;
+static void encodeLoop(Recorder::State& s);
 
 Recorder::Recorder() : s_(std::make_unique<State>()) {}
 Recorder::~Recorder() {
-  if (s_->writer) {
-    s_->writer->Finalize();
-    s_->writer.Reset();
+  State& s = *s_;
+  if (s.worker.joinable()) {
+    { std::lock_guard<std::mutex> hold(s.lock); s.closing = true; }
+    s.wake.notify_all();
+    s.worker.join();
   }
-  if (s_->mf) MFShutdown();
+  if (s.writer) {
+    s.writer->Finalize();
+    s.writer.Reset();
+  }
+  if (s.mf) MFShutdown();
 }
 
 bool Recorder::active() const { return s_->started && !s_->failed; }
@@ -110,7 +135,7 @@ static bool openWriter(ComPtr<IMFSinkWriter>* writer, DWORD* stream, const std::
 }
 
 bool Recorder::start(const std::wstring& path, int pageWidth, int pageHeight, bool stereo, std::string* reason) {
-  *s_ = State{};
+  s_ = std::make_unique<State>();
   *reason = admit(pageWidth, pageHeight, stereo);
   if (!reason->empty()) return false;
   if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) { *reason = "Media Foundation could not start."; return false; }
@@ -124,6 +149,7 @@ bool Recorder::start(const std::wstring& path, int pageWidth, int pageHeight, bo
     DeleteFileW(path.c_str());
     if (openWriter(&s_->writer, &s_->stream, path, s_->size, s_->bitrate, hardware, &why)) {
       s_->started = true;
+      s_->worker = std::thread([state = s_.get()] { encodeLoop(*state); });
       LOGI("[host] video %dx%d at %d Mb/s, %s encoders", s_->size.width, s_->size.height, s_->bitrate / 1000000, hardware ? "hardware-preferred" : "software");
       return true;
     }
@@ -135,31 +161,18 @@ bool Recorder::start(const std::wstring& path, int pageWidth, int pageHeight, bo
   return false;
 }
 
-bool Recorder::write(const uint8_t* pixels, int pitch, int width, int height, bool bgra, double timeMs, std::string* reason) {
-  State& s = *s_;
-  if (!s.started || s.failed) { *reason = "The recording is not running."; return false; }
-  const Size now = fitSize(width, height, s.stereo);
-  if (now.width != s.size.width || now.height != s.size.height) {
-    *reason = "The app's size changed while recording.";
-    return false;
-  }
-  if (s.lastMs >= 0 && timeMs - s.lastMs < 1000.0 / kFps * 0.9) return true;
+static std::string failureText(HRESULT hr) {
+  return hr == HRESULT_FROM_WIN32(ERROR_DISK_FULL) || hr == HRESULT_FROM_WIN32(ERROR_HANDLE_DISK_FULL) ? "The disk is full." : "The video could not be written (" + hexResult(hr) + ").";
+}
+
+// Hands one exact-size BGRA frame to the sink writer. Encoder thread, or the caller of stop() once the thread has ended.
+static bool encodeFrame(Recorder::State& s, const uint8_t* bgra, double timeMs, std::string* reason) {
   if (s.firstMs < 0) s.firstMs = timeMs;
   const DWORD bytes = static_cast<DWORD>(s.size.width) * 4 * s.size.height;
   ComPtr<IMFMediaBuffer> buffer;
   BYTE* out = nullptr;
-  if (FAILED(MFCreateMemoryBuffer(bytes, &buffer)) || FAILED(buffer->Lock(&out, nullptr, nullptr))) {
-    s.failed = true;
-    *reason = "Out of memory while recording.";
-    return false;
-  }
-  for (int y = 0; y < s.size.height; y++) {
-    const uint8_t* row = pixels + static_cast<size_t>(y) * pitch;
-    uint8_t* dest = out + static_cast<size_t>(y) * s.size.width * 4;
-    if (bgra) memcpy(dest, row, static_cast<size_t>(s.size.width) * 4);
-    else for (int x = 0; x < s.size.width; x++) { dest[x * 4] = row[x * 4 + 2]; dest[x * 4 + 1] = row[x * 4 + 1]; dest[x * 4 + 2] = row[x * 4]; dest[x * 4 + 3] = 255; }
-  }
-  s.last.assign(out, out + bytes);
+  if (FAILED(MFCreateMemoryBuffer(bytes, &buffer)) || FAILED(buffer->Lock(&out, nullptr, nullptr))) { *reason = "Out of memory while recording."; return false; }
+  memcpy(out, bgra, bytes);
   buffer->Unlock();
   buffer->SetCurrentLength(bytes);
   ComPtr<IMFSample> sample;
@@ -168,14 +181,68 @@ bool Recorder::write(const uint8_t* pixels, int pitch, int width, int height, bo
   sample->SetSampleTime(static_cast<LONGLONG>((timeMs - s.firstMs) * 10000.0));
   sample->SetSampleDuration(10000000LL / kFps);
   const HRESULT hr = s.writer->WriteSample(s.stream, sample.Get());
-  if (FAILED(hr)) {
-    s.failed = true;
-    *reason = hr == HRESULT_FROM_WIN32(ERROR_DISK_FULL) || hr == HRESULT_FROM_WIN32(ERROR_HANDLE_DISK_FULL) ? "The disk is full." : "The video could not be written (" + hexResult(hr) + ").";
-    return false;
-  }
+  if (FAILED(hr)) { *reason = failureText(hr); return false; }
   s.lastMs = timeMs;
   s.frames++;
   return true;
+}
+
+static void encodeLoop(Recorder::State& s) {
+  for (;;) {
+    Recorder::State::Job job;
+    {
+      std::unique_lock<std::mutex> hold(s.lock);
+      s.wake.wait(hold, [&] { return s.closing || !s.queue.empty(); });
+      if (s.queue.empty()) return;
+      job = std::move(s.queue.front());
+      s.queue.pop_front();
+    }
+    if (s.failed) continue;
+    std::string reason;
+    if (!encodeFrame(s, job.bgra.data(), job.timeMs, &reason)) {
+      std::lock_guard<std::mutex> hold(s.lock);
+      s.failure = reason;
+      s.failed = true;
+    }
+  }
+}
+
+bool Recorder::write(const uint8_t* pixels, int pitch, int width, int height, bool bgra, double timeMs, std::string* reason) {
+  State& s = *s_;
+  if (!s.started) { *reason = "The recording is not running."; return false; }
+  if (s.failed) { std::lock_guard<std::mutex> hold(s.lock); *reason = s.failure; return false; }
+  const Size now = fitSize(width, height, s.stereo);
+  if (now.width != s.size.width || now.height != s.size.height) {
+    *reason = "The app's size changed while recording.";
+    return false;
+  }
+  if (s.queuedMs >= 0 && timeMs - s.queuedMs < 1000.0 / kFps * 0.9) return true;
+  State::Job job;
+  job.timeMs = timeMs;
+  job.bgra.resize(static_cast<size_t>(s.size.width) * 4 * s.size.height);
+  for (int y = 0; y < s.size.height; y++) {
+    const uint8_t* row = pixels + static_cast<size_t>(y) * pitch;
+    uint8_t* dest = job.bgra.data() + static_cast<size_t>(y) * s.size.width * 4;
+    if (bgra) memcpy(dest, row, static_cast<size_t>(s.size.width) * 4);
+    else for (int x = 0; x < s.size.width; x++) { dest[x * 4] = row[x * 4 + 2]; dest[x * 4 + 1] = row[x * 4 + 1]; dest[x * 4 + 2] = row[x * 4]; dest[x * 4 + 3] = 255; }
+  }
+  s.last = job.bgra;
+  s.queuedMs = timeMs;
+  {
+    std::lock_guard<std::mutex> hold(s.lock);
+    if (s.queue.size() >= kQueueDepth) { s.dropped++; return true; }
+    s.queue.push_back(std::move(job));
+  }
+  s.wake.notify_one();
+  return true;
+}
+
+void Recorder::drain() {
+  State& s = *s_;
+  for (;;) {
+    { std::lock_guard<std::mutex> hold(s.lock); if (s.queue.empty() || s.failed) return; }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 }
 
 Result Recorder::stop(double timeMs) {
@@ -184,10 +251,15 @@ Result Recorder::stop(double timeMs) {
   result.width = s.size.width;
   result.height = s.size.height;
   if (!s.started) { result.reason = "The recording was not started."; return result; }
+  if (s.worker.joinable()) {
+    { std::lock_guard<std::mutex> hold(s.lock); s.closing = true; }
+    s.wake.notify_all();
+    s.worker.join();
+  }
+  // A page that did not change since its last frame is held to the stop, so the clip lasts as long as it was watched.
   if (!s.failed && !s.last.empty() && timeMs - s.lastMs > 1000.0 / kFps * 1.5) {
     std::string ignored;
-    // The repeat takes the same path as any frame, so its time and errors are handled once.
-    write(s.last.data(), s.size.width * 4, s.size.width, s.size.height, true, timeMs, &ignored);
+    encodeFrame(s, s.last.data(), timeMs, &ignored);
   }
   const HRESULT hr = s.writer ? s.writer->Finalize() : E_FAIL;
   s.writer.Reset();
@@ -195,7 +267,7 @@ Result Recorder::stop(double timeMs) {
   result.frames = s.frames;
   result.durationMs = s.lastMs >= 0 ? s.lastMs - s.firstMs + 1000.0 / kFps : 0;
   result.ok = SUCCEEDED(hr) && s.frames > 0;
-  if (!result.ok) result.reason = s.frames == 0 ? "No frame arrived before the recording stopped." : "The video file could not be finished (" + hexResult(hr) + ").";
+  if (!result.ok) result.reason = s.failed ? s.failure : s.frames == 0 ? "No frame arrived before the recording stopped." : "The video file could not be finished (" + hexResult(hr) + ").";
   if (s.mf) { MFShutdown(); s.mf = false; }
   return result;
 }

@@ -41,13 +41,16 @@ class Recorder {
   // One BGRA (or, with `bgra` false, RGBA) page frame at `timeMs` on the host clock. Frames closer than one frame period to
   // the last written one are dropped. False with a reason when the page changed size or the writer failed: stop() next.
   bool write(const uint8_t* pixels, int pitch, int width, int height, bool bgra, double timeMs, std::string* reason);
+  // Waits until every queued frame reached the encoder. For tests that must not drop frames; a recording never waits.
+  void drain();
   // Repeats the newest frame at `timeMs` so a still page records as long as it was watched, then closes the file.
   Result stop(double timeMs);
   Size size() const;
   int bitrate() const;
 
+ struct State;
+
  private:
-  struct State;
   std::unique_ptr<State> s_;
 };
 

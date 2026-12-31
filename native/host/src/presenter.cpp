@@ -543,6 +543,8 @@ void Presenter::setPageTap(std::function<bool(const TapFrame&)> sink) {
   for (auto& slot : tapSlots_) slot.full = false;
   tapNext_ = tapOldest_ = 0;
   tapLastMs_ = -1e9;
+  // The page already drawn is the clip's first frame: an app that never repaints would otherwise record nothing.
+  if (tap_) tapPage();
 }
 
 void Presenter::tapPage() {

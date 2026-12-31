@@ -39,6 +39,8 @@
 #include "providers.h"
 #include "status_report.h"
 #include "video_recorder.h"
+#include <objbase.h>
+#include <cstdlib>
 #include "xrb_plugin.h"
 
 #include <cstddef>
@@ -1762,6 +1764,7 @@ static std::vector<uint8_t> readAll(const std::wstring& path) {
 }
 
 static void testVideoRecorder() {
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   EXPECT(videorec::fitSize(1923, 1081, false).width == 1922 && videorec::fitSize(1923, 1081, false).height == 1080);
   EXPECT(videorec::fitSize(3843, 1081, true).width == 3840);
   EXPECT(videorec::admit(3840, 1080, true).empty());
@@ -1779,8 +1782,9 @@ static void testVideoRecorder() {
     videorec::Recorder rec;
     std::string reason;
     if (!rec.start(path, w, h, stereo, &reason)) {
-      // A machine without an H.264 encoder cannot run this check; say so, never pass it.
-      printf("SKIPPED video encode (%s): %s\n", stereo ? "stereo" : "mono", reason.c_str());
+      // No encode proof is a failure, never a pass; a machine known to lack an encoder says so with XRB_HOST_TESTS_NO_ENCODER.
+      std::printf("video encode (%s) could not start: %s\n", stereo ? "stereo" : "mono", reason.c_str());
+      if (!std::getenv("XRB_HOST_TESTS_NO_ENCODER")) EXPECT(false);
       continue;
     }
     std::vector<uint8_t> frame(size_t(w) * h * 4);
@@ -1792,6 +1796,7 @@ static void testVideoRecorder() {
           p[0] = uint8_t(x * 255 / w); p[1] = uint8_t(y * 255 / h); p[2] = uint8_t(i * 2); p[3] = 255;
         }
       ok = rec.write(frame.data(), w * 4, w, h, true, 1000.0 + i * (1000.0 / 30), &reason) && ok;
+      rec.drain();  // the queue drops frames when full; this test counts every one
     }
     EXPECT(ok);
     // A page that changed size ends the clip instead of writing a frame of another size.
@@ -1799,7 +1804,7 @@ static void testVideoRecorder() {
     EXPECT(!rec.write(wide.data(), (w + 400) * 4, w + 400, h, true, 5000, &reason) && reason.find("size changed") != std::string::npos);
     const videorec::Result result = rec.stop(6100.0);
     EXPECT(result.ok);
-    EXPECT(result.frames == 150 && result.width == w && result.height == h);
+    EXPECT(result.frames >= 150 && result.frames <= 152 && result.width == w && result.height == h);  // Stop repeats the last frame to hold the clip to its end
     EXPECT(std::fabs(result.durationMs - 5000.0) < 200.0);
     const std::vector<uint8_t> bytes = readAll(path);
     size_t complete = 0;
@@ -1816,8 +1821,12 @@ static void testVideoRecorder() {
     // The coded size is in the avc1 sample entry: both eyes wide for a stereo page.
     size_t avc = 0;
     for (size_t i = 0; i + 40 < bytes.size() && !avc; i++) if (memcmp(&bytes[i], "avc1", 4) == 0) avc = i;
-    EXPECT(avc != 0 && int(bytes[avc + 4 + 24]) * 256 + bytes[avc + 4 + 25] == w && int(bytes[avc + 4 + 26]) * 256 + bytes[avc + 4 + 27] == h);
+    EXPECT(avc != 0 && avc + 32 < bytes.size());
+    if (!avc || avc + 32 >= bytes.size()) continue;
+    EXPECT(int(bytes[avc + 4 + 24]) * 256 + bytes[avc + 4 + 25] == w && int(bytes[avc + 4 + 26]) * 256 + bytes[avc + 4 + 27] == h);
     // A file cut inside its last fragment still holds every fragment before it.
+    EXPECT(firstPairEnd > 0 && firstPairEnd + 7 < bytes.size());
+    if (!(firstPairEnd > 0 && firstPairEnd + 7 < bytes.size())) continue;
     std::vector<uint8_t> cut(bytes.begin(), bytes.begin() + (firstPairEnd + 7));
     size_t cutComplete = 0;
     const auto cutBoxes = topLevelBoxes(cut, &cutComplete);
