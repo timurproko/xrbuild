@@ -76,7 +76,7 @@ export async function launchPreviewBrowser(url: string, clientPort: number, plac
   launch.started(child);
   const place = exited ? null : await window(child.pid!, wanted);
   if (exited) throw misplaced(label, 'the browser exited before its window appeared', 'preview-window-closed');
-  if (!place?.device) throw place?.reason === 'ambiguous'
+  if (!place?.device) throw place && 'reason' in place && place.reason === 'ambiguous'
     ? misplaced(label, 'the browser showed more than one window', 'preview-window-ambiguous')
     : misplaced(label, `the browser window did not appear within ${WINDOW_DEADLINE_MS / 1000} seconds`, 'preview-window-missing');
   // The window's screen is compared with what that name means now: Windows can give it to another screen meanwhile.
