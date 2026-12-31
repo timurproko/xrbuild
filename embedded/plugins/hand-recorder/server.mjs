@@ -1,30 +1,47 @@
 import { pathToFileURL } from 'node:url';
-import { RecordingLibrary, LibraryError } from './library.mjs';
+import os from 'node:os';
+import path from 'node:path';
+import { LibraryError, handsPlace } from './library.mjs';
+import { RecordingLibraries } from './library-set.mjs';
 import { clipLimit } from './format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
+import { sampleSkeleton } from './skeleton.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
-  if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Input recorder needs panel extension version 1');
+  if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Recorder needs panel extension version 1');
   let playback = null, readerModule = null, closed = false, maxDurationSeconds = 120;
-  const capture = createRecorderCapture({ ...context, settings: () => ({ maxDurationSeconds }) });
-  const library = new RecordingLibrary(context.workspace, { active: () => capture.activeId ?? playback?.activeId ?? null });
+  // New takes always go to the person's own user folder, also when the open workspace has a `.xrbuild` of its own.
+  const userHome = context.userHome ?? path.join(process.env.USERPROFILE || os.homedir(), '.xrbuild');
+  const capture = createRecorderCapture({ ...context, workspace: handsPlace(userHome), settings: () => ({ maxDurationSeconds }) });
+  const library = new RecordingLibraries({ workspace: context.workspace, userHome }, { active: () => capture.activeId ?? playback?.activeId ?? null });
   const capability = context.capabilities?.recordedInputV1;
   const currentTarget = () => {
     const targets = capability?.targets().targets.filter(t => t.running && (t.kind === 'hands' || t.kind === 'managed-app')) ?? [];
     return targets.length === 1 ? targets[0] : null;
   };
-  if (capability?.version === 1) playback = new RecordingPlayback({ api, library, capability, signal: context.signal, currentTarget,
-    async openRecording(file) {
-      if (!readerModule) {
-        const declaration = context.plugin.meta.exports?.['input-recording-reader'];
-        if (!declaration || !context.plugin.sourceRoot) throw Error('Selected recorder reader export is unavailable');
-        const readerFile = await api.containedPath(context.plugin.sourceRoot, declaration);
-        readerModule = await import(pathToFileURL(readerFile).href);
-      }
-      return readerModule.openRecording(file);
-    } });
+  async function openRecording(file) {
+    if (!readerModule) {
+      const declaration = context.plugin.meta.exports?.['input-recording-reader'];
+      if (!declaration || !context.plugin.sourceRoot) throw Error('Selected recorder reader export is unavailable');
+      const readerFile = await api.containedPath(context.plugin.sourceRoot, declaration);
+      readerModule = await import(pathToFileURL(readerFile).href);
+    }
+    return readerModule.openRecording(file);
+  }
+  if (capability?.version === 1) playback = new RecordingPlayback({ api, library, capability, signal: context.signal, currentTarget, openRecording });
+  // A take never changes once saved, so its skeleton is read once per revision and kept for the next look.
+  const skeletons = new Map();
+  async function skeleton(id) {
+    const entry = await library.entry(id), key = `${entry.id}:${entry.revision}`;
+    if (!skeletons.has(key)) {
+      const reader = await openRecording(library.paths(id).raw);
+      try { skeletons.set(key, await sampleSkeleton(reader)); } finally { await reader.close(); }
+      if (skeletons.size > 24) skeletons.delete(skeletons.keys().next().value);
+    }
+    return { id: entry.id, ...skeletons.get(key) };
+  }
   async function settings() {
     const state = await api.readUserPluginConfigState(context.workspace, context.plugin.id, context.plugin.meta.config ?? []);
     try { maxDurationSeconds = clipLimit(state.values.maxClipDurationSeconds); return { maxClipDurationSeconds: maxDurationSeconds }; }
@@ -32,9 +49,9 @@ export async function createPanelExtension(context) {
   }
   return {
     version: 1,
-    browser: { entry: 'browser.mjs', files: ['browser.mjs', 'recorder.css'], styles: ['recorder.css'] },
+    browser: { entry: 'browser.mjs', files: ['browser.mjs'], styles: [] },
     async request(action, method, body) {
-      if (closed) throw new api.PanelExtensionError('Input recorder is closed', 409);
+      if (closed) throw new api.PanelExtensionError('Recorder is closed', 409);
       try {
         if (action === 'state' && method === 'GET') {
           const config = await settings(), captureState = capture.status(), state = playback?.state() ?? null, entries = await library.list();
@@ -42,6 +59,7 @@ export async function createPanelExtension(context) {
             playbackAvailable: !capture.busy && !!currentTarget(), playback: state,
             entries: entries.map(entry => state?.selected?.id === entry.id && playback?.rangeDraft ? { ...entry, in: state.selected.in, out: state.selected.out } : entry) };
         }
+        if (action === 'skeleton' && method === 'POST') return await skeleton(body?.id);
         if (action === 'capture-start' && method === 'POST') {
           await settings();
           if (playback?.busy) throw new api.PanelExtensionError('Finish playback before recording', 409);

@@ -205,7 +205,7 @@ capture commands or simulated progress.
 Opening this UI never starts hardware. Ready remains visible in the fixed shared status slot; adding Record never
 moves Play/Pause or recenters the pill when captions change. Record has the one-word tooltip **Record**, even disabled. Closed/restarting panel sessions pause polling quietly;
 unreachable reads back off without toasts, persistent errors never repeat per poll, and shared recovery reloads the page
-automatically. A failed reachable user action may still report once. **Settings → Input recorder → Max clip duration (seconds)** uses normal
+automatically. A failed reachable user action may still report once. **Settings → Recorder → Max clip duration (seconds)** uses normal
 revision-safe plugin config, default **120**, integer range **5–600**, step **1**; it is not part of a hand preset.
 
 The library belongs to the server-resolved integration home's `recordings` directory, not the projects or model-runtime

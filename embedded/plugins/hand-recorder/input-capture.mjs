@@ -46,7 +46,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
   function status() {
     refresh();const active=busy(),t=take;
     return {phase:t?.phase??'idle',busy:active,error,latestSavedId,latestSavedPartialReason,saveSerial,
-      targets:snapshot.targets.map(target=>({targetId:target.targetId,targetEpoch:target.targetEpoch,headerId:target.headerId,eligible:!active&&!unavailable(target),reason:active?'Another take is recording or saving.':unavailable(target)})),
+      targets:snapshot.targets.map(target=>({...(target.platform?{platform:target.platform}:{}),targetId:target.targetId,targetEpoch:target.targetEpoch,headerId:target.headerId,eligible:!active&&!unavailable(target),reason:active?'Another take is recording or saving.':unavailable(target)})),
       take:t?{id:t.id,headerId:t.target.headerId,targetEpoch:t.target.targetEpoch,elapsedMs:t.startWall===null?0:elapsed(t,t.endWall??now()),maxMs:t.maxMs,paused:t.paused,pauseKnown:!t.pauseUncertain}:null};
   }
   function clearDeadline(t){if(t.deadline!==null){cancelTimeout(t.deadline);t.deadline=null;}}
@@ -209,7 +209,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
     const work=(async()=>{
       try{
         t.readers=sources(target).map(({adapter,source},i)=>({adapter,source,track:adapter.descriptor(source,i),handle:null,work:null,sequence:0,segment:0,lastInterval:-1,lastRead:0,through:Infinity,controlClose:false}));
-        t.writer=await makeWriter(workspace,{id:t.id,tracks:t.readers.map(r=>r.track),maxDurationSeconds:maxMs/1000,latenessMs:t.latenessMs});
+        t.writer=await makeWriter(workspace,{id:t.id,platform:t.target.platform,tracks:t.readers.map(r=>r.track),maxDurationSeconds:maxMs/1000,latenessMs:t.latenessMs});
         refresh();const current=snapshot.targets.find(x=>sameTarget(x,t.target));
         if(t.cancelStart||closed||signal?.aborted||unavailable(current,true)||sources(current).some(s=>!t.readers.some(r=>match(r,s))))throw new Error('Capture target changed while arming');
         t.startWall=now();t.intervals=[{start:t.startWall,end:null,activeStart:0,index:0,starts:frontiers(current)}];t.phase='recording';

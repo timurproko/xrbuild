@@ -257,10 +257,10 @@ test('the Run card heads like Prerequisites, and the Debug workspace dropdown is
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
-    await navigate(`${server.url}?visit=${++visits}`, `!!document.querySelector('[data-console-item="screenshots"]')`);
-    await evaluate(`document.querySelector('[data-console-item="screenshots"]').click()`);
-    await until(evaluate, `document.querySelector('#activity-screenshots-center .dropdown-btn')?.textContent.trim()==='All platforms'`);
-    const filter = await evaluate(look(`document.querySelector('#activity-screenshots-center .dropdown-btn')`));
+    await navigate(`${server.url}?visit=${++visits}`, `!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(evaluate, `document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn')?.textContent.trim()==='All platforms'`);
+    const filter = await evaluate(look(`document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn')`));
     for (const width of [390, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
       await navigate(testsPage(server), `!!document.querySelector('#debug-test-workspace .ds-card-stack > .card .ds-card-heading')`);

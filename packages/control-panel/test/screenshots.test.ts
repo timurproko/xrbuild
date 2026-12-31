@@ -1,5 +1,6 @@
-// Intent: the Screenshots plan of XR2-766 and its card thread: captures live in the workspace's screenshots folder,
-// kept out of Git, newest first, one record per image; XR2-785 builds it.
+// Intent: the Screenshots plan of XR2-766 (newest first, one record per image; XR2-785 builds it) and XR2-968's captain
+// words: new photos live in the user folder's recordings/photo, "not here" in the workspace, while the workspace's older
+// screenshots folder stays untouched and still listed.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -12,6 +13,7 @@ const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'
 const jpg = Buffer.concat([Buffer.from('ffd8ffe000104a46494600010100000100010000', 'hex'), Buffer.from('ffc0000b0800030006010111', 'hex'), Buffer.alloc(8)]);
 
 const workspace = (t: TestContext) => temporaryDirectory(t, { prefix: 'shots' });
+const storeFor = async (t: TestContext) => new ScreenshotStore(await workspace(t), await temporaryDirectory(t, { prefix: 'user' }));
 
 test('an id sorts by time and names its platform', () => {
   assert.equal(screenshotId('station', new Date(2026, 11, 28, 9, 5, 7), 'ab12'), '20261228-090507-station-ab12');
@@ -23,9 +25,9 @@ test('the size comes from the image header, for PNG and JPEG alike', () => {
   assert.equal(imageSize(Buffer.from('not an image')), null);
 });
 
-test('a capture is listed newest first with its size, and the folder ignores itself in Git', async t => {
-  const dir = await workspace(t);
-  const store = new ScreenshotStore(dir);
+test('a capture is listed newest first with its size and lands in the user folder, not the workspace', async t => {
+  const dir = await workspace(t), userRoot = await temporaryDirectory(t, { prefix: 'user' });
+  const store = new ScreenshotStore(dir, userRoot);
   const first = await store.begin('Demo', 'station', 'png', new Date(2026, 0, 1, 10));
   await fs.writeFile(first.target, png);
   await store.commit({ ...first, app: 'Demo', appName: 'Demo', platform: 'station', layout: 'sbs', takenAt: 1000 });
@@ -34,13 +36,13 @@ test('a capture is listed newest first with its size, and the folder ignores its
   await store.commit({ ...second, app: 'Demo', appName: 'Demo', platform: 'headset', layout: 'single', takenAt: 2000 });
   const list = await store.list();
   assert.deepEqual(list.map(r => [r.platform, r.layout, r.width, r.height]), [['headset', 'single', 6, 3], ['station', 'sbs', 4, 2]]);
-  assert.equal(await fs.readFile(path.join(dir, 'screenshots', '.gitignore'), 'utf8'), '*\n');
   assert.equal(store.imagePath(list[0]), second.target);
+  assert.equal(second.target.startsWith(path.join(userRoot, 'recordings', 'photo', 'Demo')), true);
+  assert.deepEqual(await fs.readdir(dir), [], 'nothing new is written to the workspace');
 });
 
 test('a file that is not an image is refused and removed rather than listed', async t => {
-  const dir = await workspace(t);
-  const store = new ScreenshotStore(dir);
+  const store = await storeFor(t);
   const shot = await store.begin('App', 'browser', 'png');
   await fs.writeFile(shot.target, 'broken');
   await assert.rejects(store.commit({ ...shot, app: 'App', appName: 'App', platform: 'browser', layout: 'single', takenAt: 1 }), /not a PNG or JPEG/);
@@ -49,8 +51,7 @@ test('a file that is not an image is refused and removed rather than listed', as
 });
 
 test('deleting a capture removes its image and record, and only that one', async t => {
-  const dir = await workspace(t);
-  const store = new ScreenshotStore(dir);
+  const store = await storeFor(t);
   const ids: string[] = [];
   for (const second of [1, 2]) {
     const shot = await store.begin('App', 'desktop', 'png', new Date(2026, 0, 1, 10, 0, second));
@@ -65,5 +66,23 @@ test('deleting a capture removes its image and record, and only that one', async
 });
 
 test('an app name that climbs out of the folder is refused', async t => {
-  await assert.rejects(new ScreenshotStore(await workspace(t)).begin('../escape', 'browser', 'png'), /not an app folder name/);
+  await assert.rejects((await storeFor(t)).begin('../escape', 'browser', 'png'), /not an app folder name/);
+});
+
+test('photos an older workspace folder already holds are listed in place and still deletable on request', async t => {
+  const dir = await workspace(t), userRoot = await temporaryDirectory(t, { prefix: 'user' });
+  const id = '20251201-101500-station-ab12', folder = path.join(dir, 'screenshots', 'Demo');
+  const record = { id, app: 'Demo', appName: 'Demo', platform: 'station', layout: 'sbs', width: 4, height: 2, takenAt: 500, file: `${id}.png` };
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(folder, `${id}.png`), png);
+  await fs.writeFile(path.join(folder, `${id}.json`), JSON.stringify(record));
+  const store = new ScreenshotStore(dir, userRoot);
+  const fresh = await store.begin('Demo', 'browser', 'png', new Date(2026, 0, 1, 10));
+  await fs.writeFile(fresh.target, png);
+  await store.commit({ ...fresh, app: 'Demo', appName: 'Demo', platform: 'browser', layout: 'single', takenAt: 900 });
+  const list = await store.list();
+  assert.deepEqual(list.map(r => [r.origin, r.platform]), [['user', 'browser'], ['workspace', 'station']]);
+  assert.equal(store.imagePath(list[1]), path.join(folder, `${id}.png`));
+  assert.equal(await store.remove(id), true);
+  await assert.rejects(fs.access(path.join(folder, `${id}.png`)));
 });

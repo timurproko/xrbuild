@@ -145,29 +145,23 @@ export function mountPanelExtensions(doc, drawer, origin) {
       for (const style of item.styles ?? []) {
         const link = doc.createElement('link'); link.rel = 'stylesheet'; link.href = scoped(style).href; doc.head.append(link); cleanups.push(() => link.remove());
       }
-      const module = await import(scoped(item.entry).href);
-      if (disposed || abort.signal.aborted) { retire(); return; }
-      const extension = module.default ?? module;
-      if (extension.version !== 1 || typeof extension.mount !== 'function') throw new Error('Unsupported panel browser extension');
-      const host = hostFor(item.key, item.api, 'plugin-' + item.key.replace(':', '-') + '-', abort, cleanups);
-      const stop = await extension.mount(host);
+      let stop;
+      if (item.key === 'bundled:hand-recorder') {
+        // The Recorder's drawer, viewers and capture slot are core's React module, which reads photos and takes through two hosts.
+        const { default: recordings } = await import('../recordings/recordings.tsx');
+        if (disposed || abort.signal.aborted) { retire(); return; }
+        stop = await recordings.mount({ photos: hostFor('core:screenshots', '/api/screenshots/', '', abort, cleanups, true), hands: hostFor(item.key, item.api, 'plugin-' + item.key.replace(':', '-') + '-', abort, cleanups) });
+      } else {
+        const module = await import(scoped(item.entry).href);
+        if (disposed || abort.signal.aborted) { retire(); return; }
+        const extension = module.default ?? module;
+        if (extension.version !== 1 || typeof extension.mount !== 'function') throw new Error('Unsupported panel browser extension');
+        stop = await extension.mount(hostFor(item.key, item.api, 'plugin-' + item.key.replace(':', '-') + '-', abort, cleanups));
+      }
       if (typeof stop === 'function') cleanups.push(stop);
       if (disposed || abort.signal.aborted) { retire(); return; }
       owners.set(item.key, { identity: JSON.stringify(item), retire });
     } catch (error) { retire(); throw error; }
-  }
-  /** The panel's own Screenshots tab and camera button: the extension contract, on core's route and with no owner plugin. */
-  let retireScreenshots = () => {};
-  async function mountScreenshots() {
-    const abort = new AbortController(), cleanups = [];
-    retireScreenshots = () => { abort.abort(); for (const cleanup of cleanups.splice(0).reverse()) cleanup(); };
-    try {
-      const { default: screenshots } = await import('../screenshots/screenshots.tsx');
-      if (disposed || abort.signal.aborted) { retireScreenshots(); return; }
-      const stop = await screenshots.mount(hostFor('core:screenshots', '/api/screenshots/', '', abort, cleanups, true));
-      if (typeof stop === 'function') cleanups.push(stop);
-      if (disposed || abort.signal.aborted) retireScreenshots();
-    } catch (error) { retireScreenshots(); console.warn('Screenshots unavailable', error); }
   }
   async function readExtensions() {
     try {
@@ -191,7 +185,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
   const onPlugins = () => void refresh().catch(report);
   const stream = event => event.detail?.addEventListener?.('plugins-changed', onPlugins, { signal: rootAbort.signal });
   doc.addEventListener('ds-events', stream);
-  const screenshots = mountScreenshots(), first = refresh();
+  const first = refresh();
   const stopRefresh = pollPanel(win, { read: refresh, signal: rootAbort.signal, isClosed: sessionClosed, interval: 3000, onError: report });
   return {
     async ready({ afterRestart = false } = {}) {
@@ -199,8 +193,8 @@ export function mountPanelExtensions(doc, drawer, origin) {
         // A poll still in flight may have read the departing worker, so don't accept it as the refresh.
         await loading?.catch(report);
         await refresh();
-      } else await Promise.all([screenshots, first.catch(report)]);
+      } else await first.catch(report);
     },
-    dispose() { disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); retireScreenshots(); doc.removeEventListener('ds-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); },
+    dispose() { disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); doc.removeEventListener('ds-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); },
   };
 }

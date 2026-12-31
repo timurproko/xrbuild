@@ -14,7 +14,9 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 // XR2-933: the camera must save and list a screenshot while an embedded app runs on Headset.
 test('the camera saves and lists Headset screenshots for UI Kit and Launcher', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'bundled-shots' });
+  const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'shots-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
   const port = await freePort(), server = createServer({ repo: REPO, workspace, port });
+  process.env.USERPROFILE = profile; // The panel read the temporary profile above; Chrome cannot start without the real one.
   onTeardown(t, () => server.close());
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   server.server.listen(port, '127.0.0.1');
@@ -35,8 +37,8 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         source: `localStorage.setItem('panel.theme', 'dark'); localStorage.setItem('panel.activityHeight', '480');`,
       });
     }
-    const camera = `document.querySelector('#run-dock button[aria-label="Take screenshot"]')`;
-    const drawer = `document.querySelector('[data-console-item="screenshots"]')`;
+    const camera = `document.querySelector('#run-dock button[aria-label="Take photo"]')`;
+    const drawer = `document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`;
     const failure = `document.querySelector('[data-toast-id="screenshots-error"]')`;
     const until = async (condition: () => Promise<boolean>, message: string) => {
       for (let i = 0; i < 100; ++i) {
@@ -63,7 +65,7 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
           canvas.getContext('2d').drawImage(image, 0, 0); return canvas.toDataURL('image/jpeg').split(',')[1];
         })()`), 'base64');
         await evaluate(`if (${drawer}.getAttribute('aria-selected') !== 'true') ${drawer}.click(); ${camera}.click()`);
-        const tile = `[...document.querySelectorAll('#activity-screenshots .shot-tile')].find(tile => tile.querySelector('.shot-name').textContent === ${JSON.stringify(name)})`;
+        const tile = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(tile => tile.querySelector('.shot-name').textContent === ${JSON.stringify(name)})`;
         await until(async () => {
           const error = await evaluate(`${failure}?.textContent ?? null`);
           assert.equal(error, null, error ?? undefined);
