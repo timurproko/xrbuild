@@ -5,6 +5,7 @@
 // for screen readers and the tooltip; a take or a photo being saved shows Saving in the same red; then the run's own status
 // returns, and the run control does not move.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -48,6 +49,8 @@ function xrPage(address: string, origin: string) {
   return { sleep() { asleep = true; }, wake() { asleep = false; }, close() { clearInterval(timer); stream.dispose(); } };
 }
 
+type Target = { headerId: string; targetEpoch: number; eligible: boolean; groups?: Record<string, string> };
+
 async function fixture(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'capture-stop' }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
@@ -78,7 +81,14 @@ async function fixture(t: TestContext) {
   onTeardown(t, () => { for (const page of pages) page.close(); });
   return {
     panel, origin, launches,
-    recorder: () => panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as Promise<{ maxClipDurationSeconds: number; capture: { phase: string; take: { id: string } | null } }>,
+    recorder: () => panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as Promise<{ maxClipDurationSeconds: number; capture: { phase: string; take: { id: string } | null; targets: Target[] } }>,
+    /** A request to the Recorder's own route, sent as a Debug Tests check sends it. */
+    post: async (action: string, body: object) => {
+      const response = await fetch(new URL(`/api/panel-extensions/bundled%3Ahand-recorder/${action}`, origin), { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const text = await response.text();
+      assert.ok(response.ok, `the Recorder took ${action}: ${response.status} ${text}`);
+      return JSON.parse(text);
+    },
     /** The Recorder's Max clip duration, as saved under Plugins. */
     limit: async (seconds: number) => { await writeUserPluginConfig(workspace, 'hand-recorder', fields, { maxClipDurationSeconds: seconds }, (await readUserPluginConfigState(workspace, 'hand-recorder', fields)).revision); },
     page: () => { const page = xrPage(launches.at(-1)!, origin); pages.push(page); return page; },
@@ -285,6 +295,119 @@ test('the run status counts a Hands take in red and shows Saving in red for a ta
     await shot('status-4-saving-photo');
     await release('screenshots/capture');
     await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the run status returns once the photo is saved');
+    stopHearing();
+    await send('Fetch.disable');
+    page.close();
+  });
+});
+
+// Intent: the reported case where a Debug test ended its Hands take and closed its app, and the capture button kept the red
+// recording look with no app running. Whether the test's own check stops the take before its cleanup closes the app, or the
+// take still records when the app closes, the button ends as it was before any take, and so after the page reloads.
+test('a take the run ends, then its app closing, leave the capture button as it is with no app running, after a reload too', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const f = await fixture(t);
+  await withBrowser(async session => {
+    const { evaluate, send, navigate } = session, ui = runBar(session);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    const open = async () => {
+      await navigate(new URL('/', f.origin).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
+      await evaluate(`([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample'))).click()`);
+      await ui.until(`!!${SLOT}`, 'the capture button shows');
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 700 }); // no hover look
+    };
+    /** The capture button as drawn: its name, state, red look, colours and icon. */
+    const LOOK = `(() => { const b = ${SLOT}, s = getComputedStyle(b); return { label: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, red: b.classList.contains('recorder-record'), color: s.color, background: s.backgroundColor, border: s.borderColor, icon: b.querySelector('.ds-icon').innerHTML }; })()`;
+    await open();
+    const idle = await evaluate(LOOK) as { label: string; pressed: string; disabled: boolean; red: boolean };
+    assert.deepEqual([idle.label, idle.pressed, idle.disabled, idle.red], ['Take photo', 'false', true, false], 'with no app running the button offers a photo it cannot take yet');
+    const asIdle = `JSON.stringify(${LOOK}) === ${JSON.stringify(JSON.stringify(idle))}`;
+    const start = async () => {
+      const launched = f.launches.length;
+      await ui.until(`!!document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]:not(:disabled)')`, 'Start is offered');
+      await ui.click('#run-dock button.ds-run-button[aria-label="Start"]');
+      await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the app runs');
+      assert.equal(f.launches.length, launched + 1, 'the run opened its page');
+      return f.page();
+    };
+    /** Starts a take as the Recorder photo and Hands check does, through the Recorder's own route, and answers its id. */
+    const record = async () => {
+      let target: Target | undefined;
+      for (let i = 0; i < 300 && !target; i++) { target = (await f.recorder()).capture.targets.find(entry => entry.groups ? entry.groups.hands === '' : entry.eligible); if (!target) await sleep(50); }
+      assert.ok(target, 'the running app offers a Hands target');
+      await f.post('capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
+      await ui.until(`(() => { const b = ${LOOK}; return b.label === 'Stop recording' && b.pressed === 'true' && b.red; })()`, 'the button shows the take recording');
+      return (await f.recorder()).capture.take!.id;
+    };
+    const stopApp = async () => { await ui.click('#run-dock button.ds-run-button[aria-label="Stop"]'); await ui.until(`${CHIP}.textContent.trim() === 'Stopped'`, 'the app stops'); };
+    const saved = async (id: string) => {
+      const { capture } = await f.recorder();
+      assert.deepEqual([capture.phase, capture.take?.id], ['saved', id], 'the Recorder saved the take and keeps it in its state');
+      assert.equal(await evaluate(`${CHIP}.classList.contains('ds-extension-recording')`), false, 'the run status is not red');
+    };
+
+    // The check stops its take, then its cleanup closes the app.
+    let page = await start();
+    let id = await record();
+    await sleep(1200);
+    await f.post('capture-stop', { takeId: id });
+    await stopApp();
+    await ui.until(asIdle, 'the button looks as it did with no app running once the take is saved and the app closed');
+    await saved(id);
+    page.close();
+
+    // The take still records when the run ends and closes its app.
+    page = await start();
+    id = await record();
+    await stopApp();
+    await ui.until(asIdle, 'the button looks as it did with no app running once the app closed and the take is saved', 15000);
+    await saved(id);
+    page.close();
+
+    // A reload reads the Recorder afresh, still holding that saved take.
+    await open();
+    await ui.until(asIdle, 'the button looks as it did with no app running after a reload');
+    await saved(id);
+  });
+});
+
+// Intent: the red look follows the Recorder's latest state. A read of it that began while the take recorded, and arrives
+// only after the read that followed the stop, does not bring the recording look back.
+test('a slow read from before a take ended does not bring the recording look back', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await fixture(t);
+  await withBrowser(async session => {
+    type Paused = { requestId: string; request: { url: string } };
+    const { evaluate, send, navigate, on } = session as Session & { on<T>(method: string, listener: (params: T) => void): () => void; navigate(url: string, ready: string): Promise<void> }, ui = runBar(session);
+    await navigate(new URL('/', f.origin).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
+    await evaluate(`([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample'))).click()`);
+    await ui.until(`!!document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]:not(:disabled)')`, 'Start is offered');
+    await ui.click('#run-dock button.ds-run-button[aria-label="Start"]');
+    await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the app runs');
+    const page = f.page();
+    await ui.mode('hands');
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Record hands' && !b.disabled; })()`, 'Record hands is offered', 15000);
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Stop recording' && !b.disabled; })()`, 'the take records');
+
+    // The page's next read of the Recorder is answered, recording, and held on its way back; every later read passes.
+    let held: Paused | null = null, passed = 0;
+    const pass = (event: Paused) => send('Fetch.continueResponse', { requestId: event.requestId });
+    const stopHearing = on<Paused>('Fetch.requestPaused', event => { if (held) { passed++; void pass(event); } else held = event; });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*hand-recorder/state*', requestStage: 'Response' }] });
+    for (let i = 0; i < 100 && !held; i++) await sleep(40);
+    assert.ok(held, 'a read of the Recorder was held');
+    assert.equal((await f.recorder()).capture.phase, 'recording', 'the held read answered while the take recorded');
+
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Record hands' && b.pressed === 'false' && !b.disabled; })()`, 'the button is ready once the take is saved');
+    assert.equal((await f.recorder()).capture.phase, 'saved');
+    const after = passed;
+    await evaluate(`(() => { const b = ${SLOT}; window.looks = []; new MutationObserver(() => window.looks.push({ label: b.getAttribute('aria-label'), disabled: b.disabled })).observe(b, { attributes: true }); })()`);
+    await pass(held!);
+    // The poll reads again 2 s after the held read lands; once that read is shown, the held one has had its turn.
+    for (let i = 0; i < 150 && passed === after; i++) await sleep(40);
+    assert.ok(passed > after, 'the page read the Recorder again');
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Record hands' && b.pressed === 'false' && !b.disabled; })()`, 'the button is ready');
+    assert.deepEqual(await evaluate('window.looks.filter(look => look.label === "Stop recording")'), [], 'the button never offered to stop the saved take again');
     stopHearing();
     await send('Fetch.disable');
     page.close();

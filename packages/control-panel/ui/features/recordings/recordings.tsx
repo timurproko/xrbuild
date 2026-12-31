@@ -422,8 +422,14 @@ export default {
     const tab = hands.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
     const base = createStore();
     const ctx: Context = { photos, hands, store: base, refresh };
+    // The poll's reads and a press's read overlap and can land out of order: a read begun earlier never replaces what a
+    // later one showed, or a take that just ended would show as recording again until the next poll.
+    let begun = 0, applied = 0;
     async function refresh() {
+      const order = ++begun;
       const [shots, state] = await Promise.all([photos.request('list').catch(() => null), hands.request('state').catch(() => null)]);
+      if (order < applied) return;
+      applied = order;
       const patch: Record<string, unknown> = {};
       if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; }
       if (state) { patch.takes = state.entries; patch.handsCapture = state.capture; }
