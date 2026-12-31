@@ -286,3 +286,38 @@ test('the Run card heads like Prerequisites, and the Debug workspace dropdown is
     }
   });
 });
+
+// The requested compact checklist must stay put when the right-hand status changes.
+test('Prerequisites has equal centered rows and even outer gaps at both supported widths', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await panel(t);
+  server.panel.headsetStatus = async () => ({ tools:true, quest:null, reason:'No Quest is connected over USB.', problem:false });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');` });
+    for (const width of [390, 1440]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
+      await navigate(testsPage(server), `document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent==='Disconnected'`);
+      const geometry = await evaluate(`(() => {
+        const list = document.querySelector('[aria-label="Before Play"]'), card = list.parentElement, rows = [...list.children];
+        const r = e => e.getBoundingClientRect(), center = e => (r(e).top+r(e).bottom)/2;
+        const read = () => ({ heights:rows.map(e => r(e).height), tops:rows.map(e => r(e).top),
+          gaps:[r(rows[0]).top-r(card.querySelector('h2').parentElement).bottom,r(card).bottom-card.clientTop-r(rows.at(-1)).bottom],
+          offsets:rows.flatMap(row=>[...row.children].map(child=>Math.abs(center(child)-center(row)))) });
+        const status = list.querySelector('[data-headset-status]'), row = status.parentElement;
+        const before = read(); status.remove(); const absent = read(); row.append(status);
+        status.textContent = 'Asleep'; const changed = read();
+        return { before, absent, changed, footer:!!card.querySelector(':scope > p') };
+      })()`) as { before:{heights:number[];tops:number[];gaps:number[];offsets:number[]}; absent:{heights:number[];tops:number[]}; changed:{heights:number[];tops:number[]}; footer:boolean };
+      const { before, absent, changed, footer } = geometry;
+      assert.equal(footer,false,`${width}px: no footer after the checklist`);
+      assert.equal(before.heights.length,4);
+      assert.equal(new Set(before.heights).size,1,`${width}px row heights: ${before.heights}`);
+      assert.ok(Math.abs(before.gaps[0]-before.gaps[1])<=1,`${width}px gaps: ${before.gaps}`);
+      assert.ok(before.offsets.every(offset=>offset<=1),`${width}px center offsets: ${before.offsets}`);
+      for (const state of [absent,changed]) {
+        assert.deepEqual(state.heights,before.heights);
+        assert.deepEqual(state.tops,before.tops);
+      }
+      t.diagnostic(`${width}px Prerequisites: rows ${before.heights.join(', ')}px; outside gaps ${before.gaps.join(', ')}px`);
+    }
+  });
+});

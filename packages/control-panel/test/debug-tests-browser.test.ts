@@ -181,10 +181,28 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`getComputedStyle(${trash}).opacity==='1'`);
     await evaluate(`${row}.querySelector('summary').click()`);
     await wait(evaluate,`!!${row}.querySelector('pre.log')`);
-    assert.equal(await evaluate(`${row}.querySelector('.body p').textContent`),'Stopped during preparation.');
-    const report=JSON.parse(await evaluate(`${row}.querySelector('pre.log').textContent`));assert.equal(report.scope,'offline');assert.equal(report.outcome,'stopped');assert.deepEqual(report.completed,[]);
-    assert.deepEqual(await evaluate(`Array.from(${row}.querySelectorAll('[aria-label="Saved files"] li'),li=>[li.querySelector('.ds-setup-label').textContent.endsWith('.txt')?'capture':li.querySelector('.ds-setup-label').textContent,li.querySelector('.state').textContent])`),
-      [['report.json','Report'],['capture','Local only']]);
+    // The requested expanded view is the report box followed by the two file actions, not a second summary or step list.
+    const report=JSON.parse(await evaluate(`${row}.querySelector('pre.log').textContent`));
+    assert.deepEqual([report.scope, report.outcome, report.during, report.reason, report.steps],
+      ['offline', 'stopped', 'Check Headset Setup', 'Stopped by the person running the test.', [{name:'Open with Wi-Fi off', outcome:'not run'}]]);
+    assert.equal(await evaluate(`!!${row}.querySelector('.body details p, [aria-label="Steps"], [aria-label="Saved files"] .state')`),false);
+    assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Copy full report"]')`),true);
+    const saved = await evaluate(`Array.from(${row}.querySelectorAll('[aria-label="Saved files"] li'), li => {
+      const name = li.querySelector('.ds-setup-label').textContent;
+      return { name, buttons: [...li.querySelectorAll('button')].map(button => button.getAttribute('aria-label')) };
+    })`) as {name:string;buttons:string[]}[];
+    assert.equal(saved[0]?.name,'report.json'); assert.match(saved[1]?.name ?? '',/^pc-check-headset-package-.*\.txt$/);
+    assert.equal(saved.length,2);
+    for (const {name, buttons} of saved) assert.deepEqual(buttons,[`Copy file ${name}`,`Show ${name} in Explorer`]);
+    // A forwarded request must never touch the host clipboard or announce success; rapid repeats share the pending action.
+    await send('Network.enable');
+    await send('Network.setExtraHTTPHeaders',{headers:{'X-Forwarded-For':'192.0.2.16'}});
+    await evaluate(`(() => { const copy=${button('Copy file report.json')}; copy.click(); copy.click(); })()`);
+    await wait(evaluate,`!!${button('Download report.json')}`);
+    assert.equal(await evaluate(`performance.getEntriesByName(location.origin+'/api/debug/tests/copy-file').length`),1);
+    assert.equal(await evaluate(`!!${row}.querySelector('.ds-copy-pill.is-shown')`),false);
+    assert.match(await evaluate(`${row}.querySelector('.ds-notice-row').textContent`),/only on the computer running the panel/);
+    await send('Network.setExtraHTTPHeaders',{headers:{}});
     // Delete asks first, in a dialog that keeps its dimming; Cancel keeps the result and Delete removes it.
     await evaluate(`${trash}.click()`);
     await wait(evaluate,`!!document.querySelector('dialog[aria-labelledby="test-delete-title"][open]')`);
@@ -196,5 +214,35 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`!!document.querySelector('dialog[aria-labelledby="test-delete-title"][open]')`);
     await evaluate(`${button('Delete')}.click()`);
     await wait(evaluate,`!document.querySelector('#test-results .item') && document.querySelector('#test-results .empty-note')?.textContent==='Run this test to see its results.'`);
+  });
+});
+
+// The running-dialog follow-ups ask for one common right edge and concise copy for both known and unknown failures.
+test('Debug Test dialog aligns every status and replaces technical errors with plain sentences', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const workspace = await temporaryDirectory(t,{prefix:'debug-test-dialog-layout'});
+  const panel = createServer({ repo:REPO, workspace, diagnosticsDir:path.join(workspace,'diagnostics'), port:await freePort() });
+  await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(()=>panel.close());
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:900,mobile:false,deviceScaleFactor:1});
+    for (const [state, label, message] of [
+      ['running','Running','Wait for the test to finish building the app.'],
+      ['conflict','Waiting','Choose Rebuild to update the packages this test needs.'],
+      ['done','Done','Measurements recorded.'],
+      ['failed','Failed','The test could not continue; see the log for details.'],
+    ]) {
+      await navigate(`${panel.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`, `!!document.querySelector('dialog[open] .ds-dialog-instruction')`);
+      const reading = await evaluate(`(() => {
+        const dialog=document.querySelector('dialog[open]'), bar=dialog.querySelector('.ds-setup-status'), selected=bar.firstElementChild,
+          rows=[...dialog.querySelectorAll('[aria-label="Preparation progress"] > li')], right=e=>e.getBoundingClientRect().right;
+        return { message:dialog.querySelector('.ds-dialog-instruction').textContent,label:bar.lastElementChild.textContent,
+          selected:selected.textContent, fits:dialog.scrollWidth<=dialog.clientWidth && right(selected)<bar.lastElementChild.getBoundingClientRect().left,
+          rowHeights:rows.map(row=>row.getBoundingClientRect().height),
+          offsets:[...rows.map(row=>row.children[1]).filter(Boolean),...dialog.querySelectorAll('.ds-dialog-corner-actions button')].map(e=>right(e)-right(bar.lastElementChild)) };
+      })()`) as { message:string;label:string;selected:string;fits:boolean;rowHeights:number[];offsets:number[] };
+      assert.equal(reading.selected,'Open the installed headset app and check that it still draws with Wi-Fi off');
+      assert.equal(reading.label,label); assert.equal(reading.message,message); assert.ok(reading.fits);
+      assert.equal(new Set(reading.rowHeights).size,1,`${state}: ${reading.rowHeights}`);
+      assert.ok(reading.offsets.every(offset=>Math.abs(offset)<=1),`${state} right edge offsets: ${reading.offsets}`);
+    }
   });
 });
