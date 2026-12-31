@@ -754,6 +754,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     workspace: workspaceRoutePort,
     screenshots: panel.screenshotService,
     rebuild: panel.rebuild,
+    plugins: panel.pluginRoutes,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
     hands: { sessions: panel.handSessions, tools: handsTools, page: panel.handsRouteService },
     projects: {
@@ -1176,14 +1177,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
     // The shared header polls this in-memory snapshot, without log or plugin access.
     if (is('GET', 'run', 'state')) return sendJson(res, 200, panel.runner.state());
-    // The browser polls this cheap probe only after a view has used a provisional snapshot.
-    if (is('GET', 'plugins', 'discovery')) return sendJson(res, 200, { checking: panel.pluginDiscoveryRunning() });
     // These reads do not invoke plugin services. The stream and build list must stay available throughout a scan.
     const independentRead = method === 'GET' && (
       api.length === 1 && ['packages', 'panel', 'events', 'run', 'host', 'activity', 'cursor-styles'].includes(api[0]!)
       || is('GET', 'controllers', 'mappings') || is('GET', 'projects', '*', 'icon')
       || api[1] !== undefined && /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) && is('GET', 'projects', '*', '*', 'icon')
-      || is('GET', 'plugins', 'manage', '*', 'icon')
     );
     // Git recovery, job cancellation, Stop and opening a file/folder in the shell are independent of discovery too. Stop
     // must not wait for a scan or be refused by one: the page that pressed it shows Stopping while the others show the run.
@@ -1197,7 +1195,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
         // receipt it sends.
-        const allowStale = is('GET', 'projects') || is('GET', 'plugins', 'manage');
+        const allowStale = is('GET', 'projects');
         const pending = await waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') });
         if (pending === null) return;
         discoveryPending = pending;
