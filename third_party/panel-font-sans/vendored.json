@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "id": "panel-font-sans",
+  "upstream": {
+    "name": "IBM Plex Sans (Fontsource)",
+    "url": "https://fontsource.org/fonts/ibm-plex-sans",
+    "version": "6.0.2",
+    "archive": {
+      "url": "https://registry.npmjs.org/@fontsource/ibm-plex-sans/-/ibm-plex-sans-6.0.2.tgz",
+      "sha256": "1908fc2ac0080e6482c519c821eb1637ae9e8ddf3430d7f1a03a341065729732",
+      "root": "package/"
+    }
+  },
+  "licence": {
+    "id": "OFL-1.1",
+    "file": "LICENSE"
+  },
+  "files": {
+    "LICENSE": {
+      "size": 4363,
+      "sha256": "37784b44044a4ffd9256702b7c0982c37e5c8887ba90c6dca0479aea93dc898d"
+    },
+    "files/ibm-plex-sans-latin-400-normal.woff2": {
+      "size": 24172,
+      "sha256": "b06c04894dd87019629ac1246fa2295c3c12525cc2657673f5e0496a758c7a8f"
+    },
+    "files/ibm-plex-sans-latin-500-normal.woff2": {
+      "size": 26356,
+      "sha256": "f08d44f348eb9187277ff7b9e92a77df9bed0ee50071256d645167b2eaa0c36d"
+    },
+    "files/ibm-plex-sans-latin-600-normal.woff2": {
+      "size": 26156,
+      "sha256": "488a96ed1a0743f904d07431b7b19a65444f2a0aa3e4d35369a4a2f8caf571a2"
+    },
+    "files/ibm-plex-sans-latin-700-normal.woff2": {
+      "size": 24532,
+      "sha256": "b0f80800281969c10eecced79d289b5b0d9c745da3900cf1a85492f27e81b301"
+    },
+    "latin-400.css": {
+      "size": 592,
+      "sha256": "1e37a874030dc18dc3f0a5d987e65d955a33ba8b117655b274adf6160ea76b1b"
+    },
+    "latin-500.css": {
+      "size": 592,
+      "sha256": "10c442a50c2c1b87a0846ead310c824a8c7c5a8b48a3497f62de4bb86d10f127"
+    },
+    "latin-600.css": {
+      "size": 592,
+      "sha256": "e99e96384ac5240481a75a4181ba6024318841c418f0af4be44e99220b4c0a81"
+    },
+    "latin-700.css": {
+      "size": 592,
+      "sha256": "1cc48a6599e20d00fb4749d2f8b7e7e9db49c18a6cc859cbb3660e87507a2944"
+    }
+  }
+}

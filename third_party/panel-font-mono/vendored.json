@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "panel-font-mono",
+  "upstream": {
+    "name": "IBM Plex Mono (Fontsource)",
+    "url": "https://fontsource.org/fonts/ibm-plex-mono",
+    "version": "6.0.2",
+    "archive": {
+      "url": "https://registry.npmjs.org/@fontsource/ibm-plex-mono/-/ibm-plex-mono-6.0.2.tgz",
+      "sha256": "6c7b9eeb8258a803a86f0bd4edcd22c573cc6079aeaf2b8683c861d5740f64a4",
+      "root": "package/"
+    }
+  },
+  "licence": {
+    "id": "OFL-1.1",
+    "file": "LICENSE"
+  },
+  "files": {
+    "LICENSE": {
+      "size": 4363,
+      "sha256": "37784b44044a4ffd9256702b7c0982c37e5c8887ba90c6dca0479aea93dc898d"
+    },
+    "files/ibm-plex-mono-latin-400-normal.woff2": {
+      "size": 14672,
+      "sha256": "8e78b2a9c6e08d97f5a6b1a8a3d1fd6859ee314e52eb23e5097e108e41128dbc"
+    },
+    "files/ibm-plex-mono-latin-600-normal.woff2": {
+      "size": 15912,
+      "sha256": "a69cf55c9b6637361becbfb6b8815deb7252b7a06a5f10cb8bb73a509a68f0d2"
+    },
+    "latin-400.css": {
+      "size": 554,
+      "sha256": "cc3a837b9e2395f7aea26b7f42f8adbfff01b9eb19c30681739ab791128c45bc"
+    },
+    "latin-600.css": {
+      "size": 554,
+      "sha256": "6bf6ed7188f4ab008bf3437d511d233c4917c1a73f6ef43eaaf4ff765eb1f753"
+    }
+  }
+}

@@ -27,12 +27,7 @@ test('Build preserves package mode across platform writes and offers Embedded th
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   try {
-    await withBrowser(async ({ navigate, evaluate, send, on: listen }) => {
-      // The page's web fonts are its only https requests. One that stalls holds the page's load event, and the page stays
-      // pending past navigate's wait, so they fail at once. Interception, not the Network domain, sends an event only for
-      // each request it blocks.
-      listen<{ requestId: string }>('Fetch.requestPaused', ({ requestId }) => void send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }));
-      await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
+    await withBrowser(async ({ navigate, evaluate, send }) => {
       // Hold actual manifest requests at the browser transport boundary. This makes both
       // orderings deterministic without relying on a slow machine or adding settle delays.
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
