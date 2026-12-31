@@ -44,7 +44,7 @@ async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   const store = panel.panel.screenshots;
-  const seed = async (platform: 'station' | 'browser' | 'headset', layout: 'sbs' | 'single', width: number, takenAt: number, facts: { mono?: string; scene?: 'app' } = {}) => {
+  const seed = async (platform: 'station' | 'browser' | 'headset', layout: 'sbs' | 'single', width: number, takenAt: number, facts: { mono?: string; scene?: 'app'; appName?: string } = {}) => {
     const shot = await store.begin('sample', platform, 'png', new Date(takenAt));
     await fs.writeFile(shot.target, stereoPng(width, 40));
     return store.commit({ ...shot, app: 'sample', appName: 'Sample', platform, layout, takenAt, ...facts });
@@ -304,10 +304,10 @@ test('the viewer bar holds previous and next arrows beside the count that step a
     assert.deepEqual(await evaluate(where), ['2 of 3', true, true, 'hands', 'viewer'], 'Next opens the Hands take, and the press hands focus back to the viewer');
     assert.equal(await evaluate(clear), true, 'the arrows stay clear of the Hands timeline');
     await shot('viewer-arrows-hands');
-    // Tab walks the header, the timeline, Play and the arrows in that order.
+    // Tab walks the header, the timeline, Play, Repeat and the arrows in that order.
     const order: string[] = [];
-    for (let i = 0; i < 8; i++) { await key('Tab'); order.push(await evaluate(`document.activeElement.getAttribute('aria-label')`)); }
-    assert.deepEqual(order, ['More actions', 'Close', 'Position', 'In', 'Out', 'Play', 'Previous recording', 'Next recording']);
+    for (let i = 0; i < 9; i++) { await key('Tab'); order.push(await evaluate(`document.activeElement.getAttribute('aria-label')`)); }
+    assert.deepEqual(order, ['More actions', 'Close', 'Position', 'In', 'Out', 'Pause', 'Repeat', 'Previous recording', 'Next recording']);
     // Enter on the focused arrow steps to the last recording, where Next turns off and focus moves to Previous.
     await key('Enter');
     await until(`document.querySelector('dialog.shot-viewer[open] .shot-count')?.textContent === '3 of 3'`);
@@ -377,7 +377,7 @@ test('Copy image beside More options copies the eye on screen at full resolution
       const below = p.hasAttribute('data-below');
       const placed = below ? Math.abs(r.right - b.right) <= 1 && r.top >= bar.bottom : Math.abs(b.left - r.right - 6) <= 1 && Math.abs(r.top + r.height / 2 - (b.top + b.height / 2)) <= 1;
       const apart = parts.every(e => r.left >= e.right || r.right <= e.left || r.top >= e.bottom || r.bottom <= e.top);
-      return [p.textContent, below ? 'below' : 'row', placed && apart && r.left >= 0 && r.right <= innerWidth, bar.height]; })()`;
+      return [p.textContent, below ? 'below' : 'row', placed && apart && r.left >= 0 && r.right <= innerWidth, bar.height === document.querySelector('.ds-app-bar').getBoundingClientRect().height]; })()`;
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
@@ -397,7 +397,7 @@ test('Copy image beside More options copies the eye on screen at full resolution
     await press(eye(2));
     await press(copy);
     await until(`${notice}?.[0] === 'Copied'`);
-    assert.deepEqual(await evaluate(notice), ['Copied', 'row', true, 45], 'Copied shows just before the button on the row');
+    assert.deepEqual(await evaluate(notice), ['Copied', 'row', true, true], 'Copied shows just before the button on the row');
     assert.deepEqual(await evaluate(pasted), [40, 40, 0, 0, 255], 'the right eye on screen is copied whole');
     await shot('viewer-copy-1280');
     await press(eye(3));
@@ -410,13 +410,13 @@ test('Copy image beside More options copies the eye on screen at full resolution
     await frame();
     await press(copy);
     await until(`${notice}?.[0] === 'Copied'`);
-    assert.deepEqual(await evaluate(notice), ['Copied', 'below', true, 45], 'at 390 px the eye switch fills the row, so Copied drops under the button');
+    assert.deepEqual(await evaluate(notice), ['Copied', 'below', true, true], 'at 390 px the eye switch fills the row, so Copied drops under the button');
     await shot('viewer-copy-390-stereo');
     await press('dialog.shot-viewer [aria-label="Previous recording"]');
     await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-frame[data-layout="single"]')`);
     await press(copy);
     await until(`${notice}?.[0] === 'Copied'`);
-    assert.deepEqual(await evaluate(notice), ['Copied', 'row', true, 45], 'at 390 px a mono photo has room, so Copied stays before the button');
+    assert.deepEqual(await evaluate(notice), ['Copied', 'row', true, true], 'at 390 px a mono photo has room, so Copied stays before the button');
     await shot('viewer-copy-390-mono');
 
     await send('Browser.setPermission', { permission: { name: 'clipboard-read' }, setting: 'denied', origin });
@@ -431,33 +431,58 @@ test('Copy image beside More options copies the eye on screen at full resolution
 });
 
 // Reported in review: "i dont need this Photo description" under the app's name in the viewer, and "if not additional
-// option three dots header still same height not jumps". In the approved viewer design the header is one 45 px row on
-// every format at every width, the recording fills the rest edge to edge, and a photo's one-eye reason or App scene only
-// stays in its tile's hint in the drawer.
-test('the viewer header is one 45 px row of the name and platform on every format at a wide and a phone window, the recording fills the rest edge to edge, and a one-eye reason stays in the tile hint', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+// option three dots header still same height not jumps". Then asked: "make height of header on preview same as normal
+// header so it less jumps between states" and "use same text style position for title so it less jumps". The viewer's
+// header is the main header's height at every width; its name has the text style, left edge and baseline of "XR Build"
+// and shortens with an ellipsis before the eye switch; its last button ends at the main header's inner right edge; and the
+// recording, Compare and the Hands bar fit under it. Asked too: "i dont need tooltip with Photo show in tooltip date of
+// creation date time": a tile's hint is the date and time it was made in local time, then a photo's one fact.
+test('the viewer header has the main header\'s height, its name the style, left edge and baseline of XR Build, at a wide and a phone window, the recording fills the rest, and a tile hint is its date and time', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel, seed } = await fixture(t);
-  const now = Date.now();
-  await seed('browser', 'single', 60, now - 60000);
-  await seed('headset', 'single', 60, now - 50000, { mono: EYE_FALLBACKS['no-session'] });
-  await seed('headset', 'sbs', 80, now - 40000, { scene: 'app' });
+  const LONG = 'Kitchen Configurator Showroom Preview';
+  await seed('browser', 'single', 60, Date.parse('2026-12-30T09:00:00Z'));
+  await seed('headset', 'single', 60, Date.parse('2026-12-30T09:30:00Z'), { mono: EYE_FALLBACKS['no-session'] });
+  await seed('headset', 'sbs', 80, Date.parse('2026-12-30T10:00:00Z'), { scene: 'app', appName: LONG });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const { until, press, key, shot, frame } = realInput({ evaluate, send });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(now - 30000) });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(Date.parse('2026-12-30T10:30:00Z')) });
+    // The hints below are typed in this zone and language; Berlin is an hour ahead of UTC in December.
+    await send('Emulation.setTimezoneOverride', { timezoneId: 'Europe/Berlin' });
+    await send('Emulation.setLocaleOverride', { locale: 'en-US' });
     const tile = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card', next = 'dialog.shot-viewer [aria-label="Next recording"]';
-    // The viewer's accessible name, the header's words and height, and whether the stage starts at the header's lower edge
-    // and reaches the viewer's other three inner edges.
+    // The viewer's name and words, then its header against the main header under it: the two heights, the left edge, top
+    // and bottom of the first words (the same font draws the same baseline at the same top), the text style, and the last
+    // button's distance from the window's right edge against the main header's inner right edge. Then whether the stage
+    // starts at the header's lower edge and reaches the viewer's other three edges, whether the name shortens before the
+    // eye switch, and whether each part of the bar over the stage lies inside it apart from the others.
     const header = `(() => { const v = document.querySelector('dialog.shot-viewer[open]'); if (!v) return null;
+      const main = document.querySelector('.ds-app-bar'), brand = main.querySelector('.ds-brand'), name = v.querySelector('.shot-title strong');
+      const words = node => { const range = document.createRange(); range.selectNodeContents(node.firstChild); const r = range.getBoundingClientRect(); return [r.left, r.top, r.bottom].map(n => Math.round(n * 2) / 2); };
+      const style = node => { const s = getComputedStyle(node); return [s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.letterSpacing, s.color]; };
       const bar = v.querySelector('.shot-bar').getBoundingClientRect(), stage = v.querySelector('.shot-stage').getBoundingClientRect(), box = v.getBoundingClientRect();
       const left = box.left + v.clientLeft, top = box.top + v.clientTop, near = (a, b) => Math.abs(a - b) < 1;
-      return [v.getAttribute('aria-label'), v.querySelector('.shot-title').textContent, bar.height,
-        near(stage.top, bar.bottom) && near(stage.left, left) && near(stage.right, left + v.clientWidth) && near(stage.bottom, top + v.clientHeight)]; })()`;
+      const buttons = [...v.querySelectorAll('.shot-actions button')], end = buttons.at(-1).getBoundingClientRect().right;
+      const eyes = v.querySelector('.shot-eyes .ds-secondary-tabs')?.getBoundingClientRect();
+      const overlay = v.querySelector('.shot-overlay').getBoundingClientRect(), parts = [...v.querySelectorAll('.shot-overlay-row > *')].map(p => p.getBoundingClientRect());
+      const inside = r => r.left >= overlay.left && r.right <= overlay.right && r.top >= overlay.top && r.bottom <= overlay.bottom;
+      const apart = parts.every((a, i) => parts.every((b, j) => i === j || a.right <= b.left || b.right <= a.left));
+      return { label: v.getAttribute('aria-label'), words: v.querySelector('.shot-title').textContent,
+        height: [bar.height, main.getBoundingClientRect().height], edge: [words(name), words(brand)], style: [style(name), style(brand)],
+        right: [innerWidth - end, parseFloat(getComputedStyle(main).paddingRight)],
+        stage: near(stage.top, bar.bottom) && near(stage.left, left) && near(stage.right, left + v.clientWidth) && near(stage.bottom, top + v.clientHeight),
+        fits: (!eyes || name.getBoundingClientRect().right <= eyes.left) && (name.scrollWidth <= name.clientWidth || getComputedStyle(name).textOverflow === 'ellipsis'),
+        shortened: name.scrollWidth > name.clientWidth, bar: parts.every(inside) && apart }; })()`;
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
     await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`document.querySelectorAll('${tile}').length === 4`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('${tile}')].map(t => t.getAttribute('data-ds-tooltip-title') ?? t.getAttribute('title'))`), [null, 'Photo · App scene only', `Photo · Mono · ${EYE_FALLBACKS['no-session']}`, 'Photo'], 'the drawer tile hints keep a photo\'s one fact');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('${tile}')].map(t => (t.getAttribute('data-tooltip') ?? '').replace(/\\s/g, ' '))`),
+      ['Dec 30, 2026, 11:30 AM', 'Dec 30, 2026, 11:00 AM · App scene only', `Dec 30, 2026, 10:30 AM · Mono · ${EYE_FALLBACKS['no-session']}`, 'Dec 30, 2026, 10:00 AM'],
+      'each tile\'s hint is when it was made in local time, then a photo\'s one fact');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('${tile}')].map(t => t.getAttribute('aria-label'))`),
+      ['Pinch, Desktop, Hands', `${LONG}, Headset, Photo`, 'Sample, Headset, Photo', 'Sample, Browser, Photo'], 'the kind stays in each tile\'s accessible name');
 
     for (const [width, height] of [[1280, 760], [390, 700]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -473,28 +498,43 @@ test('the viewer header is one 45 px row of the name and platform on every forma
         seen.push(await evaluate(header));
         await shot(`viewer-header-${count + 1}-${width}`);
       }
-      assert.deepEqual(seen, [
-        ['Pinch Hands take', 'PinchDesktop', 45, true],
-        ['Sample photo', 'SampleHeadset', 45, true],
-        ['Sample photo', 'SampleHeadset', 45, true],
-        ['Sample photo', 'SampleBrowser', 45, true],
-      ], `at ${width} px every format has the one-row header and the stage edge to edge`);
+      assert.deepEqual(seen.map(s => [s.label, s.words]), [['Pinch Hands take', 'PinchDesktop'], [`${LONG} photo`, `${LONG}Headset`], ['Sample photo', 'SampleHeadset'], ['Sample photo', 'SampleBrowser']]);
+      for (const s of seen) {
+        assert.equal(s.height[0], s.height[1], `at ${width} px the ${s.label} header has the main header's height: ${JSON.stringify(s)}`);
+        assert.deepEqual(s.edge[0], s.edge[1], `at ${width} px the ${s.label} name starts at the left edge and on the line of XR Build: ${JSON.stringify(s)}`);
+        assert.deepEqual(s.style[0], s.style[1], `the ${s.label} name has the text style of XR Build: ${JSON.stringify(s)}`);
+        assert.equal(s.right[0], s.right[1], `at ${width} px the ${s.label} last button ends at the main header's inner right edge: ${JSON.stringify(s)}`);
+        assert.ok(s.stage && s.fits && s.bar, `at ${width} px the ${s.label} recording fills the rest, the name stops before the eye switch and the bar's parts fit apart: ${JSON.stringify(s)}`);
+      }
+      assert.equal(seen[1].shortened, width < 1280, `the long name shortens with an ellipsis only where the row is too narrow: ${JSON.stringify(seen[1])}`);
+      // Compare fits under the header too: the divider's handle is on screen and is what a press there reaches.
+      await press(`${next.replace('Next', 'Previous')}`);
+      await press(`${next.replace('Next', 'Previous')}`);
+      await until(`document.querySelector('dialog.shot-viewer[open] .shot-count')?.textContent === '2 of 4'`);
+      await press('dialog.shot-viewer .shot-eyes [role="tab"]:nth-child(3)');
+      await until(`!!document.querySelector('dialog.shot-viewer .cp-wipe-handle')`);
+      assert.equal(await evaluate(`(() => { const v = document.querySelector('dialog.shot-viewer[open]'), stage = v.querySelector('.shot-stage').getBoundingClientRect(), wipe = v.querySelector('.cp-wipe').getBoundingClientRect(), h = v.querySelector('.cp-wipe-handle').getBoundingClientRect();
+        return wipe.top >= stage.top - 0.5 && wipe.bottom <= stage.bottom + 0.5 && v.querySelector('[role="separator"]').contains(document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2)); })()`), true, `at ${width} px Compare fits under the header and its handle can be pressed`);
+      await shot(`viewer-header-compare-${width}`);
       await key('Escape');
       await until(`!document.querySelector('dialog.shot-viewer')`);
     }
   });
 });
 
-// The approved viewer design: a Hands take plays from In to Out and stops at Out, Space plays with no control focused, and
-// In and Out are handles on the one timeline that a drag moves in 100 ms steps. Each move saves through the take's range
-// request in seconds, and since each save changes the take's revision, each carries the revision the last one returned.
-test('a Hands take plays from In to Out on Space and stops at Out, and dragging In and Out moves them in 100 ms steps and saves each range with the revision the last save returned', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+// The approved viewer design: In and Out are handles on the one timeline that a drag moves in 100 ms steps. Each move
+// saves through the take's range request in seconds, and since each save changes the take's revision, each carries the
+// revision the last one returned. Then asked: "i need repeat playback toggle button enabled by default": with In and Out
+// set, play runs from In to Out; with Repeat on it goes on from In, and with Repeat off it stops at Out, where Play starts
+// from In again. Space plays and pauses with no control focused.
+test('dragging In and Out moves them in 100 ms steps and saves each range with the revision the last save returned, and play runs from In to Out, again from In with Repeat on and stopping at Out with it off', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel } = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const { until, press, key, frame } = realInput({ evaluate, send });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(Date.now() - 30000) });
     const input = (name: string) => `Number(document.querySelector('dialog.shot-viewer input[aria-label="${name}"]').value)`;
     const play = `document.querySelector('dialog.shot-viewer .shot-play').getAttribute('aria-label')`;
+    const repeat = `document.querySelector('dialog.shot-viewer [aria-label="Repeat"]').getAttribute('aria-pressed')`;
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
@@ -502,8 +542,9 @@ test('a Hands take plays from In to Out on Space and stops at Out, and dragging 
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`!!document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')`);
     await press('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card');
-    await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-stage > .rec-skeleton')`);
-    assert.deepEqual(await evaluate(`[${input('Position')}, ${input('In')}, ${input('Out')}]`), [0, 0, 2000], 'the two-second take opens at its poster with the whole take kept');
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-stage > .rec-skeleton') && ${play} === 'Pause'`);
+    await key('Space');
+    assert.deepEqual(await evaluate(`[${play}, ${input('In')}, ${input('Out')}]`), ['Play', 0, 2000], 'Space pauses the take, which keeps all of itself');
 
     // Drag a handle from where it is to a share of the track in small moves, as a hand does; the track's ends sit 8 px in,
     // where the position thumb's centre stops.
@@ -529,13 +570,23 @@ test('a Hands take plays from In to Out on Space and stops at Out, and dragging 
     for (const range of ranges) assert.ok(range.id === 'take-1' && onStep(range.in) && onStep(range.out), `each save is in seconds on a 100 ms step: ${JSON.stringify(range)}`);
     assert.deepEqual([ranges.at(-1)!.in, ranges.at(-1)!.out], [0.8, 1.6]);
 
-    // Space starts from In, since the position is before it, and play stops at Out.
+    // Space starts from In, since the position is before it. With Repeat on, play reaches Out and goes on from In.
     assert.equal(await evaluate(`document.activeElement === document.querySelector('dialog.shot-viewer[open]')`), true, 'the drag hands focus back to the viewer');
+    assert.equal(await evaluate(repeat), 'true', 'Repeat is on');
     await key('Space');
     assert.equal(await evaluate(play), 'Pause');
     assert.ok(await evaluate(input('Position')) >= 800, 'play starts at In');
+    await until(`(window.late ||= ${input('Position')} >= 1400) && ${input('Position')} < 1200`);
+    assert.equal(await evaluate(play), 'Pause', 'after Out, play goes on from In');
+    // With Repeat off, play stops at Out, and Play starts from In again.
+    await press('dialog.shot-viewer [aria-label="Repeat"]');
+    assert.equal(await evaluate(repeat), 'false');
     await until(`${play} === 'Play'`);
-    assert.deepEqual(await evaluate(`[${input('Position')}, document.querySelector('dialog.shot-viewer .shot-time').textContent]`), [1600, '0:01 / 0:02'], 'play stops at Out');
+    assert.deepEqual(await evaluate(`[${input('Position')}, document.querySelector('dialog.shot-viewer .shot-time').textContent]`), [1600, '0:01.6 / 0:02.0'], 'play stops at Out, and a take under 10 s shows tenths');
+    await press('dialog.shot-viewer .shot-play');
+    assert.equal(await evaluate(play), 'Pause');
+    const from = await evaluate(input('Position')) as number;
+    assert.ok(from >= 800 && from < 1600, `Play at Out starts from In again: ${from}`);
   });
 });
 
@@ -656,11 +707,14 @@ test('the Recordings drawer scrolls as one panel with its scrollbar at the windo
 // separate things", "lets show icons video photo stere together top right" and "selected need to be not this but bigger
 // outline like here so it more prominent on different previews". Each recording is one card, its picture edge to edge under
 // the card's border and its name and platform in one row below; stereo and the kind icon share one backing 6 px from the
-// top right corner, the kind icon in the corner; the recording opened last keeps a 2 px edge in the interactive colour over
-// its picture, also under the pointer, and the viewer's arrows move it; keyboard focus is the button ring outside the card;
-// a photo whose file cannot be read says Cannot be shown and keeps its kind icon.
-test('each recording is one card: picture edge to edge, marks together top right, a 2 px selected edge the arrows move, the focus ring outside, Cannot be shown for a broken photo', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
-  const { panel, seed } = await fixture(t);
+// top right corner, the kind icon in the corner; the recording opened last stays selected and the viewer's arrows move
+// it; keyboard focus is the button ring outside the card; a photo whose file cannot be read says Cannot be shown and keeps
+// its kind icon. A later ask replaced the 2 px selected edge with the sidebar app rows' selected and hovered looks.
+test('each recording is one card: picture edge to edge, marks together top right, the sidebar row\'s selected and hovered looks in both themes, a selection the arrows move, the focus ring outside, Cannot be shown for a broken photo', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, seed, workspace } = await fixture(t);
+  // A second app, so the sidebar has a row that is not selected.
+  await fs.mkdir(path.join(workspace, 'projects/unsorted/other'), { recursive: true });
+  await fs.writeFile(path.join(workspace, 'projects/unsorted/other/xrb-project.json'), JSON.stringify({ name: 'Other', kind: 'app', entry: 'dist' }));
   const now = Date.now();
   await seed('station', 'sbs', 80, now - 60000);
   const broken = await seed('browser', 'single', 60, now - 40000);
@@ -701,7 +755,6 @@ test('each recording is one card: picture edge to edge, marks together top right
     assert.deepEqual(cardsNow.map(c => c.empty), [null, 'Cannot be shown', null, null], 'only the photo whose file cannot be read says Cannot be shown');
 
     const colour = (name: string) => evaluate(`(() => { const s = document.createElement('span'); s.style.color = 'var(${name})'; document.body.append(s); const c = getComputedStyle(s).color.match(/[\\d.]+/g).slice(0, 3).map(Number); s.remove(); return c; })()`) as Promise<number[]>;
-    const blue = await colour('--ds-interactive'), line = await colour('--ds-border-default');
     const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 12);
     // Pixels of a picture of the page at the given points.
     const pixels = async (points: number[][]) => {
@@ -710,28 +763,48 @@ test('each recording is one card: picture edge to edge, marks together top right
         const c = document.createElement('canvas'); c.width = image.width; c.height = image.height; const g = c.getContext('2d'); g.drawImage(image, 0, 0);
         return ${JSON.stringify(points)}.map(([x, y]) => [...g.getImageData(x, y, 1, 1).data.slice(0, 3)]); })()`) as Promise<number[][]>;
     };
-    // From each side of the Station card inward, three pixels: across the middle of the picture for the left, top and right
-    // sides, across the name row for the bottom.
-    const box = await evaluate(`(() => { const r = document.querySelectorAll('${tile}')[3].getBoundingClientRect(), p = document.querySelectorAll('${tile}')[3].querySelector('.ds-media-card-picture').getBoundingClientRect();
-      return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom), Math.round(p.top + p.height / 2), Math.round(r.left + r.width / 2)]; })()`) as number[];
-    const [left, top, right, bottom, middle, centre] = box;
-    const sides = () => pixels([0, 1, 2].flatMap(i => [[left + i, middle], [centre, top + i], [right - 1 - i, middle], [centre, bottom - 1 - i]]));
-    const rest = await sides();
-    assert.ok(near(rest[0], line) && near(rest[4], [255, 0, 0]), `at rest the card has its grey border and the red left eye starts one pixel in: ${JSON.stringify(rest)}`);
     assert.equal(await evaluate(`${cards}.filter(c => c.getAttribute('aria-current') === 'true').length`), 0, 'nothing is selected before a recording opens');
 
+    // The look of a card and of a sidebar app row once its colour transitions end: the outline's colour and width, the
+    // fill, the corner and any shadow, with the card's and its picture's boxes so a change of look is seen not to move them.
+    const SIDEBAR = '#projects button.ds-sidebar-list-item', row = (current: boolean) => `[...document.querySelectorAll('${SIDEBAR}')].find(r => (r.getAttribute('aria-current') === 'true') === ${current})`;
+    const look = (expr: string) => evaluate(`(async () => { const e = ${expr}; await Promise.allSettled(e.getAnimations().map(a => a.finished)); const s = getComputedStyle(e), after = getComputedStyle(e, '::after'), p = e.querySelector('.ds-media-card-picture');
+      return { look: [s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor, s.borderTopWidth, s.backgroundColor, s.borderTopLeftRadius, s.boxShadow, after.content === 'none' ? 'none' : after.boxShadow],
+        boxes: [e, p].filter(Boolean).map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }) }; })()`) as Promise<{ look: string[]; boxes: number[][] }>;
+    const hover = async (expr: string) => {
+      const { x, y } = await evaluate(`(() => { const r = (${expr}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await frame();
+    };
+    const away = async () => { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 20 }); await frame(); };
+    await until(`!!${row(true)} && !!${row(false)}`);
+    const station = `document.querySelectorAll('${tile}')[3]`, headset = `document.querySelectorAll('${tile}')[0]`;
     await press(`${tile}:nth-child(4)`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
-    assert.equal(await evaluate(`document.querySelectorAll('${tile}')[3].getAttribute('aria-current')`), 'true', 'the open recording is selected');
+    assert.equal(await evaluate(`${station}.getAttribute('aria-current')`), 'true', 'the open recording is selected');
     await key('Escape');
     await until(`!document.querySelector('dialog.shot-viewer')`);
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: centre, y: middle });
-    await frame();
-    const chosen = await sides();
-    for (let side = 0; side < 4; side++) {
-      assert.ok(near(chosen[side], blue) && near(chosen[4 + side], blue) && !near(chosen[8 + side], blue), `after its viewer closes and under the pointer, the Station card keeps a 2 px edge in the interactive colour on side ${side}: ${JSON.stringify(chosen)}`);
+    // Asked: "make selected and hovered item in drawer has same styles as in left status bar items in terms of color
+    // outline". In both themes, a card at rest, hovered, selected and selected under the pointer looks as an app row does
+    // in the same state, and nothing moves.
+    for (const theme of ['dark', 'light']) {
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      await away();
+      const rest = { card: await look(headset), row: await look(row(false)) }, chosen = { card: await look(station), row: await look(row(true)) };
+      await hover(headset); const hovered = await look(headset);
+      await hover(row(false)); const rowHovered = await look(row(false));
+      await hover(station); const both = await look(station);
+      await hover(row(true)); const rowBoth = await look(row(true));
+      await away();
+      assert.deepEqual(rest.card.look, rest.row.look, `${theme}: a card at rest looks as an app row at rest`);
+      assert.deepEqual(chosen.card.look, chosen.row.look, `${theme}: the selected card looks as the selected app row`);
+      assert.deepEqual(hovered.look, rowHovered.look, `${theme}: a hovered card looks as a hovered app row`);
+      assert.deepEqual(both.look, rowBoth.look, `${theme}: the selected card under the pointer looks as the selected app row under it`);
+      assert.notDeepEqual(chosen.card.look, rest.card.look, `${theme}: selected is seen`);
+      assert.deepEqual([hovered.boxes, both.boxes], [rest.card.boxes, chosen.card.boxes], `${theme}: hover and selection move neither a card nor its picture`);
+      if (theme === 'dark') await shot('recordings-card-selected');
     }
-    await shot('recordings-card-selected');
+    await evaluate(`document.documentElement.dataset.theme = 'dark'`);
 
     await press(`${tile}:nth-child(4)`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
@@ -746,8 +819,11 @@ test('each recording is one card: picture edge to edge, marks together top right
     const ring = await evaluate(`(() => { const card = document.querySelectorAll('${tile}')[2], r = card.getBoundingClientRect();
       return { focused: document.activeElement === card && card.matches(':focus-visible'), x: Math.round(r.left), y: Math.round(r.top + r.height / 2) }; })()`) as { focused: boolean; x: number; y: number };
     assert.equal(ring.focused, true, 'Tab reaches the next card with keyboard focus');
-    const [outline, gap, edge] = await pixels([[ring.x - 3, ring.y], [ring.x - 1, ring.y], [ring.x, ring.y]]);
-    assert.ok(near(outline, blue) && !near(gap, blue) && near(edge, blue), `the focus ring is drawn 2 px outside the card, apart from its selected edge: ${JSON.stringify([outline, gap, edge])}`);
+    const [outline, gap] = await pixels([[ring.x - 3, ring.y], [ring.x - 1, ring.y]]);
+    // Read in the theme the ring is drawn in: the page starts in the system theme, which differs between machines.
+    // Read in the theme the ring is drawn in: the page starts in the system theme, which differs between machines.
+    const blue = await colour('--ds-interactive');
+    assert.ok(near(outline, blue) && !near(gap, blue), `the focus ring is the app's button ring, drawn 2 px outside the card: ${JSON.stringify([outline, gap])}`);
     await shot('recordings-card-focus');
   });
 });
