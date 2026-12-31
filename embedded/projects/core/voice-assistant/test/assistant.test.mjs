@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { VoiceAssistant } from '../src/assistant.ts';
 import { SimulatedApp } from '../src/test-app/simulation.ts';
-import { PHRASES, LANGUAGES, COMMAND_KINDS } from '../src/test-app/phrases.ts';
+import { PHRASES, UNSEEN_PHRASES, LANGUAGES, COMMAND_KINDS } from '../src/test-app/phrases.ts';
 import { runPhrase, runReplay, summarize, percent } from '../src/test-app/replay.ts';
 
 const call = (name, args = {}) => `<start_function_call>call:${name}{${Object.entries(args).map(([k, v]) => `${k}:${typeof v === 'string' ? `<escape>${v}<escape>` : v}`).join(',')}}<end_function_call>`;
@@ -153,4 +153,12 @@ test('a phrase that asks for an undo is scored on a screen where there is someth
   const result = await runPhrase({ async infer() { return { output: call('undo'), ms: 1 }; } }, phrase);
   assert.equal(result.ok, true);
   assert.deepEqual(result.observed, ['undo']);
+});
+
+test('the unseen phrases are 12 commands in five languages and are not in the replay set', async () => {
+  assert.equal(UNSEEN_PHRASES.length, 60);
+  assert.deepEqual(UNSEEN_PHRASES.filter(p => PHRASES.some(q => q.language === p.language && q.text === p.text)), []);
+  const model = { async infer({ text }) { return { output: oracle(UNSEEN_PHRASES.find(p => p.text === text)), ms: 7 }; } };
+  const failed = (await runReplay(model, UNSEEN_PHRASES, {})).filter(r => !r.ok).map(r => `${r.phrase.key}: want ${r.phrase.expect} got ${r.observed}`);
+  assert.deepEqual(failed, []);
 });

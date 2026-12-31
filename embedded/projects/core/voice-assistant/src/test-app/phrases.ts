@@ -52,7 +52,27 @@ export const PHRASE_SPECS: readonly PhraseSpec[] = [
   { id: 'two-with-card', kind: 'compound', scene: 'review', expect: ['set:quantity=2', 'toggle:gift-card=on'], text: { en: 'Two of them, with a gift card.', ru: 'Две штуки, с открыткой.', uk: 'Дві штуки, з листівкою.', pl: 'Dwie sztuki, z kartką.', de: 'Zwei Stück, mit einer Karte.' } },
 ];
 
+/**
+ * Phrases written after the model prompt was tuned and never used for tuning it: the same intents in other words, so their
+ * accuracy says how the model does on sentences nobody fitted the prompt to. They are scored apart from the replay set.
+ */
+export const UNSEEN_SPECS: readonly PhraseSpec[] = [
+  { id: 'next-step', kind: 'press', scene: 'design', expect: ['activate:next'], text: { en: 'Go to the next step.', ru: 'Перейди к следующему шагу.', uk: 'Перейди до наступного кроку.', pl: 'Przejdź do następnego kroku.', de: 'Gehe zum nächsten Schritt.' } },
+  { id: 'back-to-design', kind: 'press', scene: 'review', expect: ['activate:back'], text: { en: 'Take me back to the design.', ru: 'Верни меня к оформлению.', uk: 'Поверни мене до оформлення.', pl: 'Cofnij mnie do projektu.', de: 'Bring mich zurück zum Entwurf.' } },
+  { id: 'order-now', kind: 'press', scene: 'review', expect: ['activate:order'], text: { en: 'Order it now.', ru: 'Закажи сейчас.', uk: 'Замов зараз.', pl: 'Zamów teraz.', de: 'Bestell es jetzt.' } },
+  { id: 'color-red', kind: 'choose', scene: 'design', values: { color: 'blue' }, expect: ['choose:color=red'], text: { en: 'Switch the color to red.', ru: 'Поменяй цвет на красный.', uk: 'Зміни колір на червоний.', pl: 'Zmień kolor na czerwony.', de: 'Wechsle die Farbe auf rot.' } },
+  { id: 'ribbon-silk', kind: 'choose', scene: 'design', values: { ribbon: 'none' }, expect: ['choose:ribbon=silk'], text: { en: 'Use the silk ribbon.', ru: 'Используй шёлковую ленту.', uk: 'Використай шовкову стрічку.', pl: 'Użyj jedwabnej wstążki.', de: 'Nimm das Seidenband.' } },
+  { id: 'size-25', kind: 'set', scene: 'design', expect: ['set:size=25'], text: { en: 'Put the size at 25.', ru: 'Поставь размер на 25.', uk: 'Постав розмір на 25.', pl: 'Ustaw rozmiar na 25.', de: 'Stell die Größe auf 25.' } },
+  { id: 'glow-90', kind: 'set', scene: 'design', expect: ['set:glow=90'], text: { en: 'Glow at 90 percent.', ru: 'Свечение 90 процентов.', uk: 'Світіння 90 відсотків.', pl: 'Blask 90 procent.', de: 'Leuchten 90 Prozent.' } },
+  { id: 'glow-dimmer', kind: 'change', scene: 'design', expect: ['down:glow'], text: { en: 'Dim the glow a bit.', ru: 'Приглуши свечение.', uk: 'Приглуши світіння.', pl: 'Przyciemnij blask.', de: 'Dimm das Leuchten.' } },
+  { id: 'wrap-as-gift', kind: 'switch', scene: 'design', expect: ['toggle:gift-wrap=on'], text: { en: 'Please wrap it as a gift.', ru: 'Упакуй как подарок.', uk: 'Запакуй як подарунок.', pl: 'Zapakuj to na prezent.', de: 'Pack es als Geschenk ein.' } },
+  { id: 'card-off', kind: 'switch', scene: 'review', values: { 'gift-card': true }, expect: ['toggle:gift-card=off'], text: { en: 'Remove the gift card.', ru: 'Убери открытку.', uk: 'Прибери листівку.', pl: 'Usuń kartkę.', de: 'Entferne die Karte.' } },
+  { id: 'hide-confirmation', kind: 'dialog', scene: 'review', values: { confirmation: true }, expect: ['close:confirmation'], text: { en: 'Hide the confirmation.', ru: 'Скрой подтверждение.', uk: 'Сховай підтвердження.', pl: 'Ukryj potwierdzenie.', de: 'Blende die Bestätigung aus.' } },
+  { id: 'reset-all', kind: 'action', scene: 'review', expect: ['custom:start_over'], text: { en: 'Reset everything.', ru: 'Сбрось всё.', uk: 'Скинь усе.', pl: 'Zresetuj wszystko.', de: 'Setze alles zurück.' } },
+];
+
 export interface Phrase extends Omit<PhraseSpec, 'text'> { language: Language; text: string; key: string }
 
 /** The replay set: every spec said in every language, 24 phrases in each of the five. */
 export const PHRASES: readonly Phrase[] = LANGUAGES.flatMap(language => PHRASE_SPECS.map(({ text, ...spec }) => ({ ...spec, language, text: text[language], key: `${language}:${spec.id}` })));
+export const UNSEEN_PHRASES: readonly Phrase[] = LANGUAGES.flatMap(language => UNSEEN_SPECS.map(({ text, ...spec }) => ({ ...spec, language, text: text[language], key: `${language}:${spec.id}` })));

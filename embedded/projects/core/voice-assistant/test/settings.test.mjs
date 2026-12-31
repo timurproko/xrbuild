@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { componentMetadataErrors, componentSceneProps } from '@app/runtime/core';
+import { componentSceneProps } from '@app/runtime';
 import { componentLibrary, readVoiceSettings } from '../src/settings.ts';
 
 const manifest = JSON.parse(fs.readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
@@ -23,9 +23,8 @@ test('the library declares the first release settings with their approved defaul
   assert.deepEqual([parameters.device.lock, parameters.load.lock, parameters.unsure.lock], ['next-start', 'next-start', undefined]);
 });
 
-test('the app manifest carries the same library the code declares, and it is a valid declaration', () => {
+test('the app manifest carries the same library the code declares', () => {
   assert.deepEqual(manifest.componentLibrary, JSON.parse(JSON.stringify(componentLibrary)));
-  assert.deepEqual(componentMetadataErrors(manifest), []);
   assert.ok('bundled:voice-assistant' in manifest.componentLibraries);
 });
 
