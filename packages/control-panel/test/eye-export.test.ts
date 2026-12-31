@@ -51,3 +51,25 @@ test('an aborted export stops the host and a host that never answers is stopped 
   await assert.rejects(exportEye({ ...request, eye: 'left', timeoutMs: 300 }), /took too long/);
   await fs.rm(dir, { recursive: true, force: true });
 });
+
+// Intent: XR2-979 review finding stream-eye-download. The caller removes the output after the rejection, so the rejection
+// comes only once the program has ended and let go of it; a request already cancelled never starts the program.
+test('a cancelled export rejects only after the host process has ended, and one cancelled before it began never starts it', async t => {
+  const { request } = await standIn(t, `
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(flag('export-out') + '.pid', String(process.pid));
+    setInterval(() => {}, 1000);`);
+  const cancel = new AbortController();
+  const running = exportEye({ ...request, eye: 'left', signal: cancel.signal });
+  const pidFile = request.output + '.pid';
+  for (let waited = 0; waited < 5000; waited += 20) { if (await fs.stat(pidFile).catch(() => null)) break; await new Promise(resolve => setTimeout(resolve, 20)); }
+  const pid = Number(await fs.readFile(pidFile, 'utf8'));
+  cancel.abort();
+  await assert.rejects(running, /cancelled/);
+  assert.throws(() => process.kill(pid, 0), 'the process is already gone when the rejection arrives');
+  await fs.rm(pidFile);
+  const early = new AbortController();
+  early.abort();
+  await assert.rejects(exportEye({ ...request, eye: 'left', signal: early.signal }), /cancelled/);
+  assert.equal(await fs.stat(pidFile).catch(() => null), null, 'the program was never started');
+});

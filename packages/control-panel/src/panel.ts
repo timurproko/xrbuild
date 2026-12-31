@@ -3406,6 +3406,7 @@ export class Panel {
       videoHost: {
         availability: () => this.runner.videoAvailability(),
         owner: () => this.runner.videoOwner(),
+        writerPid: () => this.runner.videoWriterPid(),
         start: (file, owner) => this.runner.startHostVideo(file, owner),
         stop: owner => this.runner.stopHostVideo(owner),
         onStopped: listener => { this.runner.on('video-stopped', listener); return () => { this.runner.off('video-stopped', listener); }; },

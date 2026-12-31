@@ -368,10 +368,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Windows package startup backs up the selected root before opening logs or starting the prerequisite consumer.
 // Marked roots, panel overrides, standalone storage and legacy contracts retain their flows. No change to
 // prerequisite admission, resources, dependencies or the host build recipe.
-// Reviewed for PC video: video_recorder.cpp/.h add the H.264 recorder and an offline single-eye export, main.cpp gains the
-// one-shot --export-eye command that runs before the app host starts and never reaches prerequisite admission, and
-// host_tests.cpp covers both. Setup resources, prerequisite admission, dependency pins and the host build recipe are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '08ece04d780bf26ff0330e82122ffca4f1ce56d853191c7d09087fc347095c6a';
+// Reviewed for PC video: video_recorder.cpp/.h add the GPU H.264 recorder and an offline single-eye export, presenter.cpp/.h tap
+// the page on the render thread, main.cpp gains the one-shot --export-eye command that runs before the app host starts and never
+// reaches prerequisite admission, and host_tests.cpp covers both. Setup resources, prerequisite admission, dependency pins and the host build recipe are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'f246cff9dae577deafd55cf90988c03ad421577f0c3252f5dd6e82f03efd9a76';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

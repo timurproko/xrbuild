@@ -20,6 +20,7 @@ function setup(t: TestContext, platform: ScreenshotPlatform = 'station') {
   const host: VideoHostPort = {
     availability: () => state.hostUnavailable,
     owner: () => state.owner,
+    writerPid: () => null,
     start: async (target, owner) => { if (owner !== state.owner) throw new Error('The run this video was started in has ended'); file = target; if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: platform === 'station', bitrate: 2_000_000 }; },
     stop: async owner => { if (owner !== state.owner) throw new Error('The run this video was started in has ended'); state.stops++; return state.stopAnswer; },
     onStopped: listener => { listeners.stopped.add(listener); return () => listeners.stopped.delete(listener); },
@@ -134,13 +135,13 @@ test('a clip with no frame is refused with the host\'s reason and leaves no tile
 test('a clip the panel never finished is kept up to its last whole fragment on the next look, and an empty one is dropped', async t => {
   const { service } = await setup(t);
   const store = service.store;
-  const cut = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T10:00:00Z') });
+  const cut = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T10:00:00Z'), owner: 2 ** 22 });
   const whole = await fs.readFile(FIXTURE);
   await fs.writeFile(store.filePath(cut), whole.subarray(0, whole.lastIndexOf(Buffer.from('mdat')) + 20));
-  const empty = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T11:00:00Z') });
+  const empty = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T11:00:00Z'), owner: 2 ** 22 });
   await fs.writeFile(store.filePath(empty), '');
   // A header cut short may still hold footage this panel cannot read, so it is kept and says so, never deleted as empty.
-  const unclear = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T12:00:00Z') });
+  const unclear = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T12:00:00Z'), owner: 2 ** 22 });
   await fs.writeFile(store.filePath(unclear), whole.subarray(0, 100));
   const listed = await service.list();
   assert.deepEqual(listed.map(r => [r.id, r.state]), [[unclear.id, 'partial'], [cut.id, 'partial']]);
@@ -174,4 +175,31 @@ test('a disk poll that answers after the run was replaced stops nothing of the n
   await new Promise(resolve => setTimeout(resolve, 80));
   assert.notEqual(first, state.owner);
   assert.equal(state.stops, stopsBefore);
+});
+
+// Intent: XR2-979 review finding pin-capture-to-owned-run. A writer that did not answer may still be writing: its file is not trimmed or listed, and an answer sent before the listeners were installed is not lost.
+test('a stop the host never answered leaves the clip to its writer: it is not finished, trimmed or listed', async t => {
+  const { service, state, userRoot, file } = await setup(t);
+  await service.start();
+  state.stopAnswer = { ok: false, reason: 'The display host did not answer the stop request', writerMayBeLive: true } as HostVideoStop;
+  const before = await fs.readFile(file());
+  await assert.rejects(service.stop(), /appears in Recordings once the host has ended/);
+  assert.deepEqual(await fs.readFile(file()), before);
+  assert.equal(service.status().phase, 'idle');
+  assert.deepEqual(await service.store.list(), []);
+  const record = JSON.parse(await fs.readFile(file().replace(/\.mp4$/, '.json'), 'utf8'));
+  assert.equal(record.state, 'recording');
+  assert.ok(userRoot);
+});
+
+test('a clip the host closes the moment it starts is saved, not lost between the start and the listener', async t => {
+  const { service, listeners, state } = await setup(t);
+  const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
+  const start = host.start.bind(host);
+  host.start = async (target, owner) => { const started = await start(target, owner); for (const listener of listeners.stopped) listener({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true }); return started; };
+  await service.start();
+  for (let i = 0; i < 50 && service.status().phase !== 'idle'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(service.status().phase, 'idle');
+  assert.equal(state.stops, 0);
+  assert.deepEqual((await service.list()).map(r => r.state), ['complete']);
 });

@@ -46,7 +46,9 @@ export function children(bytes: Buffer, from: number, to: number): Box[] {
 const find = (bytes: Buffer, parent: Box, type: string) => children(bytes, parent.start + parent.headerSize, parent.start + parent.size).find(box => box.type === type);
 
 /** `trailing`: the top-level boxes after the last whole fragment; a `moof` there, or bytes past `validEnd`, is footage cut short. */
-export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; validEnd: number; trailing: string[] }
+export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; validEnd: number; trailing: string[];
+  /** Proven to hold no media: only a header and no fragment, no `mdat`, and nothing unread. A file with other bytes is not empty, whatever this panel can play of it. */
+  empty: boolean }
 
 /**
  * Reads the movie header's time scale and size, then reads the end of the timeline (the later of the summed sample durations and the last fragment's start plus its length) over every complete `moof` + `mdat` pair.
@@ -109,19 +111,27 @@ export async function inspectFragments(file: string): Promise<Fragments | null> 
       keepBytes = data.start + data.size;
     }
     const trailing = boxes.filter(box => box.start >= keepBytes).map(box => box.type);
-    return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, validEnd: size === 0 ? 0 : boxes.length ? boxes[boxes.length - 1].start + boxes[boxes.length - 1].size : 0, trailing };
+    const validEnd = size === 0 ? 0 : boxes.length ? boxes[boxes.length - 1].start + boxes[boxes.length - 1].size : 0;
+    const empty = fragments === 0 && validEnd === size && boxes.every(box => ['ftyp', 'styp', 'moov', 'free', 'skip', 'mfra'].includes(box.type));
+    return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, validEnd, trailing, empty };
   } finally { await handle.close(); }
 }
 
 /**
- * Drops an unfinished last fragment so the file ends on a whole box. Seek data after the last fragment (`mfra`) is whole
- * and stays. Null when no fragment is left to play; a read error is thrown, never read as "no video".
+ * Drops what cannot play after the last whole fragment: an unfinished fragment, or bytes that are not a box. Seek data after the
+ * last fragment (`mfra`) that is itself whole stays. Null only when the file is proven to hold no media; a file with media this
+ * panel cannot read, or that cannot be read at all, throws and is kept as it is.
  */
 export async function recoverFragments(file: string): Promise<Fragments | null> {
   const found = await inspectFragments(file);
-  if (!found || found.fragments === 0) return null;
+  if (!found) return null;
+  if (found.fragments === 0) {
+    if (found.empty) return null;
+    throw new Error('The video holds media this panel cannot read');
+  }
   const { size } = await fs.stat(file);
-  const cutShort = found.validEnd < size || found.trailing.some(type => type === 'moof' || type === 'mdat');
-  if (cutShort) await fs.truncate(file, found.keepBytes);
+  const unfinished = found.trailing.some(type => type === 'moof' || type === 'mdat');
+  if (unfinished) await fs.truncate(file, found.keepBytes);
+  else if (found.validEnd < size) await fs.truncate(file, found.validEnd);
   return found;
 }

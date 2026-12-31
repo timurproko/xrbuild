@@ -47,14 +47,24 @@ export class VideoStore {
   }
   /** Where one eye export is staged: beside the library, in the user's own folder, never in the shared temp folder. */
   get exportRoot(): string { return path.join(path.dirname(this.videoRoot), '.export'); }
+  private readonly staged = new Set<string>();
   async exportPath(): Promise<string> {
     await this.ensureDirectory(this.exportRoot, this.libraryBase);
-    return path.join(this.exportRoot, `${randomUUID()}.mp4`);
+    const file = path.join(this.exportRoot, `${randomUUID()}.mp4`);
+    this.staged.add(file);
+    return file;
   }
-  /** Removes staged exports an earlier panel left behind; one an hour old cannot belong to a download still running. */
+  /** Removes a staged export once its writer has ended; the caller has waited for that. */
+  async releaseExport(file: string): Promise<void> {
+    this.staged.delete(file);
+    if (file) await fs.rm(file, { force: true });
+  }
+  /** Removes staged exports an earlier panel left behind. One this panel is writing is never touched, whatever its age. */
   async sweepExports(olderThanMs = 3_600_000): Promise<void> {
+    try { await this.realDirectory(path.dirname(this.videoRoot)); await this.realDirectory(this.exportRoot); } catch { return; }
     for (const name of await fs.readdir(this.exportRoot).catch(() => [] as string[])) {
       const file = path.join(this.exportRoot, name);
+      if (this.staged.has(file)) continue;
       const stat = await fs.lstat(file).catch(() => null);
       if (stat?.isFile() && Date.now() - stat.mtimeMs > olderThanMs) await fs.rm(file, { force: true });
     }
@@ -84,6 +94,11 @@ export class VideoStore {
     await this.ensureDirectory(directory, this.libraryBase);
     return directory;
   }
+  /** The library's own folders, from the recordings folder down: each is checked before anything inside is read, written or removed. */
+  private async realRoot(): Promise<void> {
+    await this.realDirectory(path.dirname(this.videoRoot));
+    await this.realDirectory(this.videoRoot);
+  }
   private async regularFile(file: string): Promise<string> {
     const stats = await fs.lstat(file);
     if (!stats.isFile()) throw new Error('That video is not a regular file.');
@@ -91,31 +106,42 @@ export class VideoStore {
   }
   /** The clip's file once it is known to be a regular file in a real folder of the library; reading, serving and exporting go through it. */
   async readablePath(record: Pick<VideoRecord, 'app' | 'file'>): Promise<string> {
-    await this.realDirectory(this.videoRoot);
+    await this.realRoot();
     await this.realDirectory(this.appDir(record.app));
     return this.regularFile(this.filePath(record));
   }
 
-  /** Reserves a clip: its record is written at once, so a clip the panel never finished is found and kept next time. */
+  /** Reserves a clip: its record is written at once, so a clip the panel never finished is found and kept next time. An id that is already taken is never reused. */
   async begin(entry: { app: string; appName: string; platform: ScreenshotPlatform; layout: ScreenshotLayout; width: number; height: number; takenAt?: number; owner?: number }): Promise<VideoRecord> {
-    await this.library(entry.app);
-    const takenAt = entry.takenAt ?? Date.now(), id = screenshotId(entry.platform, new Date(takenAt));
-    const record: VideoRecord = { id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: entry.width, height: entry.height, takenAt, file: `${id}.mp4`, durationMs: 0, state: 'recording', owner: entry.owner ?? process.pid };
-    await this.write(record);
-    return record;
+    const directory = await this.library(entry.app);
+    const takenAt = entry.takenAt ?? Date.now();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const id = screenshotId(entry.platform, new Date(takenAt));
+      const record: VideoRecord = { id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: entry.width, height: entry.height, takenAt, file: `${id}.mp4`, durationMs: 0, state: 'recording', owner: entry.owner ?? process.pid };
+      if (await fs.lstat(path.join(directory, record.file)).then(() => true, () => false)) continue;
+      if (await this.write(record, true)) return record;
+    }
+    throw new Error('A free video name could not be found.');
   }
 
-  async write(record: VideoRecord): Promise<void> {
+  /** Writes the record under a temporary name of its own and moves it into place; `exclusive` refuses to replace a record that exists and says so by returning false. */
+  async write(record: VideoRecord, exclusive = false): Promise<boolean> {
     await this.library(record.app);
     // Created exclusively under a name of its own: a leftover or planted file is never written through or reused.
     const temporary = `${this.sidecar(record.app, record.id)}.${randomUUID()}.tmp`;
     try {
       await fs.writeFile(temporary, JSON.stringify(record, null, 2), { flag: 'wx' });
-      const target = this.sidecar(record.app, record.id), existing = await fs.lstat(target).catch(() => null);
-      if (existing && !existing.isFile()) throw new Error('That video record is not a regular file.');
-      await fs.rename(temporary, target);
-    } catch (error) { await fs.rm(temporary, { force: true }); throw error; }
+      const target = this.sidecar(record.app, record.id);
+      if (exclusive) {
+        try { await fs.link(temporary, target); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false; throw error; }
+      } else {
+        const existing = await fs.lstat(target).catch(() => null);
+        if (existing && !existing.isFile()) throw new Error('That video record is not a regular file.');
+        await fs.rename(temporary, target);
+      }
+    } finally { await fs.rm(temporary, { force: true }); }
     this.where.set(record.id, record.app);
+    return true;
   }
 
   /**
@@ -157,7 +183,7 @@ export class VideoStore {
 
   private async scan(): Promise<VideoRecord[]> {
     const found: VideoRecord[] = [];
-    try { await this.realDirectory(this.videoRoot); } catch { return found; }
+    try { await this.realRoot(); } catch { return found; }
     for (const app of await fs.readdir(this.videoRoot).catch(() => [] as string[])) {
       if (!APP.test(app)) continue;
       try { await this.realDirectory(path.join(this.videoRoot, app)); } catch { continue; }
@@ -171,44 +197,55 @@ export class VideoStore {
   }
 
   /**
-   * Keeps what a clip whose writer is gone had finished. A clip still marked `recording` is the writer's own until the process
-   * that owns it has ended (or is this panel and `active` does not name it): only then is it cut to its last whole fragment, or
-   * removed when it holds none.
+   * Keeps what a clip whose writer has ended finished. A clip still marked `recording` belongs to the process that writes it (the
+   * display host): it is left alone while that process exists, and while `active()` names it, which is read again under the claim.
+   * Only then is it cut to its last whole fragment, or removed when it is proven empty.
    */
-  async recover(active: string | null = null): Promise<void> {
+  async recover(active: () => string | null = () => null): Promise<void> {
     for (const record of await this.scan()) {
-      if (record.state !== 'recording' || record.id === active) continue;
-      if (record.owner !== undefined && record.owner !== process.pid && alive(record.owner)) continue;
+      if (record.state !== 'recording' || record.id === active()) continue;
+      if (record.owner !== undefined && alive(record.owner)) continue;
       const release = await this.claim(record);
       if (!release) continue;
       try {
-        // Re-read under the claim: another panel may have finished this clip between the scan and the claim.
+        // Re-read under the claim: another panel may have finished this clip, or this one begun it, since the scan.
         const current = await this.readRecord(record.app, record.id);
-        if (current?.state === 'recording') await this.finish(current, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
+        if (current?.state === 'recording' && current.id !== active() && !(current.owner !== undefined && alive(current.owner))) await this.finish(current, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
       } finally { await release(); }
     }
   }
 
-  /** One recovery of a clip at a time across panels: an exclusive claim file names its holder, and a holder that is gone loses it. */
+  /**
+   * One recovery of a clip at a time across panels. The claim file is created whole, holder included, by linking a finished
+   * file into place, so no one ever sees it empty. A claim whose holder is gone is moved aside and checked to be the one that was
+   * read before it is dropped; one that turns out to be a live holder's replacement is put back.
+   */
   private async claim(record: Pick<VideoRecord, 'app' | 'id'>): Promise<(() => Promise<void>) | null> {
     const file = path.join(this.appDir(record.app), `${record.id}.recovering`);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        await fs.writeFile(file, String(process.pid), { flag: 'wx' });
-        return () => fs.rm(file, { force: true });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null;
-        const holder = Number(await fs.readFile(file, 'utf8').catch(() => '0'));
-        if (holder && alive(holder)) return null;
-        await fs.rm(file, { force: true });
+    const mine = `${file}.${randomUUID()}.tmp`;
+    await fs.writeFile(mine, String(process.pid), { flag: 'wx' });
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await fs.link(mine, file);
+          return () => fs.rm(file, { force: true });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null;
+          const holder = Number(await fs.readFile(file, 'utf8').catch(() => '0'));
+          if (!holder || alive(holder)) return null;
+          const aside = `${file}.${randomUUID()}.old`;
+          if (!await fs.rename(file, aside).then(() => true, () => false)) continue;
+          const moved = Number(await fs.readFile(aside, 'utf8').catch(() => '0'));
+          if (moved !== holder) { await fs.link(aside, file).catch(() => {}); await fs.rm(aside, { force: true }); return null; }
+          await fs.rm(aside, { force: true });
+        }
       }
-    }
-    return null;
+      return null;
+    } finally { await fs.rm(mine, { force: true }); }
   }
 
-  /** Every finished clip, newest first. Clips still being written by another process are not listed until they finish. */
-  async list(active: string | null = null): Promise<VideoRecord[]> {
-    await this.recover(active);
+  /** Every finished clip, newest first. Reading changes nothing: a clip still marked `recording` is not listed until it has been finished or recovered. */
+  async list(): Promise<VideoRecord[]> {
     const records = (await this.scan()).filter(record => record.state !== 'recording');
     return records.sort((a, b) => b.takenAt - a.takenAt || (a.id < b.id ? 1 : -1));
   }
@@ -226,7 +263,7 @@ export class VideoStore {
 
   async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file'>): Promise<void> {
     this.where.delete(record.id);
-    try { await this.realDirectory(this.videoRoot); await this.realDirectory(this.appDir(record.app)); } catch { return; }
+    try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
     for (const file of [this.filePath(record), this.sidecar(record.app, record.id)]) {
       const stats = await fs.lstat(file).catch(() => null);
       if (stats && !stats.isDirectory()) await fs.rm(file, { force: true });

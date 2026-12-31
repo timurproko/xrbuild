@@ -644,6 +644,7 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
   const views = [];
   const clips = { flat: { id: '20261231-100000-station-ab12', width: 1920, height: 1080, layout: 'single', platform: 'station', durationMs: 6100, state: 'complete' }, deep: { id: '20261231-100100-station-cd34', width: 3840, height: 1080, layout: 'sbs', platform: 'station', durationMs: 6100, state: 'complete' } };
   const clip = () => flat ? clips.flat : clips.deep, taken = [];
+  let recording = false;
   const ftyp = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]);
   const server = http.createServer((req, res) => {
     let body = '';
@@ -652,7 +653,7 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
       const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
       const url = new URL(req.url, 'http://127.0.0.1');
       calls.push(`${req.method} ${url.pathname}${url.search}`);
-      const status = { stereo: true, eyeW: 1920, eyeH: 1080, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
+      const status = { stereo: !flat, eyeW: 1920, eyeH: 1080, pageFpsCap: 60, frameGovernor: false, pageFps: recording ? 57 : 60, handsHz: 23, hands: 1, handState: 'running' };
       if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
       if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
       if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status });
@@ -661,11 +662,11 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
       if (url.pathname === '/api/run/stop') { phase = 'idle'; return send({}); }
       if (url.pathname === '/api/run') return send({ log: [] });
       if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); return send({}); }
-      if (url.pathname === '/api/screenshots/video-start') { taken.push(clip()); return send({ id: clip().id }); }
-      if (url.pathname === '/api/screenshots/video-stop') return send(clip());
+      if (url.pathname === '/api/screenshots/video-start') { recording = true; taken.push(clip()); return send({ id: clip().id }); }
+      if (url.pathname === '/api/screenshots/video-stop') { recording = false; return send(clip()); }
       if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
-      if (url.pathname === '/api/screenshots/video-eye') { res.writeHead(200, { 'content-type': 'video/mp4' }); return res.end(Buffer.concat([ftyp, Buffer.alloc(4072, 1)])); }
+      if (url.pathname === '/api/screenshots/video-eye') { res.writeHead(200, { 'content-type': 'video/mp4' }); return res.end(Buffer.concat([ftyp, Buffer.alloc(4072, url.searchParams.get('eye') === 'left' ? 1 : 2)])); }
       send({ error: `no ${url.pathname}` }, 404);
     });
   });
@@ -690,6 +691,8 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
   assert.match(text, /Video 3D: complete 6\.1 s at 3840x1080 sbs station; opened again by byte range\./);
   for (const eye of ['left', 'right']) assert.match(text, new RegExp(`Video 3D ${eye} eye: exported`));
   assert.equal(calls.filter(call => call.includes('video-eye')).length, 2, 'only the stereo clip has eyes to export');
+  for (const view of ['2D', '3D']) assert.match(text, new RegExp(`Video ${view} page rate: 60\\.0 fps with recording off, 57\\.0 fps with it on \\(-3\\.0 fps\\)`));
+  assert.match(text, /Video 3D eyes: the left and right exports differ\./);
   assert.match(text, /Video teardown: no recording is left running\./);
 });
 

@@ -35,6 +35,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   const host = {} as object;
   const fake: VideoHostPort = {
     owner: () => host,
+    writerPid: () => process.pid,
     availability: () => null,
     start: async file => { await fs.copyFile(FIXTURE, file); return { width: 320, height: 120, stereo: true, bitrate: 2_000_000 }; },
     stop: async () => ({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true }),
@@ -55,6 +56,12 @@ test('the capture button takes a photo, offers Video, records with the same glyp
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
     };
+    // The run header is a stand-in here: the panel names a run on the run control host and announces each change the way the run bars do.
+    let runGeneration = 0;
+    const newRun = (id: string) => evaluate(`document.querySelectorAll('[data-panel-run-control]').forEach(h => { h.xrbRunTarget = { id: '${id}', generation: ${++runGeneration}, active: true }; h.dispatchEvent(new CustomEvent('ds-run-target-changed', { bubbles: true })); })`);
+    // The run bars rebuild their slot when a run changes, which closes an open menu, so a menu that closed is opened again until the reason shows.
+    const menuWithReason = async (message: string, open: () => Promise<unknown> = () => rightClick()) => { for (let i = 0; i < 200; i++) { if (await evaluate(`!!document.querySelector('[role=menu]:not([hidden]) [role=note]')`)) return; if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await open(); await sleep(40); } assert.fail(message); };
+    const choose = async (name: string) => { for (let i = 0; i < 200; i++) { if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); else if (await evaluate(`(()=>{const i=${menuItems}.find(i => i.textContent === '${name}');if(!i||i.disabled||i.getAttribute('aria-disabled')==='true')return false;i.click();return true})()`)) return; await sleep(40); } assert.fail(`${name} could not be chosen`); };
     const label = () => evaluate(`document.querySelector('${CAMERA}').getAttribute('aria-label')`);
     const glyph = () => evaluate(`document.querySelector('${CAMERA} svg').outerHTML`);
     const menuItems = `[...document.querySelectorAll('[role=menu]:not([hidden]) [role^=menuitem]')]`;
@@ -77,7 +84,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Video').getAttribute('aria-disabled') !== 'true' && !${menuItems}.find(i => i.textContent === 'Video').disabled`), true, 'Video is offered on Station');
     await shoot('slot-menu');
     await evaluate(`${menuItems}.find(i => i.textContent === 'Video').click()`);
-    await until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === 'Record video'`);
+    await until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === 'Record video' && !document.querySelector('${CAMERA}').disabled && !document.querySelector('[role=menu]:not([hidden])')`, 'Video is chosen, the menu closes and the button is ready');
     const ready = await glyph();
     await shoot('slot-ready-video');
 
@@ -99,16 +106,32 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     run.phase = 'idle'; run.projectId = null as unknown as string;
     await until(`document.querySelector('${CAMERA}').disabled`);
     Object.assign(run, { phase: 'running', projectId: 'bundled:cube', platform: 'station' });
+    await until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === 'Record video' && !document.querySelector('${CAMERA}').disabled`, 'the same run keeps the chosen mode');
+    await newRun('run-2');
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === 'Take photo' && !document.querySelector('${CAMERA}').disabled`, 'the next run starts on Photo, not on the last mode');
 
     run.platform = 'browser';
     await until(`!!document.querySelector('${CAMERA}') && !document.querySelector('${CAMERA}').disabled`);
     await rightClick();
     await until(`${menuItems}.length === 3`);
-    await until(`!!document.querySelector('[role=menu]:not([hidden]) [role=note]')`, 'the page learns that Browser video is off and says why');
+    await menuWithReason('the page learns that Browser video is off and says why');
     assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Video').getAttribute('aria-disabled') === 'true' || ${menuItems}.find(i => i.textContent === 'Video').disabled`), true, 'Video stays off on Browser');
     assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Photo').disabled`), false, 'Photo stays selectable');
     assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /Browser video is off until/);
     await shoot('slot-menu-browser-off');
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+
+    // Video chosen on Station, then the run moves to Browser: the button stays reachable by keyboard, names the reason and takes nothing.
+    run.platform = 'station';
+    await until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === 'Take photo' && !document.querySelector('${CAMERA}').disabled`);
+    await choose('Video');
+    run.platform = 'browser';
+    await until(`document.querySelector('${CAMERA}').getAttribute('data-video-unavailable') === 'true'`, 'Video chosen, then unavailable');
+    assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), false, 'the button stays focusable so the mode menu is reachable');
+    const before = (await service.store.list()).length, clips = (await video.list()).length;
+    await menuWithReason('the menu key opens the menu with the reason', () => evaluate(`(()=>{const b=document.querySelector('${CAMERA}');b.focus();b.dispatchEvent(new KeyboardEvent('keydown',{key:'ContextMenu',bubbles:true}))})()`));
+    assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Photo').disabled`), false);
+    assert.equal((await service.store.list()).length, before, 'no photo was taken');
+    assert.equal((await video.list()).length, clips, 'no clip was started');
   });
 });

@@ -19,6 +19,7 @@ export function parseRange(header: string, size: number): { start: number; end: 
 }
 
 export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
+  let exporting = false;
   const handle: Route['handle'] = async ({ method, path, req, res }) => {
     const rest = path.split('/').slice(1);
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -85,16 +86,24 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       const record = await clip(), eye = url.searchParams.get('eye');
       if (eye !== 'left' && eye !== 'right') throw new HttpError(400, 'Choose the left or the right eye');
       if (record.layout !== 'sbs') throw new HttpError(409, 'This video has one view, not two eyes');
-      const input = await service.video.store.readablePath(record), out = await service.video.store.exportPath();
+      // One staged export at a time bounds the disk it uses; a download that has already gone away starts none.
+      if (exporting) throw new HttpError(409, 'Another eye is being saved; try again when it has finished.');
       const cancel = new AbortController();
       res.once('close', () => { if (!res.writableFinished) cancel.abort(); });
+      if (res.destroyed) return { handled: true };
+      exporting = true;
+      let input = '', out = '';
+      try {
+        input = await service.video.store.readablePath(record);
+        out = await service.video.store.exportPath();
+      } catch (error) { exporting = false; if (out) await service.video.store.releaseExport(out); throw error; }
       try {
         await service.exportEye(input, out, eye, cancel.signal);
         const size = (await fs.stat(out)).size;
         res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         await pipeline(createReadStream(out), res).catch(() => {});
       } catch (error) { if (error instanceof EyeExportError) throw new HttpError(409, error.message); throw error; }
-      finally { await fs.rm(out, { force: true }); }
+      finally { exporting = false; await service.video.store.releaseExport(out); }
       return { handled: true };
     }
     throw new HttpError(404, 'not found');

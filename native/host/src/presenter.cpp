@@ -227,9 +227,11 @@ void Presenter::createDevice(int pageW, int pageH) {
   LUID luid{};
   ComPtr<IDXGIFactory4> f4;
   if (highPerformanceAdapter(&luid) && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&f4)))) f4->EnumAdapterByLuid(luid, IID_PPV_ARGS(&chosen));
-  check(D3D11CreateDevice(chosen.Get(), chosen ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
-                          D3D11_SDK_VERSION, &dev_, &fl, &ctx_),
-        "D3D11CreateDevice");
+  // Video support lets the GPU convert pages for the video encoder; a driver that refuses the flag still runs the app.
+  const auto create = [&](UINT flags) {
+    return D3D11CreateDevice(chosen.Get(), chosen ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &dev_, &fl, &ctx_);
+  };
+  if (FAILED(create(D3D11_CREATE_DEVICE_VIDEO_SUPPORT))) check(create(0), "D3D11CreateDevice");
   check(dev_.As(&dev1_), "ID3D11Device1");
   ComPtr<IDXGIDevice> dxgiDev;
   dev_.As(&dxgiDev);
@@ -537,11 +539,8 @@ HRESULT Presenter::tracedPresent(bool black) {
   return result;
 }
 
-void Presenter::setPageTap(std::function<bool(const TapFrame&)> sink) {
-  if (!sink) drainPageTap(true);
+void Presenter::setPageTap(std::function<bool(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*, double)> sink) {
   tap_ = std::move(sink);
-  for (auto& slot : tapSlots_) slot.full = false;
-  tapNext_ = tapOldest_ = 0;
   tapLastMs_ = -1e9;
   // The page already drawn is the clip's first frame: an app that never repaints would otherwise record nothing.
   if (tap_) tapPage();
@@ -549,46 +548,10 @@ void Presenter::setPageTap(std::function<bool(const TapFrame&)> sink) {
 
 void Presenter::tapPage() {
   if (!tap_ || !page_) return;
-  drainPageTap(false);
-  if (!tap_) return;
   const double now = channel::hostTimeMs();
   if (now - tapLastMs_ < 1000.0 / 30 * 0.9) return;
-  TapSlot& slot = tapSlots_[tapNext_];
-  if (slot.full) return;  // the encoder is behind: this frame is dropped, never queued without bound
-  D3D11_TEXTURE2D_DESC d{};
-  page_->GetDesc(&d);
-  if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM && d.Format != DXGI_FORMAT_R8G8B8A8_UNORM) return;
-  if (!slot.texture || slot.width != (int)d.Width || slot.height != (int)d.Height || slot.format != d.Format) {
-    d.BindFlags = 0;
-    d.MiscFlags = 0;
-    d.Usage = D3D11_USAGE_STAGING;
-    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    slot.texture.Reset();
-    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &slot.texture))) return;
-    slot.width = (int)d.Width;
-    slot.height = (int)d.Height;
-    slot.format = d.Format;
-  }
-  ctx_->CopyResource(slot.texture.Get(), page_.Get());
-  slot.timeMs = now;
-  slot.full = true;
   tapLastMs_ = now;
-  tapNext_ = (tapNext_ + 1) % tapSlots_.size();
-}
-
-void Presenter::drainPageTap(bool wait) {
-  while (tapSlots_[tapOldest_].full) {
-    TapSlot& slot = tapSlots_[tapOldest_];
-    D3D11_MAPPED_SUBRESOURCE map{};
-    const HRESULT hr = ctx_->Map(slot.texture.Get(), 0, D3D11_MAP_READ, wait ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT, &map);
-    if (hr == DXGI_ERROR_WAS_STILL_DRAWING) break;
-    if (SUCCEEDED(hr)) {
-      if (tap_ && !tap_({static_cast<const uint8_t*>(map.pData), (int)map.RowPitch, slot.width, slot.height, slot.format == DXGI_FORMAT_B8G8R8A8_UNORM, slot.timeMs})) tap_ = nullptr;
-      ctx_->Unmap(slot.texture.Get(), 0);
-    }
-    slot.full = false;
-    tapOldest_ = (tapOldest_ + 1) % tapSlots_.size();
-  }
+  if (!tap_(dev_.Get(), ctx_.Get(), page_.Get(), now)) tap_ = nullptr;
 }
 
 bool Presenter::savePagePng(const std::wstring& path, bool keepAlpha) {

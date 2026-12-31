@@ -1,7 +1,7 @@
 // The Recorder photo, Hands and video check (Debug Tests only; docs/pc-checks.md): takes a photo of the running app and, where
 // the app offers a Hands recording target, a 5 s Hands recording; a Video part records 6 s of the app's picture. Each is read
 // back from the Recordings library.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readEyeHalves } from './eye-halves.mjs';
 
 export async function recordingsCheck(run, { step, api, sleep, move, wants = () => true, begin = () => {} }) {
@@ -19,19 +19,49 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       step(`switching the display to ${name} for the video.`);
       const switched = await api(run.port, 'POST', '/api/run/view', { flat }).catch(error => ({ error: error.message }));
       if (switched.error) { results.push(`Video ${name}: not tested, this display cannot switch to ${name} (${switched.error}).`); continue; }
-      await sleep(2000);
-      await recordOne(name);
+      const shown = await showing(!flat);
+      if (!shown.ok) { results.push(`Video ${name}: not tested, the display did not reach ${name} (${shown.why}).`); continue; }
+      await recordOne(name, shown.status);
     }
     const idle = await api(run.port, 'GET', '/api/screenshots/list').then(list => list.video ?? { phase: 'idle' }).catch(error => ({ error: error.message }));
     results.push(idle.error ? `Video teardown: not checked (${idle.error}).` : `Video teardown: ${idle.phase === 'idle' ? 'no recording is left running' : `still ${idle.phase}`}.`);
   }
 
-  async function recordOne(name) {
+  // The display answers the switch asynchronously, so the view is read back from the run's own status until it reports the asked mode and a picture size.
+  async function showing(stereo) {
+    let last = 'no status';
+    for (let i = 0; i < 30; i++) {
+      const state = await api(run.port, 'GET', '/api/run/state').catch(error => ({ error: error.message }));
+      const status = state.status;
+      last = state.error ?? (status ? `${status.stereo ? '3D' : '2D'}, ${status.eyeW}x${status.eyeH}` : 'no status');
+      if (status && !!status.stereo === stereo && status.eyeW > 0 && status.eyeH > 0) return { ok: true, status };
+      await sleep(1000);
+    }
+    return { ok: false, why: `last read ${last}` };
+  }
+
+  // Page rate read once a second from the run's status, so the cost of recording is a measured number of the same page with recording off and on.
+  async function pageRate(seconds) {
+    const reads = [];
+    for (let i = 0; i < seconds; i++) {
+      await sleep(1000);
+      const status = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
+      if (typeof status?.pageFps === 'number') reads.push(status.pageFps);
+    }
+    reads.sort((a, b) => a - b);
+    return reads.length ? reads[Math.floor(reads.length / 2)] : null;
+  }
+
+  async function recordOne(name, shown) {
     const tag = `Video ${name}`;
+    step(`reading the ${name} page rate for 4 seconds with recording off.`);
+    const off = await pageRate(4);
     step(`recording the running app as a video for 6 seconds in ${name}.`);
     const started = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); return; }
-    await sleep(6000);
+    const on = await pageRate(6);
+    const rate = value => value === null ? 'not reported' : `${value.toFixed(1)} fps`;
+    results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye.`);
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
     if (stopped.error) { results.push(`${tag}: could not be stopped (${stopped.error}).`); return; }
     step(`reading the ${name} video back.`);
@@ -44,11 +74,14 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const played = ranged.status === 206 && head.subarray(4, 8).toString() === 'ftyp';
     results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}; ${played ? 'opened again by byte range' : `could not be opened by byte range (status ${ranged.status})`}.`);
     if (clip.layout !== 'sbs') { results.push(`${tag}: one view, so there is no eye to export.`); return; }
+    const digests = {};
     for (const eye of ['left', 'right']) {
       const exported = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/video-eye?id=${encodeURIComponent(clip.id)}&eye=${eye}`);
       const body = exported.ok ? Buffer.from(await exported.arrayBuffer()) : Buffer.alloc(0);
+      digests[eye] = createHash('sha256').update(body).digest('hex');
       results.push(`${tag} ${eye} eye: ${body.subarray(4, 8).toString() === 'ftyp' ? `exported, ${body.byteLength} bytes` : `could not be exported (status ${exported.status})`}.`);
     }
+    if (digests.left && digests.right) results.push(`${tag} eyes: ${digests.left === digests.right ? 'the left and right exports are identical, so the two eyes were not told apart' : 'the left and right exports differ'}.`);
   }
 
   async function photoAndHands() {

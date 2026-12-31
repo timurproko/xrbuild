@@ -54,3 +54,24 @@ test('bytes that cannot be read or understood are reported, never taken for an e
   await fs.writeFile(empty, '');
   assert.equal(await recoverFragments(empty), null);
 });
+
+// Intent: XR2-979 review finding retain-video-on-inspection-error. Only a file proven to hold no media is dropped; media this
+// panel cannot read is kept, and a damaged tail goes without taking the seek index before it.
+test('a movie with media but no fragment is kept as unreadable, never dropped as empty', async t => {
+  const dir = await folder(t), whole = await fs.readFile(FIXTURE), file = path.join(dir, 'plain.mp4');
+  const media = Buffer.alloc(108);
+  media.writeUInt32BE(108, 0);
+  media.write('mdat', 4, 'latin1');
+  await fs.writeFile(file, Buffer.concat([whole.subarray(0, whole.indexOf(Buffer.from('moof')) - 4), media]));
+  const before = await fs.readFile(file);
+  await assert.rejects(recoverFragments(file), /cannot read/);
+  assert.deepEqual(await fs.readFile(file), before);
+});
+
+test('bytes that are not a box after the seek index go, and the seek index stays', async t => {
+  const dir = await folder(t), whole = await fs.readFile(FIXTURE), file = path.join(dir, 'tail.mp4');
+  await fs.writeFile(file, Buffer.concat([whole, Buffer.from([1, 2, 3])]));
+  const kept = await recoverFragments(file);
+  assert.equal(kept?.fragments, 4);
+  assert.deepEqual(await fs.readFile(file), whole, 'the whole file, mfra included, and nothing after it');
+});

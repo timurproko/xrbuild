@@ -1,6 +1,7 @@
 // The Recordings drawer: photos and Hands takes in one newest-first grid, their full-window viewer, and the capture slot
 // in the run bar. Core mounts it when the bundled Recorder is on; photos use core's /api/screenshots route and takes the
 // Recorder's own route, each through an extension host.
+import { runControlTarget, type RunControlHost } from '../../design-system/run-control-target.ts';
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, Grid, Icon, IconButton, Media, MediaCard, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
@@ -15,7 +16,9 @@ type View = Eye | 'compare';
 type Host = any;
 /** A joint a WebXR page reported as invalid is null; it is neither drawn nor given a position. */
 interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null }
-interface Context { photos: Host; hands: Host; store: Store; refresh(): Promise<void> }
+/** The mode chosen in the capture menu outlives each bar's slot, which the run bars may rebuild; `seen` is the run each bar last named, so a bar that names a different or a new run starts on Photo. */
+interface CaptureChoice { mode: 'photo' | 'video' | 'hands'; seen: WeakMap<Element, string | null> }
+interface Context { photos: Host; hands: Host; store: Store; refresh(): Promise<void>; choice: CaptureChoice }
 
 const EYE_KEY = 'panel.screenshotEye';
 const storedEye = (): Eye => { try { return localStorage.getItem(EYE_KEY) === 'right' ? 'right' : 'left'; } catch { return 'left'; } };
@@ -358,11 +361,13 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
 /** While a Debug Tests run is active its report notes each capture under the step it happened in; with no run active the panel answers 409 and nothing is noted. */
 const noteCapture = (kind: 'photo' | 'video' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
 
-function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: string; tone?: string } | null): void }) {
+function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | null; setStatus?(status: { text: string; tone?: string } | null): void }) {
   const state = useStore(ctx.store);
-  const [mode, setMode] = useState<'photo' | 'video' | 'hands'>('photo');
+  const [mode, setModeState] = useState(ctx.choice.mode);
+  const setMode = (next: CaptureChoice['mode']) => { ctx.choice.mode = next; setModeState(next); };
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [taking, setTaking] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false);
   const capture = state.handsCapture, handsRecording = !!capture?.take, handsSaving = capture?.phase === 'saving';
   const clip = state.video, clipRecording = clip?.phase === 'recording', clipBusy = !!clip && (clip.phase === 'starting' || clip.phase === 'stopping' || clip.phase === 'saving');
@@ -375,13 +380,25 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
   useEffect(() => { if (!recording) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [recording]);
   const elapsed = clock(reading.current.ms + (recording ? Date.now() - reading.current.at : 0));
   useEffect(() => { setStatus?.(clip?.phase === 'starting' ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : recording ? { text: saving ? 'Saving' : `Recording ${elapsed}`, tone: 'recording' } : saving || taking ? { text: 'Saving' } : null); }, [recording, saving, taking, elapsed, clip?.phase]);
-  // A new run starts on Photo: the mode chosen for the last app is not carried over to the next one.
-  useEffect(() => { if (!state.photoCapture.available && !recording) setMode('photo'); }, [state.photoCapture.available, recording]);
+  // A new run starts on Photo: the run control host names its run, so the mode drops when a different run is named, not when availability or frames flicker.
+  useEffect(() => {
+    const follow = () => {
+      if (!host) return;
+      const id = runControlTarget(host).id, before = ctx.choice.seen.get(host);
+      ctx.choice.seen.set(host, id);
+      if (before !== undefined && id !== null && id !== before && !recordingRef.current) setMode('photo');
+    };
+    follow(); host?.addEventListener('ds-run-target-changed', follow);
+    return () => host?.removeEventListener('ds-run-target-changed', follow);
+  }, [host]);
+  const recordingRef = useRef(false); recordingRef.current = recording;
   const videoOff = mode === 'video' && !clipRecording && !clip?.available;
-  const disabled = taking || saving || videoOff || (mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : mode === 'hands' ? !recording && !target : false);
+  // While a run is live a button without a usable mode stays enabled, so its menu can be reached from the keyboard; with no run there is nothing to choose.
+  const disabled = taking || saving || (mode === 'video' ? !recording && !state.photoCapture.available : mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !recording && !target);
   const fail = (error: unknown) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not capture', tone: 'warn' });
   const press = async () => {
     if (held.current) { held.current = false; return; }
+    if (videoOff) { const r = buttonRef.current?.getBoundingClientRect(); if (r) openMenu(r.left, r.bottom); return; }
     setTaking(true);
     try {
       if (clipRecording) { await ctx.photos.request('video-stop', { method: 'POST', body: {} }); void noteCapture('video'); await ctx.refresh(); }
@@ -392,9 +409,9 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
     } catch (error) { fail(error); } finally { setTaking(false); }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };
-  const label = recording ? 'Stop recording' : mode === 'hands' ? 'Record hands' : mode === 'video' ? 'Record video' : 'Take photo';
+  const label = recording ? 'Stop recording' : videoOff ? 'Video unavailable, choose a capture mode' : mode === 'hands' ? 'Record hands' : mode === 'video' ? 'Record video' : 'Take photo';
   return <>
-    <button type="button" className={`ds-run-button shot-camera${recording ? ' recorder-record' : ''}`} aria-label={label} aria-pressed={recording} aria-haspopup="menu" data-tooltip={label} disabled={disabled} data-mode={mode}
+    <button type="button" className={`ds-run-button shot-camera${recording ? ' recorder-record' : ''}`} aria-label={label} aria-pressed={recording} aria-haspopup="menu" data-tooltip={label} disabled={disabled} ref={buttonRef} data-mode={mode} data-video-unavailable={videoOff || undefined}
       onClick={() => void press()}
       onContextMenu={event => { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); openMenu(event.clientX || r.left, event.clientY || r.bottom); }}
       onKeyDown={event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
@@ -422,7 +439,7 @@ export default {
     await loaded;
     const tab = hands.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
     const base = createStore();
-    const ctx: Context = { photos, hands, store: base, refresh };
+    const ctx: Context = { photos, hands, store: base, refresh, choice: { mode: 'photo', seen: new WeakMap() } };
     async function refresh() {
       const [shots, state] = await Promise.all([photos.request('list').catch(() => null), hands.request('state').catch(() => null)]);
       const patch: Record<string, unknown> = {};
@@ -435,7 +452,7 @@ export default {
     // Each run bar gets a slot of its own; both the Apps bar and the header's control are live at once.
     hands.runControls.register((slot: { element: HTMLElement; setStatus?(status: unknown): void }) => {
       const mountPoint = document.createElement('span'); mountPoint.style.display = 'contents'; slot.element.replaceChildren(mountPoint);
-      const stop = drawInto(mountPoint, <Slot ctx={ctx} setStatus={slot.setStatus as never} />);
+      const stop = drawInto(mountPoint, <Slot ctx={ctx} host={slot.element.closest<RunControlHost>('[data-panel-run-control]') ?? slot.element} setStatus={slot.setStatus as never} />);
       return () => { stop(); mountPoint.remove(); };
     });
     await refresh();

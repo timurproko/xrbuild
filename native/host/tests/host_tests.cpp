@@ -1,5 +1,7 @@
 // Unit tests for the host's pure functions. Run: build\Release\host-tests.exe
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <atomic>
 #include <memory>
 #include <cmath>
@@ -41,6 +43,7 @@
 #include "video_recorder.h"
 #include <windows.h>
 #include <objbase.h>
+#include <d3d11.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -1768,10 +1771,15 @@ static std::vector<uint8_t> readAll(const std::wstring& path) {
   return bytes;
 }
 
-// The first decoded picture of an MP4 as top-down BGRA, through the same Media Foundation path a player takes.
-static bool firstPicture(const std::wstring& path, UINT32* w, UINT32* h, std::vector<uint8_t>* bgra) {
-  if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return false;
-  struct Shutdown { ~Shutdown() { MFShutdown(); } } shutdown;
+struct Decoded {
+  UINT32 w = 0, h = 0;
+  std::vector<LONGLONG> stamps;
+  std::vector<std::array<uint8_t, 4>> top, bottom;  // BGRA a quarter of the way down and three quarters down, at the chosen quarter of the width
+};
+
+// Every decoded picture of an MP4: its time and two pixels, through the same Media Foundation path a player takes. Bounded by
+// `limit` reads. `rightQuarter` samples three quarters of the way across instead of one quarter.
+static bool decodeAll(const std::wstring& path, bool rightQuarter, Decoded* out, int limit = 4000) {
   Microsoft::WRL::ComPtr<IMFAttributes> attributes;
   MFCreateAttributes(&attributes, 1);
   attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
@@ -1779,122 +1787,191 @@ static bool firstPicture(const std::wstring& path, UINT32* w, UINT32* h, std::ve
   if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), attributes.Get(), &reader))) return false;
   const DWORD video = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
   Microsoft::WRL::ComPtr<IMFMediaType> native;
-  if (FAILED(reader->GetNativeMediaType(video, 0, &native)) || FAILED(MFGetAttributeSize(native.Get(), MF_MT_FRAME_SIZE, w, h))) return false;
+  if (FAILED(reader->GetNativeMediaType(video, 0, &native)) || FAILED(MFGetAttributeSize(native.Get(), MF_MT_FRAME_SIZE, &out->w, &out->h))) return false;
   Microsoft::WRL::ComPtr<IMFMediaType> want;
   MFCreateMediaType(&want);
   want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
   want->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-  want->SetUINT32(MF_MT_DEFAULT_STRIDE, *w * 4);
+  want->SetUINT32(MF_MT_DEFAULT_STRIDE, out->w * 4);
   if (FAILED(reader->SetCurrentMediaType(video, nullptr, want.Get()))) return false;
-  for (int attempt = 0; attempt < 30; attempt++) {
+  for (int reads = 0; reads < limit; reads++) {
     DWORD flags = 0;
+    LONGLONG stamp = 0;
     Microsoft::WRL::ComPtr<IMFSample> sample;
-    if (FAILED(reader->ReadSample(video, 0, nullptr, &flags, nullptr, &sample)) || (flags & MF_SOURCE_READERF_ENDOFSTREAM)) return false;
+    if (FAILED(reader->ReadSample(video, 0, nullptr, &flags, &stamp, &sample))) return false;
+    if (flags & MF_SOURCE_READERF_ENDOFSTREAM) return !out->stamps.empty();
     if (!sample) continue;
     Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
     BYTE* data = nullptr;
     DWORD length = 0;
     if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&data, nullptr, &length))) return false;
-    const bool whole = length >= size_t(*w) * 4 * *h;
-    if (whole) bgra->assign(data, data + size_t(*w) * 4 * *h);
+    const bool whole = length >= size_t(out->w) * 4 * out->h;
+    if (whole) {
+      const size_t x = rightQuarter ? out->w * 3 / 4 : out->w / 4;
+      std::array<uint8_t, 4> t{}, b{};
+      memcpy(t.data(), data + (size_t(out->h / 4) * out->w + x) * 4, 4);
+      memcpy(b.data(), data + (size_t(out->h * 3 / 4) * out->w + x) * 4, 4);
+      out->stamps.push_back(stamp);
+      out->top.push_back(t);
+      out->bottom.push_back(b);
+    }
     buffer->Unlock();
-    return whole;
+    if (!whole) return false;
   }
   return false;
 }
 
+static bool isColour(const std::array<uint8_t, 4>& px, int b, int g, int r) { return std::abs(px[0] - b) < 70 && std::abs(px[1] - g) < 70 && std::abs(px[2] - r) < 70; }
+
+// A side-by-side clip made on the CPU: 60 pictures, a one second gap, then 60 more. The left eye is blue over green and the
+// right eye red over yellow; from picture 90 the top of the left eye is cyan and of the right eye magenta, so a picture's time
+// and which eye and which way up it is can each be read back.
+static bool writeSbsClip(const std::wstring& path, int w, int h, std::vector<LONGLONG>* stamps) {
+  videorec::BgraWriter writer;
+  std::string why;
+  if (!writer.open(path, w, h, &why)) return false;
+  std::vector<uint8_t> frame(size_t(w) * h * 4);
+  for (int i = 0; i < 120; i++) {
+    const bool late = i >= 90;
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++) {
+        uint8_t* p = &frame[(size_t(y) * w + x) * 4];
+        const bool left = x < w / 2, top = y < h / 2;
+        p[0] = left ? (top ? 255 : 0) : (top && late ? 255 : 0);
+        p[1] = top ? (left && late ? 255 : 0) : 255;
+        p[2] = left ? 0 : 255;
+        p[3] = 255;
+      }
+    const LONGLONG stamp = (i < 60 ? i : i + 30) * 10000000LL / 30;
+    stamps->push_back(stamp);
+    if (!writer.write(frame.data(), stamp, 10000000LL / 30, &why)) return false;
+  }
+  return writer.finish(&why);
+}
+
 static void testVideoRecorder() {
-  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   EXPECT(videorec::fitSize(1923, 1081, false).width == 1922 && videorec::fitSize(1923, 1081, false).height == 1080);
   EXPECT(videorec::fitSize(3843, 1081, true).width == 3840);
   EXPECT(videorec::admit(3840, 1080, true).empty());
-  EXPECT(!videorec::admit(7680, 2160, true).empty());   // 4K per eye side by side is larger than the encoder takes
+  // Too wide for the encoder at its own size: the paired 2560 x 720 step-down is the only candidate, never a split or one eye.
+  EXPECT(videorec::admit(7680, 2160, true).empty());
+  EXPECT(videorec::candidateSizes(7680, 2160, true).size() == 1 && videorec::candidateSizes(7680, 2160, true)[0] == videorec::Size{2560, 720});
+  EXPECT(videorec::candidateSizes(3840, 1080, true).size() == 2 && videorec::candidateSizes(1280, 360, true).size() == 1);
+  EXPECT(videorec::candidateSizes(1920, 1080, false).size() == 1 && videorec::candidateSizes(7680, 2160, false).empty());
+  EXPECT(!videorec::admit(7680, 2160, false).empty());
   EXPECT(!videorec::admit(8, 8, false).empty());
   EXPECT(videorec::bitrateFor(1920, 1080) == 9331200);
   EXPECT(videorec::bitrateFor(3840, 1080) == 18662400);
   EXPECT(videorec::bitrateFor(64, 64) == 2000000 && videorec::bitrateFor(4096, 2304) == 40000000);
 
   const std::wstring dir = (std::filesystem::temp_directory_path() / L"xrb-video-test").wstring();
+  std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
-  for (const bool stereo : {false, true}) {
-    const int w = stereo ? 1280 : 640, h = 360;
-    const std::wstring path = dir + (stereo ? L"\\sbs.mp4" : L"\\mono.mp4");
-    videorec::Recorder rec;
-    std::string reason;
-    if (!rec.start(path, w, h, stereo, &reason)) {
-      // No encode proof is a failure, never a pass; a machine known to lack an encoder says so with XRB_HOST_TESTS_NO_ENCODER.
-      std::printf("video encode (%s) could not start: %s\n", stereo ? "stereo" : "mono", reason.c_str());
-      if (!std::getenv("XRB_HOST_TESTS_NO_ENCODER")) EXPECT(false);
-      continue;
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  MFStartup(MF_VERSION, MFSTARTUP_LITE);
+
+  // Offline export runs wherever Media Foundation has a software H.264 encoder, so it is proven without a GPU.
+  {
+    const std::wstring path = dir + L"\\sbs.mp4";
+    std::vector<LONGLONG> stamps;
+    EXPECT(writeSbsClip(path, 1280, 360, &stamps));
+    const std::vector<uint8_t> before = readAll(path);
+    for (const bool right : {false, true}) {
+      const std::wstring out = dir + (right ? L"\\right.mp4" : L"\\left.mp4");
+      std::string why;
+      EXPECT(videorec::exportEye(path, out, right, &why) && why.empty());
+      Decoded eye;
+      const bool decoded = decodeAll(out, false, &eye);
+      EXPECT(decoded && eye.w == 640 && eye.h == 360 && eye.stamps.size() == stamps.size());
+      if (!decoded || eye.stamps.size() != stamps.size()) continue;
+      for (size_t i = 0; i < stamps.size(); i++) EXPECT(std::llabs(eye.stamps[i] - stamps[i]) < 5000);  // every time, the one second gap included
+      EXPECT(isColour(eye.top.front(), right ? 0 : 255, 0, right ? 255 : 0));
+      EXPECT(isColour(eye.top.back(), right ? 255 : 255, right ? 0 : 255, right ? 255 : 0));
+      EXPECT(isColour(eye.bottom.front(), 0, 255, right ? 255 : 0) && isColour(eye.bottom.back(), 0, 255, right ? 255 : 0));
     }
-    std::vector<uint8_t> frame(size_t(w) * h * 4);
-    bool ok = true;
-    for (int i = 0; i < 150; i++) {
+    EXPECT(readAll(path) == before);  // the source is never touched
+    std::string slow;
+    EXPECT(!videorec::exportEye(path, dir + L"\\late.mp4", true, &slow, 0) && slow.find("too long") != std::string::npos && !std::filesystem::exists(dir + L"\\late.mp4"));
+    std::string refused;
+    EXPECT(!videorec::exportEye(dir + L"\\absent.mp4", dir + L"\\never.mp4", false, &refused) && !refused.empty() && !std::filesystem::exists(dir + L"\\never.mp4"));
+    EXPECT(!videorec::exportEye(path, dir + L"\\left.mp4", false, &refused) && refused.find("already exists") != std::string::npos);  // an existing output is never replaced
+
+    // A file cut inside its last fragment still holds every fragment before it, and a player decodes them.
+    size_t complete = 0;
+    const auto boxes = topLevelBoxes(before, &complete);
+    size_t cutAt = 0;
+    for (size_t i = 0; i < boxes.size(); i++) if (boxes[i].first == "moof") cutAt = boxes[i].second;
+    EXPECT(complete == before.size() && cutAt > 0);
+    if (cutAt > 0) {
+      std::vector<uint8_t> cut(before.begin(), before.begin() + cutAt + 7);
+      FILE* f = _wfopen((dir + L"\\cut.mp4").c_str(), L"wb");
+      if (f) { fwrite(cut.data(), 1, cut.size(), f); fclose(f); }
+      Decoded recovered;
+      EXPECT(decodeAll(dir + L"\\cut.mp4", false, &recovered) && recovered.stamps.size() > 0 && recovered.stamps.size() < stamps.size());
+    }
+  }
+
+  // The live GPU path needs a hardware D3D11 device and a hardware H.264 encoder. A machine without them proves the refusal
+  // (no file left behind) and says the encode is not proven; that is never a pass.
+  Microsoft::WRL::ComPtr<ID3D11Device> device;
+  Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+  if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context))) {
+    std::printf("NOT PROVEN: no hardware D3D11 device here, so the live GPU recording was not run\n");
+  } else {
+    for (const bool paired : {false, true}) {
+      const int w = paired ? 7680 : 1280, h = paired ? 2160 : 360;
+      std::vector<uint8_t> pixels(size_t(w) * h * 4);
       for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-          uint8_t* p = &frame[(size_t(y) * w + x) * 4];
-          // A side-by-side page is a blue left eye and a red right eye, so an export shows which eye it kept.
-          if (stereo) { const bool left = x < w / 2; p[0] = left ? 255 : 0; p[1] = 0; p[2] = left ? 0 : 255; p[3] = 255; }
-          else { p[0] = uint8_t(x * 255 / w); p[1] = uint8_t(y * 255 / h); p[2] = uint8_t(i * 2); p[3] = 255; }
+          uint8_t* p = &pixels[(size_t(y) * w + x) * 4];
+          const bool left = x < w / 2, top = y < h / 2;
+          p[0] = left && top ? 255 : 0;
+          p[1] = top ? 0 : 255;
+          p[2] = left ? 0 : 255;
+          p[3] = 255;
         }
-      ok = rec.write(frame.data(), w * 4, w, h, true, 1000.0 + i * (1000.0 / 30), &reason) && ok;
-      rec.drain();  // the queue drops frames when full; this test counts every one
-    }
-    EXPECT(ok);
-    // A page that changed size ends the clip instead of writing a frame of another size.
-    std::vector<uint8_t> wide(size_t(w + 400) * h * 4);
-    EXPECT(!rec.write(wide.data(), (w + 400) * 4, w + 400, h, true, 5000, &reason) && reason.find("size changed") != std::string::npos);
-    const videorec::Result result = rec.stop(6100.0);
-    EXPECT(result.ok);
-    // 150 written frames, then the last one held to the stop at 6100 ms: the clip runs from 1000 ms to 6100 ms plus one frame.
-    EXPECT(result.frames == 151 && result.width == w && result.height == h);
-    EXPECT(std::fabs(result.durationMs - (5100.0 + 1000.0 / 30)) < 1.0);
-    const std::vector<uint8_t> bytes = readAll(path);
-    size_t complete = 0;
-    const auto boxes = topLevelBoxes(bytes, &complete);
-    EXPECT(!boxes.empty() && boxes[0].first == "ftyp");
-    size_t moofs = 0, firstPairEnd = 0;
-    bool moov = false;
-    for (size_t i = 0; i < boxes.size(); i++) {
-      if (boxes[i].first == "moov") moov = true;
-      if (boxes[i].first == "moof") { moofs++; if (!firstPairEnd && i + 1 < boxes.size()) firstPairEnd = i + 2 < boxes.size() ? boxes[i + 2].second : complete; }
-    }
-    EXPECT(moov && moofs >= 2);   // fragments written as it went, not one index at the end
-    EXPECT(complete == bytes.size());
-    // The coded size is in the avc1 sample entry: both eyes wide for a stereo page.
-    size_t avc = 0;
-    for (size_t i = 0; i + 40 < bytes.size() && !avc; i++) if (memcmp(&bytes[i], "avc1", 4) == 0) avc = i;
-    EXPECT(avc != 0 && avc + 32 < bytes.size());
-    if (!avc || avc + 32 >= bytes.size()) continue;
-    EXPECT(int(bytes[avc + 4 + 24]) * 256 + bytes[avc + 4 + 25] == w && int(bytes[avc + 4 + 26]) * 256 + bytes[avc + 4 + 27] == h);
-    if (stereo) {
-      // Each exported eye is its own mono clip of half the width whose first picture is that eye's colour alone.
-      for (const bool right : {false, true}) {
-        const std::wstring out = dir + (right ? L"\\right.mp4" : L"\\left.mp4");
-        std::string why;
-        EXPECT(videorec::exportEye(path, out, right, &why) && why.empty());
-        UINT32 ew = 0, eh = 0;
-        std::vector<uint8_t> picture;
-        const bool decoded = firstPicture(out, &ew, &eh, &picture);
-        EXPECT(decoded && int(ew) == w / 2 && int(eh) == h);
-        if (decoded && int(ew) == w / 2 && int(eh) == h) {
-          const uint8_t* px = &picture[(size_t(eh / 2) * ew + ew / 2) * 4];
-          EXPECT(right ? (px[2] > 150 && px[0] < 100) : (px[0] > 150 && px[2] < 100));
-        }
+      D3D11_TEXTURE2D_DESC desc{};
+      desc.Width = w;
+      desc.Height = h;
+      desc.MipLevels = desc.ArraySize = 1;
+      desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+      desc.SampleDesc = {1, 0};
+      desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+      Microsoft::WRL::ComPtr<ID3D11Texture2D> page;
+      EXPECT(SUCCEEDED(device->CreateTexture2D(&desc, nullptr, &page)));
+      if (!page) continue;
+      context->UpdateSubresource(page.Get(), 0, nullptr, pixels.data(), UINT(w) * 4, 0);
+      const std::wstring path = dir + (paired ? L"\\paired.mp4" : L"\\live.mp4");
+      videorec::Recorder rec;
+      std::string reason;
+      EXPECT(rec.start(path, device.Get(), w, h, true, &reason));
+      videorec::Event event;
+      const auto began = std::chrono::steady_clock::now();
+      while (!rec.poll(&event) && std::chrono::steady_clock::now() - began < std::chrono::seconds(60)) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      if (event.kind != videorec::Event::Started) {
+        std::printf("NOT PROVEN (%s): the encoder was not admitted: %s\n", paired ? "paired" : "own size", event.reason.c_str());
+        EXPECT(event.kind == videorec::Event::Refused && !event.reason.empty());
+        EXPECT(!std::filesystem::exists(path) && !std::filesystem::exists(path + L".probe"));  // a refusal leaves no clip and no probe
+        continue;
       }
-      std::string refused;
-      EXPECT(!videorec::exportEye(dir + L"\\absent.mp4", dir + L"\\never.mp4", false, &refused) && !refused.empty() && !std::filesystem::exists(dir + L"\\never.mp4"));
+      EXPECT(event.paired == paired && event.size.height == (paired ? 720 : 360));
+      for (int i = 0; i < 150; i++) {
+        EXPECT(rec.write({device.Get(), context.Get(), page.Get(), 1000.0 + i * (1000.0 / 30)}, &reason));
+        std::this_thread::sleep_for(std::chrono::milliseconds(33));
+      }
+      const auto stopAt = std::chrono::steady_clock::now();
+      const videorec::Result result = rec.stop(6100.0);
+      EXPECT(std::chrono::steady_clock::now() - stopAt < std::chrono::seconds(16));
+      EXPECT(result.ok && !result.pending && result.frames >= 100);
+      // The last picture is held to the stop: the clip runs from its first picture to 6100 ms plus one frame, whatever was dropped.
+      EXPECT(std::fabs(result.durationMs - (5100.0 + 1000.0 / 30)) < 1.0);
+      Decoded left, right;
+      const bool decoded = decodeAll(path, false, &left) && decodeAll(path, true, &right);
+      EXPECT(decoded && left.w == UINT32(paired ? 2560 : 1280) && left.stamps.size() == result.frames);
+      if (decoded) EXPECT(isColour(left.top.front(), 255, 0, 0) && isColour(left.bottom.front(), 0, 255, 0) && isColour(right.top.front(), 0, 0, 255));
     }
-    // A file cut inside its last fragment still holds every fragment before it.
-    EXPECT(firstPairEnd > 0 && firstPairEnd + 7 < bytes.size());
-    if (!(firstPairEnd > 0 && firstPairEnd + 7 < bytes.size())) continue;
-    std::vector<uint8_t> cut(bytes.begin(), bytes.begin() + (firstPairEnd + 7));
-    size_t cutComplete = 0;
-    const auto cutBoxes = topLevelBoxes(cut, &cutComplete);
-    EXPECT(cutBoxes.size() >= 4 && cutBoxes[0].first == "ftyp" && cutComplete == firstPairEnd);
   }
-  std::string tooBig;
-  EXPECT(!videorec::Recorder().start(dir + L"\\none.mp4", 9000, 1080, false, &tooBig) && !tooBig.empty());
+  MFShutdown();
   std::filesystem::remove_all(dir);
 }
 

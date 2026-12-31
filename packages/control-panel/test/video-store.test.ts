@@ -45,9 +45,11 @@ test('a clip another panel is already recovering is left to it, and one whose cl
   await fs.copyFile(FIXTURE, store.filePath(record));
   const claim = path.join(store.videoRoot, 'cube', `${record.id}.recovering`);
   await fs.writeFile(claim, String(process.ppid));
+  await store.recover();
   assert.deepEqual(await store.list(), []);
   assert.equal(JSON.parse(await fs.readFile(path.join(store.videoRoot, 'cube', `${record.id}.json`), 'utf8')).state, 'recording');
   await fs.writeFile(claim, String(2 ** 22));
+  await store.recover();
   const [kept] = await store.list();
   assert.equal(kept?.state, 'partial');
   await assert.rejects(fs.stat(claim));
