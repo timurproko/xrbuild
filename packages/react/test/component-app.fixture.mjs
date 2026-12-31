@@ -18,7 +18,7 @@ import * as controls from '@xr-build/ui-kit/react';
 import '@xr-build/ui-kit/testing';
 import { fixture, settle } from './fixture.ts';
 const require = createRequire(import.meta.url);
-const ts = require('typescript');
+const ts = require('typescript-5');
 const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 // Consumers in separately installed embedded workspaces must use the renderer's React for hooks/act.
 export { React as componentReact };
