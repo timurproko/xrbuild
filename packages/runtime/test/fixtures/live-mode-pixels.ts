@@ -101,7 +101,7 @@ export default async function liveModePixels() {
     app.runtime.applyHeadsetPointer({ hands: false, controllers: false, controllerModels: 'off', handRay: false, pointer: DEFAULT_POINTER_LOOK, modeProbe: { requestId: '33333333-3333-4333-8333-333333333333' } });
     session.frame();
     const reconciled = read();
-    await waitFor('mode:vr:33333333-3333-4333-8333-333333333333');
+    await waitFor('mode:mr:33333333-3333-4333-8333-333333333333');
     choice('mr', '11111111-1111-4111-8111-111111111111');
     for (let turn = 0; turn < 20; turn++) await Promise.resolve();
     const confirmedBeforeDraw = reports.includes('mode:mr:11111111-1111-4111-8111-111111111111');

@@ -115,6 +115,20 @@ const LEVELS: Array<[string, string, string]> = [['info', '', 'messages'], ['war
 export const LOG_SOURCES: ReadonlyArray<readonly [string, string]> = Object.freeze([['app', 'App'], ['hands', 'Hands'], ['jobs', 'Jobs'], ['panel', 'Panel']] as const);
 const KEEP_LINES = 1000, SHOW_ENTRIES = 300, SHOW_JOBS = 12;
 const ERROR_TEXT = /\b(error|crash|failed|fail:)\b/i;
+/**
+ * Lines the embedded browser writes at every start on some Windows PCs, marked ERROR though neither the app nor XR Build
+ * did anything wrong. Each pattern must reach the end of the text, so the same line with more output under it, or any
+ * other browser error, still counts as an error.
+ */
+const HARMLESS_BROWSER_LINES = [
+  // A key another program left for Chrome under Software\Google\Chrome\Extensions has no path; Chromium reads them at start.
+  /:ERROR:chrome\\browser\\extensions\\external_registry_loader_win\.cc:\d+\] Missing value path for key Software\\Google\\Chrome\\Extensions\\[a-p]{32}\.$/,
+  // A disk cache could not write its index folder; the cache rebuilds its index from its entries the next time it opens.
+  /:ERROR:net\\disk_cache\\simple\\simple_index_file\.cc:\d+\] Could not create a directory to hold the index file$/,
+];
+/** A run log line's level: what the Logs chips count and what lights the Logs dot when it is 'err'. */
+const lineLevel = (text: string) => ERROR_TEXT.test(text) && !HARMLESS_BROWSER_LINES.some(line => line.test(text)) ? 'err'
+  : /\b(warn|warning)\b/i.test(text) ? 'warn' : 'info';
 
 /** A log row's source tag: the first letter capitalised, the rest as is. */
 const tagText = (badge: unknown) => { const text = String(badge); return text.charAt(0).toUpperCase() + text.slice(1); };
@@ -156,6 +170,7 @@ const debugSourceLabel = (source: string) => `${logSourceLabel(source.replace(/ 
  *   "   12.345 [host] text"                  host log: seconds since start, source
  *   "[2026-10-09 15:26:46.795] [info] text"  a display runtime: wall clock, level
  *   "[panel] text", "[dev] text"            panel and dev server (source Panel)
+ *   "[69016:130648:1231/193947.714:ERROR:net\…\file.cc:311] text"  the embedded browser's own line, kept whole
  * Each line may carry `at` (when it arrived); older lines are placed by their own time or the run's start.
  */
 export function logEntries(lines: Array<string | { text: string; at?: number | null }>, { startedMs = null, now = Date.now() }: { startedMs?: number | null; now?: number } = {}): LogEntry[] {
@@ -175,6 +190,8 @@ export function logEntries(lines: Array<string | { text: string; at?: number | n
       entry = { src: `runtime ${m[3]}`, text: text(m[4]) };
       if (at === null) { const parsed = Date.parse(`${m[1]}T${m[2]}`); if (Number.isFinite(parsed)) at = parsed; }
     } else if ((m = l.match(/^\[(panel|dev)\] ?(.*)$/))) entry = { src: m[1], text: text(m[2]) };
+    // Chromium writes these to standard error, between the host's own lines: never more output of the line before.
+    else if (/^\[\d+:\d+:\d{4}\/\d{6}\.\d{3}:[A-Z]+:[^\]]+\]/.test(l)) entry = { src: 'browser', text: text(l) };
     // A display runtime's own lines, e.g. "[client][7212][42396] send: keepalive to server"
     else if ((m = l.match(/^\[([A-Za-z][\w-]*)\]((?:\[[^\]]*\])*) ?(.*)$/))) entry = { src: `runtime ${m[1]}`, text: text(m[3]) };
     else if (entries.length) { entries[entries.length - 1].text += `\n${text(l)}`; continue; }
@@ -190,8 +207,7 @@ export function logEntries(lines: Array<string | { text: string; at?: number | n
     else collapsed.push({ ...e, at: e.at!, count: 1, last: e.at! });
   }
   for (const e of collapsed) {
-    const s = `${e.src} ${e.text}`;
-    e.level = ERROR_TEXT.test(s) ? 'err' : /\b(warn|warning)\b/i.test(s) ? 'warn' : 'info';
+    e.level = lineLevel(`${e.src} ${e.text}`);
     e.debug = / debug$/.test(e.src);
     e.source = isHandsSource(e.src) ? 'hands' : e.debug ? e.src : e.src === 'panel' ? 'panel' : 'app';
     // short source badge: "tracker debug" -> "Hands", "display-runtime 2" -> "display-runtime"
@@ -638,7 +654,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
     on('run-log', (text: string) => {
       runLines.push({ text, at: Date.now() });
       if (runLines.length > KEEP_LINES) runLines.splice(0, runLines.length - KEEP_LINES);
-      if (ERROR_TEXT.test(text)) alertError();
+      if (lineLevel(text) === 'err') alertError();
       for (const fn of runLogListeners) fn(text);
       renderLogs();
     });

@@ -3,11 +3,11 @@
 // Recorder's own route, each through an extension host.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Badge, Grid, Icon, IconButton, Media, MediaCard, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
+import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, MEDIA_SYNC_NOTE, type Item, type Photo, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -115,14 +115,15 @@ function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context
     name={item.title} meta={PLATFORM_LABELS[item.platform]} />;
 }
 
-interface MenuRow { label: string; disabled?: boolean; run(): void }
+interface MenuRow { label: string; disabled?: boolean; tone?: 'danger'; run(): void }
 /** The viewer's three-dot menu is the shared Popover: a ContextMenu opened by a left click is closed again by the Apps page's document-wide click handler. */
 function ActionMenu({ rows }: { rows: MenuRow[] }) {
   return <Popover icon="more-vertical" label="More actions" menuLabel="Viewer actions">
-    {close => rows.map(row => <MenuItem key={row.label} disabled={row.disabled} onClick={event => {
-      // After a row runs, focus goes back to the viewer, so the arrow keys step recordings again.
+    {close => rows.map(row => <MenuItem key={row.label} disabled={row.disabled} tone={row.tone} onClick={event => {
+      // After a row runs, focus goes back to the viewer, so the arrow keys step recordings again. It goes there before the
+      // row runs too: a confirmation the row opens hands focus back to what had it, and the closed menu cannot take it.
       const viewer = event.currentTarget.closest<HTMLElement>('dialog');
-      close(); row.run();
+      close(); viewer?.focus({ preventScroll: true }); row.run();
       requestAnimationFrame(() => viewer?.focus({ preventScroll: true }));
     }}>{row.label}</MenuItem>)}
   </Popover>;
@@ -160,13 +161,16 @@ interface Transport { playing: boolean; onToggle(): void; at: number; length: nu
 interface ViewerProps {
   item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void;
   eyes?: { view: View; onView(view: View): void }; onCopy?(button: HTMLButtonElement): void; menu?: MenuRow[]; transport?: Transport; children: React.ReactNode;
+  /** Every format's menu ends with these rows, so a format gets them by passing the handlers. */
+  onReveal?(): void; onDelete?(): void;
 }
 
 const IDLE_MS = 2500;
 
 /** The one viewer frame every format uses: a header at one height, the recording edge to edge, and one bar over it. A format only says which parts it has. */
-function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu, transport, children }: ViewerProps) {
+function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transport, children, onReveal, onDelete }: ViewerProps) {
   const dialog = useRef<HTMLDialogElement>(null), arrows = useRef<HTMLDivElement>(null);
+  const rows: MenuRow[] = [...menu, ...onReveal ? [{ label: 'Show in folder', run: onReveal }] : [], ...onDelete ? [{ label: 'Delete', tone: 'danger' as const, run: onDelete }] : []];
   const live = useRef({ onStep, onClose, transport }); live.current = { onStep, onClose, transport };
   // The viewer takes focus when it opens, so no ring shows and Tab starts at the header. Arriving by a key press on an
   // arrow keeps focus on that arrow; where it is off in the new recording, the other arrow takes it.
@@ -204,8 +208,12 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu, transport, c
     for (const type of moves) viewer.addEventListener(type, wake, true);
     viewer.addEventListener('pointerup', settle);
     document.addEventListener('keydown', key, true);
+    // The menu opens under the header's buttons, so a neighbour's tooltip would cover its rows: none shows while it is open.
+    const actions = viewer.querySelector<HTMLElement>('.shot-actions');
+    const quiet = new MutationObserver(() => actions?.toggleAttribute('data-no-tooltip', menuOpen()));
+    quiet.observe(viewer, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
     arm();
-    return () => { clearTimeout(timer); for (const type of moves) viewer.removeEventListener(type, wake, true); viewer.removeEventListener('pointerup', settle); document.removeEventListener('keydown', key, true); };
+    return () => { clearTimeout(timer); quiet.disconnect(); for (const type of moves) viewer.removeEventListener(type, wake, true); viewer.removeEventListener('pointerup', settle); document.removeEventListener('keydown', key, true); };
   }, []);
   return (
     <dialog className="ds-dialog shot-viewer" tabIndex={-1} aria-label={`${item.title} ${KIND_WORD[item.type]}`} ref={element => { dialog.current = element; if (element && !element.open) element.showModal(); }} onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -214,7 +222,7 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu, transport, c
         <div className="shot-eyes">{eyes ? <SecondaryTabs label="Eye" selected={eyes.view} onSelect={key => eyes.onView(key as View)} tabs={[{ key: 'left', label: 'Left' }, { key: 'right', label: 'Right' }, { key: 'compare', label: 'Compare' }]} /> : null}</div>
         <div className="shot-actions">
           {onCopy ? <IconButton icon="copy" label="Copy image" onClick={event => onCopy(event.currentTarget)} /> : null}
-          {menu?.length ? <ActionMenu rows={menu} /> : null}
+          {rows.length ? <ActionMenu rows={rows} /> : null}
           <IconButton icon="close" label="Close" onClick={onClose} />
         </div>
       </div>
@@ -237,7 +245,9 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu, transport, c
   );
 }
 
-function PhotoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void }) {
+interface FormatViewerProps { ctx: Context; item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void; onReveal?(): void; onDelete(): void }
+
+function PhotoViewer({ ctx, item, place, onStep, onClose, onDelete }: FormatViewerProps) {
   const photo = item.photo!, stereo = photo.layout === 'sbs', src = ctx.photos.assetUrl(`image?id=${photo.id}`);
   const [view, setViewState] = useState<View>(storedEye);
   const [wipe, setWipe] = useState(50), [broken, setBroken] = useState(false);
@@ -252,7 +262,7 @@ function PhotoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item
   };
   const menu: MenuRow[] = stereo ? [{ label: 'Save left eye…', run: () => void save('left') }, { label: 'Save right eye…', run: () => void save('right') }] : [{ label: 'Save…', run: () => void save('left') }];
   return (
-    <Viewer item={item} place={place} onStep={onStep} onClose={onClose} eyes={stereo ? { view, onView: setView } : undefined} onCopy={broken ? undefined : button => void copy(button)} menu={broken ? undefined : menu}>
+    <Viewer item={item} place={place} onStep={onStep} onClose={onClose} eyes={stereo ? { view, onView: setView } : undefined} onCopy={broken ? undefined : button => void copy(button)} menu={broken ? undefined : menu} onDelete={onDelete}>
       {broken ? <EmptyState variant="plain">Cannot be shown</EmptyState>
         : stereo && view === 'compare'
           ? <Wipe photo={photo} wipe={wipe} onWipe={setWipe}><Frame photo={photo} src={src} eye="left" onBroken={() => setBroken(true)} /><Frame photo={photo} src={src} eye="right" className="cp-wipe-over" onBroken={() => setBroken(true)} /></Wipe>
@@ -264,7 +274,7 @@ function PhotoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item
 /** In and Out stay this far apart, so a trimmed take always has something to play. */
 const MIN_SPAN_MS = 100;
 
-function HandsViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void }) {
+function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: FormatViewerProps) {
   const take = item.take!, skeleton = useSkeleton(ctx.hands, take);
   const length = skeleton?.durationMs ?? take.duration * 1000;
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(false);
@@ -293,7 +303,14 @@ function HandsViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item
     const queue = saving.current;
     if (queue.busy || !queue.next) return;
     const [start, end] = queue.next; queue.next = null; queue.busy = true;
-    try { const saved = await ctx.hands.request('range', { method: 'POST', body: { id: take.id, revision: queue.revision, in: start / 1000, out: end / 1000 } }); if (saved?.revision) queue.revision = saved.revision; }
+    try {
+      const saved = await ctx.hands.request('range', { method: 'POST', body: { id: take.id, revision: queue.revision, in: start / 1000, out: end / 1000 } });
+      if (saved?.revision) {
+        queue.revision = saved.revision;
+        // The drawer's copy takes the new revision at once, so a Delete right after this save does not name the old one.
+        ctx.store.set({ takes: ctx.store.get().takes.map(each => each.id === take.id ? { ...each, in: start / 1000, out: end / 1000, revision: saved.revision } : each) });
+      }
+    }
     catch (error) { fail(error); }
     finally { queue.busy = false; void save(); }
   };
@@ -306,7 +323,7 @@ function HandsViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item
   const toggle = () => { if (!playing && (position.current >= span[1] || position.current < span[0])) moveTo(span[0]); setPlaying(value => !value); };
   const readable = !!skeleton?.frames.length;
   return (
-    <Viewer item={item} place={place} onStep={onStep} onClose={onClose}
+    <Viewer item={item} place={place} onStep={onStep} onClose={onClose} onReveal={onReveal} onDelete={onDelete}
       transport={{ playing, onToggle: toggle, at, length, step: 50, onSeek: ms => { setPlaying(false); moveTo(ms); }, range: { in: span[0], out: span[1], onChange: edge }, disabled: !readable }}>
       {skeleton === null ? <EmptyState variant="plain">Cannot be played</EmptyState> : skeleton ? <Pose skeleton={skeleton} index={frameAt(skeleton, at)} /> : null}
     </Viewer>
@@ -320,37 +337,61 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: Item; at: { x: number; y: number } } | null>(null);
   const [arrived, setArrived] = useState(0);
-  const all = useMemo(() => itemsOf(state), [state.photos, state.takes]);
+  const all = useMemo(() => itemsOf(state), [state.photos, state.takes, state.deleted]);
   const shown = useMemo(() => filtered(all, state.platform, state.format), [all, state.platform, state.format]);
   const index = open ? shown.findIndex(item => item.key === open) : -1;
   const item = index >= 0 ? shown[index] : null;
   useEffect(() => { if (open && index < 0) setOpen(null); }, [open, index]);
   const host = (target: Item) => target.photo ? ctx.photos : ctx.hands;
   const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
+  // The Recorder's library refuses a change while another holds its lock, so deletions are sent one after another. The
+  // tiles do not wait for that: each leaves the moment its Delete is confirmed.
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  const latest = useRef({ open, shown }); latest.current = { open, shown };
   const remove = async (target: Item) => {
     if (!await host(target).ui.confirm({ title: `Delete ${FORMAT_LABELS[target.type].toLowerCase()}`, message: target.title, ok: 'Delete', danger: true })) return;
-    try { await host(target).request('delete', { method: 'POST', body: { id: target.photo?.id ?? target.take!.id } }); if (open === target.key) setOpen(null); } catch (error) { fail((error as Error).message); }
+    if (ctx.store.get().deleted.includes(target.key)) return;
+    // A viewer showing it moves on at once: to the next recording, or the previous one after the last, or it closes.
+    const { open: viewing, shown: listed } = latest.current;
+    if (viewing === target.key) {
+      const at = listed.findIndex(each => each.key === target.key), next = listed[at + 1] ?? listed[at - 1];
+      if (next) show(next.key); else setOpen(null);
+    }
+    const hidden = (on: boolean) => { const { deleted } = ctx.store.get(); ctx.store.set({ deleted: on ? [...deleted, target.key] : deleted.filter(key => key !== target.key) }); };
+    hidden(true);
+    // The Recorder deletes a take only at the revision it last listed; a poll or a range save may have renewed it while this one waited.
+    const body = () => target.take ? { id: target.take.id, revision: ctx.store.get().takes.find(take => take.id === target.take!.id)?.revision ?? target.take.revision } : { id: target.photo!.id };
+    const request = sending.current.then(() => host(target).request('delete', { method: 'POST', body: body() }));
+    sending.current = request.catch(() => {});
+    try { await request; } catch (error) {
+      // A 404 means its file is already gone, as when its folder was removed outside the panel: the tile stays away.
+      if ((error as { status?: number }).status === 404) return;
+      hidden(false); fail(`Could not delete ${target.title}: ${(error as Error).message}`);
+    }
   };
-  const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: { id: target.photo?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
+  // Photos and takes open through the one route: the panel finds the file of a listed recording and opens its folder with it selected.
+  const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: target.take ? { take: target.take.id } : { id: target.photo?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
   const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
   const step = (by: number, arrow = false) => show(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key, arrow ? by : 0);
   const place: Place = { index, total: shown.length, arrived };
+  const gotIt = async () => { ctx.store.set({ mediaSyncNote: false }); try { await ctx.photos.request('media-sync-note-ack', { method: 'POST', body: {} }); } catch (error) { fail((error as Error).message); void ctx.refresh(); } };
   return <>
     {createPortal(<>
       <Select compact name="recordings-platform" value={state.platform} options={['all', ...PLATFORMS, 'unknown']} labels={PLATFORM_LABELS} buttonAttributes={{ 'aria-label': 'Platform' }} onChange={value => ctx.store.set({ platform: value })} />
       <Select compact name="recordings-format" value={state.format} options={['all', 'photo', 'hands']} labels={FORMAT_LABELS} buttonAttributes={{ 'aria-label': 'Format' }} onChange={value => ctx.store.set({ format: value })} />
     </>, center)}
+    {state.mediaSyncNote ? <Alert className="rec-sync-note" role="status"><strong>{MEDIA_SYNC_NOTE.title}</strong><span>{MEDIA_SYNC_NOTE.text}</span><Button size="sm" onClick={() => void gotIt()}>Got it</Button></Alert> : null}
     <div className="shots">
       {shown.length === 0
         ? <EmptyState variant="plain">{all.length === 0 ? 'No recordings yet.' : 'No recordings match these filters.'}</EmptyState>
         : <Grid columns="fill" minWidth={200}>{shown.map(next => <Tile key={next.key} item={next} ctx={ctx} current={next.key === current} onOpen={() => show(next.key)} onMenu={event => { event.preventDefault(); setMenu({ item: next, at: { x: event.clientX, y: event.clientY } }); }} />)}</Grid>}
     </div>
     <ContextMenu label="Recording actions" at={menu?.at ?? null} onClose={() => setMenu(null)}>
-      {menu?.item.photo ? <MenuItem onClick={() => { const target = menu.item; setMenu(null); void reveal(target); }}>Show in folder</MenuItem> : null}
+      <MenuItem onClick={() => { const target = menu!.item; setMenu(null); void reveal(target); }}>Show in folder</MenuItem>
       <MenuItem tone="danger" onClick={() => { const target = menu!.item; setMenu(null); void remove(target); }}>Delete</MenuItem>
     </ContextMenu>
-    {item?.photo ? <PhotoViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} /> : null}
-    {item?.take ? <HandsViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} /> : null}
+    {item?.photo ? <PhotoViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} onDelete={() => void remove(item)} /> : null}
+    {item?.take ? <HandsViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} onReveal={() => void reveal(item)} onDelete={() => void remove(item)} /> : null}
   </>;
 }
 
@@ -417,10 +458,10 @@ export default {
     async function refresh() {
       const [shots, state] = await Promise.all([photos.request('list').catch(() => null), hands.request('state').catch(() => null)]);
       const patch: Record<string, unknown> = {};
-      if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; }
+      if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; patch.mediaSyncNote = shots.mediaSyncNote === true; }
       if (state) { patch.takes = state.entries; patch.handsCapture = state.capture; }
       const next = { ...base.get(), ...patch };
-      if (JSON.stringify([next.photos, next.photoCapture, next.takes, next.handsCapture]) !== JSON.stringify([base.get().photos, base.get().photoCapture, base.get().takes, base.get().handsCapture])) base.set(patch);
+      if (JSON.stringify([next.photos, next.photoCapture, next.takes, next.handsCapture, next.mediaSyncNote]) !== JSON.stringify([base.get().photos, base.get().photoCapture, base.get().takes, base.get().handsCapture, base.get().mediaSyncNote])) base.set(patch);
     }
     const stopPanel = drawInto(tab.body, <Panel ctx={ctx} center={tab.center} />);
     // Each run bar gets a slot of its own; both the Apps bar and the header's control are live at once.

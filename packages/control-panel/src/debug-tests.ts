@@ -18,7 +18,7 @@ $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowIn
 $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true
 try { $owner.Show(); $owner.Activate(); if ($d.ShowDialog($owner) -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) } } finally { $d.Dispose(); $owner.Dispose() }`;
 
-type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>; hold(): () => void; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
+type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>; hold(): () => void; /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[]; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
 export class DebugTests {
   private readonly ports: Ports;
   private active: CheckRun | null = null;
@@ -188,7 +188,9 @@ export class DebugTests {
       await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
       run.prompt = null; update(run.outcome); await writes;
       if (journalError) throw journalError;
-      await archive.finish({...run,status:'Done'}, observations, events);
+      // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
+      const output = this.ports.outputLines?.(run.start) ?? [];
+      await archive.finish({...run,status:'Done'}, observations, events, { ...(run.outcome === 'recorded' ? {} : { reason: run.instruction.replace(/[A-Za-z]:[\\/][^\s'"]*/g, '[path]') }), ...(output.length ? { output } : {}) });
     }
   }
   async handle(req: IncomingMessage, res: ServerResponse, route: string) {

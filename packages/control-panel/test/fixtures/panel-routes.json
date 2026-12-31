@@ -715,6 +715,12 @@
   },
   {
     "method": "GET",
+    "path": "screenshots/media-sync",
+    "feature": "screenshots",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
     "path": "tools/compiler/status",
     "feature": "tools",
     "discovery": "wait"
@@ -1610,6 +1616,12 @@
   {
     "method": "POST",
     "path": "screenshots/delete",
+    "feature": "screenshots",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/media-sync-note-ack",
     "feature": "screenshots",
     "discovery": "sync"
   },

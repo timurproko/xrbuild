@@ -372,7 +372,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // microphone alone, to the launch page's origin, when the launch config says "microphone": true (host_config.cpp reads
 // it; cef_client.h and main.cpp install the handler). Every other request is refused as before. Prerequisite admission,
 // setup resources, dependency pins and the host build recipe are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '6d68f2433b77424be5dd2a0d819e6e045a409749d1f64fafb41d8bb5fd7cfed9';
+// A display that leaves the page size to the window: main.cpp resizes the page to the window's client area after the
+// window is resized (host_channel.h followWindowEye), as a view switch resizes it. No change to prerequisite admission,
+// resources, dependencies or the host build recipe.
+export const REVIEWED_PREREQUISITE_PRODUCER = '2adb7c3a4d19b9312623870253869ed1c112a1b097c6f5862ac043653dacd43f';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

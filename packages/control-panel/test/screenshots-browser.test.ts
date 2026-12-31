@@ -217,7 +217,7 @@ test('More options in the full-screen viewer opens its menu above the viewer at 
 
       await press(more);
       assert.equal(await evaluate(onTop), true, `at ${width} px the menu opens on the press and is drawn above the viewer`);
-      assert.equal(await evaluate(rows), 'Save left eye…,Save right eye…');
+      assert.equal(await evaluate(rows), 'Save left eye…,Save right eye…,Delete');
       await shot(`viewer-menu-${width}`);
       await press(more);
       assert.equal(await evaluate(`document.querySelector('${menu}').hidden`), true, 'a second press on More options closes the menu');
@@ -306,8 +306,8 @@ test('the viewer bar holds previous and next arrows beside the count that step a
     await shot('viewer-arrows-hands');
     // Tab walks the header, the timeline, Play and the arrows in that order.
     const order: string[] = [];
-    for (let i = 0; i < 7; i++) { await key('Tab'); order.push(await evaluate(`document.activeElement.getAttribute('aria-label')`)); }
-    assert.deepEqual(order, ['Close', 'Position', 'In', 'Out', 'Play', 'Previous recording', 'Next recording']);
+    for (let i = 0; i < 8; i++) { await key('Tab'); order.push(await evaluate(`document.activeElement.getAttribute('aria-label')`)); }
+    assert.deepEqual(order, ['More actions', 'Close', 'Position', 'In', 'Out', 'Play', 'Previous recording', 'Next recording']);
     // Enter on the focused arrow steps to the last recording, where Next turns off and focus moves to Previous.
     await key('Enter');
     await until(`document.querySelector('dialog.shot-viewer[open] .shot-count')?.textContent === '3 of 3'`);
@@ -387,7 +387,7 @@ test('Copy image beside More options copies the eye on screen at full resolution
 
     await press(tile);
     await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-stage > .rec-skeleton')`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-actions button[aria-label]')].map(b => b.getAttribute('aria-label'))`), ['Close'], 'a Hands take has no copy button and no menu');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-actions button[aria-label]')].map(b => b.getAttribute('aria-label'))`), ['More actions', 'Close'], 'a Hands take has no copy button');
     await press(next);
     await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-frame[data-layout="single"]')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-actions button[aria-label]')].map(b => b.getAttribute('aria-label'))`), ['Copy image', 'More actions', 'Close'], 'Copy image sits just before More options');
@@ -822,5 +822,32 @@ test('the capture slot is disabled with no app and the run status counts a Hands
     assert.equal(await evaluate(`${slot}.classList.contains('recorder-record')`), true, 'the pressed slot is red');
     await shot('slot-recording');
     await evaluate(`document.querySelector('#run-dock button.ds-run-button[aria-label="Stop"]').click()`);
+  });
+});
+
+// Intent (XR2-1124): after a headset capture read as media sync on, Recordings shows once, as the panel's warning with Got it,
+// that the headset keeps a copy in the person's Meta account; Got it is saved on this PC.
+test('Recordings shows the headset copy note once after a capture read as sync on, and Got it removes it for good', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, seed } = await fixture(t);
+  await seed('headset', 'single', 60, Date.now() - 30000);
+  await panel.panel.screenshotService.noteMediaSync({ preference: 'on', events: [], since: '1782000000.500', removedAfter: 1.2 });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const input = realInput({ evaluate, send });
+    const note = `document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .rec-sync-note')`;
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await input.until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await input.until(`!!${note}`);
+    assert.equal(await evaluate(`${note}.classList.contains('warning') && ${note}.querySelector('strong').textContent`), 'Your headset keeps a copy in your Meta account');
+    assert.match(await evaluate(`${note}.querySelector('span').textContent`), /^Sync photos and videos is on, so your headset also keeps a copy of each photo and video in your Meta account\. Deleting it in XR Build does not delete that copy\..*meta\.com\/gallery\.$/);
+    await input.shot('recordings-media-sync-note');
+    await input.press('#activity-plugin-bundled-hand-recorder-recordings .rec-sync-note button');
+    await input.until(`!${note}`);
+    // The note leaves the screen at once and the save follows, so the saved state is polled rather than read straight after the press.
+    const saved = async () => (await (await fetch(new URL('/api/screenshots/list', panel.url))).json() as { mediaSyncNote: boolean }).mediaSyncNote;
+    for (let i = 0; i < 50 && await saved(); i++) await sleep(40);
+    assert.equal(await saved(), false, 'Got it is saved');
   });
 });

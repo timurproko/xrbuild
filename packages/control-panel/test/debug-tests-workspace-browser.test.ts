@@ -153,9 +153,10 @@ test('the Tests App list and its button show each app with the icon the Apps lis
     assert.deepEqual(Object.keys(apps).sort(), ['Launcher', 'UI Kit', 'Voice Assistant', LONG_APP].sort());
     await navigate(testsPage(server), `!!document.querySelector('[name="test-app"]')?.closest('.dropdown').querySelector('.dropdown-btn img')`);
     const button = await evaluate(`(()=>{const img=document.querySelector('[name="test-app"]').closest('.dropdown').querySelector('.dropdown-btn').firstElementChild;return [img.nextElementSibling.textContent,img.getAttribute('src')];})()`) as [string, string];
-    // Alone on its row, the App dropdown runs the Run card's full width, as the captain asked of every lone dropdown.
-    const [appWidth, rowWidth] = await evaluate(`(()=>{const dropdown=document.querySelector('[name="test-app"]').closest('.dropdown'),grid=dropdown.closest('.ds-grid');return [dropdown.getBoundingClientRect().width,grid.getBoundingClientRect().width];})()`) as [number, number];
-    assert.equal(appWidth, rowWidth, 'the App dropdown fills its row');
+    // Alone on its row, the App dropdown keeps one column of the Run card's grid, half the row, as the captain asked of a
+    // lone dropdown, like the panel's other dropdowns.
+    const [appWidth, columnWidth, rowWidth] = await evaluate(`(()=>{const dropdown=document.querySelector('[name="test-app"]').closest('.dropdown'),grid=dropdown.closest('.ds-grid');return [dropdown.getBoundingClientRect().width,parseFloat(getComputedStyle(grid).gridTemplateColumns),grid.getBoundingClientRect().width];})()`) as [number, number, number];
+    assert.ok(Math.abs(appWidth - columnWidth) < 1 && appWidth < rowWidth / 2, `the App dropdown keeps one column: ${appWidth} of ${rowWidth}, column ${columnWidth}`);
     assert.equal(button[1], apps[button[0]], `the button shows ${button[0]} with its Apps icon`);
     await evaluate(`document.querySelector('[name="test-app"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     await until(evaluate, `document.querySelectorAll('.dropdown-list [role=option] img.ds-option-icon').length===4`);
