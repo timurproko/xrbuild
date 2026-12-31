@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { bitrateFor, type VideoFormat } from './video-formats.ts';
 
 export type Eye = 'left' | 'right';
 
@@ -9,8 +10,14 @@ export class EyeExportError extends Error {
 }
 
 export interface EyeExportRequest {
-  /** The display host program, which re-encodes one eye of a side-by-side clip when started with --export-eye. */
+  /** The `ffmpeg` program shipped beside the display host, which crops one eye of a side-by-side clip and encodes it again. */
   exe: string;
+  /** The clip's format and its encoder's name (from the host's format probe): the eye is saved in the same format. */
+  format: VideoFormat;
+  encoder: string;
+  /** The clip's own size, both eyes wide; the eye is half of it. */
+  width: number;
+  height: number;
   /** Arguments that come before the host's own, so a test can stand a script in for the program. */
   prefix?: readonly string[];
   input: string;
@@ -31,12 +38,22 @@ export interface EyeExportRequest {
 
 const FIVE_MINUTES = 5 * 60_000;
 
-/** Runs the host's one-shot eye export and resolves when it wrote a complete clip of only that eye's pixels. */
+/** The program's arguments: the chosen half of every frame, encoded again in the clip's format and written as the host writes clips. */
+export function eyeArguments(request: Pick<EyeExportRequest, 'eye' | 'input' | 'output' | 'format' | 'encoder' | 'width' | 'height'>): string[] {
+  const options: Record<string, string[]> = { _nvenc: ['-preset', 'p4'], _amf: ['-usage', 'lowlatency'], _mf: ['-hw_encoding', '1'] };
+  const extra = Object.entries(options).find(([suffix]) => request.encoder.endsWith(suffix))?.[1] ?? [];
+  const crop = `crop=iw/2:ih:${request.eye === 'left' ? '0' : 'iw/2'}:0`;
+  return ['-v', 'error', '-nostdin', '-n', '-i', request.input, '-an', '-vf', `${crop},format=nv12`, '-c:v', request.encoder, ...extra,
+    '-b:v', String(bitrateFor(request.width / 2, request.height, request.format)), '-g', '30', '-bf', '0', ...(request.format === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+    '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', request.output];
+}
+
+/** Runs the shipped `ffmpeg` once and resolves when it exits having written the eye's clip. */
 export function exportEye(request: EyeExportRequest): Promise<void> {
   return new Promise((resolve, reject) => {
     // A request already cancelled never starts the program.
     if (request.signal?.aborted) { reject(new EyeExportError('The export was cancelled')); return; }
-    const child = (request.spawn ?? spawn)(request.exe, [...request.prefix ?? [], `--export-eye=${request.eye}`, `--export-in=${request.input}`, `--export-out=${request.output}`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = (request.spawn ?? spawn)(request.exe, [...request.prefix ?? [], ...eyeArguments(request)], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     let out = '';
     let settled = false;
     let ended!: () => void;
@@ -69,20 +86,17 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
     const abort = () => stop(fail('The export was cancelled'));
     const timer = setTimeout(() => stop(fail('The export took too long')), request.timeoutMs ?? FIVE_MINUTES);
     request.signal?.addEventListener('abort', abort, { once: true });
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', chunk => { out += chunk; });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', chunk => { out = (out + chunk).slice(-4000); });
     // An 'error' after the program started can mean it could not be stopped: it may still hold the output, so only its exit ends this.
     child.on('error', error => {
       if (child.pid === undefined) { ended(); finish(fail(`The export could not start: ${error.message}`)); return; }
       stopped ??= fail(`The export could not be stopped: ${error.message}`);
     });
-    child.on('close', async () => {
+    child.on('close', async code => {
       ended();
       if (stopped) { finish(stopped); return; }
-      const line = out.split(/\r?\n/).find(row => row.startsWith('@video '));
-      let answer: { ok?: boolean; reason?: string } = {};
-      try { answer = line ? JSON.parse(line.slice('@video '.length)) : {}; } catch { /* an unreadable answer is a failed export */ }
-      if (!answer.ok) { finish(fail(answer.reason || 'The export did not finish')); return; }
+      if (code !== 0) { finish(fail(out.trim().split(/\r?\n/).at(-1) || 'The export did not finish')); return; }
       // The size is read once more at the end: an export can pass its budget and finish between two polls.
       const size = request.maxBytes === undefined ? 0 : await fs.stat(request.output).then(stats => stats.size, () => 0);
       if (request.maxBytes !== undefined && size > request.maxBytes) finish(fail('The saved eye grew past the free space reserved for it.')); else finish();

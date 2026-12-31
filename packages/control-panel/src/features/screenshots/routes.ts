@@ -81,7 +81,9 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return record;
     };
     if (key === 'GET video') {
-      const record = await finished(), file = await service.video.store.readablePath(record), size = (await fs.stat(file)).size;
+      const record = await finished(), file = await service.video.store.readablePath(record), onDisk = (await fs.stat(file)).size;
+      // A clip ends where its last whole fragment does; a fragment the host was cut off in is never served.
+      const size = Math.min(onDisk, record.playableBytes ?? onDisk);
       const header = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' };
       const asked = req.headers.range;
       const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };

@@ -6,6 +6,7 @@ import { EYE_FALLBACKS, type EyeFallback } from '../../headset-eye-capture.ts';
 import type { ScreenshotRoutePort } from './contracts.ts';
 import { VideoService, freeBytesOf, type VideoHostPort, type VideoStatus } from './video-service.ts';
 import type { VideoRecord } from '../../recordings-video.ts';
+import { DEFAULT_VIDEO_FORMAT, type VideoFormat } from '../../video-formats.ts';
 
 export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
 export interface ScreenshotPorts {
@@ -20,6 +21,8 @@ export interface ScreenshotPorts {
   openFolder(path: string, file?: string): Promise<void>;
   /** The display host's video recorder; without it video is unavailable on every platform. */
   videoHost?: VideoHostPort;
+  /** The Recorder's Video format setting. */
+  videoFormat?: () => Promise<VideoFormat>;
   videoPollMs?: number;
   videoFreeBytes?(directory: string): Promise<number>;
   /** Re-encodes one eye of a recorded clip with the display host; absent when this build has no host to do it. */
@@ -35,7 +38,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot);
     this.video = new VideoService({
-      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs,
+      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, format: ports.videoFormat ?? (async () => DEFAULT_VIDEO_FORMAT),
       host: ports.videoHost ?? { owner: () => null, writerPid: () => null, availability: () => 'This build cannot record video.', start: () => { throw new Error('This build cannot record video.'); } },
       freeBytes: ports.videoFreeBytes ?? freeBytesOf,
     });

@@ -39,38 +39,60 @@ test('a record write never reuses a planted temporary and leaves none behind', a
   assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.tmp')), [`${record.id}.json.tmp`]);
 });
 
-// Intent: review finding recover-only-abandoned-clips. The right to end a clip lasts only as long as its holder: a live holder's
-// clip is left alone (by recovery and by a late settle alike), the claim of a process that is gone is taken over, and none is left behind.
-test('a clip claimed by a live panel is left alone and one claimed by a gone panel is recovered', async t => {
-  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
-  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+// Intent: XR2-979 plan "the file decides" and review finding recover-only-abandoned-clips. A clip whose writer process (its id
+// AND its start time) still runs is never finished by anyone else; one whose writer is gone, or whose id another process was
+// given since, is finished from what its file holds.
+test('a clip is left alone while its writer runs, and finished once the writer is gone or its id was reused', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), started = 1_800_000_000_000;
+  let startOfWriter: number | null = started;
+  const store = new VideoStore(user, async () => startOfWriter);
+  const record = await store.begin({ ...entry, owner: process.pid, ownerStart: started });
   await fs.copyFile(FIXTURE, store.filePath(record));
-  const directory = path.join(store.videoRoot, 'cube');
-  const claim = path.join(directory, `${record.id}.recovering`);
-  await fs.writeFile(claim, String(process.ppid));
   await store.recover();
-  assert.deepEqual(await store.list(), [], 'a live holder keeps its clip');
-  assert.equal((await store.finish(record, { durationMs: 1 }))?.state, 'recording', 'a late finish leaves the clip to the live holder');
-  assert.equal((await fs.readFile(claim, 'utf8')), String(process.ppid), 'the live holder\'s claim is not touched');
-  await fs.writeFile(claim, String(2 ** 22));
+  assert.deepEqual(await store.list(), [], 'the same process, started at the same time, is still writing');
+  startOfWriter = started + 60_000;
   await store.recover();
-  assert.equal((await store.list())[0]?.state, 'partial');
-  assert.deepEqual((await fs.readdir(directory)).filter(name => name.includes('.recovering')), []);
+  assert.equal((await store.list())[0]?.state, 'partial', 'the same id with another start time is another process');
+  const gone = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(gone));
+  await store.recover();
+  assert.equal((await store.list()).filter(item => item.state === 'partial').length, 2, 'a writer that is gone is finished too');
 });
 
-test('two recoveries at once finish a clip once and leave no claim', async t => {
+// Intent: XR2-979 review finding, save defect (b). Two panels finishing one clip leave one record, the same for both.
+test('two panels finishing one clip at once leave one identical record and no stray file', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), first = new VideoStore(user), second = new VideoStore(user);
+  const record = await first.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, first.filePath(record));
+  const outcome = { reason: 'The recording was interrupted before it finished.' };
+  const [a, b] = await Promise.all([first.finish(record, outcome), second.finish(record, outcome)]);
+  assert.deepEqual(a, b);
+  assert.deepEqual(await first.list(), [a]);
+  assert.deepEqual((await fs.readdir(path.join(first.videoRoot, 'cube'))).sort(), [`${record.id}.json`, `${record.id}.mp4`]);
+});
+
+// Intent: XR2-979 plan "the file decides": width, length, layout and playable end come from the file; the host's answer adds
+// only the reason and the drop count.
+test('a clip is kept from its file whatever the host answered, and the layout is read from its header', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
-  const record = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(record));
-  const proto = VideoStore.prototype as unknown as { complete: (...args: unknown[]) => Promise<unknown> };
-  const complete = proto.complete;
-  let finished = 0;
-  proto.complete = async function (this: VideoStore, ...args: unknown[]) { finished++; await new Promise(resolve => setTimeout(resolve, 30)); return complete.apply(this, args); };
-  t.after(() => { proto.complete = complete; });
-  await Promise.all([store.recover(), store.recover(), new VideoStore(user).recover()]);
-  assert.equal(finished, 1);
-  assert.equal((await store.list())[0]?.state, 'partial');
-  assert.deepEqual((await fs.readdir(path.join(store.videoRoot, 'cube'))).filter(name => name.includes('.recovering')), []);
+  const record = await store.begin({ ...entry, width: 0, height: 0 });
+  await fs.copyFile(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4'), store.filePath(record));
+  const kept = await store.finish(record, { dropped: 2 });
+  assert.deepEqual([kept?.state, kept?.layout, kept?.width, kept?.height, kept?.dropped, kept?.playableBytes], ['complete', 'sbs', 320, 120, 2, 2720]);
+  assert.ok(Math.abs((kept?.durationMs ?? 0) - 2000) <= 100);
+});
+
+test('a clip whose file holds no whole fragment is removed, and one finished twice is not changed', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const empty = await store.begin(entry), whole = await fs.readFile(FIXTURE);
+  await fs.writeFile(store.filePath(empty), whole.subarray(0, whole.indexOf(Buffer.from('moof')) - 4));
+  assert.equal(await store.finish(empty, {}), null);
+  assert.deepEqual(await fs.readdir(path.join(store.videoRoot, 'cube')), []);
+  const clip = await store.begin(entry);
+  await fs.copyFile(FIXTURE, store.filePath(clip));
+  const once = await store.finish(clip, { reason: 'first' });
+  assert.deepEqual(await store.finish(clip, { reason: 'second' }), once);
+  assert.equal(once?.reason, 'first');
 });
 
 // Intent: review finding contain-video-storage: a linked library base is refused, and a start refusal removes only its own record.
@@ -140,7 +162,7 @@ test('a finished clip keeps the frames the host dropped', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin(entry);
   await fs.copyFile(FIXTURE, store.filePath(record));
-  assert.equal((await store.finish(record, { durationMs: 2000, dropped: 3 }))?.dropped, 3);
+  assert.equal((await store.finish(record, { dropped: 3 }))?.dropped, 3);
   assert.equal((await store.list())[0]?.dropped, 3);
 });
 
@@ -148,7 +170,7 @@ test('a clip found through the cache is refused once its folder became a link', 
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin(entry);
   await fs.copyFile(FIXTURE, store.filePath(record));
-  const done = await store.finish(record, { durationMs: 2000 });
+  const done = await store.finish(record, {});
   assert.equal((await store.find(record.id))?.id, done?.id);
   const folder = path.join(store.videoRoot, 'cube'), moved = path.join(user, 'moved');
   await fs.rename(folder, moved);

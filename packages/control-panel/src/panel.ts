@@ -78,9 +78,12 @@ import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from 
 import { settingInUseText, handStatusText, type PluginSetting } from './plugin-manager.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
-import type { ScreenshotRecord } from './screenshots.ts';
+import { userProfileRoot, type ScreenshotRecord } from './screenshots.ts';
 import { EyeFallbackError, HeadsetEyeBroker } from './headset-eye-capture.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
+import { DEFAULT_VIDEO_FORMAT, VideoFormats, isVideoFormat, queryHost, type VideoFormat } from './video-formats.ts';
+import { readUserPluginConfigState } from './plugin-config.ts';
+import { inspectFragments } from './mp4.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
@@ -285,6 +288,8 @@ type WarmHeadset = {
 };
 /** The Quest a Wi-Fi Play reached or is waiting for: its adb address and, once read, its private fingerprint. */
 type HeadsetBinding = { serial: string; device?: string };
+
+const RECORDER_PLUGIN = 'bundled:hand-recorder';
 
 export class Panel {
   readonly handSessions: HandSessions;
@@ -1092,6 +1097,7 @@ export class Panel {
       clearFreshness: () => { this.freshness = null; },
       clearHeadsetStatus: () => this.clearHeadsetStatus(),
       settingInUse: key => this.settingsInUse.get(key) ?? null,
+      coreConfigChoices: (plugin, key) => plugin === RECORDER_PLUGIN && key === 'videoFormat' ? this.videoFormats.choices() : null,
       pluginDirs: () => this.pluginDirs(),
       nativeProvidersSeam: () => this.nativeProviders,
       nativeProviders: (repo, workspace, presentation) => this.nativeProviders(repo, workspace, presentation),
@@ -3397,6 +3403,22 @@ export class Panel {
   /** The one still of both eyes a running headset page is asked for (see headset-eye-capture.ts). */
   readonly headsetEyes = new HeadsetEyeBroker();
   private screenshotFeature?: ScreenshotService;
+  private videoFormatsFeature?: VideoFormats;
+  /** The formats this PC's GPU records, probed by the display host and kept per GPU and driver beside the recordings. */
+  private get videoFormats(): VideoFormats {
+    return this.videoFormatsFeature ??= new VideoFormats({
+      host: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? { exe: host.exe } : { problem: host.hostProblem ?? 'The display host is not built.' }; },
+      query: queryHost,
+      cacheFile: path.join(path.resolve(this.recordingsUserRoot ?? userProfileRoot()), 'recordings', 'video-formats.json'),
+    });
+  }
+  /** The Recorder's Video format setting; a value that is not a known format reads as the default. */
+  private async recorderFormat(): Promise<VideoFormat> {
+    const owner = (await resolvePluginCatalog(this.workspace, this.repo)).selected.find(plugin => plugin.key === RECORDER_PLUGIN);
+    if (!owner) return DEFAULT_VIDEO_FORMAT;
+    const saved = (await readUserPluginConfigState(this.workspace, owner.id, owner.meta.config ?? [])).values.videoFormat;
+    return isVideoFormat(saved) ? saved : DEFAULT_VIDEO_FORMAT;
+  }
   /** Recordings library root; tests set it to a disposable folder so they never read the user's real photos. */
   recordingsUserRoot?: string;
   get screenshotService(): ScreenshotService {
@@ -3410,12 +3432,17 @@ export class Panel {
         availability: () => this.runner.videoAvailability(),
         owner: () => this.runner.videoOwner(),
         writerPid: () => this.runner.videoWriterPid(),
-        start: (file, owner) => this.runner.startHostVideo(file, owner),
+        start: (file, format, owner) => this.runner.startHostVideo(file, format, owner),
       },
+      videoFormat: () => this.recorderFormat(),
       exportEye: async (input, output, eye, signal, maxBytes) => {
         const host = await resolvedHostFreshness(this.repo, this.workspace);
         if (!host.exists) throw new EyeExportError(host.hostProblem ?? 'The host is not built, so an eye cannot be exported');
-        await exportVideoEye({ exe: host.exe, input, output, eye, signal, maxBytes });
+        // The eye is saved in the format its clip was recorded in, which this PC's encoder for it must still open.
+        const clip = await inspectFragments(input), format = clip?.format;
+        const encoder = format && (await this.videoFormats.offered()).encoders[format];
+        if (!clip || !format || !encoder) throw new EyeExportError('This PC can no longer record the format of this video, so one eye cannot be saved.');
+        await exportVideoEye({ exe: path.join(path.dirname(host.exe), 'ffmpeg', 'ffmpeg.exe'), input, output, eye, signal, maxBytes, format, encoder, width: clip.width, height: clip.height });
       },
       captureHeadset: async target => {
         const quest = this.headsetShot;

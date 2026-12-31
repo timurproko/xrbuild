@@ -1,7 +1,8 @@
 // What the panel reads of a recorded MP4 without decoding it: its top-level boxes, its fragments and their length. The host
 // writes a fragmented MP4 (`moov`, then `moof` + `mdat` pairs), so a file that was cut short still holds every fragment that
-// was finished, and `recoverFragments` keeps exactly those.
+// was finished, and `inspectFragments` says where the last whole one ends.
 import fs from 'node:fs/promises';
+import type { VideoFormat } from './video-formats.ts';
 
 /** Reads exactly `length` bytes at `position`; a short read is an error, never zeros read as boxes. */
 async function readExact(handle: fs.FileHandle, buffer: Buffer, length: number, position: number): Promise<void> {
@@ -46,7 +47,9 @@ export function children(bytes: Buffer, from: number, to: number): Box[] {
 const find = (bytes: Buffer, parent: Box, type: string) => children(bytes, parent.start + parent.headerSize, parent.start + parent.size).find(box => box.type === type);
 
 /** `trailing`: the top-level boxes after the last whole fragment; a `moof` there, or bytes past `validEnd`, is footage cut short. */
-export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; indexEnd: number; validEnd: number; trailing: string[];
+export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; indexEnd: number; stereo: boolean;
+  /** The codec the header names (`avc1`, `hvc1` or `av01`), as the setting that recorded it calls it; null for any other. */
+  format: VideoFormat | null; validEnd: number; trailing: string[];
   /** Proven to hold no media: only a header and no fragment, no `mdat`, and nothing unread. A file with other bytes is not empty, whatever this panel can play of it. */
   empty: boolean }
 
@@ -116,25 +119,8 @@ export async function inspectFragments(file: string): Promise<Fragments | null> 
     for (const box of boxes.filter(item => item.start >= keepBytes)) { if (box.type !== 'mfra' && box.type !== 'free' && box.type !== 'skip') break; indexEnd = box.start + box.size; }
     const validEnd = size === 0 ? 0 : boxes.length ? boxes[boxes.length - 1].start + boxes[boxes.length - 1].size : 0;
     const empty = fragments === 0 && validEnd === size && boxes.every(box => ['ftyp', 'styp', 'moov', 'free', 'skip', 'mfra'].includes(box.type));
-    return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, indexEnd, validEnd, trailing, empty };
+    const stereo = movie.includes('side-by-side');
+    const format = movie.includes('hvc1') ? 'hevc' : movie.includes('av01') ? 'av1' : movie.includes('avc1') ? 'h264' : null;
+    return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, indexEnd, stereo, format, validEnd, trailing, empty };
   } finally { await handle.close(); }
-}
-
-/**
- * Drops what cannot play after the last whole fragment: an unfinished fragment, or bytes that are not a box. Seek data after the
- * last fragment (`mfra`) that is itself whole stays. Null only when the file is proven to hold no media; a file with media this
- * panel cannot read, or that cannot be read at all, throws and is kept as it is.
- */
-export async function recoverFragments(file: string): Promise<Fragments | null> {
-  const found = await inspectFragments(file);
-  if (!found) return null;
-  if (found.fragments === 0) {
-    if (found.empty) return null;
-    throw new Error('The video holds media this panel cannot read');
-  }
-  const { size } = await fs.stat(file);
-  const unfinished = found.trailing.some(type => type === 'moof' || type === 'mdat');
-  if (unfinished) await fs.truncate(file, found.indexEnd);
-  else if (found.validEnd < size) await fs.truncate(file, found.validEnd);
-  return found;
 }

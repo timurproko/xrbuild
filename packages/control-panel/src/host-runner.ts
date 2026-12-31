@@ -37,6 +37,7 @@ import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
 import type { HostClip } from './features/screenshots/video-service.ts';
 import { HostVideoClips } from './host-video.ts';
+import type { VideoFormat } from './video-formats.ts';
 import { devProcessEnvironment, rawObservationLaunch, freePort, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
 export * from './host-status.ts';
 export * from './host-channel.ts';
@@ -629,14 +630,14 @@ export class HostRunner extends EventEmitter {
   }
 
   /**
-   * Has the running display host start writing an H.264 MP4 of its page to `file`: `opened` settles once its encoder accepted a
-   * first real frame (a few seconds when the first size failed and the paired one is tried), `closed` once the writer is gone.
+   * Has the running display host start writing an MP4 of its page to `file` in `format`: `opened` settles once its encoder accepted
+   * a first real frame, `closed` once the writer is gone.
    */
-  startHostVideo(file: string, owner: object | null): HostClip {
+  startHostVideo(file: string, format: VideoFormat, owner: object | null): HostClip {
     if (owner !== this.host) throw new Error('The run this video was started in has ended');
     const unavailable = this.videoAvailability();
     if (unavailable || !this.host) throw new Error(unavailable ?? 'The display host is not running');
-    return this.videos.start(this.host, file);
+    return this.videos.start(this.host, file, format);
   }
 
   /**

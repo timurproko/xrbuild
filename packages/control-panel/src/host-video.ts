@@ -4,6 +4,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { HostClip, HostVideoStop } from './features/screenshots/video-service.ts';
+import { isVideoFormat, type VideoFormat } from './video-formats.ts';
 
 type Opened = { width: number; height: number; stereo: boolean };
 interface Clip { id: string; opened: boolean; open(started: Opened): void; end(answer: Record<string, unknown>): void }
@@ -19,11 +20,12 @@ export class HostVideoClips {
     if (answer.event === 'started' || answer.event === 'stopped') clip.end(answer);
   }
 
-  /** Writes the start command for `file` to `child`; throws when a clip is still open or the path is not one line. */
-  start(child: ChildProcess, file: string): HostClip {
+  /** Writes the start command for `file` in `format` to `child`; throws when a clip is still open or the path is not one line. */
+  start(child: ChildProcess, file: string, format: VideoFormat): HostClip {
     const pipe = child.stdin;
     if (!pipe?.writable) throw new Error('The display host is not running');
     if (/[\r\n\0]/.test(file)) throw new Error('The video path is not valid');
+    if (!isVideoFormat(format)) throw new Error('That video format is not known');
     if (this.clip) throw new Error('The previous video is still being finished.');
     const id = randomUUID().replaceAll('-', '').slice(0, 12);
     let open!: (started: Opened) => void, fail!: (error: Error) => void, close!: (answer: HostVideoStop) => void;
@@ -46,7 +48,7 @@ export class HostVideoClips {
     const ended = () => clip.end(clip.opened ? { event: 'stopped', ok: false, reason: 'The app ended before the recording was stopped.' } : { event: 'started', ok: false, reason: 'The run ended before the video started' });
     this.clip = clip;
     child.once('close', ended);
-    pipe.write(`v${id},${file}\n`, () => {});
+    pipe.write(`v${id},${format},${file}\n`, () => {});
     // A dead pipe changes nothing: only the host's answer or its exit closes the clip.
     return { opened, closed, stop: () => { if (this.clip === clip && pipe.writable) pipe.write(`x${id}\n`, () => {}); } };
   }

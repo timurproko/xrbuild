@@ -1,12 +1,14 @@
-// Video of a running app: one clip at a time, owned by the run it was started in. The host writes the H.264 file as it
-// goes, in whole fragments; this service reserves the clip, watches the disk, and ends it on Stop, when the run ends, or
-// when the host cannot go on, always keeping what was finished and saying why a clip is shorter than asked.
+// Video of a running app: one clip at a time, owned by the run it was started in. The host writes the file as it goes, in
+// whole fragments; this service reserves the clip, watches the disk, and ends it on Stop, when the run ends, or when the host
+// cannot go on. The file decides what is kept: one whole fragment keeps the clip, none removes it, and the first reason a clip
+// ends early is the one it keeps.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError } from '../../http.ts';
 import type { ScreenshotPlatform } from '../../screenshots.ts';
 import { VideoStore, type VideoRecord } from '../../recordings-video.ts';
 import type { ScreenshotRun } from './service.ts';
+import type { VideoFormat } from '../../video-formats.ts';
 
 export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }
 /** One clip in the display host, from its start request to its one terminal outcome. */
@@ -26,12 +28,16 @@ export interface VideoHostPort {
   /** Process id of the writer of a clip started now. */
   writerPid(): number | null;
   /** Throws why the host cannot take a clip now. */
-  start(file: string, owner: object | null): HostClip;
+  start(file: string, format: VideoFormat, owner: object | null): HostClip;
 }
 export interface VideoPorts {
   userRoot?: string;
   run(): ScreenshotRun;
   host: VideoHostPort;
+  /** The video format chosen in the Recorder's settings, read each time a clip starts. */
+  format(): Promise<VideoFormat>;
+  /** When a process started; see `VideoStore`. Read from the system when left out. */
+  processStart?: (pid: number) => Promise<number | null>;
   freeBytes(directory: string): Promise<number>;
   /** How often the disk is checked while recording. */
   pollMs?: number;
@@ -51,7 +57,7 @@ const UNAVAILABLE: Partial<Record<ScreenshotPlatform, string>> = {
   headset: 'Headset video is off until a wearer-view recording is verified on a headset.',
 };
 
-interface Active { record: VideoRecord; phase: VideoPhase; startedAt: number; stereo: boolean; handle: HostClip; done: Promise<VideoRecord>; timer?: ReturnType<typeof setInterval>; reason?: string; discard?: string; writing?: Promise<unknown>; opened?: boolean; settling?: Promise<VideoRecord> }
+interface Active { record: VideoRecord; phase: VideoPhase; startedAt: number; stereo: boolean; handle: HostClip; done: Promise<VideoRecord>; timer?: ReturnType<typeof setInterval>; reason?: string; settling?: Promise<VideoRecord> }
 
 export class VideoService {
   readonly store: VideoStore;
@@ -60,7 +66,7 @@ export class VideoService {
   /** Set before Start's first await, so a second press while the first still checks the disk cannot begin another clip. */
   private reserved = false;
 
-  constructor(ports: VideoPorts) { this.ports = ports; this.store = new VideoStore(ports.userRoot); }
+  constructor(ports: VideoPorts) { this.ports = ports; this.store = new VideoStore(ports.userRoot, ports.processStart); }
 
   get activeId(): string | null { return this.current?.record.id ?? null; }
 
@@ -88,11 +94,14 @@ export class VideoService {
     const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => Infinity);
     sameRun();
     if (free < START_FREE_BYTES) throw new HttpError(409, 'Less than 1 GB is free where videos are kept, so recording would soon stop.');
+    const format = await this.ports.format();
+    sameRun();
     const app = run.projectId!.replace(/^bundled:/, 'bundled-').replaceAll('/', '-'), platform = run.platform!;
-    // The record names the process that writes the clip (the display host), so a recovery waits for that writer, not for this panel.
-    const record = await this.store.begin({ app, appName: run.projectName ?? run.projectId!, platform, layout: 'single', width: 0, height: 0, owner: this.ports.host.writerPid() ?? process.pid });
+    // The record names the process that writes the clip (the display host) by id and start time, so a recovery waits for that writer, not for this panel.
+    const writer = this.ports.host.writerPid(), writerStart = writer ? await this.store.startOf(writer) : null;
+    const record = await this.store.begin({ app, appName: run.projectName ?? run.projectId!, platform, layout: 'single', width: 0, height: 0, owner: writer ?? process.pid, ...(writerStart ? { ownerStart: writerStart } : {}) });
     let handle: HostClip;
-    try { sameRun(); handle = this.ports.host.start(this.store.filePath(record), owner); } catch (error) {
+    try { sameRun(); handle = this.ports.host.start(this.store.filePath(record), format, owner); } catch (error) {
       await this.store.removeReservation(record).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }
@@ -101,30 +110,24 @@ export class VideoService {
     current.done = handle.closed.then(answer => this.settle(current, answer));
     current.done.catch(() => {});
     this.current = current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined, started: Awaited<HostClip['opened']>;
     try {
       const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new HttpError(409, 'The display host did not start the video in time, so it was asked to close it.')), this.ports.openMs ?? 30_000); });
-      const started = await Promise.race([handle.opened, late]);
-      // A clip the host already closed is settled by that outcome; its record is not rewritten as still recording.
-      if (current.settling) return await current.done;
-      current.opened = true;
-      current.record = { ...record, width: started.width, height: started.height, layout: started.stereo ? 'sbs' : 'single' };
-      current.stereo = current.record.layout === 'sbs';
-      current.writing = this.store.write(current.record);
-      await current.writing;
+      started = await Promise.race([handle.opened, late]);
     } catch (error) {
-      // The clip is closed by its own outcome and then removed; a host that is slow to close it leaves that to happen on its own.
-      current.discard = (error as Error).message;
+      // What the host managed to write before it closed stays a clip: its outcome, read from the file, decides, never this refusal.
+      current.reason ??= (error as Error).message;
       handle.stop();
       await Promise.race([current.done.catch(() => {}), new Promise(resolve => setTimeout(resolve, this.ports.closeMs ?? 20_000).unref?.())]);
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     } finally { clearTimeout(timer); }
-    // The host may have closed the clip while its record was being written: that outcome already settled it.
+    // A clip the host already closed is settled by that outcome.
     if (current.settling) return current.done;
+    current.stereo = started.stereo;
     current.phase = 'recording';
     current.startedAt = Date.now();
     current.timer = setInterval(() => { void this.watchDisk(current); }, this.ports.pollMs ?? 2000);
-    return current.record;
+    return { ...record, width: started.width, height: started.height, layout: started.stereo ? 'sbs' : 'single' };
   }
 
   private async watchDisk(current: Active): Promise<void> {
@@ -138,7 +141,7 @@ export class VideoService {
     const current = this.current;
     if (!current || current.phase !== 'recording') throw new HttpError(409, 'No video is being recorded');
     current.phase = 'stopping';
-    current.reason = reason;
+    current.reason ??= reason;
     current.handle.stop();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -153,16 +156,8 @@ export class VideoService {
       current.phase = 'saving';
       if (current.timer) clearInterval(current.timer);
       try {
-        await current.writing?.catch(() => {});
-        // Playable footage the host closed is kept even when the request that asked for it gave up: the terminal outcome decides.
-        const playable = answer.ok && (answer.frames ?? 0) > 0;
-        if (current.discard && !playable) {
-          await (current.opened ? this.store.remove(current.record) : this.store.removeReservation(current.record)).catch(() => {});
-          throw new HttpError(409, current.discard);
-        }
-        const reason = current.reason || current.discard || answer.reason || (answer.ok ? undefined : 'The recording ended unexpectedly.');
-        // The layout comes from the terminal answer, which the host sends in the same turn as its start acknowledgement.
-        const kept = await this.store.finish(current.record, { durationMs: answer.durationMs, width: answer.width, height: answer.height, stereo: answer.stereo, dropped: answer.dropped, reason });
+        const reason = current.reason || answer.reason || (answer.ok ? undefined : 'The recording ended unexpectedly.');
+        const kept = await this.store.finish(current.record, { dropped: answer.dropped, reason });
         if (!kept) throw new HttpError(409, `Nothing was recorded${answer.reason ? `: ${answer.reason}` : ''}`);
         return kept;
       } finally { if (this.current === current) this.current = null; }
