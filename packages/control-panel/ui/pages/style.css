@@ -196,8 +196,12 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .platform-switch { gap: var(--ds-space-field); }
 .platform-switch .platform-title { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-weight: var(--ds-font-weight-medium); }
 .platform-switch .state { justify-self: start; }
-/* As tall as the Platform tabs beside it, a field control's height, so the package mode pill and toggles centre on the tabs. */
-.settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: flex; align-items: center; gap: var(--ds-space-8); min-height: var(--ds-select-h); }
+/* As tall as the Platform tabs beside it, so the package mode pill and toggles centre on the tabs. A zero-width strut in the
+   same cell, built as the tabs are (the base text's line, 8px padding, a 1px border), sets that height: --ds-select-h would
+   leave the box a little taller than the tabs at a fractional display scale, where the border is drawn as one screen pixel. */
+.settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: grid; grid-template-areas: "tools"; align-items: center; }
+.settings-tools::before { content: "\200b" / ""; grid-area: tools; width: 0; padding-block: var(--ds-space-8); border-block: 1px solid transparent; font-size: var(--ds-font-size-base); line-height: var(--ds-line-height-normal); }
+.settings-tools > * { grid-area: tools; }
 .settings-tools:has(:is(#act-dev, #act-embed, #act-wifi)) { grid-column-end: -1; justify-self: end; }
 .settings-tools:empty { display: none; }
 .settings-toolbar #open-manifest { grid-column: 3; grid-row: 1; }

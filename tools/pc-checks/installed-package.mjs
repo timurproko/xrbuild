@@ -30,7 +30,7 @@ const PROFILE = ['HOME', 'USERPROFILE', 'LOCALAPPDATA'];
 // The environment of a normal launch: no panel data or log folder, and, from a development panel, the user profile
 // its launcher had (XRB_DEV_PROFILE, from devSnapshotEnv in packages/control-panel/src/dev-workspace.ts) instead of
 // its sandbox home, which would put an unassigned package's data, logs and engine cache in the disposable snapshot.
-function standaloneEnvironment(env) {
+export function standaloneEnvironment(env) {
   const child = Object.fromEntries(Object.entries(env).filter(([key]) => !/^APP_HOST_(DATA|LOG)_DIR$/i.test(key)));
   const record = env.XRB_DEV_PROFILE;
   if (record === undefined) return child;

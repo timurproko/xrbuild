@@ -1,5 +1,5 @@
-import type { ChangeEvent, ReactNode, Ref } from 'react';
-import { ColorField, NumberInput, NumberSlider, Select, SelectField, Switch, tip, type Attrs, type SelectModel } from '../components/index.ts';
+import { useId, type ChangeEvent, type ReactNode, type Ref } from 'react';
+import { ColorField, Input, NumberInput, NumberSlider, Select, SelectField, Switch, tip, type Attrs, type SelectModel } from '../components/index.ts';
 import { FormField } from './form-field.tsx';
 
 interface Common {
@@ -30,7 +30,7 @@ export interface ControlledBoolean { onChange(event: ChangeEvent<HTMLInputElemen
 export type Property =
   | (Common & { kind: 'boolean'; checked: boolean; className?: string; controlled?: ControlledBoolean })
   | { kind: 'select'; select: SelectModel & { label: string; hint?: string; after?: ReactNode; onChange?(value: string): void } }
-  | (Common & { kind: 'text'; value: string; maxLength?: number; url?: boolean; shortcut?: boolean })
+  | (Common & { kind: 'text'; value: string; maxLength?: number; url?: boolean; shortcut?: boolean; trailingAction?: ReactNode })
   | (Common & { kind: 'number'; value: number | string; min?: number; max?: number; step?: number | 'any'; required?: boolean; rangeAttributes?: Attrs; controlled?: ControlledNumber })
   | (Common & { kind: 'range'; value: number | string; min: number; max: number; step: number; unit: string })
   | (Common & { kind: 'color'; value: string });
@@ -43,6 +43,7 @@ export type Property =
 export type Surface = 'react' | 'drawn';
 
 export function PropertyField({ property, surface = 'react' }: { property: Property; surface?: Surface }) {
+  const inputId = useId();
   if (property.kind === 'select') {
     const { label, hint, after, ...select } = property.select;
     if (surface === 'drawn') {
@@ -66,10 +67,13 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
   }
   if (property.kind === 'text') {
     const shortcut = property.shortcut ? { 'data-shortcut': '', autoComplete: 'off', placeholder: 'Press shortcut keys' } : {};
-    return <FormField label={label} hint={hint} hintAsWritten={hintAsWritten} error={error}>
-      <input type="text" {...shortcut} name={name} aria-label={label} {...tip(title)} defaultValue={property.value} maxLength={property.maxLength}
-        inputMode={property.url ? 'url' : property.shortcut ? 'none' : undefined} aria-invalid={error ? true : undefined} disabled={disabled} {...link} />
-    </FormField>;
+    const action = property.trailingAction;
+    const input = <Input type="text" {...shortcut} id={action ? inputId : undefined} name={name} aria-label={label} {...tip(title)} defaultValue={property.value} maxLength={property.maxLength}
+      inputMode={property.url ? 'url' : property.shortcut ? 'none' : undefined} invalid={!!error} disabled={disabled} {...link} trailingAction={action} />;
+    // A label wraps one control, so with an action button beside the input the label names the input by its id instead.
+    return action
+      ? <FormField as="div" label={<label htmlFor={inputId}>{label}</label>} hint={hint} hintAsWritten={hintAsWritten} error={error}>{input}</FormField>
+      : <FormField label={label} hint={hint} hintAsWritten={hintAsWritten} error={error}>{input}</FormField>;
   }
   if (property.kind === 'range') {
     const { min, max, step, unit, value } = property;

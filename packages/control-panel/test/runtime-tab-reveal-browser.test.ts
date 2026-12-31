@@ -21,7 +21,7 @@ test('Runtime and Application keep the leading label steady and share the collap
     await motion('no-preference');
     await navigate(`${server.url}?project=launcher`, `!!document.querySelector('button.proj[data-id="launcher"]')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
-    const groups = [['settings', 'Main'], ['app', 'App']] as const;
+    const groups = [['settings', 'Other'], ['app', 'App']] as const;
     const results = [];
     for (const [key, label] of groups) {
       const result = await evaluate(`(async () => {
@@ -101,7 +101,7 @@ test('expanded settings name Hands first and label Runtime after reordering', { 
         sections: groups.map(group => [group.dataset.settingsSection, group.querySelector('h2')?.textContent ?? null]),
         adjustInHeader: !!card.querySelector('.settings-owner-heading [aria-label="Adjust Hands"]') };
     })()`);
-    const expected = { title: 'Hands', sections: [['hands', null], ['main', 'Main']], adjustInHeader: true };
+    const expected = { title: 'Hands', sections: [['hands', null], ['main', 'Other']], adjustInHeader: true };
     assert.deepEqual(await headings(), expected);
     await navigate(url, `!!document.querySelector('.settings-section-tabs [data-tab="hands"]')`);
     assert.deepEqual(await headings(), expected, 'a reload keeps the headings and their order');

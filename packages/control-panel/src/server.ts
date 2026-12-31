@@ -53,6 +53,7 @@ import { readAppAiBody } from './app-ai.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
 import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
 import { projectIconSource } from './project-icons.ts';
+import { packageDataFolder } from './package-data-folder.ts';
 import { reviewWorkingCache } from './cache-maintenance.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectRunSettingsFile, readProjectRunSettings, withRunSettings } from './project-run-settings.ts';
@@ -855,6 +856,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await fs.mkdir(out, { recursive: true });
       panel.openInShell(out);
       return out;
+    }, openDataFolder: async storage => {
+      const found = await packageDataFolder(storage);
+      panel.openInShell(found.opened);
+      return found;
     } },
   };
   if (opts.projectPorts) {

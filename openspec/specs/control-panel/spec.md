@@ -442,7 +442,7 @@ A completed Update SHALL show its outcome. Successful results SHALL keep short r
 
 ### Requirement: Short maintenance labels
 
-Inline maintenance items SHALL read Rebuild and Update, each in its own colour while needed, with the full reason available on hover. Manual Restart SHALL appear only under More when needed. Progress dialog logs SHALL keep one fixed height while output streams in.
+Inline maintenance items SHALL read Rebuild and Update, each in its own colour while needed, with the full reason available on hover. Manual Restart SHALL appear only under More, never as an inline item. Progress dialog logs SHALL keep one fixed height while output streams in.
 
 #### Scenario: Rebuild required
 
@@ -2822,7 +2822,7 @@ A run SHALL report the same app version the Build tab shows for the selected pla
 
 ### Requirement: Advanced actions in the status bar More menu
 
-The status bar SHALL show More before its console tabs. Its More menu SHALL list available console visibility choices in Panels, followed by a separator when there are panel choices, then Rebuild and Restart. Restart remains listed when it is not needed. Unavailable actions SHALL be disabled with a reason. Restart SHALL be disabled while an app runs, and Rebuild SHALL be disabled while an app runs or a Rebuild runs.
+The status bar SHALL show More before its console tabs. Its More menu SHALL list available console visibility choices in Panels, followed by a separator when there are panel choices, then Rebuild and Restart. Restart SHALL stay listed and available when it is not needed, as Rebuild does. Unavailable actions SHALL be disabled with a reason. Restart SHALL be disabled while an app has started, and Rebuild SHALL be disabled while an app starts, runs or stops or a Rebuild runs.
 
 #### Scenario: Rebuilding everything
 - **WHEN** the person opens More and chooses Rebuild
@@ -2847,6 +2847,14 @@ The status bar SHALL show More before its console tabs. Its More menu SHALL list
 #### Scenario: Rebuild running
 - **WHEN** the status bar shows Rebuilding and the person opens More
 - **THEN** Rebuild and Restart are disabled with the reason Rebuild in progress
+
+#### Scenario: Nothing needs a restart
+- **WHEN** the panel is up to date, nothing blocks Restart and the person opens More on any panel page
+- **THEN** Restart is available with the hover text Restart the panel, and choosing it restarts the panel
+
+#### Scenario: A launch still starting
+- **WHEN** an app's launch has not reached running, or is stopping, and the person opens More
+- **THEN** Restart is available and choosing it stops that launch cleanly and restarts the panel, while Rebuild is disabled with the reason Stop the running app first
 
 ### Requirement: Publish answers its click at once
 
@@ -4362,7 +4370,7 @@ The Application card SHALL fold with its own chevron: collapsed, its sections ar
 
 ### Requirement: Restarts are quiet
 
-No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away for a restart, one status-bar label reading `Restarting` SHALL appear at the bar's right end, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away for a restart, one status-bar label reading `Restarting` SHALL appear at the bar's right end, and the page SHALL stay visible, scrollable and readable. A restart that would stop a started app SHALL still ask first.
 
 #### Scenario: Restart shows a label, not a dialog
 - **WHEN** the user restarts the panel
@@ -6096,7 +6104,7 @@ The Screenshots camera SHALL stay in the Apps run bar on every painted frame aft
 
 ### Requirement: The shared data folder is a workspace setting
 
-The panel SHALL retain the saved shared-folder configuration for legacy readers but SHALL NOT offer it as the setting for new Windows packages. The Main tab of the Desktop Runtime block SHALL instead expose the Domain, and App General SHALL NOT.
+The panel SHALL retain the saved shared-folder configuration for legacy readers but SHALL NOT offer it as the setting for new Windows packages. The Other tab of the Desktop Runtime block SHALL instead expose the Domain, and App General SHALL NOT.
 
 #### Scenario: Name saved
 - **WHEN** a workspace has a previously saved shared folder name and a new Windows package is built
@@ -6509,7 +6517,7 @@ An open dropdown list SHALL line up with its trigger's left edge, or with its ri
 
 ### Requirement: Labeled rows share one height
 
-A labeled field row SHALL take the same height whatever control it holds: segmented tabs in a labeled field SHALL be as tall as an input or dropdown. Controls beside the app card's Platform tabs, such as the package mode pill, SHALL stay centred on the tabs.
+A labeled field row SHALL take the same height whatever control it holds, at every display scale, including fractional scales such as 125% and 150%: segmented tabs in a labeled field SHALL be as tall as an input or dropdown. Controls beside the app card's Platform tabs, such as the package mode pill, SHALL stay centred on the tabs.
 
 #### Scenario: Build and Publish with two rows
 
@@ -6517,6 +6525,13 @@ A labeled field row SHALL take the same height whatever control it holds: segmen
 - **WHEN** the person switches between Build and Publish on Desktop, Station or Headset
 - **THEN** the Build and Publish buttons sit at the same place in the card
 - **AND** the Embedded pill's centre lines up with the Platform tabs' centre
+
+#### Scenario: Build and Publish at a fractional display scale
+
+- **GIVEN** the panel shows at a display scale of 125% or 150%, and neither tab lists builds or live publications under its button
+- **WHEN** the person switches between Build and Publish
+- **THEN** the second row, the button and the card's bottom edge stay at the same place, within a fraction of a screen pixel
+- **AND** the Embedded pill's centre still lines up with the Platform tabs' centre
 
 ### Requirement: A waiting header run button is grey and inert
 

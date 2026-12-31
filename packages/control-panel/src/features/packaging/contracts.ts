@@ -1,6 +1,8 @@
 import type { Job, JobContext } from '../../jobs.ts';
 import type { Manifest, Project } from '../../projects.ts';
 import type { PackageList } from '../../packages.ts';
+import type { PackageDataFolder } from '../../package-data-folder.ts';
+import type { PackageStorage } from '../../package-storage.ts';
 import type { IdentityField, PackagerDiscovery, PackagerSetupStatus } from '../../packagers.ts';
 import type { FieldError } from '../../projects.ts';
 import type { AdmittedRunSettings, RunSettingsReceipt } from '../../run-operation-snapshot.ts';
@@ -34,6 +36,8 @@ export interface Packaging {
 export interface PackagingRoutePort {
   packages: Pick<PackageList, 'list' | 'delete'>;
   openFolder(channel: string): Promise<string>;
+  /** Opens a new package's data folder, or the nearest folder above it that exists, in the shell. */
+  openDataFolder(storage: PackageStorage): Promise<PackageDataFolder>;
 }
 
 export interface PackagingDeliveryAdmission { settings: AdmittedRunSettings; controllers: ResolvedControllerMapping | null }

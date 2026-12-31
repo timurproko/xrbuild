@@ -32,7 +32,7 @@ test('paired slot width uses only min-width; main geometry survives surfaces, na
       // so a Desktop Run without a dev script has none).
       if (run.next !== undefined && build.next !== undefined) assert.equal(run.next, build.next);
       for (const row of [run, build]) for (const b of row.buttons) {
-        assert.ok(Math.abs(b.height - fieldControlHeight) < 0.05, `${b.id} is ${b.height} px tall, a field control ${fieldControlHeight} px`); assert.deepEqual(b.padding, ['6px', '12px', '6px', '12px']); assert.ok(Math.abs(b.centre) <= 1); assert.equal(b.children, 0);
+        assert.ok(Math.abs(b.height - fieldControlHeight) < 0.05, `${b.id} is ${b.height} px tall, a field control ${fieldControlHeight} px`); assert.deepEqual(b.padding, ['8px', '12px', '8px', '12px']); assert.ok(Math.abs(b.centre) <= 1); assert.equal(b.children, 0);
         const paired = ['webxr:', 'host:station'].includes(b.id);
         assert.deepEqual(b.inline, paired ? ['min-width'] : [], 'no grid, measure spans, width, padding or display overrides');
         if (!paired) assert.equal(b.width, b.natural, 'Desktop and Headset retain their natural main width');
