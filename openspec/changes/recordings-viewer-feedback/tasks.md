@@ -28,3 +28,7 @@
 ## 7. Each recording is one card
 
 - [x] 7.1 Add the shared media card rule and a MediaCard component with its Design page, draw each recording in the drawer as one card with its picture edge to edge, a details row, corner marks, a prominent selected outline and the cannot-be-read words, and cover it with a browser test.
+
+## 8. The full-screen viewer as the final design shows it
+
+- [ ] 8.1 Build the full-screen viewer one to one from the approved final design for photos, stereo photos and Hands takes, with the same components in every format, and cover it with browser tests.

@@ -20,6 +20,7 @@ switch and Compare. Further review items join this change as they are reported.
 - Each recording in the drawer is one card: the picture edge to edge, a details row with the name and platform, stereo
   and kind marks together in the top right corner, and a prominent outline on the recording opened last. The Design
   library gains the card as Media card.
+- The full-screen viewer follows the final design approved for it, with the same components for every format.
 
 ## Impact
 
