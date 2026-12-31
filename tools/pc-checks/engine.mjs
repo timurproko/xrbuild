@@ -83,6 +83,7 @@ export const CHECKS = [
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
   { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
   { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
+  { id: 'voice-microphone', number: 27, debugOnly: true, title: 'Voice microphone in the headset', minutes: 5, about: () => 'starts a disposable Dev server copy of a Voice Assistant app on the Quest over the cable and asks what its status line says once the microphone is allowed, whether a spoken command reached the app and whether Push to talk works' },
   { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input while it runs and asks what you see after each change' },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
@@ -92,7 +93,7 @@ function captureSeconds(check, part) {
   if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
   if (check.id === 'sync') return part === 'on' ? 60 : 40;
   if (check.id === 'headset-package') return part === 'ten-min' ? 600 : undefined;
-  if (['wake', 'inputs', 'connection', 'pointer-input'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
+  if (['wake', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
   return {scene:SCENE_S, handpresets:HAND_PRESET_S, cameraview:CAMERA_VIEW_S, delay:60, present:60, shake:60}[check.id] ?? check.seconds;
 }
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
@@ -919,6 +920,7 @@ const RUNNERS = {
     }
     return { phases: [], results: liveResults(rows) };
   },
+  'voice-microphone': async (run, options, step) => (await import('./voice-check.mjs')).voiceMicrophoneCheck(run, step, observationIO(run, step), () => begin(options, 'headset')),
   recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE }),
   eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options), ask: context().answer ? ask : null }),
   'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open' }, step) }),
@@ -1908,7 +1910,7 @@ function folderSize(folder) {
 
 // A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: each lane start's own start, hold and two live switches, and the native reference's start and hold;
 // Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open and Relaunch; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start, hold and two live switches.
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 3 + MODE_LANES.reduce((n, lane) => n + lane.starts.length * 4, 0) + 2, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: 5, 'pointer-input': 9, launch: 5, recordings: 8, eyes: 3 + 2 * 4 };
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 3 + MODE_LANES.reduce((n, lane) => n + lane.starts.length * 4, 0) + 2, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: 5, 'pointer-input': 9, launch: 5, recordings: 8, eyes: 3 + 2 * 4, 'voice-microphone': 4 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -1980,7 +1982,7 @@ async function captureCheck(options) {
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
       run.packageAdb = packageAdb;
-    } else if (['headset','render','wake','mode','eyes','inputs','handlook','connection','pointer-input'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
+    } else if (['headset','render','wake','mode','eyes','inputs','handlook','connection','pointer-input','voice-microphone'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Preparing the disposable Dev server app.', prep.copy);
@@ -2024,7 +2026,7 @@ async function captureCheck(options) {
       } catch (error) { log.record(error.message); throw new Error('Could not confirm cancellation of the owned preparation. The disposable copy was preserved.'); }
     }
     const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'eyes', 'inputs', 'connection', 'pointer-input'].includes(check.id) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(check.id) && run ? await run.restorePlatform() : null;
     try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
     step('results');
     log.say(LINE);
