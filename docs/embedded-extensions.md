@@ -280,6 +280,9 @@ A selected extension's service gets optional `context.capabilities.panelActivity
 `append(text, level?)`): it adds one line to Logs under Panel, so an owner can say why something it ran ended. Lines
 stop once the owner's scope is closed.
 
+Core remembers each owner's console tabs and the drawing of its run controls. A page that a panel restart reloads shows
+them in place, disabled, until the owner mounts again, and takes them away once the new panel no longer serves the owner.
+
 `host.session.closed` reflects shared closed/restarting state; `unreachable` records failed transport until a reachable
 response. `isUnavailable(error)` shares core's network/503/preparation classification. `session.poll(read, options)`
 starts an abort-owned, nonoverlapping poll: it pauses while closed/restarting, backs off unavailable reads exponentially

@@ -387,7 +387,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // handles. Setup draws no timeline. Only those rules change: no markers (still none), visible text, imports or URLs.
   // Re-pinned (lone dropdown keeps one column): design-system.css drops the rule that spanned a lone dropdown across its
   // field-grid row. Setup draws no field grid. Only that rule goes: no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['43caa0bf2b7ec741aa980c80afaa9770f3e26767c5d741b5a2015eedcc9ae311', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (opaque floating dialog backdrop): the floating dialog's backdrop also ends above the status bar or open drawer
+  // and is painted in the page surface token instead of the scrim. Setup draws no floating dialog. Only that rule changes:
+  // no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['ef4c7c9e07c4753fe955caadd0ee7e280b0a8b81335ac70f0516bdae9ad1bcf3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

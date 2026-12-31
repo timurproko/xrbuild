@@ -1,9 +1,9 @@
 name: CI
 
-# The shared MyWorkflows planner decides, from .delivery/ci.json, which jobs run and which control-panel test files each
-# group runs: a pull request runs what its change reaches (and the failed tests of its previous run); a push to main runs
-# what the merge reaches unless its merged pull request's green run tested the same tree; the nightly schedule and a
-# full manual dispatch run every job and record footprints. "CI required" is the main ruleset's CI check;
+# The shared MyWorkflows planner selects jobs and control-panel files from .delivery/ci.json. Short plans keep the
+# repository-wide guards in Name guard without starting unrelated test suites. A tested merge may need only those guards
+# or no jobs at all. The nightly schedule and a full manual dispatch run every job and record footprints.
+# "CI required" is the main ruleset's CI check;
 # it passes only when every planned job succeeded. A draft runs the light jobs; a ready pull request that adds an
 # unarchived OpenSpec change is held until the delivery bot archives it, and CI required fails meanwhile. Body/title edits
 # and label changes do not restart CI. Delivery rules are not checked here: the shared Delivery workflow publishes its own
@@ -70,8 +70,7 @@ jobs:
         with:
           node-version: 24
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-      # Published workspace imports need their local links even in this lightweight lane.
-      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @xr-build/name-guard...
+      - run: pnpm install --frozen-lockfile
       - run: node tools/name-guard/name-guard.mjs check
       # Vendored packages must equal their pinned public upstream archive byte for byte: a PR re-downloads the packages it
       # changes; pushes to main, the nightly run and dispatch check every package.
@@ -84,6 +83,9 @@ jobs:
           else
             node tools/vendored/vendored.mjs verify --upstream
           fi
+      - run: pnpm check:types
+      - run: node tools/test-runner/check-temp-usage.mjs
+      - run: node tools/test-runner/run.mjs -- tools/module-boundaries/file-size.test.mjs tools/module-boundaries/scan.test.mjs tools/module-boundaries/entries.test.mjs
       # The shared delivery workflow pins the one OpenSpec version; this runs that version, the same as finalization.
       - if: ${{ !cancelled() }}
         uses: timurproko/MyWorkflows/actions/openspec@main
@@ -113,7 +115,6 @@ jobs:
           path: .artifacts/workflow
           persist-credentials: false
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check:types
       # pnpm/action-setup does not populate Corepack's separate cache. Bootstrap the root-pinned
       # manager here, not during a timed fixture's first real frozen install (even an empty graph).
       - run: corepack install

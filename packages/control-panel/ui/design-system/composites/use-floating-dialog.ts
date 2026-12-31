@@ -3,13 +3,16 @@ import { raiseFloating } from '../design-system.js';
 
 const MARGIN = 16;
 const interactive = 'button, a, input, select, textarea, [role="button"], [contenteditable="true"]';
+/** The bottom chrome that stays uncovered and in use: the status bar and the drawer it opens. */
+const BOTTOM = '.ds-status-bar, .ds-console';
 
 /**
- * A dialog that floats over a page whose header stays in use: it opens with show(), not showModal(), so the header's
- * controls keep working, and joins the top layer, whose scrim dims and blocks the page below the header. It opens centred
- * just under the header, its `.ds-dialog-header` band and drag handle move it (the handle's arrow keys too), and it keeps
- * the place it was dragged to while its content changes, pulled back between the header and the window's edges when the
- * window or the dialog resizes. Confirmations keep the modal dialog.
+ * A dialog that floats over a page whose header, status bar and drawer stay in use: it opens with show(), not
+ * showModal(), so their controls keep working, and joins the top layer, whose opaque backdrop hides and blocks the page
+ * between the header and the top of the status bar or the open drawer. It opens centred just under the header, its
+ * `.ds-dialog-header` band and drag handle move it (the handle's arrow keys too), and it keeps the place it was dragged
+ * to while its content changes, pulled back between the header, the window's sides and the status bar or open drawer when
+ * the window, the drawer or the dialog resizes. Confirmations keep the modal dialog.
  */
 export function useFloatingDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -22,15 +25,31 @@ export function useFloatingDialog() {
     if (!d.open) d.show();
     // Above the page's drawn scrollbars and sticky parts; menus and notices opened later still go above it.
     raiseFloating(d);
-    // A top-layer scrim lets clicks through, so the dimmed page is made inert instead: every part beside the path from
-    // <body> to the dialog, except the one holding the header and the notices, which stay in use.
+    // A top-layer backdrop lets clicks through, so the hidden page is made inert instead: every part beside the path from
+    // <body> to the dialog, except the one holding the header, the bottom chrome (with the status bar's More menu) and
+    // the notices, which stay in use.
     const header = document.querySelector('.ds-app-bar, .top'), inert: HTMLElement[] = [];
     for (let node: Element = d; node.parentElement && node !== document.body; node = node.parentElement) {
       for (const part of node.parentElement.children) {
-        if (part === node || !(part instanceof HTMLElement) || part.inert || (header && part.contains(header)) || part.matches('.ds-toasts, script, style')) continue;
+        if (part === node || !(part instanceof HTMLElement) || part.inert || (header && part.contains(header)) || part.matches(`${BOTTOM}, .ds-status-more-menu, .ds-toasts, .ds-scrollbar-layer, script, style`)) continue;
         part.inert = true; inert.push(part);
       }
     }
+    // The page's drawn scrollbars share one layer, the drawer's among them, and bars come and go with their regions: each
+    // bar of the hidden page, a region around the dialog or inside a part made inert, is made inert as it appears.
+    const bars = new MutationObserver(() => deaden());
+    const deaden = () => {
+      for (const layer of document.querySelectorAll<HTMLElement>('body > .ds-scrollbar-layer')) {
+        bars.observe(layer, { childList: true });
+        for (const bar of layer.children) {
+          if (!(bar instanceof HTMLElement) || bar.inert) continue;
+          const region = document.getElementById(bar.getAttribute('aria-controls') ?? '');
+          if (region && !region.contains(d) && !inert.some(part => part.contains(region))) continue;
+          bar.inert = true; inert.push(bar);
+        }
+      }
+    };
+    bars.observe(document.body, { childList: true }); deaden();
     // The page can still be hidden while it loads (no box, or visibility hidden while pending), where show() cannot focus
     // the dialog. In the top layer the dialog may already have its size then, so no resize marks the page showing: focus
     // is tried again each frame until the dialog can be seen.
@@ -45,14 +64,16 @@ export function useFloatingDialog() {
     // Where the person put it; null until a drag, so the opening place follows the header's height.
     let wanted: { x: number; y: number } | null = null, drag: { id: number; dx: number; dy: number } | null = null;
     const place = () => {
-      // The page header stays uncovered, so its run controls can always be pressed: the dialog keeps below it and
-      // scrolls inside when the window is too short for all of it.
+      // The page header, the status bar and the open drawer stay uncovered, so their controls can always be pressed: the
+      // dialog keeps between them and scrolls inside when the space is too short for all of it.
       const header = Math.ceil(document.querySelector('.ds-app-bar, .top')?.getBoundingClientRect().bottom ?? 0), top = header + MARGIN;
+      const floor = Math.floor(Math.min(innerHeight, ...[...document.querySelectorAll(BOTTOM)].map(part => part.getBoundingClientRect()).filter(box => box.height > 0).map(box => box.top)));
       d.style.setProperty('--ds-dialog-floating-top', `${header}px`);
-      d.style.maxHeight = `${Math.max(0, Math.floor(innerHeight - top - MARGIN))}px`;
+      d.style.setProperty('--ds-dialog-floating-bottom', `${innerHeight - floor}px`);
+      d.style.maxHeight = `${Math.max(0, floor - top - MARGIN)}px`;
       const box = d.getBoundingClientRect(), from = wanted ?? { x: (innerWidth - box.width) / 2, y: top };
       d.style.left = `${Math.round(Math.min(Math.max(MARGIN, from.x), Math.max(MARGIN, innerWidth - box.width - MARGIN)))}px`;
-      d.style.top = `${Math.round(Math.min(Math.max(top, from.y), Math.max(top, innerHeight - box.height - MARGIN)))}px`;
+      d.style.top = `${Math.round(Math.min(Math.max(top, from.y), Math.max(top, floor - box.height - MARGIN)))}px`;
     };
     const down = (event: PointerEvent) => {
       const target = event.target as Element, band = target.closest('.ds-dialog-header');
@@ -84,7 +105,9 @@ export function useFloatingDialog() {
       const placed = d.getBoundingClientRect(); wanted = { x: placed.left, y: placed.top };
     };
     place(); focus();
+    // The drawer opening, closing or being resized moves the floor the dialog keeps above.
     const resized = new ResizeObserver(() => { place(); focus(); }); resized.observe(d);
+    for (const part of document.querySelectorAll(BOTTOM)) resized.observe(part);
     d.addEventListener('pointerdown', down);
     d.addEventListener('pointermove', move);
     d.addEventListener('pointerup', up);
@@ -92,7 +115,7 @@ export function useFloatingDialog() {
     d.addEventListener('keydown', key);
     addEventListener('resize', place);
     return () => {
-      resized.disconnect(); removeEventListener('resize', place); cancelAnimationFrame(frame);
+      resized.disconnect(); bars.disconnect(); removeEventListener('resize', place); cancelAnimationFrame(frame);
       for (const part of inert) part.inert = false;
       d.removeEventListener('pointerdown', down); d.removeEventListener('pointermove', move);
       d.removeEventListener('pointerup', up); d.removeEventListener('pointercancel', up); d.removeEventListener('keydown', key);

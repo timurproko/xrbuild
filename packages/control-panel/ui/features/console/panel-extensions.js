@@ -8,12 +8,21 @@ import { isPanelUnavailable } from '../../shared/models/panel-availability.ts';
 import { ExtensionGap, extensionAnswered, extensionFailed, extensionResponseError } from '../../shared/extension-availability.js';
 import { pollPanel } from '../../services/panel-poll.js';
 import { syncRunStatusTooltip } from '../shell/run-status.js';
+import { panelRestarting } from '../shell/panel-away.js';
+
+/*
+ * What each extension last put on screen: its console tabs, and its run controls as they were drawn. A page that a panel
+ * restart reloads draws them from this before the new panel names its extensions, so the status bar and the run control
+ * look as they did: a remembered tab stands in disabled, a remembered run control as a disabled copy of its drawing. The
+ * extension's own mount takes their place, and an answer that no longer names the extension takes them away.
+ */
+const MEMORY = 'panel.lastExtensions';
 
 export function mountPanelExtensions(doc, drawer, origin) {
   // Design is a local-only preview: no live owner discovery, activation or requests.
   if (/^\/(?:design|design-system)(?:\/|$)/.test(doc.defaultView?.location?.pathname ?? '')) return { ready: async () => {}, dispose() {} };
   const sheet = doc.createElement('link'); sheet.rel = 'stylesheet'; sheet.href = new URL('/features/console/panel-extensions.css', origin).href; doc.head.append(sheet);
-  const win = doc.defaultView, owners = new Map();
+  const win = doc.defaultView, owners = new Map(), standing = new Map();
   let disposed = false, loading = null, unreachable = false;
   const sessionClosed = () => !!doc.xrbSessionClosed || !!doc.xrbPanelRestarting;
   const quietNotice = Object.freeze({ close() {} });
@@ -31,8 +40,9 @@ export function mountPanelExtensions(doc, drawer, origin) {
     return { text: value.text, tone: value.tone };
   };
   /** `shown()` says whether the owner's run controls show now; 'ds-console-tab-shown' asks again. `behind`: follow the controls other owners put in the run bar (the camera follows Record), not Pause. */
-  function runControl(mount, ownerSignal, shown, behind = false) {
+  function runControl(mount, ownerSignal, shown, behind = false, drawn = null) {
     const slots = new Map();
+    if (drawn) drawn.drawing = () => [...slots.values()].find(entry => entry.element.isConnected)?.element.innerHTML ?? '';
     const syncShown = () => { for (const entry of slots.values()) entry.element.hidden = !shown(); };
     const terminal = text => /^(?:ready|stopped|stopping|failed|error|cleanup)\b/i.test(text);
     const scan = () => {
@@ -120,7 +130,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
    * What an extension mounts with. `prefix` names its console tabs; `api` is the route its requests go to. A tab reports
    * whether the person keeps it shown in the bar, so a contribution tied to the tab (a run bar button) can follow it.
    */
-  function hostFor(key, api, prefix, abort, cleanups, behind = false) {
+  function hostFor(key, api, prefix, abort, cleanups, behind = false, owner) {
     const tabs = [];
     // An owner's run controls belong to its console tabs: while every one of them is unticked in Panels, they hide too.
     const runControlsShown = () => !tabs.length || tabs.some(tab => tab.inBar);
@@ -135,16 +145,28 @@ export function mountPanelExtensions(doc, drawer, origin) {
         notify: options => abort.signal.aborted || sessionClosed() || unreachable ? quietNotice : toast(options),
         confirm: options => confirmPanelAction(doc, options, abort.signal) }),
       consoleTabs: Object.freeze({ register(options) {
-        const id = prefix + options.id, owned = drawer.registerTab({ ...options, id }), dispose = owned.dispose;
+        const id = prefix + options.id;
+        dropStanding(owner.key, { tab: id });
+        const owned = drawer.registerTab({ ...options, id, waiting: false }), dispose = owned.dispose, drawn = { id, label: options.label };
         const changed = () => doc.dispatchEvent(new win.CustomEvent('ds-console-tab-shown', { detail: { id, inBar: owned.inBar } }));
         // The owner may dispose its tab itself; its run controls then stop following that tab.
-        owned.dispose = () => { if (tabs.includes(owned)) tabs.splice(tabs.indexOf(owned), 1); dispose(); changed(); };
-        tabs.push(owned); cleanups.push(() => owned.dispose()); changed();
+        owned.dispose = () => {
+          if (tabs.includes(owned)) tabs.splice(tabs.indexOf(owned), 1);
+          if (owner.tabs.includes(drawn)) owner.tabs.splice(owner.tabs.indexOf(drawn), 1);
+          dispose(); changed();
+        };
+        tabs.push(owned); owner.tabs.push(drawn); cleanups.push(() => owned.dispose()); changed();
         return owned;
       } }),
       /** The address of a file this extension's route serves, for an image the page draws. */
       assetUrl: action => scoped(api + action).href,
-      runControls: Object.freeze({ register(mount) { const stop = runControl(mount, abort.signal, runControlsShown, behind); cleanups.push(stop); return stop; } }),
+      runControls: Object.freeze({ register(mount) {
+        dropStanding(owner.key, { controls: true });
+        const drawn = { behind, drawing: () => '' };
+        const stop = runControl(mount, abort.signal, runControlsShown, behind, drawn);
+        owner.controls.push(drawn); cleanups.push(stop);
+        return stop;
+      } }),
       async request(action, { method = 'GET', body } = {}) {
         if (abort.signal.aborted || !/^[a-z][a-z0-9/-]{0,80}$/.test(action)) throw new Error('Extension retired or invalid operation');
         if (sessionClosed()) throw extensionFailed(key, method, new ExtensionGap(method));
@@ -165,7 +187,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
   }
   async function activate(item) {
     if (item.version !== 1 || typeof item.key !== 'string' || !item.key.match(/^(bundled|workspace):[a-z0-9-]+$/)) throw new Error('Unsupported panel extension descriptor');
-    const abort = new AbortController(), cleanups = [];
+    const abort = new AbortController(), cleanups = [], owner = { key: item.key, tabs: [], controls: [] };
     const retire = () => { abort.abort(); for (const cleanup of cleanups.splice(0).reverse()) cleanup(); };
     try {
       for (const style of item.styles ?? []) {
@@ -176,18 +198,61 @@ export function mountPanelExtensions(doc, drawer, origin) {
         // The Recorder's drawer, viewers and capture slot are core's React module, which reads photos and takes through two hosts.
         const { default: recordings } = await import('../recordings/recordings.tsx');
         if (disposed || abort.signal.aborted) { retire(); return; }
-        stop = await recordings.mount({ photos: hostFor('core:screenshots', '/api/screenshots/', '', abort, cleanups, true), hands: hostFor(item.key, item.api, 'plugin-' + item.key.replace(':', '-') + '-', abort, cleanups) });
+        stop = await recordings.mount({ photos: hostFor('core:screenshots', '/api/screenshots/', '', abort, cleanups, true, owner), hands: hostFor(item.key, item.api, 'plugin-' + item.key.replace(':', '-') + '-', abort, cleanups, false, owner) });
       } else {
         const module = await import(scoped(item.entry).href);
         if (disposed || abort.signal.aborted) { retire(); return; }
         const extension = module.default ?? module;
         if (extension.version !== 1 || typeof extension.mount !== 'function') throw new Error('Unsupported panel browser extension');
-        stop = await extension.mount(hostFor(item.key, item.api, 'plugin-' + item.key.replace(':', '-') + '-', abort, cleanups));
+        stop = await extension.mount(hostFor(item.key, item.api, 'plugin-' + item.key.replace(':', '-') + '-', abort, cleanups, false, owner));
       }
       if (typeof stop === 'function') cleanups.push(stop);
       if (disposed || abort.signal.aborted) { retire(); return; }
-      owners.set(item.key, { identity: JSON.stringify(item), retire });
+      owners.set(item.key, { identity: JSON.stringify(item), retire, drawn: owner });
     } catch (error) { retire(); throw error; }
+    finally { dropStanding(item.key); }
+  }
+  function readMemory() {
+    try { const memory = JSON.parse(win.localStorage.getItem(MEMORY) ?? 'null'); return memory && typeof memory === 'object' ? memory : {}; } catch { return {}; }
+  }
+  let memory = readMemory();
+  /** Keeps what the live extensions draw now. A run control this page does not show keeps the drawing another page saw. */
+  function remember() {
+    const next = {};
+    for (const [key, { drawn }] of owners) next[key] = {
+      tabs: drawn.tabs.map(({ id, label }) => ({ id, label })),
+      controls: drawn.controls.map((control, at) => ({ behind: control.behind, html: control.drawing() || (memory[key]?.controls?.[at]?.html ?? '') })),
+    };
+    const text = JSON.stringify(next);
+    if (text === JSON.stringify(memory)) return;
+    memory = next;
+    try { win.localStorage.setItem(MEMORY, text); } catch { /* A page that cannot store it draws its extensions when they load. */ }
+  }
+  /** Draws an extension's remembered contributions until its own mount replaces them (see MEMORY). */
+  function drawStanding(key, { tabs = [], controls = [] } = {}) {
+    const entry = { tabs: new Map(), controls: new AbortController() };
+    standing.set(key, entry);
+    for (const { id, label } of Array.isArray(tabs) ? tabs : []) {
+      try { entry.tabs.set(id, drawer.registerTab({ id, label, waiting: true })); }
+      catch (error) { console.warn('Remembered console tab unavailable', error); }
+    }
+    const shown = () => !entry.tabs.size || [...entry.tabs.values()].some(tab => tab.inBar);
+    for (const { html, behind } of Array.isArray(controls) ? controls : []) {
+      if (typeof html !== 'string' || !html) continue;
+      runControl(({ element }) => {
+        element.innerHTML = html;
+        element.inert = true;
+        for (const control of element.querySelectorAll('button, input, select, textarea')) control.disabled = true;
+      }, entry.controls.signal, shown, !!behind);
+    }
+  }
+  /** Takes away an extension's remembered contributions: all of them, or the one tab or the run controls its mount replaces. */
+  function dropStanding(key, { tab = null, controls = false } = {}) {
+    const entry = standing.get(key);
+    if (!entry) return;
+    if (tab === null && !controls) { standing.delete(key); entry.controls.abort(); for (const owned of entry.tabs.values()) owned.dispose(); return; }
+    if (controls) entry.controls.abort();
+    if (tab !== null) { entry.tabs.get(tab)?.dispose(); entry.tabs.delete(tab); }
   }
   async function readExtensions() {
     try {
@@ -201,6 +266,9 @@ export function mountPanelExtensions(doc, drawer, origin) {
         try { await activate(item); }
         catch (error) { if (!disposed) console.warn('Panel extension unavailable', error); }
       }
+      // The panel no longer serves these: a restart removed or turned off their plugins.
+      for (const key of [...standing.keys()]) dropStanding(key);
+      if (!disposed) remember();
     } catch (error) { if (error?.name !== 'AbortError') unreachable = isPanelUnavailable(error); throw error; }
   }
   const refresh = () => {
@@ -211,6 +279,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
   const onPlugins = () => void refresh().catch(report);
   const stream = event => event.detail?.addEventListener?.('plugins-changed', onPlugins, { signal: rootAbort.signal });
   doc.addEventListener('ds-events', stream);
+  if (panelRestarting(doc)) for (const [key, last] of Object.entries(memory)) drawStanding(key, last);
   const first = refresh();
   const stopRefresh = pollPanel(win, { read: refresh, signal: rootAbort.signal, isClosed: sessionClosed, interval: 3000, onError: report });
   return {
@@ -221,6 +290,10 @@ export function mountPanelExtensions(doc, drawer, origin) {
         await refresh();
       } else await first.catch(report);
     },
-    dispose() { disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); doc.removeEventListener('ds-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); },
+    dispose() {
+      disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); doc.removeEventListener('ds-events', stream);
+      for (const key of [...standing.keys()]) dropStanding(key);
+      for (const owner of owners.values()) owner.retire(); owners.clear();
+    },
   };
 }

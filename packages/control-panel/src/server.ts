@@ -634,8 +634,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const extensionRoutePort: PanelFeaturePorts['panelExtensions'] = {
     handle: ({ method, req, res }) => {
       const read = method === 'GET' || method === 'HEAD';
-      // A read during a job skips re-reading extension declarations: that catalog work can wait on a slow disk too.
-      return panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() });
+      // A read during a job skips re-reading extension declarations: that catalog work can wait on a slow disk too,
+      // except the first: with nothing reconciled yet, skipping answers an empty list for as long as the job runs.
+      return panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() || !panel.extensions.hasReconciled });
     },
   };
   const browserPolicyRoutePort: PanelFeaturePorts['browserPolicy'] = {

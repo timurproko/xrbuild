@@ -21,8 +21,8 @@ export function browserStartupBudget(options: { now?: () => number; timeoutMs?: 
   } });
 }
 
-export function browserArguments(profile: string, { initialUrl = 'about:blank', logToStderr = false, deviceScaleFactor }: { initialUrl?: string; logToStderr?: boolean; deviceScaleFactor?: number } = {}): string[] {
-  return ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+export function browserArguments(profile: string, { initialUrl = 'about:blank', logToStderr = false, deviceScaleFactor, headed = false }: { initialUrl?: string; logToStderr?: boolean; deviceScaleFactor?: number; headed?: boolean } = {}): string[] {
+  return [...(headed ? [] : ['--headless=new']), '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     // Like the native host, keep ownership on elevated Windows runners instead of
     // asking Explorer to relaunch the browser under a different token/process.
     '--do-not-de-elevate', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
