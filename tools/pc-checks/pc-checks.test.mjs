@@ -1865,7 +1865,7 @@ async function questPanel(t, { states, launch, check = 'inputs', part = 'hands',
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
   let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, release = () => {};
-  const open = new Promise(resolve => { release = resolve; });
+  let open = new Promise(resolve => { release = resolve; });
   const sockets = new Set();
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
@@ -1886,6 +1886,8 @@ async function questPanel(t, { states, launch, check = 'inputs', part = 'hands',
     if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = { values: body.values, revision: `${saved.revision}+` }; return send({}); }
     if (route?.startsWith('/api/headset/device')) return send(device);
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      // A launch after Stop (the test's next part) goes through the same run states again.
+      if (stopped) { stopped = false; polls = 0; open = new Promise(resolve => { release = resolve; }); }
       launched = true;
       if (launch === 'open-until-frame') { await open; return send({ url: 'http://127.0.0.1:5321/' }); }
       return send({ url: 'http://127.0.0.1:5321/' });
@@ -1924,6 +1926,23 @@ test('while XR Build Dev has not drawn, the dialog names each stage, ending with
   assert.ok(at(/Waking the headset if it is asleep, then opening the app/) > at(/Starting the Dev server/));
   assert.ok(at(/open on the headset but has not drawn an immersive frame yet\. Put on the headset/) > at(/Waking the headset/));
   assert.equal(questions.length, 1);
+});
+
+// A headset test said each of these wait stages as a numbered step, so a full run's log read like "Step 14 of 8" and its reader could
+// not tell how far the test got. Every launch of a full run passes through them here, and the log must still end on its own total.
+test('a full headset test run logs every wait stage without a step number and ends on Step N of N: results', async t => {
+  const stages = [/Preparing the app copy/, /Starting the Dev server/, /Waking the headset if it is asleep/, /has not drawn an immersive frame yet/];
+  for (const check of ['handlook', 'inputs']) {
+    const panel = await questPanel(t, { launch: 'open-until-frame', check, part: 'all', states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
+    const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => choices[0], reading: () => {} });
+    const log = fs.readFileSync(file, 'utf8');
+    const steps = log.match(/Step \d+ of \d+: .*/g) ?? [];
+    assert.match(steps.at(-1) ?? '', /^Step (\d+) of \1: results\r?$/, `${check}: ${steps.at(-1)}`);
+    for (const stage of stages) {
+      assert.match(log, new RegExp(`^\\[\\d\\d:\\d\\d:\\d\\d\\] ${stage.source}`, 'm'), `${check}: the log names the stage ${stage.source}`);
+      assert.ok(!steps.some(step => stage.test(step)), `${check}: ${stage.source} is not a numbered step`);
+    }
+  }
 });
 
 test('when the launch ends, the recovery question shows the panel\'s own reason, not the general one', async t => {

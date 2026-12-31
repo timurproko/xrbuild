@@ -47,7 +47,7 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
     view = await write({ ...saved, general: first === 'vr' ? { ...general, mode: 'vr' } : general });
     // `lane` is read by the panel only while a Debug test holds it; it keeps XR Build Dev out of the launch.
     const request = { receipt: view.receipt, mode: lane.server, connection: lane.connection, ...(lane.entry === 'manual' ? { lane: 'meta-browser' } : {}) };
-    const { head: drawn } = await launchHeadset(run, request, api, sleep, step, undefined, { moved: next.moved });
+    const { head: drawn } = await launchHeadset(run, request, api, sleep, undefined, { moved: next.moved });
     if (!drawn) { context().reading?.({ label: 'Output', movedOn: true }); return { ...row, drawn: false, movedOn: true }; }
     const through = drawn.automatic ? 'XR Build Dev' : 'Meta Browser';
     const start = await run.state(), now = start.headset;

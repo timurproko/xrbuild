@@ -51,8 +51,8 @@ export class LaunchEnded extends Error {}
 // An Android launch or a loaded page is not a draw. Keep the document lease with the reading so a replacement document cannot answer for this attempt.
 // `job` is the panel's launch answer, or a function returning it while the launch request is still pending.
 // `wait.pending()` is true while that request has not answered; `wait.failure()` is its error; `wait.moved()` is true once the person pressed Next,
-// which ends the wait and resolves to null.
-export async function freshImmersion(run, job, api, sleep, instruction, previous, wait = {}) {
+// which ends the wait and resolves to null. Each wait stage is said through `run.waiting`, never as a numbered step of the check.
+export async function freshImmersion(run, job, api, sleep, previous, wait = {}) {
   const jobOf = typeof job === 'function' ? job : () => job;
   const timer = new StartTimer();
   let outcome = 'ended before the first drawn frame';
@@ -71,7 +71,7 @@ export async function freshImmersion(run, job, api, sleep, instruction, previous
       const queued = launch?.id !== undefined && state.phase === 'idle' && answered;
       const text = headsetWaitText(state, run, queued);
       timer.see(state, run, queued, now);
-      if (text !== shown) instruction(shown = text);
+      if (text !== shown) run.waiting(shown = text);
       if (state.projectId === run.project.id && state.phase !== 'idle') {
         admitted = true;
         const head = state.headset;
@@ -100,11 +100,11 @@ export async function freshImmersion(run, job, api, sleep, instruction, previous
  * answers it only at the first frame, so waiting for the answer first would leave the person without a word for the whole launch.
  * Resolves to the frame's readings, or null when `wait.moved()` ended the wait.
  */
-export async function launchHeadset(run, body, api, sleep, instruction, previous, wait = {}) {
+export async function launchHeadset(run, body, api, sleep, previous, wait = {}) {
   let launch = null, failure = null, pending = true;
   api(run.port, 'POST', `/api/projects/${run.id}/headset-run`, body, 600000).then(job => { launch = job; }, error => { failure = error; }).finally(() => { pending = false; });
   // A request still open when the wait ends is cancelled by the caller's Stop; its rejection is already handled above.
-  const head = await freshImmersion(run, () => launch, api, sleep, instruction, previous, { over: body.connection, ...wait, pending: () => pending, failure: () => failure });
+  const head = await freshImmersion(run, () => launch, api, sleep, previous, { over: body.connection, ...wait, pending: () => pending, failure: () => failure });
   return { head, job: launch };
 }
 
@@ -122,7 +122,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
   // Next stays offered through the wait and the measuring that follows, and once pressed it stays pressed for this step.
   const next = movable(advance), moved = next.moved;
   try {
-    const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step, previous, { moved });
+    const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, previous, { moved });
     const read = async () => {
       if (!drawn) return {};
       const { state } = await api(run.port, 'GET', '/api/run');

@@ -13,10 +13,15 @@ export async function nextReading(read, sleep, moved = () => false) {
   return { hands: head.inputs?.hands ?? null, controllers: head.inputs?.controllers ?? null, tracked: head.inputs?.tracked ?? null, diagnostic: head.diagnostic !== initial.diagnostic ? head.diagnostic ?? null : null };
 }
 
+// Controllers alone are asked about once per Controller Style, each style on its own launch.
+const stylesOf = variant => variant.controllers && !variant.hands ? ['realistic','simple','off'] : [undefined];
+/** The steps collectInputs numbers for one Input choice: on each launch, a measuring step after each answer, then its Stop. */
+export const inputSteps = variant => stylesOf(variant).length * ((variant.controllers && variant.hands ? 2 : 1) + 1);
+
 export async function collectInputs(run, variant, io) {
   const { step, api, sleep, ask, reading, relaunch, advance } = io;
   const rows = [];
-  for (const style of variant.controllers && !variant.hands ? ['realistic','simple','off'] : [undefined]) {
+  for (const style of stylesOf(variant)) {
     const general = { inputs: variant.inputs ?? ['hand','controller'], ...(style ? { controllerModels: style } : {}) };
     await relaunch(() => observeHeadset(run, { general }, api, sleep, step, async (read, settings, stop) => {
       const sample = async (label) => {
