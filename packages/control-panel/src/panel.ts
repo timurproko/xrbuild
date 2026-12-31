@@ -776,7 +776,10 @@ export class Panel {
       }
       events.emit('job', jobSummary(j));
       if (finished && j.kind === 'publication') this.publishing.publicationJobEnded();
-      if (finished) events.emit('projects-changed', { projectId: j.projectId });
+      // An Update that asks for a restart has moved the files under this running panel. Announcing a change would have
+      // pages re-read lists this process checks with its old code against the new files, and show errors the restart ends.
+      const awaitsRestart = j.kind === 'update' && !!(j.result as UpdateResult | undefined)?.restartRequired;
+      if (finished && !awaitsRestart) events.emit('projects-changed', { projectId: j.projectId });
     });
     this.jobs.on('line', (j: Job, text: string) => events.emit('job-line', { id: j.id, instance: j.instance, text }));
     this.runner.on('state', (s) => {
