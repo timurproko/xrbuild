@@ -67,13 +67,11 @@ features/apps/workflow/save-settings.js
 features/console/background-failure.js
 features/console/console-debug.js
 features/console/console-views.js
-features/console/console.js
 features/console/desktop-setup.js
 features/console/package-setup.js
 features/console/packaged-setup.js
 features/console/panel-extension-confirm.js
 features/console/panel-extensions.js
-features/console/rebuild-dialog.js
 features/console/session-closed.js
 features/console/status-bar.js
 features/console/update-activation.js
@@ -132,7 +130,6 @@ pages/app.js
 pages/calibration.js
 pages/debug.js
 pages/fullscreen-preview.js
-pages/hands.js
 pages/preview-hold.js
 pages/tool-recovery.js
 pages/tool-view.js

@@ -17,6 +17,7 @@ import { LIVE_RUN_PARAMS } from '../detail/run-overrides.js';
 import { beginPointerSave } from './pointer-saves.ts';
 import { redrawSettingsCard } from './settings-card.js';
 import { refreshWorkflow, wireWorkflowDom } from '../workflow/card.js';
+import { changeLiveMode, liveModeView } from '../detail/live-mode.ts';
 
 /** Launch backend: the running app follows its view switch (the browser preview page, or the host's view channel). */
 export function followRunningView(p, preference, input) {
@@ -87,6 +88,12 @@ export async function editRunParameter(project, input, { dialog = false, after =
   if (!view) return;
   const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null, factsPending: !state.pluginsLoaded });
   if (!edit) return;
+  if (edit.param.id === 'mode' && input.dataset.modeRun !== undefined) {
+    input.value = liveModeView(p)?.confirmed ?? p.manifest?.headset?.mode ?? 'mr';
+    await changeLiveMode(p, edit.value, Number(input.dataset.modeRun), input.dataset.modeDocument);
+    after();
+    return;
+  }
   // Bind the edit to the run that drew the control. A late click after Stop must never become a saved edit.
   const runEpoch = input.dataset.governorRun;
   if (view.entry.runPlatform === 'core:desktop' && edit.param.id === 'frameGovernor' && (runEpoch !== undefined || projectRunning(p))) {

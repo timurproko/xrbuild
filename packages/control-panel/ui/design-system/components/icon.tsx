@@ -29,3 +29,11 @@ export function IconButton({ icon, label, tooltip, size = 'md', tone, pressed, l
     {...rest} className={join('ds-icon-button', tone === 'danger' && 'ds-icon-button-danger', className)} aria-label={label} disabled={disabled || loading}
     dangerouslySetInnerHTML={{ __html: iconSvg(icon) }} />;
 }
+
+/**
+ * The six-dot grip a floating surface moves by, centred on its top edge: a debug widget, a floating dialog. Its owner
+ * moves the surface on a drag that starts on it and on its arrow keys; the label says so, and no hover hint repeats it.
+ */
+export function DragHandle({ className, ...rest }: Omit<IconButtonProps, 'icon' | 'tooltip' | 'pressed' | 'loading' | 'tone'>) {
+  return <IconButton icon="grip" data-no-tooltip="" {...rest} className={join('ds-drag-handle', className)} />;
+}

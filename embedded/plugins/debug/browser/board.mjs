@@ -275,7 +275,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
         if (added) void editCards(cards => addWidget(cards, added, cards.findIndex(item => cardKey(item) === id)));
         else if (moved && moved !== id) void editCards(cards => moveCard(cards, moved, id));
       });
-      card.element.append(h(doc, 'button', { type: 'button', class: 'ds-icon-button debug-drag-handle', 'aria-label': `Move ${card.element.querySelector('.app-debug-card-title').textContent}; use arrow keys`, 'data-no-tooltip': true, 'data-app-icon': 'grip', onkeydown: event => {
+      card.element.append(h(doc, 'button', { type: 'button', class: 'ds-icon-button ds-drag-handle debug-drag-handle', 'aria-label': `Move ${card.element.querySelector('.app-debug-card-title').textContent}; use arrow keys`, 'data-no-tooltip': true, 'data-app-icon': 'grip', onkeydown: event => {
         const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
         if (!direction) return;
         event.preventDefault();

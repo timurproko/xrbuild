@@ -11,28 +11,79 @@ import { whenShown } from '../../shared/prerender.js';
 import { duration } from '../../shared/duration.ts';
 import { requireConsoleViews } from './console-views.js';
 import { jobLogCopyHandler, readJobLog } from '../../design-system/enhancers/job-log.js';
-import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
+import { createConsoleDebug, DEBUG_IDLE_TEXT, type ConsoleDebug } from './console-debug.js';
+import type { Tone } from '../../design-system/components/index.ts';
+import type { ConsoleHandlers, ConsoleView } from './drawer.tsx';
+import type { ConsoleTabView, StatusBarHandlers, StatusBarView } from './status-bar.tsx';
 import { navigateTab } from '../../design-system/enhancers/tab-reorder.js';
 import { MAX_JOB_LINES, appendJobLine, isMaintenanceAttempt, mergeJobSnapshot, pipelineStage, queuedJobText, sameJobInstance } from '../../shared/models/job-lines.ts';
 
+/** A job as the panel sends it (see the jobs API); the console reads these fields and the page adds others. */
+export interface ConsoleJob {
+  id: number; title?: string; state: string; kind?: string; cancelled?: boolean; cancellable?: boolean; cancelling?: boolean; cancelBlocked?: string;
+  error?: string | null; lines?: string[]; fullLog?: boolean; queuedMs?: number | null; startedMs?: number | null; endedMs?: number | null;
+  instance?: unknown; background?: boolean; stage?: string | null; lineStage?: string | null; waitingFor?: string | null;
+  [field: string]: any;
+}
+export interface LogEntry { at: number; source: string; badge: string; level: string; count: number; text: string; debug?: boolean; src?: string; last?: number; seq?: number }
+interface RunLine { text: string; at: number | null }
+interface ActivityEntry { id?: unknown; time: number; source: string; level: string; text: string }
+interface MaintenanceSummary { id: number; state: string; kind?: string }
+interface RunState { phase?: string; startedMs?: number; projectId?: string; [field: string]: any }
+export interface ConsoleHooks { debugSources?(): string[]; report?(error: unknown): void; sourcePreset?: string[] | null }
+type FilterGroup = 'jobStates' | 'levels' | 'sources';
+type OpenOptions = { sources?: Iterable<string>; levels?: Iterable<string> };
+type DocumentWithConsole = Document & { xrbConsole?: unknown; xrbStatusBar?: { syncBlocked?(): void } };
+/** The API `mountConsole` returns, also `document.xrbConsole`. */
+export interface ConsoleApi {
+  element: HTMLElement;
+  registerTab(tab: { id: string; label: string }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; readonly inBar: boolean; dispose(): void };
+  jobs: Map<number, ConsoleJob>;
+  readonly latestMaintenance: MaintenanceSummary | null;
+  jobsReady: Promise<void>; runReady: Promise<void>; activityReady: Promise<void>;
+  refreshData(): Promise<void>;
+  readonly jobsRevision: string | null;
+  startJobsNow(): void;
+  addActivity(entry: ActivityEntry): void;
+  debug: ConsoleDebug;
+  readonly open: boolean;
+  readonly tab: string;
+  readonly events: EventSource | null;
+  readonly appRunning: boolean;
+  readonly filters: Record<FilterGroup, string[]>;
+  show(name?: string, options?: OpenOptions): void;
+  hide(): void;
+  toggle(name: string): void;
+  selectTab(name: string, focus?: boolean): void;
+  showJob(id: number | string): boolean;
+  useEvents(es: EventSource): void;
+  jobsChanged(): void;
+  logsChanged(): void;
+  runLines(): string[];
+  onJob(fn: (job: ConsoleJob, previous: ConsoleJob | undefined) => void): () => boolean;
+  onRunLog(fn: (text: string | null) => void): () => boolean;
+  configure(next: ConsoleHooks): void;
+  dispose(): void;
+}
+
 // A list/clear reply can arrive after a newer stream event, including a later state of the same job.
-const maintenanceRank = state => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
-const newerMaintenance = (current, candidate) => candidate && (!current || candidate.id > current.id ||
+const maintenanceRank = (state: string) => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
+const newerMaintenance = <T extends { id: number; state: string }>(current: T | null, candidate: T | null | undefined): T | null => candidate && (!current || candidate.id > current.id ||
   candidate.id === current.id && maintenanceRank(candidate.state) > maintenanceRank(current.state)) ? candidate : current;
-const snapshotJob = (snapshot, live) => !sameJobInstance(snapshot, live) && (live?.queuedMs ?? live?.startedMs ?? 0) > (snapshot.queuedMs ?? snapshot.startedMs ?? 0)
-  ? live : mergeJobSnapshot(snapshot, live);
+const snapshotJob = (snapshot: ConsoleJob, live: ConsoleJob | undefined): ConsoleJob => !sameJobInstance(snapshot, live) && (live?.queuedMs ?? live?.startedMs ?? 0) > (snapshot.queuedMs ?? snapshot.startedMs ?? 0)
+  ? live! : mergeJobSnapshot(snapshot, live!) as ConsoleJob;
 
 /**
  * Resolves once the page has loaded and shown its own content (the page loader's pending mark is gone), or after
  * `fallbackMs`. The status bar and console start their requests then: a browser allows only a few connections per
  * origin, and their reads and event stream must never queue a page's own content behind them.
  */
-export function whenPageReady(doc = document, fallbackMs = 3000) {
-  const win = doc.defaultView;
+export function whenPageReady(doc: Document = document, fallbackMs = 3000): Promise<void> {
+  const win = doc.defaultView!;
   const ready = () => doc.readyState === 'complete' && !doc.body?.hasAttribute('data-page-shell-pending');
   if (ready()) return Promise.resolve();
-  return new Promise((resolve) => {
-    let observer = null, timer = 0;
+  return new Promise<void>((resolve) => {
+    let observer: MutationObserver | null = null, timer = 0;
     const finish = () => { observer?.disconnect(); win.removeEventListener('load', check); win.clearTimeout(timer); resolve(); };
     function check() { if (ready()) finish(); }
     if (doc.body && win.MutationObserver) { observer = new win.MutationObserver(check); observer.observe(doc.body, { attributes: true, attributeFilter: ['data-page-shell-pending'] }); }
@@ -41,8 +92,8 @@ export function whenPageReady(doc = document, fallbackMs = 3000) {
   });
 }
 
-export const CONSOLE_TABS = Object.freeze(['jobs', 'log', 'debug']);
-const TAB_LABELS = { jobs: 'Jobs', log: 'Logs', debug: 'Debug' };
+export const CONSOLE_TABS: readonly string[] = Object.freeze(['jobs', 'log', 'debug']);
+const TAB_LABELS: Record<string, string> = { jobs: 'Jobs', log: 'Logs', debug: 'Debug' };
 /**
  * Browser storage keys. The tab key predates the drawer (it chose the Apps page's Activity tab). `hidden` lists the tabs
  * the person took out of the status bar rather than those kept, so every tab, a newly contributed one too, starts shown.
@@ -55,48 +106,48 @@ export const CONSOLE_MAX_SHARE = 0.7;
 const DEFAULT_HEIGHT = 320;
 // Jobs chips follow a job's life, then end with the problem, like Logs ends with Errors: queued, running, done, cancelled, failed.
 const JOB_STATES = ['queued', 'running', 'done', 'cancelled', 'failed'];
-const JOB_TONES = { queued: 'warn', running: 'accent', done: 'success', failed: 'error', cancelled: 'neutral' };
-const JOB_LABELS = { queued: 'queued', running: 'running', done: 'completed', failed: 'failed', cancelled: 'cancelled' };
-const LEVELS = [['info', '', 'messages'], ['warn', 'warn', 'warnings'], ['err', 'error', 'errors']];
+const JOB_TONES: Record<string, string> = { queued: 'warn', running: 'accent', done: 'success', failed: 'error', cancelled: 'neutral' };
+const JOB_LABELS: Record<string, string> = { queued: 'queued', running: 'running', done: 'completed', failed: 'failed', cancelled: 'cancelled' };
+const LEVELS: Array<[string, string, string]> = [['info', '', 'messages'], ['warn', 'warn', 'warnings'], ['err', 'error', 'errors']];
 /** The fixed log sources, in chip order; plugin debug output adds one chip per plugin as it appears. */
 // App and Hands first (what you watch), then Jobs you started, then the panel's own lines last.
-export const LOG_SOURCES = Object.freeze([['app', 'App'], ['hands', 'Hands'], ['jobs', 'Jobs'], ['panel', 'Panel']]);
+export const LOG_SOURCES: ReadonlyArray<readonly [string, string]> = Object.freeze([['app', 'App'], ['hands', 'Hands'], ['jobs', 'Jobs'], ['panel', 'Panel']] as const);
 const KEEP_LINES = 1000, SHOW_ENTRIES = 300, SHOW_JOBS = 12;
 const ERROR_TEXT = /\b(error|crash|failed|fail:)\b/i;
 
 /** A log row's source tag: the first letter capitalised, the rest as is. */
-const tagText = (badge) => { const text = String(badge); return text.charAt(0).toUpperCase() + text.slice(1); };
-const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour12: false });
-const read = (key, fallback = null) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
-const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable: this page only */ } };
-const readSet = (key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []); } catch { return new Set(); } };
-export const jobState = (job) => (job.cancelled ? 'cancelled' : job.state);
+const tagText = (badge: unknown) => { const text = String(badge); return text.charAt(0).toUpperCase() + text.slice(1); };
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour12: false });
+const read = (key: string, fallback: string | null = null): string | null => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
+const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable: this page only */ } };
+const readSet = (key: string): Set<string> => { try { const v = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []); } catch { return new Set(); } };
+export const jobState = (job: ConsoleJob): string => (job.cancelled ? 'cancelled' : job.state);
 
 /** A Jobs row adds detail only when it says more than the state tag. The output keeps the original text. */
-function jobDetail(job, state) {
+function jobDetail(job: ConsoleJob, state: string) {
   // The runner records the cancellation (including whether it was before starting) in output.
   if (state === 'cancelled') return null;
   const text = String(job.error ?? '').trim();
   if (text) {
-    const normalize = value => String(value ?? '').trim().replace(/[.!]+$/, '').toLowerCase();
+    const normalize = (value: unknown) => String(value ?? '').trim().replace(/[.!]+$/, '').toLowerCase();
     const terms = new Set([state, JOB_LABELS[state], ...(state === 'queued' ? ['waiting'] : [])]);
     const subjects = ['job', normalize(job.title), normalize(String(job.title ?? '').split(':', 1)[0])].filter(Boolean);
     const repeated = [...terms].some(term => normalize(text) === term || subjects.some(subject => normalize(text) === `${subject} ${term}`));
     if (!repeated) return { text, className: 'field-error', queued: false };
   }
-  return state === 'queued' && job.waitingFor ? { text: queuedJobText(job), className: 'muted', queued: true } : null;
+  return state === 'queued' && job.waitingFor ? { text: queuedJobText(job)!, className: 'muted', queued: true } : null;
 }
 /** Inverted filters: an empty selection lets everything through; otherwise only selected values pass. */
-export const passes = (selected, value) => selected.size === 0 || selected.has(value);
+export const passes = (selected: Set<string>, value: string) => selected.size === 0 || selected.has(value);
 
 /** Log source names shown to people: the hand tracking plugin logs as "tracker" but is Hands everywhere else, and the
  *  app's dev server output is the App's. */
-const LOG_SOURCE_LABELS = { tracker: 'Hands', hands: 'Hands', dev: 'App' };
+const LOG_SOURCE_LABELS: Record<string, string> = { tracker: 'Hands', hands: 'Hands', dev: 'App' };
 /** Hand-related run log sources (the hand tracking plugin and its debug output) belong to the one Hands source. */
-const isHandsSource = (src) => logSourceLabel(String(src).replace(/ debug$/, '')) === 'Hands';
-const logSourceLabel = (source) => LOG_SOURCE_LABELS[source] ?? source;
+const isHandsSource = (src: unknown) => logSourceLabel(String(src).replace(/ debug$/, '')) === 'Hands';
+const logSourceLabel = (source: string) => LOG_SOURCE_LABELS[source] ?? source;
 /** A plugin's debug source ("tracker debug") as its chip label ("Hands debug"). */
-const debugSourceLabel = (source) => `${logSourceLabel(source.replace(/ debug$/, ''))} debug`;
+const debugSourceLabel = (source: string) => `${logSourceLabel(source.replace(/ debug$/, ''))} debug`;
 
 /**
  * Run log lines -> entries like a game engine's console: one entry per message, the untagged lines after a message
@@ -106,16 +157,16 @@ const debugSourceLabel = (source) => `${logSourceLabel(source.replace(/ debug$/,
  *   "[panel] text", "[dev] text"            panel and dev server (source Panel)
  * Each line may carry `at` (when it arrived); older lines are placed by their own time or the run's start.
  */
-export function logEntries(lines, { startedMs = null, now = Date.now() } = {}) {
-  const entries = [];
-  const text = (s) => s.replace(/^[\t ]+/, '');
+export function logEntries(lines: Array<string | { text: string; at?: number | null }>, { startedMs = null, now = Date.now() }: { startedMs?: number | null; now?: number } = {}): LogEntry[] {
+  const entries: Array<{ src: string; text: string; at?: number }> = [];
+  const text = (s: string) => s.replace(/^[\t ]+/, '');
   let lastAt = startedMs ?? now;
   for (const line of lines) {
     const raw = typeof line === 'string' ? line : line.text;
-    let at = typeof line === 'string' ? null : line.at ?? null;
+    let at: number | null = typeof line === 'string' ? null : line.at ?? null;
     // Dev tools such as Vite colour terminal output; control sequences have no place in the HTML log.
     const l = String(raw).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
-    let m, entry = null;
+    let m: RegExpMatchArray | null, entry: { src: string; text: string; at?: number } | null = null;
     if ((m = l.match(/^\s*(\d+\.\d{3}) \[([^\]]+)\] ?(.*)$/))) {
       entry = { src: m[2], text: text(m[3]) };
       if (at === null && startedMs !== null) at = startedMs + Number(m[1]) * 1000;
@@ -131,11 +182,11 @@ export function logEntries(lines, { startedMs = null, now = Date.now() } = {}) {
     entries.push(entry);
   }
   // Collapse repeats: the same message right after itself -> one row xN.
-  const collapsed = [];
+  const collapsed: Array<{ src: string; text: string; at: number; count: number; last: number; level?: string; debug?: boolean; source?: string; badge?: string }> = [];
   for (const e of entries) {
     const prev = collapsed[collapsed.length - 1];
-    if (prev && prev.src === e.src && prev.text === e.text) { prev.count++; prev.last = e.at; }
-    else collapsed.push({ ...e, count: 1, last: e.at });
+    if (prev && prev.src === e.src && prev.text === e.text) { prev.count++; prev.last = e.at!; }
+    else collapsed.push({ ...e, at: e.at!, count: 1, last: e.at! });
   }
   for (const e of collapsed) {
     const s = `${e.src} ${e.text}`;
@@ -145,12 +196,12 @@ export function logEntries(lines, { startedMs = null, now = Date.now() } = {}) {
     // short source badge: "tracker debug" -> "Hands", "display-runtime 2" -> "display-runtime"
     e.badge = logSourceLabel(e.src.replace(/ debug$/, '').replace(/\.dll\b.*/, '').replace(/ \d+$/, ''));
   }
-  return collapsed;
+  return collapsed as LogEntry[];
 }
 
 /** Job start and end as log lines, from the jobs store (so Clear finished removes their lines too). */
-export function jobLogEntries(jobs, since = 0) {
-  const out = [];
+export function jobLogEntries(jobs: Iterable<ConsoleJob>, since = 0): LogEntry[] {
+  const out: LogEntry[] = [];
   for (const j of jobs) {
     if (!j?.title) continue;
     const state = jobState(j);
@@ -167,19 +218,20 @@ export function jobLogEntries(jobs, since = 0) {
  * console's tabs), `jobs` (a Map to share as the jobs store), `events` (false: the page hands over its own EventSource
  * with useEvents). Returns the console API, also available as `document.xrbConsole`.
  */
-export function mountConsole(doc = document, { barView = null, origin = location.origin, jobs = new Map(), events = true } = {}) {
-  if (doc.xrbConsole) return doc.xrbConsole;
+export function mountConsole(target: Document = document, { barView = null, origin = location.origin, jobs = new Map<number, ConsoleJob>(), events = true }: { barView?: StatusBarView | null; origin?: string; jobs?: Map<number, ConsoleJob>; events?: boolean } = {}): ConsoleApi {
+  const doc: DocumentWithConsole = target;
+  if (doc.xrbConsole) return doc.xrbConsole as ConsoleApi;
   // Only panel pages that mount the drawer need this layout; keep it out of packaged setup's audited cascade.
   if (!doc.head.querySelector('link[data-ds-console-layout]')) {
     const layout = doc.createElement('link');
     layout.rel = 'stylesheet'; layout.href = new URL('./console-layout.css', import.meta.url).href;
     layout.setAttribute('data-ds-console-layout', ''); doc.head.append(layout);
   }
-  const win = doc.defaultView;
-  const tabs = [...CONSOLE_TABS], labels = { ...TAB_LABELS }, contributions = new Set();
+  const win = doc.defaultView!;
+  const tabs: string[] = [...CONSOLE_TABS], labels: Record<string, string> = { ...TAB_LABELS }, contributions = new Set<string>();
   const drawer = doc.createElement('section');
-  const $ = (sel) => drawer.querySelector(sel);
-  const tabButton = (id) => doc.getElementById(`activity-${id}-tab`);
+  const $ = <T extends HTMLElement = HTMLElement>(sel: string) => drawer.querySelector<T>(sel)!;
+  const tabButton = (id: string) => doc.getElementById(`activity-${id}-tab`);
   drawer.id = 'ds-console'; drawer.className = 'ds-console'; drawer.hidden = true;
   drawer.setAttribute('aria-label', 'Console');
   drawer.setAttribute('data-react-root', '');
@@ -188,19 +240,21 @@ export function mountConsole(doc = document, { barView = null, origin = location
   // ---- state ------------------------------------------------------------------------------------------------------
   // A contributed tab can be absent during startup, refresh or page teardown. Logs is only a display fallback.
   let preferredTab = read(CONSOLE_KEYS.tab);
-  let tab = tabs.includes(preferredTab) ? preferredTab : 'log';
+  let tab = preferredTab && tabs.includes(preferredTab) ? preferredTab : 'log';
   let open = false, height = Number(read(CONSOLE_KEYS.height)) || DEFAULT_HEIGHT;
-  const filters = { levels: readSet(CONSOLE_KEYS.levels), sources: readSet(CONSOLE_KEYS.sources), jobStates: readSet(CONSOLE_KEYS.jobStates) };
+  const filters: Record<FilterGroup, Set<string>> = { levels: readSet(CONSOLE_KEYS.levels), sources: readSet(CONSOLE_KEYS.sources), jobStates: readSet(CONSOLE_KEYS.jobStates) };
   // A page may preset the source chips for each opening (Hands: its own lines). That selection is temporary: it is
   // never saved, and closing the console returns to the saved selection.
-  let sourcePreset = null, sourcesTemporary = false;
-  let runLines = [], activity = [], run = null, cleared = Number(read(CONSOLE_KEYS.cleared)) || 0;
-  let openJob = null, jobsScroll = 0, jobsAtEnd = true, logAlert = false, hooks = {};
+  let sourcePreset: string[] | null = null, sourcesTemporary = false;
+  let runLines: RunLine[] = [], activity: ActivityEntry[] = [], run: RunState | null = null, cleared = Number(read(CONSOLE_KEYS.cleared)) || 0;
+  /** A Debug test holds the host from its preparation to its end; the panel says so on connect and on each change. */
+  let testHeld = false;
+  let openJob: number | null = null, jobsScroll = 0, jobsAtEnd = true, logAlert = false, hooks: ConsoleHooks = {};
   const hiddenTabs = readSet(CONSOLE_KEYS.hidden);
-  const cancelPending = new Set();
-  const jobListeners = new Set(), runLogListeners = new Set();
-  let jobsPart = null, logsPart = null;
-  let debug = null;
+  const cancelPending = new Set<number>();
+  const jobListeners = new Set<(job: ConsoleJob, previous: ConsoleJob | undefined) => void>(), runLogListeners = new Set<(text: string | null) => void>();
+  let jobsPart: ReturnType<typeof buildJobs> | null = null, logsPart: ReturnType<typeof buildLogs> | null = null;
+  let debug: ConsoleDebug;
 
   // ---- view -------------------------------------------------------------------------------------------------------
   const maxHeight = () => Math.max(CONSOLE_MIN_HEIGHT, Math.round(win.innerHeight * CONSOLE_MAX_SHARE));
@@ -208,9 +262,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
   function publish() {
     view.publish({ tab, title: labels[tab], heightMin: CONSOLE_MIN_HEIGHT, heightMax: maxHeight(), heightNow: height,
       extensions: [...contributions].map(id => ({ id, labelledBy: `activity-${id}-tab` })),
-      jobs: jobsPart, logs: logsPart, debugIdleText: DEBUG_IDLE_TEXT });
+      jobs: jobsPart!, logs: logsPart!, debugIdleText: DEBUG_IDLE_TEXT });
   }
-  const handlers = {
+  const handlers: ConsoleHandlers = {
     hide: () => hide(),
     chip(group, id) { toggleChip(group, id); if (group === 'jobStates') renderJobs(); else renderLogs(); },
     clearLogs: () => clearLogs(),
@@ -234,11 +288,11 @@ export function mountConsole(doc = document, { barView = null, origin = location
     resizeStart(e) {
       if (e.button !== 0) return;
       e.preventDefault();
-      const handle = e.currentTarget;
+      const handle = e.currentTarget as HTMLElement;
       try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
       const startY = e.clientY, startHeight = height;
       doc.body.classList.add('ds-console-resizing');
-      const move = (ev) => applyHeight(startHeight + (startY - ev.clientY));
+      const move = (ev: PointerEvent) => applyHeight(startHeight + (startY - ev.clientY));
       const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); doc.body.classList.remove('ds-console-resizing'); applyHeight(height, true); };
       handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
     },
@@ -249,21 +303,21 @@ export function mountConsole(doc = document, { barView = null, origin = location
     },
     resizeReset: () => applyHeight(DEFAULT_HEIGHT, true),
   };
-  const view = requireConsoleViews().drawConsole(drawer, handlers);
+  const view: ConsoleView = requireConsoleViews().drawConsole(drawer, handlers);
 
   // ---- status bar items -------------------------------------------------------------------------------------------
-  const barHandlers = {
+  const barHandlers: Partial<StatusBarHandlers> = {
     tab: (id) => toggle(id),
     tabKey(event, button) {
       const next = navigateTab(event, button);
       if (!next) return;
-      if (open) selectTab(next.dataset.tab); else show(next.dataset.tab);
+      if (open) selectTab(next.dataset.tab!); else show(next.dataset.tab);
       next.focus();
     },
     showTab: (id, inBar) => showInBar(id, inBar),
   };
   /** More's checkbox for a tab. Hiding the tab the drawer shows closes the drawer, which would otherwise stay open with no bar item for its view. */
-  function showInBar(id, inBar) {
+  function showInBar(id: string, inBar: boolean) {
     if (!tabs.includes(id) || inBar === !hiddenTabs.has(id)) return;
     if (inBar) hiddenTabs.delete(id); else hiddenTabs.add(id);
     write(CONSOLE_KEYS.hidden, JSON.stringify([...hiddenTabs]));
@@ -272,7 +326,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
   }
   function syncItems() {
     const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length;
-    barView?.publishTabs(tabs.map((id) => {
+    barView?.publishTabs(tabs.map((id): ConsoleTabView => {
       const shown = open && tab === id;
       return { id, label: labels[id], shown: !hiddenTabs.has(id), selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`,
         ariaLabel: id === 'jobs' ? (busy ? `Jobs (${busy} active)` : 'Jobs') : id === 'log' ? (logAlert ? 'Logs (new errors)' : 'Logs') : undefined,
@@ -285,19 +339,19 @@ export function mountConsole(doc = document, { barView = null, origin = location
   function alertError() { if (open && tab === 'log') return; logAlert = true; syncItems(); }
 
   // ---- drawer: open, close, tabs, height --------------------------------------------------------------------------
-  function applyHeight(value, save = false) {
+  function applyHeight(value: number, save = false) {
     height = Math.round(Math.min(maxHeight(), Math.max(CONSOLE_MIN_HEIGHT, value)));
     doc.documentElement.style.setProperty('--ds-console-h', `${height}px`);
     publish();
     if (save) write(CONSOLE_KEYS.height, String(height));
   }
-  function selectTab(name, focus = false) {
+  function selectTab(name: string, focus = false) {
     if (!tabs.includes(name)) return;
     preferredTab = name;
     write(CONSOLE_KEYS.tab, name);
     displayTab(name, focus);
   }
-  function displayTab(name, focus = false) {
+  function displayTab(name: string, focus = false) {
     if (tab === 'jobs' && open) jobsScroll = $('#activity-jobs').scrollTop;
     tab = name;
     publish();
@@ -307,16 +361,16 @@ export function mountConsole(doc = document, { barView = null, origin = location
     syncItems();
     if (focus) tabButton(name)?.focus();
   }
-  function setWorkspaceScroll(opening) {
+  function setWorkspaceScroll(opening: boolean) {
     if (doc.body.classList.contains('ds-console-open') === opening) return;
-    const workspace = doc.body.querySelector(':scope > .ds-workspace-layout:not([hidden]), :scope > #hands-app > .ds-workspace-layout:not([hidden])');
+    const workspace = doc.body.querySelector<HTMLElement>(':scope > .ds-workspace-layout:not([hidden]), :scope > #hands-app > .ds-workspace-layout:not([hidden])');
     const page = doc.scrollingElement;
     const top = (opening ? page : workspace)?.scrollTop ?? 0;
     doc.body.classList.toggle('ds-console-open', opening);
     // The drawer switches the scrollport, not the reader's place in the workspace.
     if (workspace && page) (opening ? workspace : page).scrollTop = top;
   }
-  function openDrawer({ sources = undefined, levels = undefined } = {}) {
+  function openDrawer({ sources = undefined, levels = undefined }: OpenOptions = {}) {
     const opening = !open;
     if (opening) {
       open = true; drawer.hidden = false; write(CONSOLE_KEYS.open, '1');
@@ -327,7 +381,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
     if (sources !== undefined) { filters.sources = new Set(sources); sourcesTemporary = false; write(CONSOLE_KEYS.sources, JSON.stringify([...filters.sources])); }
     if (levels !== undefined) { filters.levels = new Set(levels); write(CONSOLE_KEYS.levels, JSON.stringify([...filters.levels])); }
   }
-  function show(name = tab, options = {}) {
+  function show(name = tab, options: OpenOptions = {}) {
     openDrawer(options);
     selectTab(name);
     renderLogs();
@@ -344,7 +398,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
     if (restoreFocus) tabButton(tab)?.focus();
   }
   /** A status item: opens on its tab, or closes when its tab is already open. */
-  function toggle(name) { if (open && tab === name) hide(); else show(name); }
+  function toggle(name: string) { if (open && tab === name) hide(); else show(name); }
 
   doc.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !open || e.defaultPrevented) return;
@@ -356,7 +410,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
 
   // ---- filter chips -----------------------------------------------------------------------------------------------
   /** One click toggles a chip in or out of its group's selection, which is saved (unless a page preset is active). */
-  function toggleChip(group, value) {
+  function toggleChip(group: FilterGroup, value: string) {
     const set = filters[group];
     if (set.has(value)) set.delete(value); else set.add(value);
     if (group === 'sources' && sourcesTemporary) return;
@@ -369,8 +423,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
     const states = JOB_STATES.map((status) => ({ id: status, tone: JOB_TONES[status], ariaLabel: `Only ${JOB_LABELS[status]} jobs`, tooltip: `Only ${JOB_LABELS[status]} jobs`,
       count: all.filter((j) => jobState(j) === status).length, pressed: filters.jobStates.has(status) }));
     const shown = all.filter((j) => passes(filters.jobStates, jobState(j))).slice(0, SHOW_JOBS);
-    const pill = { queued: 'busy', running: 'live', done: 'ok', failed: 'err', cancelled: 'neutral' };
-    const tone = { queued: 'warn', running: 'accent', done: 'ok', failed: 'err', cancelled: 'neutral' };
+    const pill: Record<string, Tone> = { queued: 'busy', running: 'live', done: 'ok', failed: 'err', cancelled: 'neutral' };
+    const tone: Record<string, string> = { queued: 'warn', running: 'accent', done: 'ok', failed: 'err', cancelled: 'neutral' };
     const cards = shown.map((j) => {
       const state = jobState(j), active = ['running', 'queued'].includes(j.state);
       return {
@@ -402,23 +456,23 @@ export function mountConsole(doc = document, { barView = null, origin = location
   let jobsFrame = 0;
   /** Repaints Jobs (and the job lines in Logs) on the next frame; job output arrives many times a second. */
   function jobsChanged() { if (!jobsFrame) jobsFrame = win.requestAnimationFrame(() => { jobsFrame = 0; renderJobs(); renderLogs(); }); }
-  let maintenance = null, clearGeneration = 0;
+  let maintenance: MaintenanceSummary | null = null, clearGeneration = 0;
   /** The jobs revision of the last jobs read, null before it answers (see missedJobs in the panel). */
-  let jobsRevision = null;
-  const rememberMaintenance = summary => { maintenance = newerMaintenance(maintenance, summary); };
+  let jobsRevision: string | null = null;
+  const rememberMaintenance = (summary: MaintenanceSummary | null | undefined) => { maintenance = newerMaintenance(maintenance, summary); };
   async function clearJobs() {
     try {
       const r = await post('/api/jobs/clear');
       clearGeneration++;
       rememberMaintenance(r.latestMaintenance);
       // The store is shared with the page: replace its contents, never the Map itself.
-      const keep = new Map(r.jobs.map(j => [j.id, snapshotJob(j, jobs.get(j.id))]));
+      const keep = new Map<number, ConsoleJob>(r.jobs.map((j: ConsoleJob) => [j.id, snapshotJob(j, jobs.get(j.id))]));
       jobs.clear(); for (const [id, job] of keep) jobs.set(id, job);
       renderJobs(); renderLogs();
     } catch (error) { report(error); }
   }
   /** Shows the console on Jobs with that job's output open, scrolled into view. */
-  function showJob(id) {
+  function showJob(id: number | string) {
     const job = jobs.get(Number(id));
     if (!job) return false;
     openJob = job.id;
@@ -440,9 +494,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
   function allLogEntries() {
     const app = logEntries(runLines, { startedMs: run?.startedMs ?? null });
     const hands = activity.map(e => ({ at: e.time, source: e.source, badge: e.source === 'hands' ? 'Hands' : 'Panel', level: e.level, count: 1, text: e.text }));
-    const merged = [...app, ...hands, ...jobLogEntries(jobs.values(), cleared)];
+    const merged: LogEntry[] = [...app, ...hands, ...jobLogEntries(jobs.values(), cleared)];
     merged.forEach((e, i) => { e.seq = i; });
-    return merged.sort((a, b) => a.at - b.at || a.seq - b.seq);
+    return merged.sort((a, b) => a.at - b.at || a.seq! - b.seq!);
   }
   function buildLogs() {
     const all = allLogEntries();
@@ -453,7 +507,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
     const debugSources = [...new Set([...configured, ...observed])];
     // Counts follow the other group's selection, so each chip says how many lines it would show.
     const byLevel = all.filter((e) => passes(filters.sources, e.source)), bySource = all.filter((e) => passes(filters.levels, e.level));
-    const sourceCount = (id) => bySource.reduce((n, e) => n + (e.source === id ? e.count : 0), 0);
+    const sourceCount = (id: string) => bySource.reduce((n, e) => n + (e.source === id ? e.count : 0), 0);
     const entries = all.filter((e) => passes(filters.levels, e.level) && passes(filters.sources, e.source)).slice(-SHOW_ENTRIES);
     return {
       sources: LOG_SOURCES.map(([id, label]) => ({ id, label, ariaLabel: `Only ${label}`, tooltip: `Only ${label}`, count: sourceCount(id), pressed: filters.sources.has(id) })),
@@ -497,14 +551,14 @@ export function mountConsole(doc = document, { barView = null, origin = location
 
 
   // ---- data and live events ---------------------------------------------------------------------------------------
-  async function get(route) { const r = await fetch(new URL(route, origin), { cache: 'no-store' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }
-  async function post(route, body = {}) {
+  async function get(route: string) { const r = await fetch(new URL(route, origin), { cache: 'no-store' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }
+  async function post(route: string, body = {}) {
     const r = await fetch(new URL(route, origin), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error ?? `HTTP ${r.status}`);
     return data;
   }
-  function report(error) { hooks.report ? hooks.report(error) : console.warn(error); }
+  function report(error: unknown) { hooks.report ? hooks.report(error) : console.warn(error); }
   const pageReady = whenPageReady(doc);
   const readJobs = async () => {
     const generation = clearGeneration;
@@ -519,22 +573,22 @@ export function mountConsole(doc = document, { barView = null, origin = location
   const readRun = () => get('/api/run').then(({ state, log }) => {
     run = state; debug.setRun(state); syncItems();
     // Lines that arrived over the stream while this read was in flight stay after the retained ones.
-    runLines = [...(log ?? []).map(text => ({ text, at: null })), ...runLines];
+    runLines = [...(log ?? []).map((text: string) => ({ text, at: null })), ...runLines];
     for (const fn of runLogListeners) fn(null);
     renderLogs();
   });
-  function addActivity(entry) {
+  function addActivity(entry: ActivityEntry) {
     if (activity.some(e => e.id === entry.id)) return;
     activity.push(entry);
     if (activity.length > KEEP_LINES) activity.splice(0, activity.length - KEEP_LINES);
     if (entry.level === 'err') alertError();
     renderLogs();
   }
-  const readActivity = () => get('/api/activity').then(({ entries }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); });
+  const readActivity = () => get('/api/activity').then(({ entries }: { entries: ActivityEntry[] }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); });
   // A page whose own content needs the jobs (Apps) starts that read itself instead of waiting for the page to be shown:
   // waiting on each other ended only when the fallback timer fired. The run log, activity and event stream still wait.
-  let startJobsNow = () => {};
-  const jobsReady = Promise.race([pageReady, new Promise(resolve => { startJobsNow = resolve; })]).then(readJobs);
+  let startJobsNow: () => void = () => {};
+  const jobsReady = Promise.race([pageReady, new Promise<void>(resolve => { startJobsNow = resolve; })]).then(readJobs);
   jobsReady.catch(() => {});
   const runReady = pageReady.then(readRun).catch(() => {});
   const activityReady = pageReady.then(readActivity).catch(() => {});
@@ -547,17 +601,17 @@ export function mountConsole(doc = document, { barView = null, origin = location
     await Promise.all([readJobs(), readRun(), readActivity()]);
   }
 
-  let detach = () => {}, own = null, disposed = false, current = null;
+  let detach = () => {}, own: EventSource | null = null, disposed = false, current: EventSource | null = null;
   /** Listens to a live event stream (the console's own, or the page's when it has one). */
-  function useEvents(es) {
+  function useEvents(es: EventSource) {
     detach();
     if (own && own !== es) { own.close(); own = null; }
     // Other page modules (the development reload) listen on this same stream instead of opening one more connection.
     current = es;
     doc.dispatchEvent(new win.CustomEvent('ds-events', { detail: es }));
     const ctl = new AbortController();
-    const on = (type, fn) => es.addEventListener(type, (e) => { try { fn(JSON.parse(e.data)); } catch (error) { console.warn(error); } }, { signal: ctl.signal });
-    on('job', (j) => {
+    const on = (type: string, fn: (data: any) => void) => es.addEventListener(type, (e) => { try { fn(JSON.parse((e as MessageEvent).data)); } catch (error) { console.warn(error); } }, { signal: ctl.signal });
+    on('job', (j: ConsoleJob) => {
       if (isMaintenanceAttempt(j)) rememberMaintenance({ id: j.id, kind: j.kind, state: j.state });
       const previous = jobs.get(j.id), prev = sameJobInstance(j, previous) ? previous : undefined;
       // A reconnect snapshot can bring its own lines. Never inherit lines from the preceding panel's reused ID.
@@ -567,7 +621,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
       for (const fn of jobListeners) fn(job, prev);
       jobsChanged();
     });
-    on('job-line', ({ id, instance, text }) => {
+    on('job-line', ({ id, instance, text }: { id: number; instance?: unknown; text: string }) => {
       // A first line can arrive before the request returns. Keep it only for the job instance that produced it.
       let j = jobs.get(id);
       if (!j || instance && instance !== j.instance) { j = { id, instance, state: 'running', lines: [] }; jobs.set(id, j); }
@@ -576,10 +630,10 @@ export function mountConsole(doc = document, { barView = null, origin = location
       // packager's per-entry lines keep one per whole percent. The stage comes from the lines themselves, as they arrive.
       const stage = pipelineStage(text);
       if (stage) j.lineStage = stage;
-      appendJobLine(j.lines, text, j.lineStage ?? j.stage ?? null, MAX_JOB_LINES);
+      appendJobLine(j.lines!, text, j.lineStage ?? j.stage ?? null, MAX_JOB_LINES);
       jobsChanged();
     });
-    on('run-log', (text) => {
+    on('run-log', (text: string) => {
       runLines.push({ text, at: Date.now() });
       if (runLines.length > KEEP_LINES) runLines.splice(0, runLines.length - KEEP_LINES);
       if (ERROR_TEXT.test(text)) alertError();
@@ -587,13 +641,14 @@ export function mountConsole(doc = document, { barView = null, origin = location
       renderLogs();
     });
     on('activity', addActivity);
-    on('run', (r) => {
+    on('run', (r: RunState) => {
       // A new run starts with an empty log, as the host does.
       if (r.phase === 'starting' && r.startedMs !== run?.startedMs) runLines = [];
       run = r; debug.setRun(r); renderLogs(); syncItems();
     });
+    on('debug-test-hold', ({ held }) => { testHeld = !!held; syncItems(); });
     // A plugin change may add or remove the Debug module; reload it if this page already uses it.
-    on('run-settings-changed', ({ projectId }) => debug.settingsChanged(projectId));
+    on('run-settings-changed', ({ projectId }: { projectId?: string }) => debug.settingsChanged(projectId));
     on('plugins-changed', () => { if (debug.loaded) void debug.load().catch(() => {}); });
     detach = () => ctl.abort();
   }
@@ -609,7 +664,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
     own.onerror = () => { /* EventSource reconnects by itself */ };
   }
   win.addEventListener('pagehide', () => { if (own) { own.close(); } });
-  win.addEventListener('pageshow', (event) => { if (event.persisted && own) connect(); });
+  win.addEventListener('pageshow', (event: PageTransitionEvent) => { if (event.persisted && own) connect(); });
   // The stream also waits for a page loaded out of sight to be shown, so a prerendered page holds no connection.
   // What was sent while it waited is read again, as after a restart.
   const loadedHidden = !!doc.prerendering;
@@ -623,10 +678,10 @@ export function mountConsole(doc = document, { barView = null, origin = location
   // ---- start ------------------------------------------------------------------------------------------------------
   if (read(CONSOLE_KEYS.open) === '1') openDrawer(); else applyHeight(height);
   displayTab(tab);
-  const api = {
+  const api: Omit<ConsoleApi, 'dispose'> & Partial<Pick<ConsoleApi, 'dispose'>> = {
     element: drawer,
     /** Owned contribution mounts; only core controls drawer state and focus. */
-    registerTab({ id, label }) {
+    registerTab({ id, label }: { id: string; label: string }) {
       if (!/^[a-z][a-z0-9-]{0,80}$/.test(id) || tabs.includes(id) || typeof label !== 'string' || !label.trim() || label.length > 60) throw new Error('Invalid or duplicate console tab');
       tabs.push(id); labels[id] = label; contributions.add(id);
       publish();
@@ -661,8 +716,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
     get tab() { return tab; },
     /** The event stream the console listens to (its own or the page's), or null before it connects. */
     get events() { return current; },
-    /** Whether an app runs (or is starting or stopping): Rebuild waits for it. */
-    get appRunning() { return !!run && run.phase !== 'idle'; },
+    /** Whether an app runs (or is starting or stopping) or a Debug test holds the host: Restart and Rebuild wait, Update queues. */
+    get appRunning() { return testHeld || !!run && run.phase !== 'idle'; },
     get filters() { return { levels: [...filters.levels], sources: [...filters.sources], jobStates: [...filters.jobStates] }; },
     /** Shows the console on a tab; `levels` / `sources` set those chips (and save them). */
     show, hide, toggle, selectTab, showJob, useEvents,
@@ -672,14 +727,14 @@ export function mountConsole(doc = document, { barView = null, origin = location
     /** The raw run log lines, oldest first. */
     runLines: () => runLines.map(line => line.text),
     /** `fn(job, previous)` after each live job update. */
-    onJob(fn) { jobListeners.add(fn); return () => jobListeners.delete(fn); },
+    onJob(fn: (job: ConsoleJob, previous: ConsoleJob | undefined) => void) { jobListeners.add(fn); return () => jobListeners.delete(fn); },
     /** `fn(text)` after each live run log line; `fn(null)` once the retained log has loaded. */
-    onRunLog(fn) { runLogListeners.add(fn); return () => runLogListeners.delete(fn); },
+    onRunLog(fn: (text: string | null) => void) { runLogListeners.add(fn); return () => runLogListeners.delete(fn); },
     /**
      * Page hooks: `debugSources()` (plugin names whose debug chips show before they log), `report(error)`,
      * `sourcePreset` (source chips selected for each opening on this page, never saved).
      */
-    configure(next) {
+    configure(next: ConsoleHooks) {
       hooks = { ...hooks, ...next };
       if ('sourcePreset' in next) {
         sourcePreset = next.sourcePreset?.length ? [...next.sourcePreset] : null;
@@ -698,5 +753,5 @@ export function mountConsole(doc = document, { barView = null, origin = location
     delete doc.xrbConsole;
   };
   doc.xrbConsole = api;
-  return api;
+  return api as ConsoleApi;
 }

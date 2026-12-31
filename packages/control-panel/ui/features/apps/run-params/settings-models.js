@@ -18,6 +18,7 @@ import { controllerChoice, controllerDotOn, handDotOn, POINTER_DOT_SCALE, POINTE
 import { pointerFieldSaving } from './pointer-saves.ts';
 import { dotStylePicture } from '../../../design-system/components/dot-style-picture.ts';
 import { sharedRun } from './presets.js';
+import { liveModeView } from '../detail/live-mode.ts';
 
 /**
  * Whether the Build tab packages this app for a WebXR platform: a platform whose packager declares the WebXR target
@@ -224,14 +225,22 @@ export function generalModel(rp, { renderShown = true } = {}) {
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
   const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!rp.runSettingsView && !shownSettings(rp.id).problem(rp.id));
-  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
-    runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
+  const mode = projectSurface(rp) === 'display' ? liveModeView(rp) : null;
+  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f => {
+    const field = runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f);
+    if (f.id !== 'mode') return field;
+    if (!mode) return { ...field, controlled: true };
+    return { ...field, controlled: true, disabled: field.disabled || mode.disabled, modeStatus: mode.refreshing ? 'Refreshing' : '', modeAnnouncement: mode.announcement ?? '',
+      details: mode.refreshing ? { [field.value]: 'Refreshing' } : undefined,
+      buttonAttributes: { 'aria-busy': mode.refreshing ? 'true' : undefined },
+      attributes: { ...field.attributes, 'data-mode-run': String(mode.startedMs), 'data-mode-document': mode.document ?? '' } };
+  });
   // A platform preview can paint projection, but only the active view admits an idle edit.
   // Live edits use the running app's reported projection instead.
   const projectionWaiting = core && !view.facts.running && (!rp.runShown || shownSettings(rp.id).view(rp.id)?.platform !== rp.runSettingsPlatform);
   const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
     runSwitchModel(projectionWaiting && f.id === 'flat' ? { ...f, disabled: true } : f, core));
-  return dropdowns.length || switches.length ? { dropdowns, switches } : null;
+  return dropdowns.length || switches.length ? { dropdowns, switches, modeWarning: mode?.warning ?? null } : null;
 }
 
 /**

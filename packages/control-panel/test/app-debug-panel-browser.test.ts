@@ -8,7 +8,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { HttpError } from '../src/http.ts';
 import type { RemoteUpdateStatus } from '../src/remote-updates.ts';
-import { withBrowser, sleep } from './browser-fixture.ts';
+import { withBrowser, sleep, EVENTS_OPEN } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
@@ -973,7 +973,7 @@ test('camera preview has a neutral empty tile, gear settings and no stale frames
 for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden when its module is ${mode}`,  { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const server = await fixture(t, mode);
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`${server.url}?project=sample`, `document.querySelectorAll('#projects .proj').length===3 && document.querySelector('#run-card').hidden`);
+    await navigate(`${server.url}?project=sample`, `document.querySelectorAll('#projects .proj').length===3 && document.querySelector('#run-card').hidden && ${EVENTS_OPEN}`);
     await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), true);
     assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-profile]')`), null);

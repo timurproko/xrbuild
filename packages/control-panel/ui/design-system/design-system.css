@@ -239,6 +239,11 @@ small { font-weight: var(--ds-font-weight-regular); }
 .ds-grid[data-columns="1"] { --ds-grid-columns: 1; } .ds-grid[data-columns="3"] { --ds-grid-columns: 3; }
 .ds-grid[data-columns="fill"] { grid-template-columns: repeat(auto-fill, minmax(var(--ds-grid-min, 180px), 1fr)); }
 .ds-grid > label, .ds-grid .dropdown, .settings-grid > label, .settings-grid .dropdown { min-width: 0; }
+/* A dropdown alone on its row of a two-column field grid runs the grid's full width, as the section's dividers do. Rows
+   fill in order, so only an odd last cell stands alone. A field with a status beside it is not counted: where one shares
+   a grid with other fields (App AI's Key storage) it runs the full row. A dropdown with a status or actions beside it is
+   not a bare .dropdown child and keeps its cell. */
+.ds-grid[data-columns="2"] > .ds-field-label:last-child:nth-child(odd of :not(:has(> .field-with-status))):has(> .dropdown) { grid-column: 1 / -1; }
 .ds-card[data-flush] { padding: 0; margin: 0; }
 .ds-scroll-area { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .ds-split-pane { display: grid; grid-template-columns: minmax(0, 1fr) var(--ds-workspace-gap) minmax(var(--sidebar-w), var(--ds-tool-sidebar-w, 340px)); column-gap: 0; }
@@ -520,6 +525,10 @@ input[type="radio"]:disabled { opacity: var(--ds-opacity-disabled); }
 .ds-icon > svg { display: block; }
 .ds-icon[data-size="sm"] svg { width: 14px; height: 14px; }
 button.ds-icon-button[data-size="sm"] { width: 24px; height: 24px; min-width: 24px; }
+/* The six-dot grip a floating surface moves by (DragHandle), centred on the surface's top edge: a debug widget, a floating
+   dialog's header band. */
+button.ds-drag-handle { position: absolute; left: 50%; top: var(--ds-space-4); transform: translateX(-50%); margin: 0; cursor: grab; touch-action: none; }
+button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: grabbing; }
 .ds-separator { display: block; flex: none; background: var(--ds-border-default); }
 .ds-separator[data-orientation="horizontal"] { width: 100%; height: 1px; }
 .ds-separator[data-orientation="vertical"] { align-self: stretch; width: 1px; min-height: 16px; }
@@ -641,7 +650,7 @@ button.ds-filter-chip:hover:not(:disabled) { background: transparent; border-col
 button.ds-filter-chip:is([aria-pressed="true"], [aria-checked="true"]), button.ds-filter-chip:is([aria-pressed="true"], [aria-checked="true"]):hover:not(:disabled) { background: var(--ds-interactive-subtle); border-color: var(--ds-interactive); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-inset); }
 .ds-filter-label { font-weight: var(--ds-font-weight-semibold); }
 .ds-filter-label + .ds-filter-count { color: var(--ds-text-secondary); }
-/* Counts keep their width (tabular digits; console.js reserves the most digits seen), so a changing count or a pressed
+/* Counts keep their width (tabular digits; console.ts reserves the most digits seen), so a changing count or a pressed
    chip never moves the row; any slack sits after the number. */
 .ds-console button.ds-filter-chip { gap: var(--ds-space-4); }
 .ds-console .ds-filter-count { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
@@ -1113,10 +1122,17 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: var(--ds-space-20); max-width: 920px; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; box-shadow: var(--ds-shadow-overlay); }
 dialog::backdrop { background: var(--ds-surface-scrim); }
 dialog.ds-dialog-small { width: min(420px, calc(100vw - 32px)); }
-/* A floating dialog (use-floating-dialog.ts) leaves the page usable: no scrim, placed by the top and left it sets, above the
-   header and under the console drawer and menus, dragged by its header. */
-dialog.ds-dialog-floating { position: fixed; inset: auto; margin: 0; z-index: var(--ds-z-overlay); }
-dialog.ds-dialog-floating .ds-dialog-header { cursor: move; touch-action: none; user-select: none; }
+/* A floating dialog (use-floating-dialog.ts) sits in the top layer, above the page's drawn scrollbars, sticky headings and
+   fades, placed by the top and left it sets. Its scrim dims the page from the header's bottom edge down, which the hook
+   sets as --ds-dialog-floating-top, so the header's own controls stay bright and usable. */
+dialog.ds-dialog-floating { position: fixed; inset: auto; margin: 0; }
+dialog.ds-dialog-floating::backdrop { inset: var(--ds-dialog-floating-top, 0px) 0 0; }
+dialog.ds-dialog-floating > .ds-dialog-frame { gap: var(--ds-space-section); }
+/* Its header is the band it moves by: the page's darker surface across the dialog's full width, divided from the body by
+   the line a card's tab row has, with the drag handle on its top edge above the title and buttons. It stays in view
+   while the body scrolls. */
+dialog.ds-dialog-floating .ds-dialog-header { --ds-dialog-corner-top: 0px; position: sticky; top: calc(-1 * var(--ds-space-20)); z-index: var(--ds-z-raised); margin: calc(-1 * var(--ds-space-20)) calc(-1 * var(--ds-space-20)) 0; padding: var(--ds-space-32) var(--ds-space-20) var(--ds-space-16); background: var(--ds-surface-page); border-bottom: 1px solid var(--ds-border-default); cursor: grab; touch-action: none; user-select: none; }
+dialog.ds-dialog-floating[data-dragging] .ds-dialog-header { cursor: grabbing; }
 dialog.ds-dialog-small.is-stacked::backdrop { background: var(--ds-surface-page); }
 .ds-dialog-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
 .ds-dialog-description, .ds-dialog-error-line { margin: 0; overflow-wrap: anywhere; }

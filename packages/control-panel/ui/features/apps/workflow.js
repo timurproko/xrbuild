@@ -1,5 +1,5 @@
 // Apps page script: workflow.
-import { platformChoiceOf, selectPlatform, switchRunSettings } from '../../shared/models/platform-choice.ts';
+import { packagerLabel, platformChoiceOf, selectPlatform, switchRunSettings } from '../../shared/models/platform-choice.ts';
 import { hideWorkflowCard, showWorkflowCard, workflowStore } from './workflow-card.tsx';
 import { watchPairedPlatformSlotWidths } from './platform-slot-width.ts';
 import { ApiError } from '../../shared/panel-api-error.js';
@@ -12,7 +12,7 @@ import { patchSavedRender } from '../../shared/models/render-settings.ts';
 import { GOVERNOR_TUNING, governorTuningPosition } from '../../shared/models/frame-governor-tuning.ts';
 import { versionFieldProblem } from '../../shared/models/package-version.ts';
 import { $, projectUrl, state } from './core.js';
-import { allProjects, backgroundWorkOnly, componentsPending, loadProjects, quietJobs } from './loading.js';
+import { allProjects, backgroundWorkOnly, componentsPending, loadProjects, pluginsView, quietJobs } from './loading.js';
 import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, representProject, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
@@ -161,7 +161,7 @@ workflowActions = {
     const current = state.packageSetup.get(setupKey(p));
     const known = current?.steps?.length ? current : packageSetupSettledStatus.get(setupKey(p)) ?? current;
     if (known?.steps?.length) {
-      const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
+      const label = packagerLabel(p.packaging.packager, pluginsView());
       const build = await openPackageSetupChecklist({ label, status: known, refreshOnOpen: true, refresh: () => refreshPackageSetup(p), install: (step, accepted) => installPackageStep(p, step, accepted) });
       if (build && selected()?.id === p.id) $('#act-package')?.click();
       return;
@@ -174,7 +174,7 @@ workflowActions = {
     // open the packager's plugin settings instead of starting a job that can only fail.
     // A packager that lists its prerequisites gets the checklist dialog, like Desktop setup.
     if (status.steps?.length) {
-      const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
+      const label = packagerLabel(p.packaging.packager, pluginsView());
       const build = await openPackageSetupChecklist({ label, status, refresh: () => refreshPackageSetup(p), install: (step, accepted) => installPackageStep(p, step, accepted) });
       if (build && selected()?.id === p.id) $('#act-package')?.click();
       return;
@@ -278,7 +278,7 @@ workflowActions = {
     const yes = await ask({ title: 'Unpublish WebXR app?', message: `The public route will stop working, including installed packages that open it.${retained}`, ok: 'Unpublish', danger: true });
     if (yes) await startPublicationJob(p, 'unpublish', { publisher });
   }),
-  animateHeights: (render) => animateDetailHeights(render),
+  animateHeights: (render, card) => animateDetailHeights(render, card),
   animating: (ms) => { state.detailAnimationUntil = performance.now() + ms; },
 };
 

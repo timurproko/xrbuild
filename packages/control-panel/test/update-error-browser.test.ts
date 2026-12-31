@@ -36,7 +36,7 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
         if (route==='/api/jobs'&&__updatePosts) return Promise.resolve(Response.json({jobs:[__retrySucceeds ? {id:900+__updatePosts,kind:'update',state:'done',result:{title:'Updated',restartRequired:false},lines:[]} : {id:900+__updatePosts,...${JSON.stringify(failed)}}]}));
         return realFetch(url,init);
       };
-      window.__start=async()=>{const {updateInPlace}=await import('/features/console/rebuild-dialog.js');return updateInPlace(location.origin);};`);
+      window.__start=async()=>{const {updateInPlace}=await import('/features/console/rebuild-dialog.ts');return updateInPlace(location.origin);};`);
     await evaluate('__start()');
     const width = `document.querySelector('${dialog}').getBoundingClientRect().width`;
     const viewportSize = `innerWidth + 'x' + innerHeight`, ownViewport = await evaluate(viewportSize);
@@ -117,7 +117,7 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
         return realFetch(url,init);
       };
     }`);
-    await evaluate(`import('/features/console/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin))`);
+    await evaluate(`import('/features/console/rebuild-dialog.ts').then(({updateInPlace})=>updateInPlace(location.origin))`);
     await evaluate(`import('/design-system/enhancers/error-dialog.js').then(({showErrorDialog})=>{showErrorDialog({title:'Apps could not refresh',message:'Try again later.',details:'HTTP 500: project inventory'});})`);
     await evaluate(`document.querySelector('${dialog} [data-error-retry]').click()`);
     const stalled = holdStart ? 'window.acknowledgeRetry' : 'window.finishRetry';
@@ -214,7 +214,7 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
         assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false, 'a Run preparing opens no progress dialog');
       }
     }
-    await evaluate(`void (window.updateWork=import('/features/console/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin)))`);
+    await evaluate(`void (window.updateWork=import('/features/console/rebuild-dialog.ts').then(({updateInPlace})=>updateInPlace(location.origin)))`);
     await until(`!!document.querySelector('${checklist} [data-desktop-install="native-deps"]')`, 'the missing prerequisite checklist appears');
     assert.equal(await evaluate(`document.querySelector('${checklist} [data-desktop-build]').disabled`), true);
     await evaluate(`document.querySelector('${checklist} [data-desktop-install="native-deps"]').click()`);

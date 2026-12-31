@@ -2,10 +2,11 @@
 // the page shows one dismissible notice with Details, and the same text goes to Logs. When the Update restarts the
 // panel, the notice is carried across that restart's page reload and shown again on the page that started it.
 import { showErrorDialog } from '../../design-system/enhancers/error-dialog.js';
-import { toast } from '../../design-system/enhancers/toast.js';
+import { closeToast, toast } from '../../design-system/enhancers/toast.js';
 import { readJobLog } from '../../design-system/enhancers/job-log.js';
 
 export const UPDATE_NOTICE_ID = 'update-notice';
+const HELD_NOTICE_ID = 'update-held';
 const CARRY_KEY = 'panel.updateNotice';
 const CARRY_HELD_KEY = 'panel.updateHeld';
 const HELD_JOB_KEY = 'panel.updateHeldJob';
@@ -91,10 +92,19 @@ export async function heldJobForReview(origin, review, doc = document) {
   } catch { /* No matching held log was carried. */ }
   return null;
 }
-function showHeldNotice(job, doc, origin) {
-  toast({ id: 'update-held', title: 'Update needs your choice', message: 'Your workspace files clash with the update.', tone: 'warn', timeoutMs: 0,
+export function showHeldNotice(job, doc, origin) {
+  toast({ id: HELD_NOTICE_ID, title: 'Update needs your choice', message: 'Your workspace files clash with the update.', tone: 'warn', timeoutMs: 0,
     action: { label: 'Details', onClick: () => { void import('./update-conflict-dialog.ts').then(({ openUpdateConflict }) => openUpdateConflict(origin, { job, doc }))
       .catch(() => showErrorDialog({ title: 'Update changed', message: 'Run Update again to review the current files.' }, { doc })); } } }, doc);
+}
+
+/**
+ * The person confirmed the held choice: its notice goes, and so does the copy kept for a pending restart, which would
+ * otherwise ask for the same choice again on the page that loads after it.
+ */
+export function dismissHeldNotice(doc = globalThis.document) {
+  closeToast(HELD_NOTICE_ID);
+  try { doc.defaultView.sessionStorage.removeItem(CARRY_HELD_KEY); } catch { /* Nothing carried. */ }
 }
 
 /** Shows the notice for a finished Update job, and keeps it for the page that loads after the Update's restart. */

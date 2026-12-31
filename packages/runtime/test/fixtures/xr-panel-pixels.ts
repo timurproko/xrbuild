@@ -1,53 +1,7 @@
 import * as THREE from 'three';
 import { createApp, rendererOptions } from '../../src/index.ts';
 
-const width = 256, height = 128;
-const viewport = (eye: string) => ({ x: eye === 'left' ? 0 : width / 2, y: 0, width: width / 2, height });
-
-// Stand-in WebXR view and layer only; Three draws and clips into a real WebGL2 framebuffer.
-class PixelLayer {
-  framebufferWidth = width;
-  framebufferHeight = height;
-  ignoreDepthValues = true;
-  framebuffer: WebGLFramebuffer;
-  constructor(_session: unknown, gl: WebGL2RenderingContext) {
-    this.framebuffer = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    for (const [format, attachment] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
-      const buffer = gl.createRenderbuffer();
-      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
-      gl.renderbufferStorage(gl.RENDERBUFFER, format, width, height);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, buffer);
-    }
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('XR test framebuffer incomplete');
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  }
-  getViewport(view: { eye: string }) { return viewport(view.eye); }
-}
-
-class PixelSession extends EventTarget {
-  inputSources = [];
-  visibilityState = 'visible';
-  renderState = { depthNear: .1, depthFar: 100, baseLayer: undefined as PixelLayer | undefined };
-  space = new EventTarget();
-  callbacks = new Map<number, (time: number, frame: unknown) => void>();
-  next = 0;
-  requestAnimationFrame(fn: (time: number, frame: unknown) => void) { this.callbacks.set(++this.next, fn); return this.next; }
-  cancelAnimationFrame(id: number) { this.callbacks.delete(id); }
-  requestReferenceSpace() { return Promise.resolve(this.space); }
-  updateRenderState(state: object) { Object.assign(this.renderState, state); }
-  async end() { this.dispatchEvent(new Event('end')); }
-  frame() {
-    const projectionMatrix = new THREE.PerspectiveCamera(88, 1, this.renderState.depthNear, this.renderState.depthFar).projectionMatrix.toArray();
-    const transform = (x: number) => ({ matrix: new THREE.Matrix4().makeTranslation(x, 1.65, 0).toArray(), position: { x, y:1.65, z:0 }, orientation: { x:0, y:0, z:0, w:1 } });
-    const getViewerPose = () => ({ transform: transform(0), views: [
-      { eye:'left', transform:transform(-.032), projectionMatrix }, { eye:'right', transform:transform(.032), projectionMatrix },
-    ] });
-    const callbacks = [...this.callbacks.values()];
-    this.callbacks.clear();
-    for (const draw of callbacks) draw(performance.now(), { session:this, getViewerPose });
-  }
-}
+import { PixelLayer, PixelSession, viewport, width, height } from './pixel-session.ts';
 
 export default async function pixels() {
   const session = new PixelSession();

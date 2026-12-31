@@ -26,6 +26,9 @@ export interface SelectModel {
   /** The picture shown in place of an icon that fails to load. */
   iconFallback?: string;
   disabled?: boolean;
+  /** Keep the input synchronized to value when the parent reports a confirmed change. */
+  controlled?: boolean;
+  restoreFocusAfterRefresh?: boolean;
   title?: string;
   /** A list still loading keeps its value but shows this one label and cannot open. */
   busyLabel?: string | null;
@@ -74,11 +77,13 @@ export interface SelectModel {
  */
 export function Select(model: SelectModel) {
   const owner = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), heard = useRef(model.onChange), momentary = useRef(model.momentary);
-  heard.current = model.onChange; momentary.current = model.momentary;
+  const restoreFocus = useRef(model.restoreFocusAfterRefresh), cancelRestore = useRef<() => void>(() => {});
+  heard.current = model.onChange; momentary.current = model.momentary; restoreFocus.current = model.restoreFocusAfterRefresh;
   const { name, options, labels = {}, multiple, busyLabel } = model;
   const invalid = model.error ? true : undefined, variant = model.compact || model.pill || model.fitOptions || model.alignEnd || model.swatch;
   useLayoutEffect(() => {
     if (!owner.current || busyLabel) return;
+    if (model.controlled && input.current) input.current.value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
     const search = typeof model.searchable === 'object' ? model.searchable : {};
     drawDropdown(owner.current, model.searchable ? { empty: search.empty ?? 'No options found',
       mount(row: HTMLElement, listId: string, filter: (query: string) => void, clear: () => void) {
@@ -91,11 +96,31 @@ export function Select(model: SelectModel) {
     if (!field) return;
     const report = () => {
       const chosen = field.value;
+      if (restoreFocus.current && owner.current) {
+        cancelRestore.current();
+        const button = owner.current.querySelector<HTMLButtonElement>('.dropdown-btn');
+        if (button) {
+          button.focus({ preventScroll: true });
+          let wasDisabled = false;
+          const doc = button.ownerDocument;
+          const cancel = () => { observer.disconnect(); doc.removeEventListener('focusin', onFocus); doc.removeEventListener('pointerdown', onPointer, true); };
+          const onFocus = (event: FocusEvent) => { if (event.target !== button) cancel(); };
+          const onPointer = (event: PointerEvent) => { if (!owner.current?.contains(event.target as Node)) cancel(); };
+          const observer = new MutationObserver(() => {
+            if (button.disabled) wasDisabled = true;
+            else if (wasDisabled) { cancel(); if (doc.activeElement === doc.body) button.focus({ preventScroll: true }); }
+          });
+          observer.observe(button, { attributes: true, attributeFilter: ['disabled'] });
+          doc.addEventListener('focusin', onFocus);
+          doc.addEventListener('pointerdown', onPointer, true);
+          cancelRestore.current = cancel;
+        }
+      }
       if (momentary.current) { field.value = field.defaultValue; if (owner.current) drawDropdown(owner.current); }
       heard.current?.(chosen);
     };
     field.addEventListener('change', report);
-    return () => field.removeEventListener('change', report);
+    return () => { field.removeEventListener('change', report); cancelRestore.current(); };
   }, []);
   const value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
   return (

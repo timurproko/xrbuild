@@ -3,6 +3,7 @@ export function iconSvg(name:XrbIconName):string;
 export function busyAfter(label:string):string;
 export function installWorkspaceLayout(document?:Document):()=>void;
 export function installOverlayScrollbars(root?:Document):()=>void;
+export function raiseFloating<T extends HTMLElement>(element:T):T;
 export function positionFloating<T extends HTMLElement>(element:T,options?:{x?:number;y?:number;anchor?:HTMLElement|null;gap?:number;align?:'start'|'end'}):T;
 export function openFloating<T extends HTMLElement>(element:T,options?:{x?:number;y?:number;anchor?:HTMLElement|null;gap?:number;align?:'start'|'end';focus?:boolean}):T;
 export function transitionPanelHeight(root:HTMLElement,render:()=>void,options?:{selector?:string;duration?:number;beforeHeight?:number|null;onFinish?:(element:HTMLElement)=>void}):number;
@@ -39,6 +40,6 @@ export function drawDropdown(owner:Element,search?:{empty:string;mount(row:HTMLE
 export function hexToHsv(hex:string):[number,number,number];
 export function hsvToHex(h:number,s:number,v:number):string;
 export function closeColorPopover():void;
-export function openColorPopover(anchor:HTMLElement,options?:{value?:string;onInput?:(hex:string)=>void;onClose?:(hex:string)=>void}):{pop:HTMLElement;anchor:HTMLElement;close():void}|null;
+export function openColorPopover(anchor:HTMLElement,options?:{value?:string;onInput?:(hex:string)=>void;onClose?:(hex:string)=>void;paused?:()=>boolean}):{pop:HTMLElement;anchor:HTMLElement;close():void}|null;
 
 export function setRunStatus(element: HTMLElement, label: string, detail?: string): void;

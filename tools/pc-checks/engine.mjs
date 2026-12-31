@@ -8,8 +8,9 @@ import { collectAppearance, collectInputs } from './observations.mjs';
 import { collectLive, liveResults } from './live.mjs';
 import { headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
-import { liveRenderLabel, MODE_VARIANTS, modeResults, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
-export { MODE_VARIANTS, modeResults, renderResults };
+import { runHeadsetMode as runMode, switchHeadsetModes as switchModes } from './mode-check.mjs';
+import { liveRenderLabel, liveSwitchUnavailableReason, MODE_VARIANTS, modeResults, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
+export { liveSwitchUnavailableReason, MODE_VARIANTS, modeResults, renderResults };
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -68,7 +69,7 @@ export const CHECKS = [
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 10 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
-  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
+  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy in each saved Output, switches both ways while it runs, and holds each appearance for ${s} s`, minutes: 4 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
@@ -289,6 +290,10 @@ export function handReadiness(status) {
   if (state === 'off') return { kind: 'ready', text: 'This run has no hand input, so its hand rates stay at zero.' };
   if (state === 'starting' || state === 'device-missing') return { kind: 'wait', text: text ?? (state === 'starting' ? 'starting' : 'a camera is missing') };
   return { kind: 'stop', text: `Hand tracking ${HAND_STOPS[state] ?? state}: ${text ?? 'the tracker gave no reason'}. The check needs a tracked hand: run it again once hands work when you run the app in XR Build.` };
+}
+
+export function switchHeadsetModes(run, document, mode, seconds, step, lane, next = null) {
+  return switchModes(run, document, mode, seconds, step, lane, next, { api, sleep, context });
 }
 
 export class AppRun {
@@ -590,31 +595,9 @@ export class AppRun {
    * the panel saw a fallback from MR to VR, and whether XR Build Dev is installed on the Quest.
    */
   async runHeadsetMode(mode, seconds, step) {
-    await this.stopAny();
-    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
-    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
-    const { mode: _saved, ...general } = view.values.general ?? {};
-    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: mode === 'vr' ? { ...general, mode } : general } });
-    view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
-    const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
-    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
-    this.started = true;
-    const next = movable(context().advance, context().signal);
-    try {
-      const { head: drawn } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step, undefined, { moved: next.moved });
-      if (!drawn) { context().reading?.({ label: 'Mode', movedOn: true }); return { lane: null, runtimeInstalled: device.runtime?.installed ?? null, drawn: false, fellBack: false, stillRunning: false, movedOn: true }; }
-      await next.pause(seconds * 1000);
-      const state = await this.state(), now = state.headset;
-      if (state.projectId !== this.project.id || state.startedMs !== this.startedMs || !now?.frameReady || now.frameDocument !== drawn.frameDocument) throw new Error('The measured headset session ended before mode readback.');
-      context().reading?.({label:'Mode',lane:drawn.automatic?'XR Build Dev':'Meta Browser',mode:now.mrFallback?'vr':mode,document:drawn.frameDocument,...(next.moved() ? { movedOn: true } : {})});
-      return { lane: drawn.automatic ? 'XR Build Dev' : 'Meta Browser', runtimeInstalled: device.runtime?.installed ?? null, drawn: !!now?.frameReady, fellBack: !!now?.mrFallback, stillRunning: state.phase === 'running', ...(next.moved() ? { movedOn: true } : {}) };
-    } finally {
-      next.end();
-      const active = await this.state();
-      if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
-      this.started = false;
-    }
+    return runMode(this, mode, seconds, step, { api, launchHeadset, sleep, movable, context });
   }
+
 
   /**
    * One Input choice on the Quest, by itself: the disposable app saves the ticks (`inputs`, the Display > Input list; null keeps
@@ -1122,6 +1105,7 @@ export const RENDER_VARIANTS = [
   { name: 'Foveation 1 at fresh startup', render: { foveation: 1 } },
   { name: 'Anti-aliasing and Render scale while running', render: {}, live: [{ antialias: 'off' }, { renderScale: 1.5 }, { antialias: 'on' }, { renderScale: 1 }] },
 ];
+
 
 /** The Input ticks the inputs check starts, each by itself: what is saved (`null`: nothing, so both are ticked) and what to do. */
 export const INPUT_VARIANTS = [
@@ -2157,7 +2141,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8, inputs: 8, handlook: 5, 'pointer-input': 9 };
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8 + MODE_VARIANTS.length * 2, inputs: 8, handlook: 5, 'pointer-input': 9 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */

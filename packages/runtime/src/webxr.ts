@@ -43,6 +43,7 @@ export interface XrInputSourceEventLike extends Event {
   inputSource?: XrInputSource;
 }
 export interface XrSessionLike extends EventTarget {
+  readonly environmentBlendMode?: 'opaque' | 'additive' | 'alpha-blend';
   inputSources: Iterable<XrInputSource>;
   /** with the optional `tracked-sources` feature: every tracked source, including those that are not the active input */
   trackedSources?: Iterable<XrInputSource> | null;

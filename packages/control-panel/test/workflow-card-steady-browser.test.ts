@@ -91,7 +91,7 @@ test('the app card keeps its platforms, package fields, Builds and Publish while
     // Only the reload's own discovery (two arguments) waits; a scan a read starts meanwhile (three) goes through.
     panel.discoverPluginServices = (...args: unknown[]) => args.length > 2 ? discover(...args) : held.promise.then(() => { throw new Error('fixture: reload stopped'); });
     panel.servicesPending = true;
-    const reload = panel.loadPluginServices().catch(() => {});
+    const reload = panel.plugins.refreshPluginServices().catch(() => {});
     for (let i = 0; i < 100 && panel.packagers.found.length; i++) await sleep(20);
     assert.equal(panel.packagers.found.length, 0, 'the panel lists no packagers while it reloads them');
     announce();

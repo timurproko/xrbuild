@@ -131,7 +131,8 @@ How React and the existing scripts share a page:
   root is plain DOM code's: the enhancers apply there (the Run presets menu's slot). The controller map is drawn by `mountControllerMap()` into its own root with the enhancers kept active, and its dropdowns are finished by `drawDropdown`.
 - One enhancer still touches a React strip: `data-react-enhance` on a tab strip opts back into `installTabs`, which sets `draggable`
   on the tabs, moves them when a person reorders them and fires `ds-tabs-reordered`. A component that draws such a strip (`Tabs`)
-  must redraw on that event so React's order follows the DOM's.
+  must redraw on that event so React's order follows the DOM's. `SearchBar` sets it too, so its search strip draws the same
+  full-width line inside a React root as outside one.
 - `ui/pages/app.js` starts the Apps page and `ui/features/apps/` keeps its state. Where a controller redraws a view it builds a plain model and publishes it to the view's store
   (`ui/state/store.ts`); components read the model with `useStore`. A redraw from the state remounts the form's controls (uncontrolled
   inputs use `defaultValue`), as the string rendering made them again; a publish with `remount: false` keeps them. A remount drops
@@ -139,13 +140,13 @@ How React and the existing scripts share a page:
   app and platform: a redraw can land between a person's click into a field and their first key.
 - Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
 - Tab strips, cards, folding sections, list rows and page layouts come from `ui/design-system/components/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`ui/shared/storage.ts`), and a view that draws into a host element uses `createRootMount` (`ui/shared/mount.tsx`). The Design library shows each on its page: Tabs and Sidebar in Navigation, the rest in Layout.
-- Small controls come from the same folder too: `Toggle`, `Segmented`, `FilterChip`, `Spinner` and `BusyMark`, `Alert`, `Disclosure`, `Stat`, `CodeBlock`, `Log` and `Media`, and `Slider hue`. A view keeps no raw markup copy of them; each has its own Design library page with every variant and state.
+- Small controls come from the same folder too: `Toggle`, `Segmented`, `FilterChip`, `DragHandle` (the six-dot grip centred on a floating surface's top edge, shared by the Debug widgets and the running test dialog), `Spinner` and `BusyMark`, `Alert`, `Disclosure`, `Stat`, `CodeBlock`, `Log` and `Media`, and `Slider hue`. A view keeps no raw markup copy of them; each has its own Design library page with every variant and state.
 - A `CodeBlock` with `variant="log"` and class `ds-diff` displays one span per diff line. Use `ds-diff-del` for removed lines, `ds-diff-add` for added lines and `ds-diff-legend` for the key; the shared error and success tokens tint both themes.
 
 ### The Hands page
 
 `hands.html` holds the head, the import map and an empty `#hands-app`; `ui/features/hands/boot.tsx` mounts `HandsPage` into it
-before `hands.js` runs. `#hands-app` is `display: contents`, so the header and workspace lay out as the body's children.
+before `hands.ts` runs. `#hands-app` is `display: contents`, so the header and workspace lay out as the body's children.
 
 - The page is **one `data-react-root`**. Its dropdowns, number fields with sliders, swatches, switches, tabs and recovery blocks are
   the design-system primitives and composites (`Select`, `NumberSlider`, `Swatch`, `Checkbox`, `Tabs`, `Recovery`), drawn finished.
@@ -180,10 +181,10 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
 
 `ui/design-system/composites/` builds on the primitives and may import only its own files, `../components/index.ts`, React and the shared scripts (`design-system.js`, `enhancers/menu-keyboard.js`, `shared/progress-autoclose.js`); `test/composites-boundary.test.ts` enforces it. Behaviour is in hooks (`useAutoclose`, `useFloatingMenu`, `useNameEditor`), markup in components:
 
-- `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, Debug overlay, icon studio and progress dialogs share. The `<dialog>` element belongs to the page.
+- `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, Debug overlay, icon studio and progress dialogs share. The `<dialog>` element belongs to the page. `useFloatingDialog` shows one beside the page instead (the running test dialog): above the page's scrollbars, dimming the page below its header while that header stays usable, and moved by its header band or its `DragHandle`.
 - `ProgressDialog` and `ProgressStatus`: the Rebuild/Update dialog and the job progress dialog, and the status header of the setup checklists and Session closed. Buttons are always Cancel, Retry, Restart, Close. Autoclose on finish is `panel.progressAutoclose`; an older `panel.rebuildAutoclose` value is carried over once. `preparation-progress.js` and `mesh-setup-view.js` keep their own header markup (the first is served without React, the second has pinned bytes).
 - `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for plain markup that design-system.js finishes after it is drawn; only the design gallery's sample uses it now. A number with `rangeAttributes` draws a `NumberSlider`.
-- `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField` and `SearchBar` (the Apps sidebar's search strip), `EmptyState` and `NameEditor`.
+- `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField` and `SearchBar` (the search strip of Debug Tests' Cases, the Apps sidebar and the Design section), `EmptyState` and `NameEditor`.
 
 - `Toast`: one notice (`div.ds-toast`, tone, title, message, up to two actions, Dismiss). `enhancers/toast.js` keeps the layer, the timers, de-duplication by `id` and the `toast()`, `closeToast()` and `listenForToasts()` calls the panel's scripts use, and draws each notice with `Toast`.
 - `ContextMenu`: a floating `Menu` placed at a point, closed by an outside press or Escape, in the host a modal dialog or fullscreen element needs (the Hands view display menu). The Apps version menu and the preset row actions are `Menu` and `PresetActions`, placed by the same floating code.

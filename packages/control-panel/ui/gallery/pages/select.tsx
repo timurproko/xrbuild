@@ -1,4 +1,4 @@
-import { Button, dotStylePicture, Field, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';
+import { Button, dotStylePicture, Field, Grid, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';
 import { APP_ICON_FALLBACK } from '/features/apps/app-icon.ts';
 import { definePage } from '../library.ts';
 
@@ -16,10 +16,10 @@ const appLabels = { 'sample-blue': 'Sample app', 'sample-green': 'Another app', 
 const appIcons = { 'sample-blue': '/gallery/fixtures/sample-app-blue.svg', 'sample-green': '/gallery/fixtures/sample-app-green.svg', missing: '/shared/no-such-icon.svg' };
 
 export default definePage({
-  description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback. A swatch is a round item showing only the chosen icon, named by its button.',
+  description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. In a two-column field grid, a dropdown left alone on the last row runs the full width. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback. A swatch is a round item showing only the chosen icon, named by its button.',
   usedIn: 'Every settings form, Debug workspace and Screenshots filter (compact), Headset Run connection, Build package mode, Pointer dot style (swatch)',
   variants: [
-    { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} /> },
+    { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'], { controlled: true })} /> },
     { label: 'Scrolling plain list', node: <SelectField label="Language" {...pick('sample-scroll-plain', 'option-1', Array.from({length:18}, (_, i) => `option-${i+1}`))} /> },
     { label: 'Scrolling pill', node: <Select pill name="sample-scroll-pill" value={examples[0]} options={examples} groups={modelGroups} raw /> },
     { label: 'Scrolling multi-select', node: <SelectField label="Models" name="sample-scroll-multi" value={[examples[0], examples[2]]} multiple options={examples} groups={modelGroups} raw /> },
@@ -46,6 +46,11 @@ export default definePage({
     { label: 'Signed-out status space', node: <Select name="sample-signed-out" value="cloud" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare' }} marks={{}} /> },
     { label: 'Already added', node: <Select name="sample-already-added" value="" options={['anthropic', 'openai']} raw labels={{ anthropic: 'Anthropic', openai: 'OpenAI' }}
       checked={['anthropic']} disabledOptions={['anthropic']} disabledCheckTone="muted" momentary placeholder="Add provider" buttonAttributes={{ 'aria-label': 'Add provider' }} /> },
+    { label: 'Alone on its row', wide: true, node: <Grid data-case-row="select-grid" style={{ width: '100%' }}>
+      <SelectField label="Output" {...pick('sample-grid-output', 'window', ['window', 'fullscreen'])} />
+      <SelectField label="Input" {...pick('sample-grid-input', 'mouse', ['mouse', 'hands'])} />
+      <SelectField label="Eye width" {...pick('sample-grid-eye', 'auto', ['auto', 'narrow', 'wide'])} />
+    </Grid> },
     { label: 'Error', node: <SelectField label="With an error" error="Choose another one." {...pick('sample-error', 'one', ['one', 'two'])} /> },
     { label: 'Loading', node: <SelectField label="Loading" {...pick('sample-busy', 'one', ['one'], { busyLabel: 'Checking…' })} /> },
     { label: 'Disabled', node: <Field label="Disabled"><Select {...pick('sample-alone', 'one', ['one', 'two'], { disabled: true })} /></Field> },

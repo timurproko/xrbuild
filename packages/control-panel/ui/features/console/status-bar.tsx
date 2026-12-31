@@ -1,7 +1,7 @@
 // The status bar along the bottom of every panel page. From the left: More, then, once the console exists, its Jobs, Logs,
 // Debug and contributed tabs that the person keeps shown (More lists a checkbox for each). From the right: the maintenance
 // chips, the "Rebuilding" or "Updating" label that takes a chip's place while its job runs (or "Exporting" beside them
-// during a source export) and the "Reloading" label. status-bar.js and console.js decide what each part shows and publish
+// during a source export) and the "Reloading" label. status-bar.js and console.ts decide what each part shows and publish
 // it here; this file draws it with the ids, classes and data attributes the panel's tests and styles read.
 import { useId } from 'react';
 import { flushSync } from 'react-dom';

@@ -238,10 +238,10 @@ test('the project route marks an answer given while plugin services are away, an
   setAgents(null);
   const off = (await f.request('GET', '/api/projects/launcher/ai')).json;
   assert.deepEqual([off.available, off.reason, 'servicesAbsent' in off], [false, 'The AI plugin is off or unavailable.', false], 'a plugin that is off is not a reload');
-  panel.reloadingServices = true;
+  panel.plugins.reloadingServices = true;
   const away = (await f.request('GET', '/api/projects/launcher/ai')).json;
   assert.deepEqual([away.available, away.servicesAbsent, away.servicesRecovery, away.settings.maxTokens], [false, true, null, 2048], 'the answer says the services are away and still carries the app\'s settings');
-  panel.reloadingServices = false;
+  panel.plugins.reloadingServices = false;
   panel.servicesProblem = 'Fixture refresh failure';
   panel.servicesNeedRestart = true;
   const failed = (await f.request('GET', '/api/projects/launcher/ai')).json;

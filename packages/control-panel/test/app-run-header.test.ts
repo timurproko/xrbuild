@@ -84,7 +84,7 @@ test('the list bulb follows the header status in place and blinks only while sta
 
 test('Synthetic hands are offered on the Hands page and held still in an open pose',async()=>{
   const root=path.resolve(import.meta.dirname,'..');
-  const [hands,providers,selection,native]=await Promise.all(['ui/pages/hands.js','src/hand-providers.ts','src/hand-session-selection.ts','../../native/host/src/builtin_inputs.cpp'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(root,file),'utf8')));
+  const [hands,providers,selection,native]=await Promise.all(['ui/pages/hands.ts','src/hand-providers.ts','src/hand-session-selection.ts','../../native/host/src/builtin_inputs.cpp'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(root,file),'utf8')));
   assert.match(hands,/p\.owner\.startsWith\('workspace:'\) \|\| key\(p\) === 'core\/simulated' \|\| key\(p\) === selected/);
   assert.match(providers,/\['simulated', 'Synthetic hands', 'synthetic'\]/);
   assert.match(selection,/export const SYNTHETIC_HANDS = Object\.freeze\(\{ hands: 2, motion: false \}\);/);

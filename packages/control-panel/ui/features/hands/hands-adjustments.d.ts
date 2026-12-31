@@ -1,0 +1,1 @@
+export function mountHandAdjustments(root: HTMLElement, options: { load: (presetId?: string) => Promise<any>; apply: (body: any) => Promise<any>; serialize?: (operation: () => Promise<any>) => Promise<any>; setup?: boolean | null }): any;

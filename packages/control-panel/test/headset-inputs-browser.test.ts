@@ -124,18 +124,18 @@ test('Headset General offers Hands and Controllers, and Pointer the drawn contro
       assert.deepEqual(restored, { inputs: ['hand', 'controller'], ray: ['hand'], controller: false, top: [] }, 'the choices survive a reload');
       t.diagnostic(`After Build's saved view: ${JSON.stringify(restored)}`);
       assert.equal(await evaluate(`${mode}.textContent.trim()`), 'VR', 'the Output survives a reload');
-      // A running app locks Output; an Output of MR that runs in VR says so in a blue notice, not an error, and MR working or Stop removes it.
+      // Before an immersive frame Output is unavailable; an MR-to-VR fallback keeps its informational notice until MR works or Stop.
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true' && ${idle('#component-settings [name="headsetMode"]')}`);
       const notice = `document.querySelector('[data-headset-mode-fallback]')`;
       const show = (headset: object | undefined, phase = 'running') => {
-        const run = { ...server.panel.runner.state(), projectId: 'headset-proof', phase, startedMs: Date.now(), ...(headset ? { headset } : {}) };
+        const run = { ...server.panel.runner.state(), projectId: 'headset-proof', platform: 'headset', phase, startedMs: Date.now(), ...(headset ? { headset } : {}) };
         (server.panel.runner as any).s = run; server.hub.send('run', run);
       };
       const entered = { stage: 'enter', pageLoaded: true, frameReady: false };
       show({ ...entered, mrFallback: true });
       await until(`${notice}?.textContent.trim() === "Mixed reality isn't available in this browser. Running in VR."`);
-      assert.equal(await evaluate(`${mode}.disabled`), true, 'Output is locked while the app runs');
+      assert.equal(await evaluate(`${mode}.disabled`), true, 'Output is unavailable before an immersive frame');
       assert.equal(await evaluate(`${notice}.classList.contains('tone-info')`), true, 'the notice is blue information, not a warning or an error');
       show(entered);
       await until(`!${notice}`);

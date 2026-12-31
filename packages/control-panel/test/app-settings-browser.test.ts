@@ -404,7 +404,7 @@ test('an App field focused while the panel is still loading keeps its focus, car
       await evaluate(`document.querySelector('#projects [data-id="launcher"]').click()`);
       await until(`!!${field} && !!window.releasePlugins`, 'the App card is drawn while the plugin read is held');
       assert.equal(await evaluate('document.body.dataset.panelLoaded'), undefined, 'the startup reads have not finished');
-      await evaluate(`window.card = document.querySelector('#component-settings'); ${field}.focus(); ${focus}; window.releasePlugins()`);
+      await evaluate(`window.card = document.querySelector('.app-settings-card'); ${field}.focus(); ${focus}; window.releasePlugins()`);
       await until(`!window.card.isConnected && document.body.dataset.panelLoaded !== undefined`, 'a redraw replaced the cards and the startup reads finished');
     };
     const caption = `document.querySelector('[name="appSettings.caption"]')`;
@@ -452,11 +452,10 @@ test('a Runtime heading button focused while the panel is still loading keeps it
       await until(`!!${button} && !!window.releasePlugins`, 'the Runtime card is drawn while the plugin read is held');
       assert.equal(await evaluate('document.body.dataset.panelLoaded'), undefined, 'the startup reads have not finished');
       await evaluate(`window.card = document.querySelector('#component-settings'); ${button}.focus(); window.releasePlugins()`);
-      // Display is disabled while it refreshes (its screens or the app's Run settings still loading), and Tab passes over a
-      // disabled control, so the checks start once no Runtime dropdown is refreshing.
-      await until(`!window.card.isConnected && document.body.dataset.panelLoaded !== undefined && !document.querySelector('#component-settings .dropdown-btn[aria-busy="true"]')`,
-        'a redraw replaced the cards, the startup reads finished and no Runtime dropdown is refreshing');
-      assert.equal(await evaluate(`document.activeElement === ${button}`), true, 'the button in the redrawn card has focus');
+      // Tab skips Display while it refreshes, so the focus journey waits for the dropdown to be usable.
+      await until(`document.body.dataset.panelLoaded !== undefined && !document.querySelector('#component-settings .dropdown-btn[aria-busy="true"]')`,
+        'the startup reads finished and no Runtime dropdown is refreshing');
+      assert.equal(await evaluate(`window.card.isConnected && document.activeElement === ${button}`), true, 'the Runtime heading keeps focus through the redraw');
     };
 
     await focusThenRedraw(collapse, { collapsed: false });

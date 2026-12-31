@@ -212,7 +212,7 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
           if(route==='/api/panel')return Promise.resolve(Response.json({outdated:${outdated}}));
           if(route==='/api/restart'){__restarts.push(JSON.parse(init.body));return Promise.resolve(Response.json({error:'busy'},{status:409}));}
           return original(url,init);};
-        const {rebuildHostInPlace}=await import('/features/console/rebuild-dialog.js');await rebuildHostInPlace(location.origin);})()`);
+        const {rebuildHostInPlace}=await import('/features/console/rebuild-dialog.ts');await rebuildHostInPlace(location.origin);})()`);
       for (let i = 0; i < 60 && (await evaluate(`__restarts.length`)) < expected; i++) await sleep(50);
       await sleep(200);
       assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false, ifIdle: true, expectedInstanceId: panel.panel.instanceId }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
@@ -236,6 +236,9 @@ test('More uses all the opening-side space and only scrolls in a low window', {s
     for (const zoom of [1,1.5]) for (const low of [false,true]) {
       await send('Emulation.setDeviceMetricsOverride',{width:Math.floor(1280/zoom),height:low?170:720,deviceScaleFactor:zoom,mobile:false});
       await navigate(panel.url,`!!document.xrbConsole && !!document.querySelector('[data-status-menu=more]')`);
+      // The read counts every row, so it waits for the Screenshots and plugin tabs that register after the page loads;
+      // a tab that arrives while More is open is the next test's case.
+      await evaluate(`document.xrbStatusBar.refreshExtensions().then(()=>true)`);
       await evaluate(`document.xrbStatusBar.set('restart',{needed:true});document.querySelector('[data-status-menu=more]').click()`);
       const shape = await evaluate(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const m=document.querySelector('.ds-status-more-menu');
         const box=m.getBoundingClientRect(), button=document.querySelector('[data-status-menu=more]').getBoundingClientRect();
@@ -255,6 +258,33 @@ test('More uses all the opening-side space and only scrolls in a low window', {s
       assert.deepEqual([shape.scroll,shape.gutter,last],[low,low,true]);
       assert.ok(shape.top>=8 && shape.bottom<=shape.anchor-5);
     }
+  });
+});
+
+// Seen on CI: More was placed while a console tab had not yet registered, and its row then grew the open menu down past
+// the button. The frame after a row arrives already shows the menu placed again, still ending above More.
+test('an open More menu is placed again above its button when a console tab arrives', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000}, async t => {
+  const root = await temporaryDirectory(t,{prefix:'status-more-late'}), workspace = path.join(root,'workspace');
+  const repo = path.resolve(import.meta.dirname,'../../..'), port = await freePort(), panel = createServer({ repo, workspace, port });
+  await new Promise<void>(r=>panel.server.listen(port,'127.0.0.1',r));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
+    await navigate(panel.url,`!!document.xrbConsole && !!document.querySelector('[data-status-menu=more]')`);
+    await evaluate(`document.xrbStatusBar.refreshExtensions().then(()=>true)`);
+    // Two frames on: what the first frame after the change painted.
+    const read = `(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const m=document.querySelector('.ds-status-more-menu'),box=m.getBoundingClientRect();
+      return {open:!m.hidden,labels:[...m.querySelectorAll('[data-status-show]')].map(e=>e.textContent.trim()),top:box.top,bottom:box.bottom,
+        anchor:document.querySelector('[data-status-menu=more]').getBoundingClientRect().top};})()`;
+    await evaluate(`document.querySelector('[data-status-menu=more]').click()`);
+    const before = await evaluate(read);
+    await evaluate(`document.xrbConsole.registerTab({id:'hand-capture',label:'Hand capture'});true`);
+    const after = await evaluate(read);
+    t.diagnostic(JSON.stringify({before,after}));
+    assert.deepEqual([before.open,after.open],[true,true]);
+    assert.deepEqual([...after.labels].sort(),[...before.labels,'Hand capture'].sort(),'the tab\'s row arrived in the open menu');
+    assert.ok(after.top<before.top,'the menu grew up');
+    assert.ok(Math.abs(after.bottom-before.bottom)<0.5 && after.bottom<=after.anchor-5,'and still ends just above More');
   });
 });
 
@@ -289,6 +319,49 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
     assert.equal(seen.person.maintenance,true,'a person\'s rebuild is');
     assert.ok(seen.person.disabled.some(Boolean),'the project tools menu disables its actions while a person\'s job runs: '+apps);
     assert.ok(seen.background.disabled.length>0&&!seen.background.disabled.some(Boolean),'and keeps them while a background job runs: '+apps);
+  });
+});
+
+// Bug: while a Debug test prepared, before its app launched, the bar's Restart, Rebuild and Update could be pressed and cut
+// the test. The test holds the host as a running app does, on every page, until it ends, fails or is stopped.
+test('a Debug test blocks Restart and Rebuild and queues Update as a running app does, on every page, until it ends', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const root=await temporaryDirectory(t,{prefix:'status-bar-test-hold'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
+  await fs.mkdir(repo);await fs.mkdir(workspace);
+  const port=await freePort(),panel=createServer({repo,workspace,port});
+  await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async({navigate,evaluate})=>{
+    // What keeps Restart and Rebuild from running now: the disabled item's reason, or 'available'.
+    const blockers=`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();
+      return ['[data-status-item="restart"]','[data-status-more="rebuildAll"]'].map(selector=>{const item=document.querySelector(selector);return item.getAttribute('aria-disabled')==='true'?item.dataset.tooltip:'available';}).join(' / ')})()`;
+    const held='Stop the running app first / Stop the running app first';
+    // Idle, Restart is available only when the panel's code changed, and Rebuild always is.
+    const idle=(seen:string)=>/^(?:Panel is up to date|available) \/ available$/.test(seen);
+    const until=async(test:(seen:string)=>boolean,message:string)=>{let seen='';for(let i=0;i<100;i++){seen=await evaluate(blockers);if(test(seen))return;await sleep(30);}assert.fail(`${message}: ${seen}`);};
+    const ready=`!!document.xrbConsole && !!document.querySelector('[data-status-menu="more"]')`;
+    await navigate(new URL('/calibration/',panel.url).href,ready,{loading:true});
+    await until(idle,'Restart and Rebuild start available');
+    // The hold Debug Tests takes for each test from its preparation on (server.ts passes it as its hold).
+    const release=panel.panel.acquireTestCapture();
+    onTeardown(t,release);
+    await until(seen=>seen===held,'a Debug test blocks them with the running app\'s words');
+    // Update pressed now is queued by the panel, so it opens no dialog, not even before the panel answers. The incoming
+    // changes review is answered as by a panel without it, so the press posts at once; its own Update closes the same way.
+    await evaluate(`window.__updatePosted=false;const realFetch=window.fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+      if(route==='/api/update/incoming')return Promise.resolve(Response.json({error:'This test drives the queued Update, not the review'},{status:404}));
+      if(route==='/api/update/conflict')return Promise.resolve(Response.json({error:'No held update'},{status:404}));
+      if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
+      if(route==='/api/update'&&init?.method==='POST'){__updatePosted=true;return new Promise(()=>{});}
+      return realFetch(url,init);};
+      void import('/features/console/rebuild-dialog.ts').then(({updateInPlace})=>updateInPlace(location.origin));`);
+    for(let i=0;i<100&&!await evaluate('window.__updatePosted');i++)await sleep(30);
+    assert.equal(await evaluate('window.__updatePosted'),true,'Update reached the panel');
+    assert.equal(await evaluate(`document.querySelector('dialog[open]')?.className ?? ''`),'','Update opens no dialog while the test holds the host');
+    // A page loaded during the test reads the hold when its stream connects; Apps listens on its own stream.
+    await navigate(new URL('/',panel.url).href,ready,{loading:true});
+    await until(seen=>seen===held,'a page loaded during the test shows them blocked');
+    release();
+    await until(idle,'the end of the test makes them available again');
   });
 });
 

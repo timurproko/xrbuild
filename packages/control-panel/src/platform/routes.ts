@@ -26,6 +26,8 @@ export interface Route {
   discovery: DiscoveryPolicy;
   passive?: boolean;
   discoveryHeader?: boolean;
+  /** Literal segments also match their decoded form. Only features that serve encoded paths opt in. */
+  decodeLiterals?: boolean;
   handle: (context: RouteContext) => RouteResult | undefined | Promise<RouteResult | undefined>;
 }
 
@@ -58,10 +60,17 @@ export function defineRoute(
 export function defineFeature<Ports>(
   id: string,
   routes: (ports: Ports, route: FeatureRoute) => Route[],
+  options: { decodeLiterals?: boolean } = {},
 ): PanelFeature<Ports> {
   const define = (method: string, path: string, discovery: DiscoveryPolicy, passive: boolean, handle: Route['handle'], discoveryHeader?: boolean) =>
-    defineRoute(method, path, id, discovery, passive, handle, discoveryHeader);
+    ({ ...defineRoute(method, path, id, discovery, passive, handle, discoveryHeader), ...(options.decodeLiterals ? { decodeLiterals: true } : {}) });
   return { id, routes: ports => routes(ports, define) };
+}
+
+/** A literal segment of a route that opts in matches its decoded form: an encoded letter names the same route. */
+function decodeSegment(segment: string): string {
+  try { return decodeURIComponent(segment); }
+  catch { return segment; }
 }
 
 function segments(path: string): string[] {
@@ -110,7 +119,7 @@ export function match(routes: readonly Route[], method: string, path: string): R
       if (expected.startsWith(':')) {
         try { params[expected.slice(1)] = decodeURIComponent(actual[index]!); }
         catch { matched = false; break; }
-      } else if (expected !== actual[index]) { matched = false; break; }
+      } else if (expected !== (route.decodeLiterals ? decodeSegment(actual[index]!) : actual[index]!)) { matched = false; break; }
     }
     if (matched) return { route, params };
   }

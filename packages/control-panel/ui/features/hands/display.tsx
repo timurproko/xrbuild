@@ -1,5 +1,5 @@
 // What the Hands viewport draws, as choices: the Display widget over the 3D view and the same switches at the top of the
-// Display tab. hands.js builds the model from the page's state (the provider, the filter and mesh layers, tracking and
+// Display tab. hands.ts builds the model from the page's state (the provider, the filter and mesh layers, tracking and
 // layer status) and publishes it; these components only draw it and report a toggle.
 import { flushSync } from 'react-dom';
 import { Checkbox, CollapseButton } from '../../design-system/components/index.ts';

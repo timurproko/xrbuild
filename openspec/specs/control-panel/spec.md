@@ -109,12 +109,12 @@ Update SHALL fetch origin's default into the current branch, keeping local work 
 
 ### Requirement: Update does not overlap a run or a rebuild
 
-The control panel SHALL refuse to start Update while desktop setup is busy, Hands capture or other runtime-file maintenance is active, or a rebuild or another update is active, and SHALL refuse a run or a rebuild while an update is active. Update pressed while a host or preview is running or starting SHALL be queued, not refused, and SHALL NOT open a dialog or an Update could not start notice.
+The control panel SHALL refuse to start Update while desktop setup is busy, Hands capture or other runtime-file maintenance is active, or a rebuild or another update is active, and SHALL refuse a run or a rebuild while an update is active. While a host or preview is running or starting, Update SHALL open its review as usual; the review's Update press SHALL be queued, not refused, SHALL close the review and SHALL NOT open a progress dialog or an Update could not start notice.
 
 #### Scenario: Host running
 
-- **WHEN** a host is running and the person starts Update
-- **THEN** the panel accepts the press, fetches origin at once and shows Update waiting in the status bar
+- **WHEN** a host is running and the person presses Update in its review
+- **THEN** the review closes, the panel accepts the press, fetches origin at once and shows Update waiting in the status bar, with no other dialog or notice
 - **AND** HEAD, index and files of the core and workspace stay as they were until the app stops
 - **AND** when the app stops, checkout, dependency setup, native rebuild and the panel restart run by themselves and the next Run uses the new core
 
@@ -795,9 +795,14 @@ Text, activity, compact, icon and legacy tabs, not secondary tabs, SHALL use one
 - **WHEN** the panel shows several tab bars at a fractional display scale such as 150% or 187.5%, each bar at its own sub-pixel position
 - **THEN** every selected-tab underline covers the same whole number of device pixel rows, 1px rounded to the nearest device pixel: two at 150% and 187.5%, one at 100% and 125%
 
+#### Scenario: One search bar wherever it opens
+- **WHEN** the person opens the search in Debug Tests' Cases, the Apps sidebar or the Design section, inside a React-drawn area or not
+- **THEN** the open search draws the same thin line across its whole strip
+- **AND** the Apps search's name and placeholder read Search projects, shown whole
+
 ### Requirement: Shared tab-block motion and bright selection
 
-Selected tab text/icons and sidebar choices SHALL use the theme foreground, white in dark mode. Pointer and keyboard tab changes, and folding or unfolding the Runtime or App card, SHALL reuse the shared 220ms height transition on that card or sidebar. Rapid switches SHALL retarget; reduced motion SHALL skip interpolation. Cleanup SHALL restore natural sizing and scrolling without transient scrollbar flashes or clipped underlines.
+Selected tab text/icons and sidebar choices SHALL use the theme foreground, white in dark mode. Pointer and keyboard tab changes, and folding or unfolding the Runtime or App card or the app card's Builds or Live list, SHALL reuse the shared 220ms height transition on that card or sidebar. Rapid switches SHALL retarget; reduced motion SHALL skip interpolation. Cleanup SHALL restore natural sizing and scrolling without transient scrollbar flashes or clipped underlines.
 
 #### Scenario: Compact sidebar tab change
 - **WHEN** the person switches Hands, Debug or another tabbed block between different content heights
@@ -814,6 +819,10 @@ Selected tab text/icons and sidebar choices SHALL use the theme foreground, whit
 #### Scenario: Runtime or App card fold
 - **WHEN** the person folds or unfolds the Runtime or App card with its chevron
 - **THEN** that card eases to its new height with the same transition as a tab switch, what is below it follows its edge on every frame, and it ends at its natural height
+
+#### Scenario: Builds or Live list fold
+- **WHEN** the person folds or unfolds the Builds list on Build or the Live list on Publish with its chevron
+- **THEN** the app card eases to its new height with the same transition as its tab switch, the Runtime card below follows its edge on every frame, and with reduced motion the card takes its new height at once
 
 ### Requirement: Immediate shared preset menus
 
@@ -4657,11 +4666,11 @@ The active Record button SHALL have no right-hand dividing line beside its Recor
 
 ### Requirement: Build Embedded aligns with Run Dev server
 
-When Build offers Embedded, its toggle SHALL align to the right edge of the Platform row, like Run’s Dev server, without changing how the toggle works.
+When Build offers Embedded, its package mode dropdown (Embedded or Published) SHALL align to the right edge of the Platform row, like Run’s Dev server, without changing how the dropdown works.
 
 #### Scenario: An app offers Embedded on Build
 - **WHEN** a person opens Build and there is room on the Platform row
-- **THEN** the platform choices stay on the left and Embedded sits on the right, at the same edge as Dev server on Run.
+- **THEN** the platform choices stay on the left and the package mode dropdown sits on the right, at the same edge as Dev server on Run.
 
 ### Requirement: Settings tab cursor reflects interaction
 
@@ -6520,3 +6529,35 @@ A header run button that cannot act, whether disabled or waiting while the panel
 - **THEN** Play stays the grey of the disabled Pause with no fill and the default cursor
 - **AND** its tooltip reads Waiting for the panel to reload
 - **AND** once the panel is back, Play is blue again
+
+### Requirement: A Debug test holds maintenance as a running app does
+From a Debug test's preparation to its end, failure or stop, the control panel SHALL treat it as a running app on every page. The status bar SHALL keep Restart and Rebuild unavailable with the reason Stop the running app first. Update SHALL open its review as usual; the review's Update press SHALL be queued, not refused, SHALL close the review with no progress dialog and SHALL run by itself once the test ends.
+
+#### Scenario: Test preparing
+- **WHEN** a Debug test prepares before its app launches and the person opens More on any page
+- **THEN** Restart and Rebuild are disabled with the reason Stop the running app first
+
+#### Scenario: Update during a test
+- **WHEN** a Debug test prepares or runs and the person presses Update in its review
+- **THEN** the review closes and the panel accepts the press with no other dialog, and moves neither repository while the test runs
+- **AND** when the test ends, fails or is stopped, Update runs by itself
+
+#### Scenario: Test ends
+- **WHEN** the Debug test ends, fails or is stopped
+- **THEN** Restart and Rebuild become available again on every page
+
+### Requirement: A dropdown alone on its row fills it
+
+In a two-column field grid, a bare dropdown left alone on the last row SHALL run the grid's full width. A field with a status beside it that runs the full row SHALL NOT count toward the pairs. Dropdowns in pairs, dropdowns with a status or actions beside them, and other controls SHALL keep their cell.
+
+#### Scenario: A lone dropdown
+- **WHEN** a two-column field grid ends with a dropdown that has no field beside it, such as Desktop Render's Eye width or Debug Tests' App
+- **THEN** that dropdown is as wide as the grid, and the dropdowns paired above it keep half
+
+#### Scenario: A pair
+- **WHEN** the grid's last row holds two dropdowns
+- **THEN** each keeps half the row
+
+#### Scenario: After a full-row field with a status
+- **WHEN** a field with a status beside it runs the full row of the grid, and three dropdowns follow
+- **THEN** the first two share a row and the third fills its own

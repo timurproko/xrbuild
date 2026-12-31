@@ -1,7 +1,6 @@
 // Headset's Run parameters, declared through the public version-one Run declaration contract (PlatformRunDeclarationV1
 // from @xr-build/plugin-api): passive data, no code. Core checks it at discovery and every Run consumer reads it. The
 // bindings keep this platform's existing `headset` settings and preset records (reviewed compatibility).
-const RUNNING = [{ when: { equals: [{ fact: 'running' }, true] }, reason: 'Stop the app to change its Run values.' }];
 const HANDS = { includes: [{ param: 'inputs' }, 'hand'] }, CONTROLLERS = { includes: [{ param: 'inputs' }, 'controller'] };
 export const RUN_DECLARATION = Object.freeze({
   version: 1, platform: 'headset',
@@ -10,7 +9,7 @@ export const RUN_DECLARATION = Object.freeze({
   parameters: [
     // Output, then Input, as Desktop and Station order them. VR or MR: what the session shows behind the app. MR is the
     // default and is never stored; the id and the stored path stay `mode`, so saved apps and presets keep their value.
-    { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr', disabledWhen: RUNNING,
+    { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr',
       tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
       options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
       binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },

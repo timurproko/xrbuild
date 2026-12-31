@@ -12,6 +12,7 @@ import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.ts';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
 import { redrawSettingsCard, settleRunValues } from './run-params.js';
+import { observeLiveMode } from './detail/live-mode.ts';
 import { loadDebug, renderJobsSoon } from './debug.js';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
 
@@ -49,6 +50,8 @@ function connect() {
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
+    observeLiveMode(r);
+    if (!toggled && r.platform === 'headset') redrawSettingsCard();
     settleRunValues(r);
     void hydrateRunOverrides();
     if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; if (platformFlow.pinned()) void releaseRunSurfacePins().catch(report); }
@@ -141,7 +144,7 @@ export async function init() {
 
 
 // ---- live events --------------------------------------------------------------------------
-// The console applies job and run log events (console.js); this page reacts to them here.
+// The console applies job and run log events (console.ts); this page reacts to them here.
 activity.onRunLog((text) => {
   // An app error before the first frame shows a note in Debug that opens Logs (null: the retained log has loaded).
   if (text === null || /\[page\]\s+Uncaught\b/.test(text) && state.status?.pageFps == null) renderRun();

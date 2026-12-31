@@ -24,7 +24,7 @@ export const CEILINGS = {
   'tools/pc-checks/engine.mjs': { ceiling: 2313, reason: 'Shared execution and comparisons for the PC and headset diagnostics.' },
   'packages/runtime/src/index.ts': { ceiling: 2152, reason: 'The runtime entry; its public surface grows with each API, such as the controller ray and each input\'s dot.' },
   'native/host/src/main.cpp': { ceiling: 1444, reason: 'The native host entry point.' },
-  'packages/control-panel/ui/design-system/design-system.css': { ceiling: 1412, reason: 'The design-system stylesheet; grows with each shared component, such as folding sidebar headings, card headers, output lists, floating dialogs, the Update review list, field-height segmented tabs, the waiting run button, the in-place dropdown save spinner and the round swatch dropdown.' },
+  'packages/control-panel/ui/design-system/design-system.css': { ceiling: 1420, reason: 'The design-system stylesheet; grows with each shared component, such as folding sidebar headings, card headers, output lists, floating dialogs with their drag handle and header band, lone field-grid dropdowns, the Update review list, field-height segmented tabs, the waiting run button and the in-place dropdown save spinner.' },
   'native/host/src/packaged_mesh.cpp': { ceiling: 1079, reason: 'Packaged mesh support in the native host.' },
   'native/prerequisite-tests/main.cpp': { ceiling: 951, reason: 'The prerequisite native test runner.' },
   'packages/control-panel/src/update.ts': { ceiling: 1000, reason: 'The update flow coordinates held-file review and backup-first application alongside existing checkout recovery, and lands the commit a person reviewed (the pin) in the same fetch.' },

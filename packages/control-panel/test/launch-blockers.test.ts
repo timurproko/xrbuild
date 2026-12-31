@@ -51,8 +51,9 @@ test('a pending refresh reports its recorded problem', () => {
 
 test('the panel no longer uses the generic launch refusal', async () => {
   const panel = await fs.readFile(path.resolve(import.meta.dirname, '..', 'src', 'panel.ts'), 'utf8');
+  const service = await fs.readFile(path.resolve(import.meta.dirname, '..', 'src', 'features', 'plugins', 'service.ts'), 'utf8');
   assert.doesNotMatch(panel, /Wait for launch preparation or settings saving to finish/);
-  assert.match(panel, /this\.servicesNeedRestart = !snapshot\.problem && restartRequired/);
+  assert.match(service, /this\.servicesNeedRestart = !snapshot\.problem && restartRequired/);
 });
 
 async function reportHarness() {

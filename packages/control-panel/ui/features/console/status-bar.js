@@ -4,14 +4,14 @@
 // drawer on that tab; More's checkboxes choose which of those tabs the bar shows.
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
 // Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance.
-import { mountConsole, whenPageReady } from './console.js';
+import { mountConsole, whenPageReady } from './console.ts';
 import { mountPanelExtensions } from './panel-extensions.js';
-import { openFloating } from '../../design-system/design-system.js';
+import { openFloating, positionFloating } from '../../design-system/design-system.js';
 import { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
-import { autoRestartsAfter } from './rebuild-dialog.js';
+import { autoRestartsAfter } from './rebuild-dialog.ts';
 import { announceUpdateNotice, showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { watchBackgroundFailures } from './background-failure.js';
@@ -122,6 +122,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.addEventListener('click', outside);
   doc.defaultView?.addEventListener('resize', closeMore);
   moreMenu.addEventListener('keydown', event => menuKeyboard(event, moreMenu, () => { closeMore(); moreButton()?.focus(); }));
+  // Rows reach the open menu at any time: the Screenshots tab and a plugin's console tab register once their modules load.
+  // Placed again before the browser paints its new size, the menu keeps opening up from More instead of growing down over
+  // the button and past the window's bottom edge.
+  const resized = new ResizeObserver(() => { if (!moreMenu.hidden) positionFloating(moreMenu, { anchor: moreButton() }); });
+  resized.observe(moreMenu);
   for (const item of STATUS_ITEMS) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
   const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: entry.hint }]));
   const reloading = { hidden: true, tooltip: undefined };
@@ -353,7 +358,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       watchBackgroundFailures(doc, drawer);
       drawer.onJob((job, previous) => {
         if (job.kind === 'update' && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) {
-          if (job.state === 'done') announceUpdateNotice(job, { doc, origin: source });
+          // A finished Update with no earlier state on this page came in the catch-up a stream gets for every job when it
+          // opens before the jobs read answers (console.ts connect): this page never saw it end, and its choice may be settled.
+          if (job.state === 'done' && previous) announceUpdateNotice(job, { doc, origin: source });
           noteRestartingUpdate(job);
           void refresh();
         }
@@ -378,7 +385,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); extensions?.dispose(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); extensions?.dispose(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); resized.disconnect(); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, refresh, configure, syncBlocked, closeSession, connectionLost, noteRestartingUpdate, refreshExtensions,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },

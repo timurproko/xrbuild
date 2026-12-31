@@ -2,7 +2,7 @@ import assert from'node:assert/strict';import{readFileSync}from'node:fs';import 
 import { appSourceSync, pluginPagesSourceSync } from './app-source.ts';
 import{busyAfter,floatingHost,iconSvg,sentenceText,updateRebuildChip,updateRestartChip,lifecycleStatusLabel}from'../ui/design-system/design-system.js';
 import { designSystemSource } from './design-system-source.ts';
-const ui=new URL('../ui/',import.meta.url),html=readFileSync(new URL('pages/index.html',ui),'utf8'),system=readFileSync(new URL('design-system/design-system.css',ui),'utf8'),behavior=designSystemSource(),rebuild=readFileSync(new URL('features/console/rebuild-dialog.js',ui),'utf8'),product=readFileSync(new URL('pages/style.css',ui),'utf8'),app=appSourceSync(),pluginPages=pluginPagesSourceSync(),consoleSource=readFileSync(new URL('features/console/console.js',ui),'utf8'),askDialog=readFileSync(new URL('features/apps/ask-dialog.tsx',ui),'utf8');
+const ui=new URL('../ui/',import.meta.url),html=readFileSync(new URL('pages/index.html',ui),'utf8'),system=readFileSync(new URL('design-system/design-system.css',ui),'utf8'),behavior=designSystemSource(),rebuild=readFileSync(new URL('features/console/rebuild-dialog.ts',ui),'utf8'),product=readFileSync(new URL('pages/style.css',ui),'utf8'),app=appSourceSync(),pluginPages=pluginPagesSourceSync(),consoleSource=readFileSync(new URL('features/console/console.ts',ui),'utf8'),askDialog=readFileSync(new URL('features/apps/ask-dialog.tsx',ui),'utf8');
 test('number steppers share dropdown chevron geometry and neutral hover colors',()=>{
   assert.match(system,/\.ds-step-arrow \{[^}]*width: 5px; height: 5px;[^}]*border-width: 0 2px 2px 0;/);
   assert.match(system,/\.ds-step-up \{ transform: translateY\(2px\) rotate\(225deg\); \}/);
