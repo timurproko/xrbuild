@@ -15,6 +15,10 @@ import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
 
+// The panel's own background rebuild, which the test runner turns off, runs the boot preparation a preview request answers 409 to while it is
+// active; started outside the runner it would race the favicon test.
+process.env.XRB_BACKGROUND_REBUILD ||= 'off';
+
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
 function deferred() {
