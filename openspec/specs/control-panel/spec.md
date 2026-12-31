@@ -6096,7 +6096,7 @@ The Screenshots camera SHALL stay in the Apps run bar on every painted frame aft
 
 ### Requirement: The shared data folder is a workspace setting
 
-The panel SHALL retain the saved shared-folder configuration for legacy readers but SHALL NOT offer it as the setting for new Windows packages. The Main tab of the Desktop Runtime block SHALL instead expose the Domain, and App General SHALL NOT.
+The panel SHALL retain the saved shared-folder configuration for legacy readers but SHALL NOT offer it as the setting for new Windows packages. The Other tab of the Desktop Runtime block SHALL instead expose the Domain, and App General SHALL NOT.
 
 #### Scenario: Name saved
 - **WHEN** a workspace has a previously saved shared folder name and a new Windows package is built
@@ -6509,7 +6509,7 @@ An open dropdown list SHALL line up with its trigger's left edge, or with its ri
 
 ### Requirement: Labeled rows share one height
 
-A labeled field row SHALL take the same height whatever control it holds: segmented tabs in a labeled field SHALL be as tall as an input or dropdown. Controls beside the app card's Platform tabs, such as the package mode pill, SHALL stay centred on the tabs.
+A labeled field row SHALL take the same height whatever control it holds, at every display scale, including fractional scales such as 125% and 150%: segmented tabs in a labeled field SHALL be as tall as an input or dropdown. Controls beside the app card's Platform tabs, such as the package mode pill, SHALL stay centred on the tabs.
 
 #### Scenario: Build and Publish with two rows
 
@@ -6517,6 +6517,13 @@ A labeled field row SHALL take the same height whatever control it holds: segmen
 - **WHEN** the person switches between Build and Publish on Desktop, Station or Headset
 - **THEN** the Build and Publish buttons sit at the same place in the card
 - **AND** the Embedded pill's centre lines up with the Platform tabs' centre
+
+#### Scenario: Build and Publish at a fractional display scale
+
+- **GIVEN** the panel shows at a display scale of 125% or 150%, and neither tab lists builds or live publications under its button
+- **WHEN** the person switches between Build and Publish
+- **THEN** the second row, the button and the card's bottom edge stay at the same place, within a fraction of a screen pixel
+- **AND** the Embedded pill's centre still lines up with the Platform tabs' centre
 
 ### Requirement: A waiting header run button is grey and inert
 

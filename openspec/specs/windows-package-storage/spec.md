@@ -8,7 +8,7 @@ Defines per-app Windows package storage so domains group applications without re
 
 ### Requirement: Domain assignment is stored per app
 
-The panel SHALL offer an optional Domain in the Main tab of the Desktop Runtime block, shown on Run for Desktop and on Build for Station or Desktop, and SHALL save it as a Desktop Run value so Run presets keep it. Headset and Browser SHALL have no Main tab. The panel SHALL show the corresponding Windows storage path alone as the field's hint. Domain is one folder label, not a DNS name.
+The panel SHALL offer an optional Domain in the Other tab of the Desktop Runtime block, shown on Run for Desktop and on Build for Station or Desktop, and SHALL save it as a Desktop Run value so Run presets keep it. Headset and Browser SHALL have no Other tab. The panel SHALL show the corresponding Windows storage path alone as the field's hint. Domain is one folder label, not a DNS name.
 
 #### Scenario: Assigned domain survives reopening
 - **WHEN** a person saves a valid domain for an app and reopens it
@@ -19,8 +19,8 @@ The panel SHALL offer an optional Domain in the Main tab of the Desktop Runtime 
 - **THEN** the hint shows its package under Local AppData's Apps folder
 
 #### Scenario: A preset keeps the domain
-- **WHEN** a person saves a Desktop Run preset while Main shows a domain and later chooses that preset
-- **THEN** Main shows that domain and the next Station or Desktop package uses it
+- **WHEN** a person saves a Desktop Run preset while Other shows a domain and later chooses that preset
+- **THEN** Other shows that domain and the next Station or Desktop package uses it
 
 #### Scenario: A preset without a domain
 - **WHEN** a preset has no domain and the app's own settings hold one
@@ -28,7 +28,11 @@ The panel SHALL offer an optional Domain in the Main tab of the Desktop Runtime 
 
 #### Scenario: Headset and Browser
 - **WHEN** a person opens Run for Headset or Browser
-- **THEN** there is no Main tab and no Domain
+- **THEN** there is no Other tab and no Domain
+
+#### Scenario: Settings saved under Main
+- **WHEN** an app's tab order, Run values or Run presets were saved while the tab was named Main
+- **THEN** Other shows the same Domain in the same place without a migration
 
 ### Requirement: New packages freeze their storage identity
 
@@ -102,3 +106,15 @@ The host SHALL flush a note identifying the dated destination and original top-l
 #### Scenario: Unsafe or ambiguous recovery state
 - **WHEN** a backup involves a reparse point, an unreadable note, a missing recorded backup folder or an ambiguous recorded entry
 - **THEN** startup shows the App storage error without following a reparse point, overwriting an entry or starting the app
+
+### Requirement: Open folder opens the Domain's data folder
+
+The Domain input SHALL hold a folder button with the tooltip Open folder whenever its hint names a folder. Pressing it SHALL open that folder in Explorer, resolving the Windows known folder as the package's own launch does. When the folder does not exist yet, it SHALL open the nearest existing folder above it and say so. It SHALL NOT create any folder.
+
+#### Scenario: The package has started before
+- **WHEN** the person presses Open folder and the hint's folder exists
+- **THEN** Explorer shows that folder
+
+#### Scenario: The package has not started yet
+- **WHEN** the person presses Open folder before the package has made its folder
+- **THEN** Explorer shows the nearest existing folder above it, a notice names both folders, and no folder is created
