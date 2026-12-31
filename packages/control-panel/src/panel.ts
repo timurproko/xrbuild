@@ -3436,14 +3436,14 @@ export class Panel {
       },
       videoFormat: () => this.recorderFormat(),
       videoFormats: async () => (await this.videoFormats.offered()).formats,
-      exportEye: async (input, output, eye, signal, maxBytes) => {
+      exportEye: async (input, output, eye, signal, maxBytes, bytes) => {
         const host = await resolvedHostFreshness(this.repo, this.workspace);
         if (!host.exists) throw new EyeExportError(host.hostProblem ?? 'The host is not built, so an eye cannot be exported');
         // The eye is saved in the format its clip was recorded in, which this PC's encoder for it must still open.
         const clip = await inspectFragments(input), format = clip?.format;
         const encoder = format && (await this.videoFormats.offered()).encoders[format];
         if (!clip || !format || !encoder) throw new EyeExportError('This PC can no longer record the format of this video, so one eye cannot be saved.');
-        await exportVideoEye({ exe: path.join(path.dirname(host.exe), 'ffmpeg', 'ffmpeg.exe'), input, output, eye, signal, maxBytes, format, encoder, width: clip.width, height: clip.height });
+        await exportVideoEye({ exe: path.join(path.dirname(host.exe), 'ffmpeg.exe'), input, bytes, output, eye, signal, maxBytes, format, encoder, width: clip.width, height: clip.height });
       },
       captureHeadset: async target => {
         const quest = this.headsetShot;

@@ -1750,7 +1750,7 @@ static void testSharedDataFolder() {
 static std::wstring toolPath(const wchar_t* name) {
   wchar_t exe[MAX_PATH];
   GetModuleFileNameW(nullptr, exe, MAX_PATH);
-  return (std::filesystem::path(exe).parent_path() / L"ffmpeg" / name).wstring();
+  return (std::filesystem::path(exe).parent_path() / name).wstring();
 }
 
 // Runs a tool and returns its standard output; empty when it could not run.
@@ -1795,15 +1795,16 @@ static bool pixelAt(const std::wstring& path, double seekSeconds, int w, int h, 
 static bool closeTo(const std::array<int, 3>& px, int r, int g, int b) { return std::abs(px[0] - r) < 24 && std::abs(px[1] - g) < 24 && std::abs(px[2] - b) < 24; }
 
 // Intent: the page's quarters tell the eyes and the top from the bottom: top-left red, top-right blue, bottom green.
-static Microsoft::WRL::ComPtr<ID3D11Texture2D> makeTestPage(ID3D11Device* device, ID3D11DeviceContext* context, int w, int h) {
+// With `solid` (B, G, R) the whole page is that one colour, for telling one picture from the next.
+static Microsoft::WRL::ComPtr<ID3D11Texture2D> makeTestPage(ID3D11Device* device, ID3D11DeviceContext* context, int w, int h, const uint8_t* solid = nullptr) {
   std::vector<uint8_t> pixels(size_t(w) * h * 4);
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
       uint8_t* p = &pixels[(size_t(y) * w + x) * 4];  // B, G, R, A
       const bool left = x < w / 2, top = y < h / 2;
-      p[0] = top && !left ? 255 : 0;
-      p[1] = top ? 0 : 255;
-      p[2] = top && left ? 255 : 0;
+      p[0] = solid ? solid[0] : top && !left ? 255 : 0;
+      p[1] = solid ? solid[1] : top ? 0 : 255;
+      p[2] = solid ? solid[2] : top && left ? 255 : 0;
       p[3] = 255;
     }
   D3D11_TEXTURE2D_DESC desc{};
@@ -1898,6 +1899,63 @@ static void testVideoRecorder() {
         EXPECT((std::string(tags.begin(), tags.end()).find("side-by-side") != std::string::npos) == stereo);
       }
     }
+    // Intent: verdict findings own-output-from-first-open, commit-quiet-fragments and fence-each-frame. These run on the first
+    // format this GPU offers: a name already taken is refused and the other file is left as it was; a page that stops changing
+    // still has a readable clip on disk while the recording runs; and each of many pictures in flight is the one that was drawn.
+    if (page && !offered.empty()) {
+      const std::string format = offered.front().format;
+      const std::wstring taken = dir + L"\\taken.mp4";
+      { std::ofstream(taken, std::ios::binary) << "not a video"; }
+      videorec::Recorder occupied;
+      std::string occupiedWhy;
+      EXPECT(!occupied.start(taken, device.Get(), w, h, false, format, &occupiedWhy) || occupied.stop(0, 5000).reason.find("already exists") != std::string::npos);
+      std::ifstream kept(taken, std::ios::binary);
+      EXPECT(std::string(std::istreambuf_iterator<char>(kept), {}) == "not a video");
+
+      const std::wstring quiet = dir + L"\\quiet.mp4";
+      videorec::Recorder rec;
+      std::string reason;
+      EXPECT(rec.start(quiet, device.Get(), w, h, false, format, &reason));
+      double at = 1000.0;
+      for (const auto began = std::chrono::steady_clock::now(); !rec.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
+        if (rec.takeFrameRequest()) rec.write({device.Get(), context.Get(), page.Get(), at}, &reason);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      for (int i = 1; i < 30; i++) { at += 1000.0 / videorec::kFps; rec.write({device.Get(), context.Get(), page.Get(), at}, &reason); std::this_thread::sleep_for(std::chrono::milliseconds(33)); }
+      std::this_thread::sleep_for(std::chrono::milliseconds(4500));  // the page stays still; nothing is written
+      // A file still being written has no total length yet: its last picture's time says how far the readable clip runs.
+      const std::string shown = probeText(quiet, L"packet=pts_time");
+      double lastShown = 0;
+      for (size_t pos = shown.find("pts_time="); pos != std::string::npos; pos = shown.find("pts_time=", pos + 1)) lastShown = (std::max)(lastShown, std::atof(shown.c_str() + pos + 9));
+      EXPECT(lastShown > 3.0);  // the clip on disk already runs into the quiet time
+      const videorec::Result closed = rec.stop(at + 4500.0);
+      EXPECT(closed.ok && closed.recorded);
+      std::array<int, 3> quietPixel{};
+      EXPECT(pixelAt(quiet, 3.0, w, h, w / 4, h / 4, &quietPixel) && closeTo(quietPixel, 255, 0, 0));  // a seek inside the hold lands on the page
+
+      const uint8_t bgrRed[3] = {0, 0, 255}, bgrGreen[3] = {0, 255, 0};
+      auto red = makeTestPage(device.Get(), context.Get(), w, h, bgrRed), green = makeTestPage(device.Get(), context.Get(), w, h, bgrGreen);
+      const std::wstring flipping = dir + L"\\flipping.mp4";
+      videorec::Recorder flip;
+      EXPECT(flip.start(flipping, device.Get(), w, h, false, format, &reason) && red && green);
+      double when = 1000.0;
+      for (const auto began = std::chrono::steady_clock::now(); !flip.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
+        if (flip.takeFrameRequest()) flip.write({device.Get(), context.Get(), red.Get(), when}, &reason);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      for (int i = 1; i < 60; i++) { when += 1000.0 / videorec::kFps; flip.write({device.Get(), context.Get(), i % 2 ? green.Get() : red.Get(), when}, &reason); std::this_thread::sleep_for(std::chrono::milliseconds(4)); }
+      const videorec::Result flipped = flip.stop(when + 1000.0 / videorec::kFps);
+      EXPECT(flipped.ok && flipped.recorded);
+      if (flipped.dropped == 0) {
+        int wrong = 0;
+        for (int i = 1; i < 59; i++) {
+          std::array<int, 3> got{};
+          const bool right = pixelAt(flipping, i / double(videorec::kFps) - 0.01, w, h, w / 2, h / 2, &got) && (i % 2 ? closeTo(got, 0, 255, 0) : closeTo(got, 255, 0, 0));
+          wrong += right ? 0 : 1;
+        }
+        EXPECT(wrong == 0);  // pictures written in quick succession keep their own colour
+      } else { std::printf("NOT PROVEN: %llu frames dropped, so the in-flight pictures were not compared\n", static_cast<unsigned long long>(flipped.dropped)); g_liveNotProven++; }
+    }
     // Intent: a clip that never took a frame leaves no file, and a refused start names why.
     if (page) {
       const std::wstring none = dir + L"\\none.mp4";
@@ -1918,6 +1976,11 @@ int main(int argc, char** argv) {
     g_failures += testFrameGovernors();
     testFrameGovernorSwitch();
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "frame governor tests passed", g_failures);
+    return g_failures ? 1 : 0;
+  }
+  if (argc == 2 && std::string(argv[1]) == "video") {
+    testVideoRecorder();
+    std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "video tests passed", g_failures);
     return g_failures ? 1 : 0;
   }
   if (argc == 2 && std::string(argv[1]) == "hand-timeline") {

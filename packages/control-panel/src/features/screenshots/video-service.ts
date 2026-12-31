@@ -10,7 +10,9 @@ import { VideoStore, type VideoRecord } from '../../recordings-video.ts';
 import type { ScreenshotRun } from './service.ts';
 import type { VideoFormat } from '../../video-formats.ts';
 
-export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }
+export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string;
+  /** The host refused to start and never owned the file, so whatever is at that path is not this clip's. */
+  refused?: boolean }
 /** One clip in the display host, from its start request to its one terminal outcome. */
 export interface HostClip {
   /** Resolves once the host's encoder accepted a first real frame; rejects with why when the clip ended without one. */
@@ -57,7 +59,7 @@ const UNAVAILABLE: Partial<Record<ScreenshotPlatform, string>> = {
   headset: 'Headset video is off until a wearer-view recording is verified on a headset.',
 };
 
-interface Active { record: VideoRecord; phase: VideoPhase; startedAt: number; stereo: boolean; handle: HostClip; done: Promise<VideoRecord>; timer?: ReturnType<typeof setInterval>; reason?: string; settling?: Promise<VideoRecord> }
+interface Active { record: VideoRecord; phase: VideoPhase; startedAt: number; stereo: boolean; handle: HostClip; done: Promise<VideoRecord>; timer?: ReturnType<typeof setInterval>; reason?: string; settling?: Promise<VideoRecord>; blind: number }
 
 export class VideoService {
   readonly store: VideoStore;
@@ -92,22 +94,26 @@ export class VideoService {
 
   private async begin(run: ScreenshotRun, owner: object | null, asked?: VideoFormat): Promise<VideoRecord> {
     const sameRun = () => { if (this.ports.host.owner() !== owner) throw new HttpError(409, 'The run ended before the recording started.'); };
-    const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => Infinity);
+    // Space that cannot be read is not space: recording that may fill the disk is not started.
+    const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => null);
     sameRun();
+    if (free === null) throw new HttpError(409, 'The free space where videos are kept could not be read, so recording was not started.');
     if (free < START_FREE_BYTES) throw new HttpError(409, 'Less than 1 GB is free where videos are kept, so recording would soon stop.');
     const format = asked ?? await this.ports.format();
     sameRun();
     const app = run.projectId!.replace(/^bundled:/, 'bundled-').replaceAll('/', '-'), platform = run.platform!;
     // The record names the process that writes the clip (the display host) by id and start time, so a recovery waits for that writer, not for this panel.
-    const writer = this.ports.host.writerPid(), writerStart = writer ? await this.store.startOf(writer) : null;
-    const record = await this.store.begin({ app, appName: run.projectName ?? run.projectId!, platform, layout: 'single', width: 0, height: 0, owner: writer ?? process.pid, ...(writerStart ? { ownerStart: writerStart } : {}) });
+    const writer = this.ports.host.writerPid();
+    if (!writer) throw new HttpError(409, 'The display host is not running.');
+    const writerStart = await this.store.startOf(writer);
+    const record = await this.store.begin({ app, appName: run.projectName ?? run.projectId!, platform, layout: 'single', width: 0, height: 0, owner: writer, ...(writerStart ? { ownerStart: writerStart } : {}) });
     let handle: HostClip;
     try { sameRun(); handle = this.ports.host.start(this.store.filePath(record), format, owner); } catch (error) {
       await this.store.removeReservation(record).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }
     // The clip's one terminal outcome settles it, whatever else happens to this request.
-    const current: Active = { record, phase: 'starting', startedAt: Date.now(), stereo: false, handle, done: undefined as unknown as Promise<VideoRecord> };
+    const current: Active = { record, phase: 'starting', startedAt: Date.now(), stereo: false, handle, blind: 0, done: undefined as unknown as Promise<VideoRecord> };
     current.done = handle.closed.then(answer => this.settle(current, answer));
     current.done.catch(() => {});
     this.current = current;
@@ -133,8 +139,12 @@ export class VideoService {
 
   private async watchDisk(current: Active): Promise<void> {
     if (this.current !== current || current.phase !== 'recording') return;
-    const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => Infinity);
-    if (free < STOP_FREE_BYTES && this.current === current && current.phase === 'recording') await this.stop('The disk was almost full.').catch(() => {});
+    const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => null);
+    if (this.current !== current || current.phase !== 'recording') return;
+    // A space reading that keeps failing is as unsafe as a full disk: what is written so far is kept and the clip ends.
+    current.blind = free === null ? current.blind + 1 : 0;
+    if (current.blind >= 3) await this.stop('The free space could not be read, so the recording was stopped.').catch(() => {});
+    else if (free !== null && free < STOP_FREE_BYTES) await this.stop('The disk was almost full.').catch(() => {});
   }
 
   /** Stops the clip and keeps it. `reason` marks it partial; without one a clean stop gives a complete clip. */
@@ -157,6 +167,7 @@ export class VideoService {
       current.phase = 'saving';
       if (current.timer) clearInterval(current.timer);
       try {
+        if (answer.refused) { await this.store.removeReservation(current.record); throw new HttpError(409, `Nothing was recorded: ${answer.reason ?? 'the display host refused the video'}`); }
         const reason = current.reason || answer.reason || (answer.ok ? undefined : 'The recording ended unexpectedly.');
         const kept = await this.store.finish(current.record, { dropped: answer.dropped, reason });
         if (!kept) throw new HttpError(409, `Nothing was recorded${answer.reason ? `: ${answer.reason}` : ''}`);

@@ -59,16 +59,25 @@ test('a clip is left alone while its writer runs, and finished once the writer i
   assert.equal((await store.list()).filter(item => item.state === 'partial').length, 2, 'a writer that is gone is finished too');
 });
 
-// Intent: XR2-979 review finding, save defect (b). Two panels finishing one clip leave one record, the same for both.
-test('two panels finishing one clip at once leave one identical record and no stray file', async t => {
+// Intent: XR2-979 review finding, save defect (b). Two panels ending one clip with different outcomes publish one record, the same
+// for both, and a delete racing the finish leaves nothing behind.
+test('two panels ending one clip with different outcomes leave one identical record, and a racing delete leaves nothing', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), first = new VideoStore(user), second = new VideoStore(user);
   const record = await first.begin({ ...entry, owner: 2 ** 22 });
   await fs.copyFile(FIXTURE, first.filePath(record));
-  const outcome = { reason: 'The recording was interrupted before it finished.' };
-  const [a, b] = await Promise.all([first.finish(record, outcome), second.finish(record, outcome)]);
+  const [a, b] = await Promise.all([first.finish(record, { reason: 'The app ended.', dropped: 1 }), second.finish(record, { reason: 'The disk was almost full.', dropped: 5 })]);
   assert.deepEqual(a, b);
+  assert.ok(['The app ended.', 'The disk was almost full.'].includes(a?.reason ?? ''));
   assert.deepEqual(await first.list(), [a]);
-  assert.deepEqual((await fs.readdir(path.join(first.videoRoot, 'cube'))).sort(), [`${record.id}.json`, `${record.id}.mp4`]);
+  assert.deepEqual((await fs.readdir(path.join(first.videoRoot, 'cube'))).sort(), [`${record.id}.final.json`, `${record.id}.json`, `${record.id}.mp4`]);
+  const doomed = await first.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, first.filePath(doomed));
+  // The delete lands exactly between the outcome being published and the finisher looking again.
+  const link = fs.link;
+  fs.link = async (...args: Parameters<typeof fs.link>) => { await link(...args); await fs.rm(first.filePath(doomed).replace(/\.mp4$/, '.json')); };
+  try { await first.finish(doomed, {}); } finally { fs.link = link; }
+  assert.deepEqual((await first.list()).map(item => item.id), [record.id]);
+  assert.deepEqual((await fs.readdir(path.join(first.videoRoot, 'cube'))).filter(name => name.startsWith(doomed.id)), []);
 });
 
 // Intent: XR2-979 plan "the file decides": width, length, layout and playable end come from the file; the host's answer adds
@@ -78,21 +87,16 @@ test('a clip is kept from its file whatever the host answered, and the layout is
   const record = await store.begin({ ...entry, width: 0, height: 0 });
   await fs.copyFile(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4'), store.filePath(record));
   const kept = await store.finish(record, { dropped: 2 });
-  assert.deepEqual([kept?.state, kept?.layout, kept?.width, kept?.height, kept?.dropped, kept?.playableBytes], ['complete', 'sbs', 320, 120, 2, 2720]);
+  assert.deepEqual([kept?.state, kept?.layout, kept?.width, kept?.height, kept?.dropped, kept?.playableBytes], ['complete', 'sbs', 320, 120, 2, (await fs.stat(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4'))).size]);
   assert.ok(Math.abs((kept?.durationMs ?? 0) - 2000) <= 100);
 });
 
-test('a clip whose file holds no whole fragment is removed, and one finished twice is not changed', async t => {
+test('a clip whose file holds no whole fragment is removed', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const empty = await store.begin(entry), whole = await fs.readFile(FIXTURE);
   await fs.writeFile(store.filePath(empty), whole.subarray(0, whole.indexOf(Buffer.from('moof')) - 4));
   assert.equal(await store.finish(empty, {}), null);
   assert.deepEqual(await fs.readdir(path.join(store.videoRoot, 'cube')), []);
-  const clip = await store.begin(entry);
-  await fs.copyFile(FIXTURE, store.filePath(clip));
-  const once = await store.finish(clip, { reason: 'first' });
-  assert.deepEqual(await store.finish(clip, { reason: 'second' }), once);
-  assert.equal(once?.reason, 'first');
 });
 
 // Intent: review finding contain-video-storage: a linked library base is refused, and a start refusal removes only its own record.

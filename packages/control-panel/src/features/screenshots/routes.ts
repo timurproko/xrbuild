@@ -113,7 +113,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       try {
         input = await service.video.store.readablePath(record);
         out = await service.video.store.exportPath();
-        // One eye is never larger than the clip it comes from; refuse before staging what the disk cannot hold.
         // The re-encode is not assumed smaller than its input: what the disk can hold, less a reserve, is the export's whole budget.
         const free = await fs.statfs(service.video.store.exportRoot).then(stat => stat.bavail * stat.bsize, () => 0);
         budget = free - EXPORT_RESERVE_BYTES;
@@ -122,7 +121,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       // The program's output is released only once the program has ended, which an answer given early (a program that would not stop) does not mean.
       let ended: Promise<void> | null = null;
       try {
-        await service.exportEye(input, out, eye, cancel.signal, budget);
+        await service.exportEye(input, out, eye, cancel.signal, budget, record.playableBytes);
         const staged = await service.video.store.stagedFile(out), size = (await fs.stat(staged)).size;
         res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         await pipeline(createReadStream(staged), res).catch(() => {});

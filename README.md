@@ -136,7 +136,7 @@ delete its `CMakeCache.txt` or pass `-DXRB_THIRD_PARTY=` once. The core needs on
 |---|---|---|
 | `cef/` | CEF 151 (Chromium 151) minimal, Windows x64 | cef-builds.spotifycdn.com |
 | `nlohmann/` | nlohmann/json 3.12.0 | GitHub release |
-| `ffmpeg/` | FFmpeg 9.1, LGPL shared build (DLLs, `ffmpeg.exe`, `ffprobe.exe`); the display host loads its DLLs on first video and ships them with its own `ffmpeg/` folder | BtbN FFmpeg-Builds GitHub release |
+| `ffmpeg/` | FFmpeg 9.1, LGPL shared build (DLLs, `ffmpeg.exe`, `ffprobe.exe`); the display host loads its DLLs on first video and ships them, with the two programs, beside itself, and its licence and source notice in its own `ffmpeg/` folder | BtbN FFmpeg-Builds GitHub release |
 
 ```text
 pnpm fetch-deps

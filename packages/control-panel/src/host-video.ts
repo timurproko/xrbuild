@@ -42,10 +42,11 @@ export class HostVideoClips {
         const reason = typeof answer.reason === 'string' && answer.reason ? answer.reason : undefined;
         // A clip stopped as soon as its first frame went in is answered "stopped" without a separate "started".
         if (!clip.opened) { if (answer.event === 'stopped' && answer.ok === true) open({ width: Number(answer.width) || 0, height: Number(answer.height) || 0, stereo: answer.stereo === true}); else fail(new Error(reason ?? 'The display host could not start the video')); }
-        close({ ok: answer.ok === true && answer.event === 'stopped', frames: Number(answer.frames) || 0, dropped: Number(answer.dropped) || 0, durationMs: Number(answer.durationMs) || 0, width: Number(answer.width) || 0, height: Number(answer.height) || 0, stereo: answer.stereo === true, ...(reason ? { reason } : {}) });
+        // The host's own refusal of a start means it never owned a file; its loss before a start may have left footage.
+        close({ ok: answer.ok === true && answer.event === 'stopped', ...(answer.event === 'started' && answer.ok === false && answer.gone !== true ? { refused: true } : {}), frames: Number(answer.frames) || 0, dropped: Number(answer.dropped) || 0, durationMs: Number(answer.durationMs) || 0, width: Number(answer.width) || 0, height: Number(answer.height) || 0, stereo: answer.stereo === true, ...(reason ? { reason } : {}) });
       },
     };
-    const ended = () => clip.end(clip.opened ? { event: 'stopped', ok: false, reason: 'The app ended before the recording was stopped.' } : { event: 'started', ok: false, reason: 'The run ended before the video started' });
+    const ended = () => clip.end(clip.opened ? { event: 'stopped', ok: false, reason: 'The app ended before the recording was stopped.' } : { event: 'started', ok: false, gone: true, reason: 'The run ended before the video started' });
     this.clip = clip;
     child.once('close', ended);
     pipe.write(`v${id},${format},${file}\n`, () => {});

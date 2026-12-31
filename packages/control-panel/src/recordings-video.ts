@@ -39,6 +39,8 @@ export interface VideoRecord {
 const ID = /^[0-9]{8}-[0-9]{6}-[a-z]+-[0-9a-f]{4}$/;
 const STAGED = 'eye.mp4';
 const LEASE = 'lease';
+/** The one published outcome of a clip: created exclusively, so whoever ends the clip first decides it for everyone. */
+const ENDED = '.final.json';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const APP = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -102,6 +104,7 @@ export class VideoStore {
   }
   filePath(record: Pick<VideoRecord, 'app' | 'file'>): string { return path.join(this.appDir(record.app), record.file); }
   private sidecar(app: string, id: string): string { return path.join(this.appDir(app), `${id}.json`); }
+  private ended(app: string, id: string): string { return path.join(this.appDir(app), `${id}${ENDED}`); }
 
   /** A real directory of the library: a link, however it points, is never followed out of it. */
   private async realDirectory(directory: string): Promise<void> {
@@ -191,12 +194,13 @@ export class VideoStore {
   /**
    * Ends a clip by what its file holds: one whole fragment or more keeps it, none removes it. It is `complete` unless a reason
    * says why it ends early. The host's answer adds only that reason and its drop count; width, height, length and eye layout
-   * are read from the file, and the record is written once, under a name of its own, over the reservation. A clip already
-   * finished by anyone is returned as it is, so every finisher leaves the one record.
+   * are read from the file. The record is published once, exclusively: a clip already ended by anyone is returned as it is,
+   * so every finisher, however it interleaves with another or with a delete, returns the one record.
    */
   async finish(record: VideoRecord, outcome: { dropped?: number; reason?: string }): Promise<VideoRecord | null> {
     const kept = await this.readRecord(record.app, record.id);
-    if (kept && kept.state !== 'recording') return kept;
+    if (!kept) return null;
+    if (kept.state !== 'recording') return kept;
     let file: string;
     try { file = await this.readablePath(record); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') { await this.remove(record); return null; }
@@ -206,26 +210,34 @@ export class VideoStore {
     try { found = await inspectFragments(file); } catch (error) { return this.keep(record, `${outcome.reason ? `${outcome.reason} ` : ''}The video file could not be checked (${(error as Error).message}).`); }
     if (!found || (found.fragments === 0 && found.empty)) { await this.remove(record); return null; }
     if (found.fragments === 0) return this.keep(record, 'The video holds media this panel cannot read.');
-    const done: VideoRecord = { ...record, layout: found.stereo ? 'sbs' : 'single', durationMs: Math.round(found.durationMs), width: found.width, height: found.height, state: outcome.reason ? 'partial' : 'complete', playableBytes: found.keepBytes };
+    const done: VideoRecord = { ...record, layout: found.stereo ? 'sbs' : 'single', durationMs: Math.round(found.durationMs), width: found.width, height: found.height, state: outcome.reason ? 'partial' : 'complete', playableBytes: found.indexEnd };
     delete done.owner;
     delete done.ownerStart;
     if (outcome.dropped) done.dropped = outcome.dropped;
     if (outcome.reason) done.reason = outcome.reason; else delete done.reason;
-    // Windows refuses a rename onto a record another finisher is renaming at that moment; that finisher's record stands.
-    try { await this.write(done); } catch (error) {
-      const other = await this.readRecord(record.app, record.id);
-      if (!other || other.state === 'recording') throw error;
-      return other;
-    }
-    return done;
+    return this.publish(done);
   }
 
-  private async keep(record: VideoRecord, reason: string): Promise<VideoRecord> {
+  /** Publishes a clip's outcome unless one is already published, and returns whichever stands. A clip deleted meanwhile leaves nothing behind. */
+  private async publish(record: VideoRecord): Promise<VideoRecord | null> {
+    await this.library(record.app);
+    const temporary = `${this.ended(record.app, record.id)}.${randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(temporary, JSON.stringify(record, null, 2), { flag: 'wx' });
+      try { await fs.link(temporary, this.ended(record.app, record.id)); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return this.readRecord(record.app, record.id);
+        throw error;
+      }
+    } finally { await fs.rm(temporary, { force: true }); }
+    if (!await fs.lstat(this.sidecar(record.app, record.id)).then(() => true, () => false)) { await this.remove(record); return null; }
+    return record;
+  }
+
+  private async keep(record: VideoRecord, reason: string): Promise<VideoRecord | null> {
     const kept: VideoRecord = { ...record, state: 'partial', reason };
     delete kept.owner;
     delete kept.ownerStart;
-    await this.write(kept);
-    return kept;
+    return this.publish(kept);
   }
 
   private async readRecord(app: string, id: string): Promise<VideoRecord | null> {
@@ -233,7 +245,8 @@ export class VideoStore {
       // A cached app folder is trusted no further than a scanned one: its ancestry is checked on every read.
       await this.realRoot();
       await this.realDirectory(this.appDir(app));
-      const sidecar = await this.regularFile(this.sidecar(app, id));
+      const ended = await fs.lstat(this.ended(app, id)).then(() => true, () => false);
+      const sidecar = await this.regularFile(ended ? this.ended(app, id) : this.sidecar(app, id));
       const record = JSON.parse(await fs.readFile(sidecar, 'utf8')) as VideoRecord;
       if (record.id !== id || record.app !== app || !isScreenshotPlatform(record.platform) || record.file !== `${id}.mp4` || !['recording', 'complete', 'partial'].includes(record.state)) return null;
       await this.regularFile(path.join(this.appDir(app), record.file));
@@ -296,7 +309,7 @@ export class VideoStore {
   async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file'>): Promise<void> {
     this.where.delete(record.id);
     try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
-    for (const file of [this.filePath(record), this.sidecar(record.app, record.id)]) {
+    for (const file of [this.filePath(record), this.ended(record.app, record.id), this.sidecar(record.app, record.id)]) {
       const stats = await fs.lstat(file).catch(() => null);
       if (stats && !stats.isDirectory()) await fs.rm(file, { force: true });
     }

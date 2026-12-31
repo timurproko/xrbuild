@@ -368,11 +368,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Windows package startup backs up the selected root before opening logs or starting the prerequisite consumer.
 // Marked roots, panel overrides, standalone storage and legacy contracts retain their flows. No change to
 // prerequisite admission, resources, dependencies or the host build recipe.
-// Reviewed for PC video: video_recorder.cpp/.h add the GPU H.264 recorder and an offline single-eye export, presenter.cpp/.h tap
-// the page on the render thread, main.cpp gains the one-shot --export-eye command that runs before the app host starts and never
-// reaches prerequisite admission, and host_tests.cpp covers both. Setup resources, prerequisite admission, dependency pins and the host build recipe are unchanged.
-// Reviewed again for PC video: the recorder reports its start only after a real frame is accepted and main.cpp answers a cancelled opening with the writer still pending; prerequisite admission, resources and the build recipe are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'd24cf00a941b41c05f0aa3aeec5b33591a72547433baeda62cf42c0114327a45';
+// Reviewed for PC video: video_recorder.cpp/.h record the page with FFmpeg on the GPU into a fragmented MP4 (H.264, HEVC or AV1), create
+// their file exclusively and write only what the encoder produced; presenter.cpp/.h tap the page on the render thread; main.cpp adds
+// the --video-formats key and probe query, which runs before the app host starts and never reaches prerequisite admission; and
+// host_tests.cpp covers the recorder. CMakeLists.txt links FFmpeg's libraries delay-loaded and stages them with ffmpeg.exe and
+// ffprobe.exe beside the host. Setup resources, prerequisite admission and dependency pins other than FFmpeg's are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '719d57467c18c52e10057351e8b657ebe467a8cc99514631a7971444fb5cb0e8';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

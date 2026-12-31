@@ -20,7 +20,10 @@ const BITS_PER_PIXEL: Record<VideoFormat, number> = { h264: 0.15, hevc: 0.10, av
 export const bitrateFor = (width: number, height: number, format: VideoFormat): number => Math.trunc(Math.min(40e6, Math.max(2e6, width * height * 30 * BITS_PER_PIXEL[format])));
 
 /** What the host answers about the rendering GPU: its name and driver, and the formats its hardware encoders open. */
-export interface FormatProbe { gpu: string; driver: number; formats: VideoFormat[]; encoders: Partial<Record<VideoFormat, string>>; reason: string }
+export interface FormatProbe { gpu: string; driver: number; vendor: number; device: number; revision: number; library: string; formats: VideoFormat[]; encoders: Partial<Record<VideoFormat, string>>; reason: string }
+
+/** What a kept answer is for: the adapter's identity and driver, and the encoder libraries it was probed with. */
+const sameMachine = (a: FormatProbe, b: FormatProbe) => a.gpu === b.gpu && a.driver === b.driver && a.vendor === b.vendor && a.device === b.device && a.revision === b.revision && a.library === b.library;
 
 export interface FormatPorts {
   /** The display host program, or why there is none. */
@@ -50,8 +53,10 @@ export class VideoFormats {
     const host = await this.ports.host();
     if ('problem' in host) throw new Error(host.problem);
     const key = await this.ports.query(host.exe, 'key');
+    // Missing libraries are read fresh every time: a kept answer never speaks for a PC whose encoder files are gone.
+    if (key.reason) return key;
     const kept = await this.read();
-    if (kept && kept.gpu === key.gpu && kept.driver === key.driver) return kept;
+    if (kept && sameMachine(kept, key)) return kept;
     const probe = await this.ports.query(host.exe, 'probe');
     // A probe that found no library is not kept: the next ask runs it again once the files are there.
     if (!probe.reason) await this.write(probe);
@@ -61,7 +66,7 @@ export class VideoFormats {
   private async read(): Promise<FormatProbe | null> {
     try {
       const probe = JSON.parse(await fs.readFile(this.ports.cacheFile, 'utf8')) as FormatProbe;
-      return typeof probe.gpu === 'string' && typeof probe.driver === 'number' && Array.isArray(probe.formats) && probe.formats.every(isVideoFormat) ? probe : null;
+      return typeof probe.gpu === 'string' && typeof probe.driver === 'number' && typeof probe.library === 'string' && Array.isArray(probe.formats) && probe.formats.every(isVideoFormat) ? probe : null;
     } catch { return null; }
   }
 

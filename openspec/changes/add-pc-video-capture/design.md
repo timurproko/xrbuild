@@ -1,33 +1,15 @@
 ## Decisions
 
-- The host taps the app texture before display packing, so a clip holds the app's picture and never the monitor. A page is
-  encoded at its own size, the whole side-by-side frame of a stereo app in one timeline (width a multiple of 4). A page past
-  the format's size limit (H.264 4096 by 2304, HEVC and AV1 8192 by 4320) is scaled once into the limit, keeping its shape; a
-  format that cannot open at that size is refused with the reason. No other scaling is done.
-- The bitrate is a fixed number of bits per pixel at 30 fps (H.264 0.15, HEVC 0.10, AV1 0.08), held between 2 and 40 Mb/s;
-  frames above 30 fps are dropped. A still page repeats its last frame at Stop so the clip lasts as long as it was watched.
-- Encoding uses FFmpeg's libavcodec and libavformat (LGPL shared build, pinned by SHA-256, loaded on first video from DLLs
-  beside the host) on the presenter's own D3D11 device: the page is converted to NV12 by the GPU video processor, and
-  the encoder reads that texture without a copy to system memory. The encoder follows the adapter's vendor (NVIDIA NVENC,
-  AMD AMF, Intel Quick Sync, else Windows Media Foundation with hardware required); a software encoder is never used.
-- The format is the Recorder's **Video format** setting (MP4 · H.264, HEVC or AV1; default H.264). Only formats whose
-  hardware encoder opened on this PC's GPU are offered; the host probes them once per GPU and driver and the panel keeps the
-  answer. A saved format that is no longer offered shows as "(not offered)", and a video start is refused with the reason if
-  the format no longer opens.
-- Output is fragmented MP4 (one-second fragments) written as it records; HEVC carries the `hvc1` tag and a stereo clip's
-  header carries its eye layout.
-- **The file decides.** A record is reserved before the host is asked to start. When a clip ends, the panel reads the
-  file's whole fragments: one or more keeps it (complete after a normal Stop, else partial with the first reason given),
-  none removes it. The host's answer adds only the reason and the drop count; width, length, eye layout and where the last
-  whole fragment ends are read from the file. Nothing rewrites the record after the start, and finishing writes the
-  record under a name of its own and renames it over the reservation, so two panels finishing one clip leave one identical
-  record. A clip whose writer process (id and start time) still runs is never finished by anyone else. The file is not cut:
-  the record keeps the playable end, and only that range is served.
-- One eye is saved by the panel running the shipped `ffmpeg` with a crop of the chosen half, in the same format, staged in the
-  user's own export folder, streamed and deleted, with the byte budget, timeout and stop grace kept.
+- The host taps the app texture before display packing, so a clip holds the app's picture and never the monitor. A page is encoded at its own size, the whole side-by-side frame of a stereo app in one timeline (width a multiple of 4). A page past the format's size limit (H.264 4096 by 2304, HEVC and AV1 8192 by 4320) is scaled once into the limit, keeping its shape; a format that cannot open at that size is refused with the reason. No other scaling is done.
+- The bitrate is a fixed number of bits per pixel at 30 fps (H.264 0.15, HEVC 0.10, AV1 0.08), held between 2 and 40 Mb/s; frames above 30 fps are dropped. A still page repeats its last frame at Stop so the clip lasts as long as it was watched.
+- Encoding uses FFmpeg's libavcodec and libavformat (LGPL shared build, pinned by SHA-256, loaded on first video from DLLs beside the host) on the presenter's own D3D11 device: the page is converted to NV12 by the GPU video processor, and the encoder reads that texture without a copy to system memory. The encoder follows the adapter's vendor (NVIDIA NVENC, AMD AMF, Intel Quick Sync, else Windows Media Foundation with hardware required); a software encoder is never used.
+- The format is the Recorder's **Video format** setting (MP4 · H.264, HEVC or AV1; default H.264). Only formats whose hardware encoder opened on this PC's GPU and encoded one frame from its own pool are offered; the host probes them once per adapter identity, driver and encoder library version, and the panel keeps the answer unless the libraries are missing. A saved format that is no longer offered shows as "(not offered)", and a video start is refused with the reason if the format no longer opens.
+- Output is fragmented MP4 (one-second fragments) written as it records; HEVC carries the `hvc1` tag and a stereo clip's header carries its eye layout.
+- **The file decides.** A record is reserved before the host is asked to start. When a clip ends, the panel reads the file's whole fragments: one or more keeps it (complete after a normal Stop, else partial with the first reason given), none removes it. The host's answer adds only the reason and the drop count; width, length, eye layout and where the last whole fragment ends are read from the file. Nothing rewrites the record after the start. The outcome is published once, as its own file linked into place without replacing one, so two panels finishing one clip leave whichever outcome came first, and a clip deleted meanwhile leaves nothing behind. A clip whose writer process (id and its exact start time) still runs is never finished by anyone else; an unreadable start time counts as still running. A host that refuses to start (a name taken, an encoder that will not open) leaves the foreign file as it was and no clip. The file is not cut: the record keeps the playable end, and that range, with the seek index, is what is both served and exported.
+- The viewer's Compare draws both eyes from the one playing video, so they share one clock and one decoded picture. Save offers the original file and each eye, streams into the chosen file and fetches nothing when the dialog is cancelled.
+- One eye is saved by the panel running the shipped `ffmpeg` (beside the libraries it loads) with a crop of the chosen half, in the same format, staged in the user's own export folder, streamed and deleted, with the byte budget, timeout and stop grace kept.
 - Recording needs 1 GiB free and ends with a saved clip and a reason when under 256 MiB remains.
-- Browser and Headset are unavailable until recording an owned preview viewport and a wearer view are verified there; the
-  panel names that reason instead of recording the monitor.
+- Browser and Headset are unavailable until recording an owned preview viewport and a wearer view are verified there; the panel names that reason instead of recording the monitor.
 
 ## Native capture path
 

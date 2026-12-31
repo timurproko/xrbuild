@@ -15,8 +15,9 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 const DRAWER = '#activity-plugin-bundled-hand-recorder-recordings';
 
-test('a stereo video tile and viewer follow the prototype: left eye first, eyes switch, the Save menu offers each eye, Delete removes it', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
-  const root = await temporaryDirectory(t, { prefix: 'video-ui' }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+/** A panel with one app and one stereo Station clip copied from `source`, finished as the store finishes any clip. */
+async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source: string, prefix: string) {
+  const root = await temporaryDirectory(t, { prefix }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
   const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'video-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
@@ -27,23 +28,29 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
   onTeardown(t, () => panel.close());
   const store = panel.panel.screenshotService.video.store;
   const record = await store.begin({ app: 'sample', appName: 'Sample', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.now() - 60000 });
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  await fs.copyFile(source, store.filePath(record));
   await store.finish(record, {});
+  return { panel, store };
+}
+
+test('a stereo video tile and viewer follow the prototype: left eye first, eyes switch, the Save menu offers the clip and each eye, Delete removes it', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, store } = await panelWithClip(t, FIXTURE, 'video-ui');
 
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
     // The fixture's left eye is pure red and its right eye pure blue; the colour at the frame's outer edge says which eye shows.
-    const edge = async (side: 'left' | 'right') => {
+    // The colour on screen at a point of a box, given as JavaScript over its rectangle `f`.
+    const shot = async (box: string, x: string, y: string) => {
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       return await evaluate(`(async () => {
-        const f = document.querySelector('dialog.shot-viewer .shot-frame').getBoundingClientRect();
+        const f = document.querySelector('${box}').getBoundingClientRect();
         const image = new Image(); image.src = 'data:image/png;base64,${data}'; await image.decode();
         const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
         const c = canvas.getContext('2d'); c.drawImage(image, 0, 0);
-        const x = ${side === 'right' ? 'Math.floor(f.right) - 4' : 'Math.ceil(f.left) + 2'}, y = Math.floor(f.top + f.height / 2);
-        return [...c.getImageData(x, y, 1, 1).data.slice(0, 3)];
+        return [...c.getImageData(${x}, ${y}, 1, 1).data.slice(0, 3)];
       })()`) as number[];
     };
+    const edge = (side: 'left' | 'right') => shot('dialog.shot-viewer .shot-frame', side === 'right' ? 'Math.floor(f.right) - 4' : 'Math.ceil(f.left) + 2', 'Math.floor(f.top + f.height / 2)');
     const shoot = async (name: string) => {
       if (!process.env.XRB_EVIDENCE_DIR) return;
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
@@ -57,9 +64,16 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 1`);
 
     const tile = `${DRAWER} .ds-media-card`, tabs = `dialog.shot-viewer .shot-eyes [role="tab"]`;
-    await sleep(500);
+    await until(`document.querySelector('${tile} video').readyState >= 2`);
     await shoot('recordings-tiles');
     assert.equal(await evaluate(`!!document.querySelector('${tile} [aria-label="Stereo"]')`), true, 'the Stereo mark is on the tile');
+    const corner = await evaluate(`(() => { const m = document.querySelector('${tile} .rec-stereo').getBoundingClientRect(), p = document.querySelector('${tile} .ds-media-card-picture').getBoundingClientRect(); return [m.left < p.left + p.width / 2, m.top > p.top + p.height / 2]; })()`);
+    assert.deepEqual(corner, [true, true], 'the Stereo mark sits bottom left of the picture');
+    // The picture runs edge to edge: its left edge shows the left eye's red, not a dark band.
+    for (const share of [0.08, 0.3, 0.9]) {
+      const [r, g, b] = await shot(`${tile} .ds-media-card-picture`, `Math.round(f.left + f.width * ${share})`, 'Math.round(f.top + f.height * 0.3)');
+      assert.ok(r > 200 && g < 60 && b < 60, `the tile shows the left eye's red at ${share} of its width: ${[r, g, b]}`);
+    }
     assert.equal(await evaluate(`document.querySelector('${tile} .ds-media-card-meta').textContent`), 'Station · 0:02', 'the platform and the length');
     assert.equal(await evaluate(`document.querySelector('${tile}').getAttribute('aria-label')`), 'Sample, Station, Video');
 
@@ -75,11 +89,14 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     const blue = await edge('left');
     assert.ok(blue[0] < 40 && blue[2] > 200, `the right view shows only the right eye at its left edge: ${blue}`);
 
+    await evaluate(`document.querySelector('dialog.shot-viewer video').dataset.kept = 'yes'`);
     await evaluate(`document.querySelectorAll('${tabs}')[2].click()`);
-    await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe video').length === 2`);
+    await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe canvas').length === 2`);
+    assert.equal(await evaluate(`document.querySelectorAll('dialog.shot-viewer video').length`), 1, 'Compare reads one video, not a second player');
     await shoot('viewer-compare');
     await evaluate(`document.querySelectorAll('${tabs}')[0].click()`);
-    await until(`document.querySelectorAll('dialog.shot-viewer video').length === 1`);
+    await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe').length === 0`);
+    assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video').dataset.kept`), 'yes', 'entering and leaving Compare keeps the one player');
 
     await evaluate(`[...document.querySelectorAll('dialog.shot-viewer button')].find(b => b.getAttribute('aria-label') === 'Play').click()`);
     await until(`document.querySelector('dialog.shot-viewer video').currentTime > 0.2`);
@@ -88,7 +105,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     const more = await evaluate(`(()=>{const r=document.querySelector('dialog.shot-viewer [aria-label="More actions"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: more.x, y: more.y, button: 'left', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: more.x, y: more.y, button: 'left', clickCount: 1 });
-    await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Save left eye…,Save right eye…'`);
+    await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Save…,Save left eye…,Save right eye…'`);
     await evaluate(`document.body.click()`);
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
     await until(`!document.querySelector('dialog.shot-viewer')`);
@@ -114,5 +131,81 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`!!document.querySelector('dialog.shot-viewer[open]') && document.querySelector('dialog.shot-viewer').textContent.includes('Cannot be shown')`);
     assert.equal(await evaluate(`!!document.querySelector('dialog.shot-viewer [aria-label="More actions"]')`), true, 'Save stays offered');
     await shoot('viewer-unreadable');
+  });
+});
+
+// Intent: XR2-979 verdict findings keep-one-video-timeline and make-video-save-stream-and-preserve-source: Compare draws both eyes
+// from the one playing video, so a clip whose colours change shows the same moment in both and keeps its time across the switch;
+// Save offers the original file, streams it into the chosen file, and a cancelled dialog fetches nothing.
+test('Compare shows one moment of the clip in both eyes and keeps its time; Save streams the original file and a cancel fetches nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, store } = await panelWithClip(t, path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'), 'video-compare');
+  const original = await fs.readFile(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'));
+
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 1`);
+    await evaluate(`document.querySelector('${DRAWER} .ds-media-card').click()`);
+    await until(`!!document.querySelector('dialog.shot-viewer[open] video') && document.querySelector('dialog.shot-viewer video').readyState >= 2`);
+    const seek = async (seconds: number) => {
+      await evaluate(`new Promise(resolve => { const v = document.querySelector('dialog.shot-viewer video'); v.addEventListener('seeked', resolve, { once: true }); v.currentTime = ${seconds}; })`);
+      await sleep(150);
+    };
+    // The colour at the centre of each Compare canvas, read in one animation frame so both come from the same drawn moment.
+    const eyes = () => evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve([...document.querySelectorAll('dialog.shot-viewer .cp-wipe canvas')].map(c => [...c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data.slice(0, 3)])))))`) as Promise<number[][]>;
+    const hue = (pixel: number[]) => pixel[0] > 200 && pixel[1] > 200 ? 'yellow' : pixel[0] > 200 ? 'red' : pixel[1] > 100 && pixel[0] < 60 && pixel[2] < 60 ? 'green' : pixel[2] > 200 ? 'blue' : `other ${pixel}`;
+    const tab = (label: string) => evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-eyes [role="tab"]')].find(b => b.textContent.trim() === '${label}').click()`);
+    const press = (label: string) => evaluate(`[...document.querySelectorAll('dialog.shot-viewer button')].find(b => b.getAttribute('aria-label') === '${label}').click()`);
+
+    await seek(1.5);
+    await tab('Compare');
+    await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe canvas').length === 2`);
+    assert.deepEqual((await eyes()).map(hue), ['green', 'yellow'], 'Compare opens at the time the clip was at, not at its start');
+    await seek(0.3);
+    assert.deepEqual((await eyes()).map(hue), ['red', 'blue'], 'a seek moves both eyes together');
+    await press('Play');
+    await until(`document.querySelector('dialog.shot-viewer video').currentTime > 1.2`);
+    for (let i = 0; i < 6; i++) {
+      const pair = (await eyes()).map(hue).join();
+      assert.ok(pair === 'red,blue' || pair === 'green,yellow', `both eyes show the same moment while playing: ${pair}`);
+      await sleep(60);
+    }
+    // A slow machine can play the 2 s clip to its end before here, which already leaves the button on Play.
+    await evaluate(`document.querySelector('dialog.shot-viewer button[aria-label="Pause"]')?.click()`);
+    await seek(1.5);
+    await tab('Right');
+    await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe').length === 0 && Math.abs(document.querySelector('dialog.shot-viewer video').currentTime - 1.5) < 0.05`);
+
+    // A stand-in for the system's save dialog that counts what is written, so the press, the streamed bytes and the cancel are real.
+    await evaluate(`(() => {
+      window.fetched = []; window.saved = []; window.choice = 'save';
+      const fetchNow = window.fetch; window.fetch = (...args) => { window.fetched.push(String(args[0])); return fetchNow(...args); };
+      window.showSaveFilePicker = async options => {
+        if (window.choice === 'cancel') throw new DOMException('cancelled', 'AbortError');
+        const chunks = []; window.saved.push({ name: options.suggestedName, chunks });
+        return { createWritable: async () => new WritableStream({ write(chunk) { chunks.push(chunk.length); } }) };
+      };
+    })()`);
+    const choose = async (label: string) => {
+      const more = await evaluate(`(()=>{const r=document.querySelector('dialog.shot-viewer [aria-label="More actions"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: more.x, y: more.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: more.x, y: more.y, button: 'left', clickCount: 1 });
+      await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].some(i => i.textContent === '${label}')`);
+      await evaluate(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].find(i => i.textContent === '${label}').click()`);
+    };
+    await evaluate(`window.choice = 'cancel'`);
+    await choose('Save…');
+    await sleep(300);
+    assert.deepEqual(await evaluate(`[window.saved.length, window.fetched.filter(url => url.includes('video')).length]`), [0, 0], 'a cancelled dialog saves and fetches nothing');
+    await evaluate(`window.choice = 'save'`);
+    await choose('Save…');
+    await until(`window.saved.length === 1 && window.saved[0].chunks.length > 0`);
+    await sleep(300);
+    assert.equal(await evaluate(`window.saved[0].name`), 'Sample-video.mp4');
+    assert.equal(await evaluate(`window.saved[0].chunks.reduce((a, b) => a + b, 0)`), original.length, 'the whole original file reaches the chosen file');
   });
 });

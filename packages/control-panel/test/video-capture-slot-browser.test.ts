@@ -37,17 +37,19 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   const running = (startedMs: number, platform = 'station') => runner.set({ projectId: 'bundled:cube', projectName: 'Cube', platform, phase: 'running', startedMs, channelUrl: `ws://fixture/${startedMs}` });
   const host = {} as object;
   let closeClip: (answer: HostVideoStop) => void = () => {}, starts = 0;
+  // A held gate keeps the host from answering, so the header's Starting and Stopping states stay on screen long enough to be read.
+  let holdOpen: Promise<void> | null = null, holdStop: Promise<void> | null = null;
   const fake: VideoHostPort = {
     owner: () => host,
     writerPid: () => process.pid,
     availability: () => null,
     start: (file): HostClip => {
       starts++;
-      const opened = fs.copyFile(FIXTURE, file).then(() => ({ width: 320, height: 120, stereo: true}));
+      const opened = (holdOpen ?? Promise.resolve()).then(() => fs.copyFile(FIXTURE, file)).then(() => ({ width: 320, height: 120, stereo: true}));
       let close!: (answer: HostVideoStop) => void;
       const closed = new Promise<HostVideoStop>(resolve => { close = resolve; });
       closeClip = close;
-      return { opened, closed, stop: () => close({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true }) };
+      return { opened, closed, stop: () => { void (holdStop ?? Promise.resolve()).then(() => close({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true })); } };
     },
   };
   const service = panel.panel.screenshotService as unknown as { ports: { captureHostPage(file: string): Promise<{ stereo: boolean }> }; video: { ports: { host: VideoHostPort } }; store: { list(): Promise<unknown[]> } };
@@ -105,7 +107,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     const idle = await glyph();
     await shoot('slot-ready-video', true);
 
+    let release!: () => void;
+    holdOpen = new Promise<void>(resolve => { release = resolve; });
     await evaluate(`document.querySelector('${CAMERA}').click()`);
+    await until(`document.querySelector('${STATUS}')?.textContent === 'Starting'`, 'the header says Starting while the host has not opened the file');
+    holdOpen = null; release();
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'true'`);
     assert.equal(await label(), 'Stop recording');
     assert.equal(await glyph(), idle, 'the same glyph stays in the button, pressed red, not a square');
@@ -152,7 +158,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     running(3000);
     await sleep(600);
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').getAttribute('aria-pressed')`), 'true', 'the old clip keeps recording until it is stopped');
+    let finish!: () => void;
+    holdStop = new Promise<void>(resolve => { finish = resolve; });
     await evaluate(`document.querySelector('${CAMERA}').click()`);
+    await until(`document.querySelector('${STATUS}')?.textContent === 'Stopping'`, 'the header says Stopping until the host has closed the file');
+    holdStop = null; finish();
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'false'`);
     await ready('Take photo');
     assert.equal((await video.list()).length, 2);

@@ -39,13 +39,16 @@ async function serve(t: TestContext, exportEye?: ExportStandIn) {
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const record = await service.video.store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120 });
   await fs.copyFile(FIXTURE, service.video.store.filePath(record));
+  // The host was cut off inside one more fragment: its header and a few bytes follow the clip's seek index.
+  await fs.appendFile(service.video.store.filePath(record), Buffer.concat([Buffer.from([0, 0, 19, 136]), Buffer.from('moof'), Buffer.alloc(40)]));
   const kept = await service.video.store.finish(record, {});
   return { playable: kept!.playableBytes!, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/screenshots`, id: record.id, service, file: service.video.store.filePath(record) };
 }
 
 test('the video route serves the whole file, any byte range of it and a 416 outside it', async t => {
   const { base, id, file, playable } = await serve(t), onDisk = await fs.readFile(file), whole = onDisk.subarray(0, playable);
-  assert.ok(playable < onDisk.length, 'the seek index after the last fragment is not served');
+  assert.equal(playable, (await fs.stat(FIXTURE)).size, 'the clip is served with its seek index and without the cut-off fragment');
+  assert.ok(playable < onDisk.length);
   const all = await fetch(`${base}/video?id=${id}`);
   assert.deepEqual([all.status, all.headers.get('content-type'), all.headers.get('accept-ranges')], [200, 'video/mp4', 'bytes']);
   assert.deepEqual(Buffer.from(await all.arrayBuffer()), whole);

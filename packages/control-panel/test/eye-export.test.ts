@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { EyeExportError, exportEye, eyeArguments } from '../src/eye-export.ts';
@@ -24,6 +26,12 @@ test('the program is asked for one half of one input and one output, and its cle
     writeFileSync(out, arg('-vf') + ':' + arg('-i'));`);
   await exportEye({ ...request, eye: 'right' });
   assert.equal(await fs.readFile(request.output, 'utf8'), `crop=iw/2:ih:iw/2:0,format=nv12:${request.input}`);
+});
+
+test('a clip with a cut-off tail is read from the pipe carrying its playable bytes, not from the file', () => {
+  const base = { eye: 'left' as const, input: 'clip.mp4', output: 'eye.mp4', format: 'h264' as const, encoder: 'h264_nvenc', width: 320, height: 120 };
+  assert.equal(eyeArguments({ ...base, bytes: 2000 })[eyeArguments({ ...base, bytes: 2000 }).indexOf('-i') + 1], 'pipe:0');
+  assert.equal(eyeArguments(base)[eyeArguments(base).indexOf('-i') + 1], 'clip.mp4');
 });
 
 test('each eye is its own half, an HEVC eye keeps the hvc1 tag, and the rate follows the eye\'s size', () => {
@@ -130,4 +138,24 @@ test('an export that passes its budget and finishes between two polls is refused
     const { writeFileSync } = await import('node:fs');
     writeFileSync(out, Buffer.alloc(30000));`);
   await assert.rejects(exportEye({ ...fast.request, eye: 'left', maxBytes: 20_000, pollMs: 60_000 }), /grew past the free space/);
+});
+
+// Intent: XR2-979 review finding serve-and-export-one-playable-clip. A clip cut off inside a fragment saves each eye from the same
+// bytes the viewer plays: both exports decode, are half the width, and are the colour of their own eye.
+const REAL_FFMPEG = path.resolve(import.meta.dirname, '..', '..', '..', '.cache', 'native-deps', 'ffmpeg', 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+test('each eye of a clip with a cut-off tail is exported from its playable bytes and is its own colour', { skip: !existsSync(REAL_FFMPEG) }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'eye-real' }), source = path.join(root, 'clip.mp4'), clean = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
+  await fs.copyFile(clean, source);
+  await fs.appendFile(source, Buffer.concat([Buffer.from([0, 0, 19, 136]), Buffer.from('moof'), Buffer.alloc(40)]));
+  const bytes = (await fs.stat(clean)).size, seen: Record<string, number[]> = {};
+  for (const eye of ['left', 'right'] as const) {
+    const output = path.join(root, `${eye}.mp4`);
+    await exportEye({ exe: REAL_FFMPEG, input: source, bytes, output, eye, format: 'h264', encoder: 'mpeg4', width: 320, height: 120 });
+    const frame = spawnSync(REAL_FFMPEG, ['-v', 'error', '-i', output, '-frames:v', '1', '-vf', 'scale=2:2', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { windowsHide: true });
+    const size = spawnSync(REAL_FFMPEG, ['-hide_banner', '-i', output], { encoding: 'utf8', windowsHide: true }).stderr.match(/(\d+)x(\d+)/g)?.find(text => text.endsWith('x120'));
+    assert.equal(size, '160x120', `${eye} eye is half the width`);
+    seen[eye] = [...frame.stdout.subarray(0, 3)];
+  }
+  assert.ok(seen.left[0] > 200 && seen.left[2] < 60, 'the left eye is red');
+  assert.ok(seen.right[2] > 200 && seen.right[0] < 60, 'the right eye is blue');
 });

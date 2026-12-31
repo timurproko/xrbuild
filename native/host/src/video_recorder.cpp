@@ -100,6 +100,9 @@ struct Pipeline {
   AVFormatContext* out = nullptr;
   AVStream* stream = nullptr;
   bool headerWritten = false, fileCreated = false;
+  int packets = 0;   // written to the file: what makes a clip real
+  int accepted = 0;  // pictures the encoder took in; a busy encoder (EAGAIN) took none
+  HANDLE guard = INVALID_HANDLE_VALUE;  // the file as created exclusively, held until it is closed so nothing else can take the name
   ~Pipeline() {
     avcodec_free_context(&codec);
     if (out) { if (out->pb) avio_closep(&out->pb); avformat_free_context(out); }
@@ -107,6 +110,7 @@ struct Pipeline {
     av_buffer_unref(&qsv);
     av_buffer_unref(&frames);
     av_buffer_unref(&hw);
+    if (guard != INVALID_HANDLE_VALUE) CloseHandle(guard);
   }
 };
 
@@ -165,8 +169,9 @@ bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, s
   c->color_trc = AVCOL_TRC_BT709;
   c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
   AVDictionary* options = nullptr;
-  if (name.find("_nvenc") != std::string::npos) { av_dict_set(&options, "preset", "p4", 0); av_dict_set(&options, "tune", "ll", 0); av_dict_set(&options, "rc", "cbr", 0); }
+  if (name.find("_nvenc") != std::string::npos) { av_dict_set(&options, "delay", "0", 0); av_dict_set(&options, "preset", "p4", 0); av_dict_set(&options, "tune", "ll", 0); av_dict_set(&options, "rc", "cbr", 0); }
   else if (name.find("_amf") != std::string::npos) { av_dict_set(&options, "usage", "lowlatency", 0); av_dict_set(&options, "rc", "cbr", 0); }
+  else if (name.find("_qsv") != std::string::npos) av_dict_set(&options, "async_depth", "1", 0);
   else if (name.find("_mf") != std::string::npos) av_dict_set(&options, "hw_encoding", "1", 0);
   const int code = avcodec_open2(c, codec, &options);
   av_dict_free(&options);
@@ -191,7 +196,10 @@ bool openFormat(Pipeline* p, ID3D11Device* device, const std::string& format, Si
 
 bool openFile(Pipeline* p, const std::wstring& path, bool stereo, std::string* why) {
   const std::string name = utf8(path);
-  if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) { *why = "A video with that name already exists."; return false; }
+  // The name is taken atomically, so a file that appears between a check and the open is never overwritten or claimed.
+  p->guard = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (p->guard == INVALID_HANDLE_VALUE) { *why = GetLastError() == ERROR_FILE_EXISTS ? "A video with that name already exists." : "The video file could not be created."; return false; }
+  p->fileCreated = true;
   if (avformat_alloc_output_context2(&p->out, nullptr, "mp4", name.c_str()) < 0) { *why = "The MP4 writer could not start."; return false; }
   p->stream = avformat_new_stream(p->out, nullptr);
   avcodec_parameters_from_context(p->stream->codecpar, p->codec);
@@ -203,7 +211,6 @@ bool openFile(Pipeline* p, const std::wstring& path, bool stereo, std::string* w
   if (stereo) av_dict_set(&p->out->metadata, "xrb_eyes", "side-by-side", 0);
   int code = avio_open(&p->out->pb, name.c_str(), AVIO_FLAG_WRITE);
   if (code < 0) { *why = "The video file could not be created: " + avText(code) + "."; return false; }
-  p->fileCreated = true;
   AVDictionary* options = nullptr;
   av_dict_set(&options, "movflags", "frag_keyframe+empty_moov+default_base_moof+use_metadata_tags", 0);
   av_dict_set(&options, "frag_duration", "1000000", 0);
@@ -218,12 +225,14 @@ bool openFile(Pipeline* p, const std::wstring& path, bool stereo, std::string* w
 int encode(Pipeline* p, AVFrame* frame) {
   int code = avcodec_send_frame(p->codec, frame);
   if (code < 0 && code != AVERROR_EOF) return code;
+  if (frame && code >= 0) p->accepted++;
   AVPacket* packet = av_packet_alloc();
   while ((code = avcodec_receive_packet(p->codec, packet)) >= 0) {
     av_packet_rescale_ts(packet, p->codec->time_base, p->stream->time_base);
     packet->stream_index = p->stream->index;
     const int written = av_interleaved_write_frame(p->out, packet);
     if (written < 0) { av_packet_free(&packet); return written; }
+    p->packets++;
   }
   av_packet_free(&packet);
   return code == AVERROR(EAGAIN) || code == AVERROR_EOF ? 0 : code;
@@ -285,6 +294,29 @@ std::string unavailable() {
   return why;
 }
 
+// An encoder that opens may still refuse the device's own frames; one real hardware frame is encoded before a format is offered.
+bool encodesDeviceFrame(Pipeline* p, std::string* why) {
+  AVFrame* frame = av_frame_alloc();
+  // The frames come from the encoder's own pool, as the recording's do.
+  if (!frame || av_hwframe_get_buffer(p->codec->hw_frames_ctx, frame, 0) < 0) { av_frame_free(&frame); *why = "The GPU could not make an encoder frame."; return false; }
+  frame->pts = 0;
+  AVFrame* sent = frame;
+  int code = avcodec_send_frame(p->codec, sent);
+  if (code >= 0) code = avcodec_send_frame(p->codec, nullptr);
+  int packets = 0;
+  AVPacket* packet = av_packet_alloc();
+  while (code >= 0 && avcodec_receive_packet(p->codec, packet) >= 0) { packets++; av_packet_unref(packet); }
+  av_packet_free(&packet);
+  av_frame_free(&frame);
+  if (packets == 0) { *why = "The encoder took the GPU's frame but made no picture: " + avText(code) + "."; return false; }
+  return true;
+}
+
+std::string identity() {
+  const std::string why = unavailable();
+  return why.empty() ? std::to_string(avcodec_version()) : std::string();
+}
+
 std::vector<Offered> probeFormats(ID3D11Device* device) {
   std::vector<Offered> offered;
   ComPtr<ID3D11Multithread> threads;
@@ -292,7 +324,7 @@ std::vector<Offered> probeFormats(ID3D11Device* device) {
   for (const std::string& format : allFormats()) {
     Pipeline p;
     std::string why, encoder;
-    if (device && openFormat(&p, device, format, {kProbeWidth, kProbeHeight}, bitrateFor(kProbeWidth, kProbeHeight, format), &why, &encoder)) offered.push_back({format, encoder});
+    if (device && openFormat(&p, device, format, {kProbeWidth, kProbeHeight}, bitrateFor(kProbeWidth, kProbeHeight, format), &why, &encoder) && encodesDeviceFrame(&p, &why)) offered.push_back({format, encoder});
     else LOGI("[host] video format %s not offered: %s", format.c_str(), why.c_str());
   }
   return offered;
@@ -349,11 +381,25 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
         c.frameWanted = true;
       }
       int64_t lastPts = -1;
+      Clock::time_point lastAt = Clock::now();
+      double lastPtsMs = 0;
       for (;;) {
         Recorder::Core::Job job{};
         {
           std::unique_lock<std::mutex> hold(c.lock);
-          c.wake.wait(hold, [&] { return c.closing || !c.queue.empty(); });
+          // A quiet page sends nothing: once a second its last picture is written again and the fragment closed, so the file on
+          // disk always holds what was seen and a crash costs at most the last second.
+          const bool woke = c.wake.wait_for(hold, std::chrono::seconds(1), [&] { return c.closing || c.failed || !c.queue.empty(); });
+          if (c.failed) break;
+          if (!woke && held) {
+            hold.unlock();
+            held->pts = (std::max)(lastPts + 1, static_cast<int64_t>(lastPtsMs + std::chrono::duration<double, std::milli>(Clock::now() - lastAt).count()));
+            lastPts = held->pts;
+            const int code = encode(&p, held);
+            if (code < 0 || av_write_frame(p.out, nullptr) < 0 || (avio_flush(p.out->pb), p.out->pb->error < 0)) refuse(c, code < 0 ? writeFailure(code) : std::string("The video file could not be written."));
+            else { std::lock_guard<std::mutex> again(c.lock); c.lastMs = c.firstMs + static_cast<double>(held->pts); }
+            continue;
+          }
           if (c.queue.empty()) break;
           job = std::move(c.queue.front());
           c.queue.pop_front();
@@ -365,10 +411,12 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
           else {
             job.frame->pts = (std::max)(lastPts + 1, static_cast<int64_t>(job.timeMs - c.firstMs));
             lastPts = job.frame->pts;
+            lastAt = Clock::now();
+            lastPtsMs = static_cast<double>(job.frame->pts);
             const int code = encode(&p, job.frame);
             if (code < 0) refuse(c, writeFailure(code));
             else {
-              c.proven = true;
+              if (p.accepted > 0) c.proven = true;
               av_frame_free(&held);
               held = av_frame_alloc();
               av_frame_ref(held, job.frame);
@@ -397,6 +445,7 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
       int code = c.failed ? 0 : encode(&p, nullptr);
       if (code >= 0 && p.headerWritten) code = av_write_trailer(p.out);
       if (code < 0) refuse(c, writeFailure(code));
+      else if (p.packets == 0) { c.proven = false; refuse(c, "The encoder took the pictures but made no video."); }
       else { std::lock_guard<std::mutex> hold(c.lock); c.finished = !c.failed; }
     }
     const bool created = p.fileCreated;
@@ -424,7 +473,6 @@ struct Recorder::Gpu {
   DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
   // The page texture is bound only for shading, which a video processor cannot read; a GPU-only copy bound for rendering can be.
   ComPtr<ID3D11Texture2D> staged;
-  ComPtr<ID3D11Query> query;
 
   bool prepare(const Tap& tap, Size source, Size coded_, DXGI_FORMAT pageFormat, std::string* why) {
     if (processor && coded == coded_ && sourceSize == source && format == pageFormat) return true;
@@ -480,7 +528,7 @@ struct Recorder::Gpu {
   }
 
   // One blit of the whole page into the frame's texture; a page larger than the encoder takes is scaled by the same blit.
-  bool blit(const Tap& tap, Size source, const AVFrame* frame, std::string* why) {
+  bool blit(const Tap& tap, Size source, const AVFrame* frame, ComPtr<ID3D11Query>* fence, std::string* why) {
     // Only the source-sized top-left area is the page's picture; the copy stays on the GPU.
     const D3D11_BOX area{0, 0, 0, static_cast<UINT>(source.width), static_cast<UINT>(source.height), 1};
     tap.context->CopySubresourceRegion(staged.Get(), 0, 0, 0, 0, tap.page, 0, &area);
@@ -495,12 +543,11 @@ struct Recorder::Gpu {
     stream.pInputSurface = input.Get();
     const HRESULT hr = videoContext->VideoProcessorBlt(processor.Get(), output.Get(), 0, 1, &stream);
     if (FAILED(hr)) { *why = "The page could not be converted to an encoder frame (" + hex(hr) + ")."; return false; }
-    if (!query) {
-      D3D11_QUERY_DESC q{};
-      q.Query = D3D11_QUERY_EVENT;
-      if (FAILED(tap.device->CreateQuery(&q, &query))) { *why = "The GPU could not track the converted frame."; return false; }
-    }
-    tap.context->End(query.Get());
+    // Each frame has its own marker: a shared one is ended again by the next frame and cannot say when this one is done.
+    D3D11_QUERY_DESC q{};
+    q.Query = D3D11_QUERY_EVENT;
+    if (FAILED(tap.device->CreateQuery(&q, fence->ReleaseAndGetAddressOf()))) { *why = "The GPU could not track the converted frame."; return false; }
+    tap.context->End(fence->Get());
     tap.context->Flush();
     return true;
   }
@@ -527,7 +574,6 @@ bool Recorder::start(const std::wstring& path, ID3D11Device* device, int pageWid
   const Size coded = codedSize(pageWidth, pageHeight, stereo, format);
   if (coded.width == 0) { *reason = "The app's page is too small to record."; return false; }
   if (!device) { *reason = "The app has no GPU device to record from."; return false; }
-  if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) { *reason = "A video with that name already exists."; return false; }
   ComPtr<ID3D11Multithread> threads;
   if (FAILED(device->QueryInterface(IID_PPV_ARGS(&threads)))) { *reason = "The GPU device cannot be shared with the video encoder."; return false; }
   threads->SetMultithreadProtected(TRUE);  // the encoder uses the app's device from its own thread
@@ -613,7 +659,8 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
     }
   }
   std::string why;
-  if (!gpu_->prepare(tap, c.source, c.coded, page.Format, &why) || !gpu_->blit(tap, c.source, frame, &why)) {
+  ComPtr<ID3D11Query> fence;
+  if (!gpu_->prepare(tap, c.source, c.coded, page.Format, &why) || !gpu_->blit(tap, c.source, frame, &fence, &why)) {
     av_frame_free(&frame);
     std::lock_guard<std::mutex> hold(c.lock);
     c.failure = why;
@@ -622,7 +669,7 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
     return false;
   }
   queuedMs_ = tap.timeMs;
-  { std::lock_guard<std::mutex> hold(c.lock); c.queue.push_back({frame, tap.timeMs, gpu_->query}); }
+  { std::lock_guard<std::mutex> hold(c.lock); c.queue.push_back({frame, tap.timeMs, fence}); }
   c.wake.notify_one();
   return true;
 }

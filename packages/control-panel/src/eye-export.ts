@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import { bitrateFor, type VideoFormat } from './video-formats.ts';
 
@@ -21,6 +22,8 @@ export interface EyeExportRequest {
   /** Arguments that come before the host's own, so a test can stand a script in for the program. */
   prefix?: readonly string[];
   input: string;
+  /** The bytes of `input` that are the clip: what is served to the viewer, so a saved eye never reads a cut-off tail. */
+  bytes?: number;
   output: string;
   eye: Eye;
   /** Ends the export early, as a closed download does; the host is stopped and the caller removes the partial output. */
@@ -39,11 +42,11 @@ export interface EyeExportRequest {
 const FIVE_MINUTES = 5 * 60_000;
 
 /** The program's arguments: the chosen half of every frame, encoded again in the clip's format and written as the host writes clips. */
-export function eyeArguments(request: Pick<EyeExportRequest, 'eye' | 'input' | 'output' | 'format' | 'encoder' | 'width' | 'height'>): string[] {
+export function eyeArguments(request: Pick<EyeExportRequest, 'eye' | 'input' | 'bytes' | 'output' | 'format' | 'encoder' | 'width' | 'height'>): string[] {
   const options: Record<string, string[]> = { _nvenc: ['-preset', 'p4'], _amf: ['-usage', 'lowlatency'], _mf: ['-hw_encoding', '1'] };
   const extra = Object.entries(options).find(([suffix]) => request.encoder.endsWith(suffix))?.[1] ?? [];
   const crop = `crop=iw/2:ih:${request.eye === 'left' ? '0' : 'iw/2'}:0`;
-  return ['-v', 'error', '-nostdin', '-n', '-i', request.input, '-an', '-vf', `${crop},format=nv12`, '-c:v', request.encoder, ...extra,
+  return ['-v', 'error', '-nostdin', '-n', '-i', request.bytes === undefined ? request.input : 'pipe:0', '-an', '-vf', `${crop},format=nv12`, '-c:v', request.encoder, ...extra,
     '-b:v', String(bitrateFor(request.width / 2, request.height, request.format)), '-g', '30', '-bf', '0', ...(request.format === 'hevc' ? ['-tag:v', 'hvc1'] : []),
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', request.output];
 }
@@ -53,7 +56,9 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
   return new Promise((resolve, reject) => {
     // A request already cancelled never starts the program.
     if (request.signal?.aborted) { reject(new EyeExportError('The export was cancelled')); return; }
-    const child = (request.spawn ?? spawn)(request.exe, [...request.prefix ?? [], ...eyeArguments(request)], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = (request.spawn ?? spawn)(request.exe, [...request.prefix ?? [], ...eyeArguments(request)], { windowsHide: true, stdio: [request.bytes === undefined ? 'ignore' : 'pipe', 'ignore', 'pipe'] });
+    // A clip with a cut-off tail is read through a pipe, so the program sees exactly the bytes the viewer plays and no more.
+    if (request.bytes !== undefined && child.stdin) createReadStream(request.input, { start: 0, end: request.bytes - 1 }).on('error', () => child.stdin?.destroy()).pipe(child.stdin).on('error', () => {});
     let out = '';
     let settled = false;
     let ended!: () => void;
@@ -86,8 +91,8 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
     const abort = () => stop(fail('The export was cancelled'));
     const timer = setTimeout(() => stop(fail('The export took too long')), request.timeoutMs ?? FIVE_MINUTES);
     request.signal?.addEventListener('abort', abort, { once: true });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', chunk => { out = (out + chunk).slice(-4000); });
+    child.stderr!.setEncoding('utf8');
+    child.stderr!.on('data', chunk => { out = (out + chunk).slice(-4000); });
     // An 'error' after the program started can mean it could not be stopped: it may still hold the output, so only its exit ends this.
     child.on('error', error => {
       if (child.pid === undefined) { ended(); finish(fail(`The export could not start: ${error.message}`)); return; }

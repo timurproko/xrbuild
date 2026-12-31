@@ -145,9 +145,10 @@ int main() {
     DXGI_ADAPTER_DESC desc{};
     LARGE_INTEGER driver{};
     if (chosen) { chosen->GetDesc(&desc); chosen->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver); }
-    nlohmann::json answer{{"gpu", narrow(desc.Description)}, {"driver", static_cast<long long>(driver.QuadPart)}, {"formats", nlohmann::json::array()}, {"encoders", nlohmann::json::object()}, {"reason", ""}};
+    nlohmann::json answer{{"gpu", narrow(desc.Description)}, {"driver", static_cast<long long>(driver.QuadPart)}, {"vendor", desc.VendorId}, {"device", desc.DeviceId}, {"revision", desc.Revision}, {"library", videorec::identity()}, {"formats", nlohmann::json::array()}, {"encoders", nlohmann::json::object()}, {"reason", ""}};
+    answer["reason"] = videorec::unavailable();
     if (modeFlag == L"probe") {
-      std::string why = videorec::unavailable();
+      std::string why = answer["reason"];
       Microsoft::WRL::ComPtr<ID3D11Device> device;
       if (why.empty() && (!chosen || FAILED(D3D11CreateDevice(chosen.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)))) why = "The GPU could not be opened for video.";
       if (why.empty()) for (const videorec::Offered& offered : videorec::probeFormats(device.Get())) { answer["formats"].push_back(offered.format); answer["encoders"][offered.format] = offered.encoder; }

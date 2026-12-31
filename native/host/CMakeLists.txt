@@ -136,11 +136,15 @@ endif()
 set(HOST_OUT "$<TARGET_FILE_DIR:app-host>")
 COPY_FILES(app-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")
 COPY_FILES(app-host "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${HOST_OUT}")
-# FFmpeg's libraries, the tools the panel runs to export one eye and to check a clip, its licence and the source notice sit beside the host.
+# FFmpeg's libraries and the two programs the panel runs (one eye's export, a clip's check) sit together beside the host: a program finds
+# the libraries in its own folder, whatever folder or PATH it is started from. The licence and the source notice go in `ffmpeg/`; a
+# changed notice relinks the host so it is copied again.
+set(FFMPEG_NOTICE "${CMAKE_CURRENT_SOURCE_DIR}/FFMPEG-NOTICE.txt")
+set_property(TARGET app-host APPEND PROPERTY LINK_DEPENDS "${FFMPEG_NOTICE}")
 add_custom_command(TARGET app-host POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "${HOST_OUT}/ffmpeg"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLL_PATHS} "${HOST_OUT}"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FFMPEG_ROOT}/bin/ffmpeg.exe" "${FFMPEG_ROOT}/bin/ffprobe.exe" "${FFMPEG_ROOT}/LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/FFMPEG-NOTICE.txt" "${HOST_OUT}/ffmpeg"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLL_PATHS} "${FFMPEG_ROOT}/bin/ffmpeg.exe" "${FFMPEG_ROOT}/bin/ffprobe.exe" "${HOST_OUT}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FFMPEG_ROOT}/LICENSE.txt" "${FFMPEG_NOTICE}" "${HOST_OUT}/ffmpeg"
   VERBATIM)
 add_custom_command(TARGET app-host POST_BUILD
   # The host's own default page; the test pages live in tests/<name>/ as projects.

@@ -328,7 +328,7 @@ test('a choice field shows the plugin\'s options, flags a saved value no longer 
   const storage = (html: string) => html.slice(html.indexOf('Storage account'));
   // First draw: the plugin has not answered yet.
   const loading = storage(await draw({ loading: true, options: [], problem: '' }));
-  assert.match(loading, /Loading…/);
+  assert.match(loading, /Refreshing/);
   // Loaded: the offered options plus the saved value, flagged.
   const loaded = storage(await draw({ loading: false, options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }], problem: '' }));
   assert.match(loaded, /gone \(not offered\)/);

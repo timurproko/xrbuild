@@ -13,5 +13,5 @@ export interface ScreenshotRoutePort {
   openFolder(record: ScreenshotRecord | null): Promise<void>;
   openVideoFolder(record: VideoRecord | null): Promise<void>;
   /** Re-encodes one eye of a stereo clip into `output`; rejects with an EyeExportError the person can read. */
-  exportEye(input: string, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number): Promise<void>;
+  exportEye(input: string, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number, bytes?: number): Promise<void>;
 }

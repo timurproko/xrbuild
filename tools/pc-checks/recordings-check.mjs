@@ -3,7 +3,7 @@
 // back from the Recordings library.
 import { createHash, randomUUID } from 'node:crypto';
 import { meanHalves, readEyeHalves } from './eye-halves.mjs';
-import { describeProbe, probeClip, toolsBeside } from './clip-probe.mjs';
+import { describeProbe, describeSource, probeClip, toolsBeside } from './clip-probe.mjs';
 
 const FORMAT_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
 
@@ -89,7 +89,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     // Actual mode, in one place: what the encoder was asked for against what the display showed.
     const wide = shown.stereo ? shown.eyeW * 2 : shown.eyeW;
     results.push(`${tag} mode: ${clip.width === wide && clip.height === shown.eyeH ? 'the display\'s own size' : `${clip.width}x${clip.height} against the display's ${wide}x${shown.eyeH}, scaled once to the format's size limit`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
-    await readBack(tag, clip, photoHalves);
+    await readBack(tag, clip, photoHalves, format);
   }
 
   // The photo taken just before a stereo clip: each half's colour is what the clip's matching eye is read against.
@@ -106,7 +106,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   // One readback path, by the FFmpeg shipped beside the host: a mono clip is decoded as it is stored, and each eye of a stereo clip is
   // downloaded through the panel's own export and decoded as the file the person would save. The stored bytes are compared
   // before and after, so reading the clip back, or exporting from it, never changes it.
-  async function readBack(tag, clip, photoHalves) {
+  async function readBack(tag, clip, photoHalves, format) {
     const base = `http://127.0.0.1:${run.port}/api/screenshots`;
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
     const whole = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
@@ -125,11 +125,17 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       eyes.push({ label: eye, bytes: body });
     }
     const probes = [];
-    if (host.exe) for (const entry of eyes) probes.push(await probeClip(toolsBeside(host.exe), entry.bytes));
-    const failed = probes.find(probe => probe.error);
-    if (!host.exe) results.push(`${tag} decoded: not read (the panel did not name the host program).`);
+    const tools = host.exe ? toolsBeside(host.exe) : null;
+    const source = tools ? await probeClip(tools, stored) : null;
+    const halves = tools && clip.layout === 'sbs' ? { left: await probeClip(tools, stored, { half: 'left' }), right: await probeClip(tools, stored, { half: 'right' }) } : null;
+    if (tools) for (const entry of eyes) probes.push(await probeClip(tools, entry.bytes));
+    const failed = [source, ...(halves ? [halves.left, halves.right] : []), ...probes].find(probe => probe?.error);
+    if (!tools) results.push(`${tag} decoded: not read (the panel did not name the host program).`);
     else if (failed) results.push(`${tag} decoded: FFmpeg could not read it (${failed.error}).`);
-    else results.push(...describeProbe(tag, clip, probes[0], probes[1] ?? null, photoHalves));
+    else {
+      results.push(...describeSource(tag, { format, dropped: clip.dropped }, source, halves && { left: halves.left.first, right: halves.right.first }, clip.layout === 'sbs' ? { left: probes[0], right: probes[1] } : null));
+      results.push(...describeProbe(tag, clip, probes[0], probes[1] ?? null, photoHalves));
+    }
     const again = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
     const after = again.ok ? Buffer.from(await again.arrayBuffer()) : Buffer.alloc(0);
     results.push(`${tag} stored bytes: ${sha(after) === sha(stored) ? 'unchanged by reading and exporting' : 'changed while the clip was read back'}.`);
@@ -148,9 +154,13 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (started.error) { results.push(`Video resize: not tested (${started.error}).`); return; }
     if (!fresh('Video resize', started.id)) return;
     await sleep(2000);
+    const viewBefore = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
     step('changing the display view while the video records.');
-    const switched = await api(run.port, 'POST', '/api/run/view', { flat: true }).catch(error => ({ error: error.message }));
+    const switched = await api(run.port, 'POST', '/api/run/view', { flat: !!viewBefore?.stereo }).catch(error => ({ error: error.message }));
     await sleep(3000);
+    const changed = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
+    const moved = !!viewBefore && !!changed && (viewBefore.stereo !== changed.stereo || viewBefore.eyeW !== changed.eyeW || viewBefore.eyeH !== changed.eyeH);
+    if (!switched.error && !moved) { results.push('Video resize: not tested, the display kept its mode and size when its view was changed.'); }
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
     const library = await listed(), clip = library?.videos.find(entry => entry.id === started.id);
     results.push(`Video resize: ${switched.error ? `the display could not change view (${switched.error})` : library === null ? 'the library could not be read afterwards' : clip ? `the clip is ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s${clip.reason ? ` (${clip.reason})` : ''}` : 'no clip was kept'}${stopped.error ? `; stopping answered ${stopped.error}` : ''}; the recorder is ${phaseOf(library)}.`);

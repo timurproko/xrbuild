@@ -53,9 +53,9 @@ export interface PluginsHost {
   publishing: { statusReads(): Promise<void>[]; clearStatuses(): void };
   clearFreshness(): void;
   clearHeadsetStatus(): void;
-  /** What the last run reported a plugin setting is in use for (shown beside the setting), or null. */
   /** Options a core-owned `choice` field offers, or null when the plugin's own service answers. */
   coreConfigChoices?(pluginKey: string, key: string): Promise<unknown> | null;
+  /** What the last run reported a plugin setting is in use for (shown beside the setting), or null. */
   settingInUse(key: string): string | null;
   /** The native providers the workspace lists: the panel's own seam, which tests replace. */
   nativeProviders(repo: string, workspace: string, presentation: boolean): Promise<NativeProviders>;

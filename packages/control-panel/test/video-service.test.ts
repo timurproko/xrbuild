@@ -25,7 +25,7 @@ function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing:
   const host: VideoHostPort = {
     availability: () => state.hostUnavailable,
     owner: () => state.owner,
-    writerPid: () => null,
+    writerPid: () => process.pid,
     start: (target, format, owner): HostClip => {
       state.formats.push(format);
       if (owner !== state.owner) throw new Error('The run this video was started in has ended');
@@ -36,8 +36,8 @@ function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing:
       const opened = state.openHangs ? new Promise<never>(() => {}) : state.openRefused ? Promise.reject(new Error(state.openRefused))
         : (async () => { if (!state.noFile) await fs.copyFile((state.displayStereo ?? platform === 'station') ? STEREO : FIXTURE, target); return { width: 320, height: 120, stereo: state.displayStereo ?? platform === 'station'}; })();
       opened.catch(() => {});
-      if (state.openRefused) close({ ok: false, reason: state.openRefused });
-      return { opened, closed, stop: () => { state.stops++; if (!state.stopHangs) close(state.stopAnswer); } };
+      if (state.openRefused) close({ ok: false, refused: true, reason: state.openRefused });
+      return { opened, closed, stop: () => { state.stops++; if (!state.stopHangs) close(state.openHangs ? { ok: false, refused: true, reason: 'The video was stopped before it opened.' } : state.stopAnswer); } };
     },
   };
   return temporaryDirectory(t, { prefix: 'video-svc' }).then(userRoot => {
@@ -153,7 +153,7 @@ test('a disk that fills ends the clip with a reason and keeps what was written',
 test('a clip with no frame is refused with the host\'s reason and leaves no tile', async t => {
   const { service, state, userRoot } = await setup(t);
   state.noFile = true;
-  state.stopAnswer = { ok: false, reason: 'No frame arrived before the recording stopped.' };
+  state.stopAnswer = { ok: false, refused: true, reason: 'No frame arrived before the recording stopped.' };
   await service.start();
   await assert.rejects(service.stop(), /Nothing was recorded: No frame arrived/);
   assert.deepEqual(await service.list(), []);
@@ -265,7 +265,7 @@ test('a clip closed in the same turn as its start keeps both eyes', async t => {
 // Intent: XR2-979 review finding, save defect (a): a Start that timed out and then saw the host exit keeps the footage as a partial
 // that gives the timeout as its reason, and a close with nothing written leaves nothing.
 test('a Start that timed out and then saw the host exit keeps a partial clip, or removes it when nothing was written', async t => {
-  for (const [answer, expected] of [[{ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true }, [['partial', 'sbs']]], [{ ok: false, reason: 'No frame arrived.' }, []]] as const) {
+  for (const [answer, expected] of [[{ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true, reason: 'The app ended.' }, [['partial', 'sbs']]], [{ ok: false, reason: 'No frame arrived.' }, []]] as const) {
     const { service, state, file } = await setup(t, 'station', { openMs: 40, closeMs: 40 });
     state.openHangs = true;
     state.stopHangs = true;
@@ -274,6 +274,37 @@ test('a Start that timed out and then saw the host exit keeps a partial clip, or
     state.closeClip!(answer);
     await idle(service);
     assert.deepEqual((await service.list()).map(r => [r.state, r.layout]), expected);
+    // The timeout came first, so it stays the clip's reason whatever the host says when it closes.
     if (answer.ok) assert.match((await service.list())[0].reason ?? '', /did not start the video in time/);
   }
+});
+
+// Intent: XR2-979 review finding own-output-from-first-open. A host that refuses because the name is occupied never owned the file:
+// the panel leaves it untouched and lists nothing.
+test('a refusal for an occupied output leaves the other file as it was and lists no clip', async t => {
+  const { service, state, userRoot } = await setup(t);
+  state.openRefused = 'A video with that name already exists.';
+  const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
+  const start = host.start.bind(host);
+  host.start = (target, format, owner) => { void fs.writeFile(target, 'not this clip'); return start(target, format, owner); };
+  await assert.rejects(service.start(), /already exists/);
+  const folder = path.join(userRoot, 'recordings', 'video', 'bundled-cube');
+  assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.mp4')).length, 1);
+  assert.equal(await fs.readFile(path.join(folder, (await fs.readdir(folder)).find(name => name.endsWith('.mp4'))!), 'utf8'), 'not this clip');
+  assert.deepEqual(await service.list(), []);
+});
+
+// Intent: XR2-979 review finding keep-disk-failures-bounded. Free space that cannot be read is not free space.
+test('free space that cannot be read refuses Start, and one that keeps failing ends the clip with its reason', async t => {
+  const { service, state } = await setup(t);
+  const real = state.free;
+  state.free = NaN;
+  (service as unknown as { ports: { freeBytes(): Promise<number> } }).ports.freeBytes = async () => { throw new Error('no volume'); };
+  await assert.rejects(service.start(), /could not be read/);
+  (service as unknown as { ports: { freeBytes(): Promise<number> } }).ports.freeBytes = async () => real;
+  await service.start();
+  (service as unknown as { ports: { freeBytes(): Promise<number> } }).ports.freeBytes = async () => { throw new Error('no volume'); };
+  await until(() => state.stops > 0, 'the clip to be stopped for the unreadable space');
+  await idle(service);
+  assert.match((await service.list())[0].reason ?? '', /free space could not be read/);
 });

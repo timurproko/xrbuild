@@ -116,9 +116,10 @@ function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context
     : photo
     ? broken ? null : <img className="rec-eye" data-layout={photo.layout} src={ctx.photos.assetUrl(`image?id=${photo.id}`)} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} onError={() => setBroken(true)} />
     : skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null;
+  const withStereo = video && item.stereo && picture ? <>{picture}<span className="ds-media-card-mark rec-stereo" role="img" aria-label="Stereo"><Icon name="stereo" /></span></> : picture;
   return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} title={photo ? photoDetail(photo) : video ? videoDetail(video) : undefined}
-    ratio={TILE_RATIO} picture={picture} empty={(photo || video) && broken ? 'Cannot be shown' : undefined}
-    marks={<>{item.stereo ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
+    ratio={TILE_RATIO} picture={withStereo} empty={(photo || video) && broken ? 'Cannot be shown' : undefined}
+    marks={<>{item.stereo && !video ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
     name={item.title} meta={video ? `${PLATFORM_LABELS[item.platform]} · ${clock(video.durationMs)}` : PLATFORM_LABELS[item.platform]} />;
 }
 
@@ -249,58 +250,77 @@ const VideoFrame = forwardRef<HTMLVideoElement, { video: Video; src: string; eye
   return <Media className={className ? `shot-frame ${className}` : 'shot-frame'} data-layout={video.layout} data-eye={eye} style={shape(video)}><video ref={ref} src={src} preload="auto" muted playsInline style={video.layout === 'sbs' ? eyeCrop(video) : undefined} onError={onBroken} onEnded={onEnded} /></Media>;
 });
 
-/** A saved eye is the clip's own file for one eye, produced on the panel's computer; the whole clip is the file itself. */
+/**
+ * The save dialog opens on the press that chose the row, before any bytes arrive, and the file streams into it, so a long
+ * clip is never held in memory and a cancelled dialog fetches nothing. A browser without the dialog downloads from the
+ * address itself, which streams as well.
+ */
 async function saveVideo(name: string, url: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not save the video');
-  const blob = await response.blob(), picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
-  if (!picker) { download(blob, name); return; }
+  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  if (!picker) { const link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove(); return; }
   let handle: FileSystemFileHandle;
   try { handle = await picker.call(window, { suggestedName: name, types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] }); }
   catch (error) { if ((error as Error).name === 'AbortError') return; throw error; }
   const file = await handle.createWritable();
-  try { await file.write(blob); } finally { await file.close(); }
+  try {
+    const response = await fetch(url);
+    if (!response.ok || !response.body) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not save the video');
+    await response.body.pipeTo(file);
+  } catch (error) { await file.abort().catch(() => {}); throw error; }
+}
+
+/** Both eyes of the playing clip drawn in one callback from the video element's current frame, so the two never show different pictures and share its clock. */
+function EyePair({ video, source }: { video: Video; source: React.RefObject<HTMLVideoElement | null> }) {
+  const left = useRef<HTMLCanvasElement>(null), right = useRef<HTMLCanvasElement>(null), half = video.width / 2;
+  useEffect(() => {
+    let handle = 0;
+    const draw = () => {
+      const player = source.current;
+      if (player && player.readyState >= 2) for (const [target, x] of [[left.current, 0], [right.current, half + EYE_CROP_PX]] as const) target?.getContext('2d')?.drawImage(player, x, 0, half - EYE_CROP_PX, video.height, 0, 0, target.width, target.height);
+      handle = requestAnimationFrame(draw);
+    };
+    handle = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(handle);
+  }, [source, half, video.height]);
+  return <>
+    <Media className="shot-frame" data-eye="left" style={shape(video)}><canvas ref={left} width={Math.round(half)} height={video.height} /></Media>
+    <Media className="shot-frame cp-wipe-over" data-eye="right" style={shape(video)}><canvas ref={right} width={Math.round(half)} height={video.height} /></Media>
+  </>;
 }
 
 function VideoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void }) {
   const video = item.video!, stereo = video.layout === 'sbs', src = ctx.photos.assetUrl(`video?id=${video.id}`);
   const [view, setViewState] = useState<View>(storedEye), [wipe, setWipe] = useState(50), [broken, setBroken] = useState(false);
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(false);
-  const main = useRef<HTMLVideoElement>(null), over = useRef<HTMLVideoElement>(null);
+  const main = useRef<HTMLVideoElement>(null);
   const setView = (value: View) => { setViewState(value); if (value !== 'compare') try { localStorage.setItem(EYE_KEY, value); } catch { /* the choice lasts until reload */ } };
   const eye: Eye = view === 'compare' ? 'left' : view, comparing = stereo && view === 'compare';
   const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
-  // The time comes from the element while it plays; the Compare layer is a second element held to the first one's time.
+  // One element holds the time; Compare draws both of its eyes from that same frame.
   useEffect(() => {
     if (!playing) return;
     let handle = 0;
-    const tick = () => {
-      const player = main.current; if (!player) return;
-      setAt(player.currentTime * 1000);
-      if (over.current && Math.abs(over.current.currentTime - player.currentTime) > 0.1) over.current.currentTime = player.currentTime;
-      handle = requestAnimationFrame(tick);
-    };
+    const tick = () => { const player = main.current; if (!player) return; setAt(player.currentTime * 1000); handle = requestAnimationFrame(tick); };
     handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
   }, [playing]);
-  useEffect(() => { if (comparing && main.current && over.current) { over.current.currentTime = main.current.currentTime; if (playing) void over.current.play().catch(() => {}); } }, [comparing]);
   const toggle = () => {
     const player = main.current; if (!player) return;
-    if (playing) { player.pause(); over.current?.pause(); setPlaying(false); return; }
+    if (playing) { player.pause(); setPlaying(false); return; }
     if (player.ended || player.currentTime * 1000 >= video.durationMs) { player.currentTime = 0; setAt(0); }
-    void player.play().then(() => { setPlaying(true); if (over.current) { over.current.currentTime = player.currentTime; void over.current.play().catch(() => {}); } }, () => setBroken(true));
+    void player.play().then(() => setPlaying(true), () => setBroken(true));
   };
-  const seek = (ms: number) => { for (const player of [main.current, over.current]) if (player) player.currentTime = ms / 1000; setAt(ms); };
-  const ended = () => { setPlaying(false); over.current?.pause(); setAt(video.durationMs); };
+  const seek = (ms: number) => { if (main.current) main.current.currentTime = ms / 1000; setAt(ms); };
+  const ended = () => { setPlaying(false); setAt(video.durationMs); };
   const save = (which: Eye | null) => saveVideo(`${item.title}-${which ?? 'video'}.mp4`, which ? ctx.photos.assetUrl(`video-eye?id=${video.id}&eye=${which}`) : src).catch(error => fail((error as Error).message));
-  const menu: MenuRow[] = stereo ? [{ label: 'Save left eye…', run: () => void save('left') }, { label: 'Save right eye…', run: () => void save('right') }] : [{ label: 'Save…', run: () => void save(null) }];
+  const menu: MenuRow[] = [{ label: 'Save…', run: () => void save(null) }, ...(stereo ? [{ label: 'Save left eye…', run: () => void save('left') }, { label: 'Save right eye…', run: () => void save('right') }] : [])];
   return (
     <Viewer item={item} place={place} onStep={onStep} onClose={onClose} eyes={stereo ? { view, onView: setView } : undefined} menu={menu}
       transport={{ playing, onToggle: toggle, at, length: video.durationMs, step: 100, onSeek: seek, disabled: broken }}>
-      {broken ? <EmptyState variant="plain">Cannot be shown</EmptyState>
-        : comparing
-          ? <Wipe photo={video} wipe={wipe} onWipe={setWipe}><VideoFrame ref={main} video={video} src={src} eye="left" onBroken={() => setBroken(true)} onEnded={ended} /><VideoFrame ref={over} video={video} src={src} eye="right" className="cp-wipe-over" onBroken={() => setBroken(true)} /></Wipe>
-          : <VideoFrame ref={main} video={video} src={src} eye={stereo ? eye : 'left'} onBroken={() => setBroken(true)} onEnded={ended} />}
+      {broken ? <EmptyState variant="plain">Cannot be shown</EmptyState> : <>
+        <VideoFrame ref={main} video={video} src={src} eye={stereo ? eye : 'left'} className={comparing ? 'rec-source' : undefined} onBroken={() => setBroken(true)} onEnded={ended} />
+        {comparing ? <Wipe photo={video} wipe={wipe} onWipe={setWipe}><EyePair video={video} source={main} /></Wipe> : null}
+      </>}
     </Viewer>
   );
 }
