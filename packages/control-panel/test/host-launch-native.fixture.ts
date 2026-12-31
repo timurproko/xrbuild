@@ -38,8 +38,9 @@ async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
     const picked = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'monitor', platform: view.platform, revision: view.workingRevision, handle: monitors[0].handle });
     assert.equal(picked.status, 200, JSON.stringify(picked.json));
   }
+  // The hosted runner has no GPU: with the default Direct3D path Chromium's GPU process dies and the host exits with a breakpoint crash. --gpu=0 is the host's documented software compositing; the launch path under test is unchanged.
   let launched: any = null;
-  f.panel.runner.start = (request: object) => f.start(launched = { ...request, hostExe: host, acquisitionHelper: undefined });
+  f.panel.runner.start = (request: object) => f.start(launched = { ...request, hostArgs: [...(request as any).hostArgs, '--gpu=0'], hostExe: host, acquisitionHelper: undefined });
   const pressedAt = Date.now();
   const reply = await f.client.act('desk', 'run', { mode: 'built' });
   if (reply.status === 202) { const job = await f.done(reply.json.id); assert.equal(job.state, 'done', job.error); }
