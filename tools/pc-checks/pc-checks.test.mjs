@@ -1528,13 +1528,10 @@ test('headset Render check changes Anti-aliasing and Render scale in one run and
   try {
     const run = new AppRun({ port: server.address().port, project: { id: 'ui-kit' }, label: 'UI Kit' }, { say() {} });
     const steps = [], variant = RENDER_VARIANTS.at(-1);
-    const { before, after } = await run.runHeadsetRender(variant.render, variant.live, 0, (line, _preparation, display) => steps.push({line,display}));
+    const { before, after } = await run.runHeadsetRender(variant.render, variant.live, 0, line => steps.push(line));
     assert.equal(starts, 1, 'every change reaches the same run');
     assert.deepEqual(writes, [[1, { antialias: 'off' }], [1, { renderScale: 1.5 }], [1, { antialias: 'on' }], [1, { renderScale: 1 }]]);
-    // The Debug Tests wording request keeps setting changes terse in the dialog and detailed in the log.
-    const changes = steps.filter(({line}) => line.startsWith('changing'));
-    assert.deepEqual(changes.map(({display}) => display), ['Anti-aliasing: Off', 'Render scale: 150%', 'Anti-aliasing: On', 'Render scale: 100%']);
-    assert.deepEqual(changes.map(({line}) => line), ['changing Anti-aliasing to Off while the app runs.', 'changing Render scale to 150% while the app runs.',
+    assert.deepEqual(steps.filter(line => line.startsWith('changing')), ['changing Anti-aliasing to Off while the app runs.', 'changing Render scale to 150% while the app runs.',
       'changing Anti-aliasing to On while the app runs.', 'changing Render scale to 100% while the app runs.']);
     assert.deepEqual([before, ...after].map(r => [r.width, r.height, r.layerAntialias]), [[3360, 1760, true], [3360, 1760, false], [5040, 2640, false], [5040, 2640, true], [3360, 1760, true]]);
     const lines = renderResults([{ ...variant, before, after }]);
@@ -1993,13 +1990,8 @@ const WAITING = [{ phase: 'idle' }, QUEST_OPENING, QUEST_LOADED, QUEST_LOADED, Q
 
 test('Next in Render before a frame goes on with the readback missing and the report line saying so', async t => {
   const panel = await questPanel(t, { launch: 'open-until-frame', states: WAITING, check: 'render', part: partsFor('render')[0].id });
-  const press = new AbortController(), readings = [], cues = [];
-  // The Debug Tests wording request ties display copy to launch progress, not the detailed log sentence.
-  const [file] = await panel.run({ instruction: (text, _preparation, display, stage) => {
-    if (/has not drawn an immersive frame yet|^Put on the headset/.test(text)) press.abort();
-    if (display && stage) cues.push({display,stage});
-  }, advance: holdOf(press), reading: row => readings.push(row) });
-  assert.deepEqual(cues.at(-1), {display:'Put on the headset', stage:'immersive-frame'});
+  const press = new AbortController(), readings = [];
+  const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
   assert.deepEqual(readings, [{ label: 'Rendering', movedOn: true }]);
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, /Defaults .*: moved on by the person, so this is not a measured result\. Readbacks missing: the startup readback and every live change\./);

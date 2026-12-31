@@ -25,19 +25,6 @@ function startStage(state, run, queued) {
   return head.pageLoaded || (head.stage === 'enter' && !head.automatic) ? 3 : 2;
 }
 
-export function headsetWaitProgress(state, run, queued = false) {
-  const stage = STAGES[startStage(state, run, queued)];
-  switch (stage) {
-    case 'preparing the copy': return { stage:'prepare', display:queued ? 'Waiting for the current task' : 'Preparing the app' };
-    case 'starting the Dev server': return { stage:'launch', display:'Starting the app' };
-    case 'opening the app': return { stage:'launch', display:'Opening the app on the headset' };
-    case 'first drawn frame':
-      return state.headset.stage === 'enter' && !state.headset.automatic
-        ? { stage:'manual-enter', display:'Press Enter in Meta Browser' }
-        : { stage:'immersive-frame', display:'Put on the headset' };
-  }
-}
-
 /**
  * How long each start stage of a headset launch took, from the panel's own run state read every half second, so each is
  * good to that. The cold prepared copy is the first stage; a stage the launch never showed reads "not seen".
@@ -84,7 +71,7 @@ export async function freshImmersion(run, job, api, sleep, previous, wait = {}) 
       const queued = launch?.id !== undefined && state.phase === 'idle' && answered;
       const text = headsetWaitText(state, run, queued);
       timer.see(state, run, queued, now);
-      if (text !== shown) run.waiting(shown = text, headsetWaitProgress(state, run, queued));
+      if (text !== shown) run.waiting(shown = text);
       if (state.projectId === run.project.id && state.phase !== 'idle') {
         admitted = true;
         const head = state.headset;

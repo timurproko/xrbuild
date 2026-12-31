@@ -1,22 +1,19 @@
 ## Why
 
-A report reference does not attach a file in chat. Debug Tests also shows details outside the report and repeats setup information below the prerequisite checklist.
+A report reference does not attach a file in chat. A saved Debug Test may also put its report and logs in separate folders, leaving a person to find each file themselves.
 
 ## What Changes
 
-- Copy the run's ZIP, report, final check log and any legacy observations file on the Windows panel computer, with an explicit download fallback.
-- Keep exact reference and outcome evidence inside the report. Leave private PC details out of shareable logs when writing them.
-- In expanded Results, show one copyable JSON block with the observations, followed by a ZIP of the listed files and the individual file actions. Keep the title, outcome and time, and leave Recordings controls unchanged.
-- Remove footer descriptions from Prerequisites and retain necessary instructions and data-impact notices as checklist rows. Give the shared compact rows equal heights, centered contents and balanced outer spacing.
-- Give Tests the same separator and spacing as Prerequisites without cutting through a highlighted row. Reveal the selected case below its pinned heading on entry.
-- Align the running dialog's selected step and status with the shared preparation rows and the Stop test button. Show short, plain messages there while preserving technical details in the saved diagnostics.
+- Put one ZIP first in the files of every finalized Debug Test, including older results. Collect the report, all check logs and any shareable observation or timeline exports for that run.
+- Copy the ZIP or an individual listed file to the Windows clipboard as a file, with an explicit download when copying is unavailable.
+- Keep the paired-reader reference in the report. Leave private PC details, process transcripts, private notes and raw camera recordings out of the share.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `debug-module`: File sharing and the Results and Prerequisites views of Debug Tests.
+- `debug-module`: File sharing for finalized Debug Tests.
 
 ## Impact
 
-The Windows clipboard adapter, Debug Tests archive and routes, log writing, Results, Prerequisites and running dialog UI, PC checks documentation and targeted checks.
+The Windows clipboard adapter, Debug Tests archive and routes, log writing, Results file actions, PC checks documentation and targeted checks.

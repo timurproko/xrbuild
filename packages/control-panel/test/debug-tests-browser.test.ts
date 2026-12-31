@@ -181,11 +181,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`getComputedStyle(${trash}).opacity==='1'`);
     await evaluate(`${row}.querySelector('summary').click()`);
     await wait(evaluate,`!!${row}.querySelector('pre.log')`);
-    // The requested expanded view is the report box followed by the ZIP, report and log, not a duplicate observation list.
-    const report=JSON.parse(await evaluate(`${row}.querySelector('pre.log').textContent`));
-    assert.deepEqual([report.scope, report.outcome, report.during, report.reason, report.steps],
-      ['offline', 'stopped', 'Check Headset Setup', 'Stopped by the person running the test.', [{name:'Open with Wi-Fi off', outcome:'not run'}]]);
-    assert.equal(await evaluate(`!!${row}.querySelector('.body details p, [aria-label="Steps"], [aria-label="Saved files"] .state')`),false);
+    assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Saved files"] .state')`),false);
     assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Copy full report"]')`),true);
     const saved = await evaluate(`Array.from(${row}.querySelectorAll('[aria-label="Saved files"] li'), li => {
       const name = li.querySelector('.ds-setup-label').textContent;
@@ -198,8 +194,8 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     // A forwarded request must never touch the host clipboard or announce success; rapid repeats share the pending action.
     await send('Network.enable');
     await send('Network.setExtraHTTPHeaders',{headers:{'X-Forwarded-For':'192.0.2.16'}});
-    await evaluate(`(() => { const copy=${button('Copy file report.json')}; copy.click(); copy.click(); })()`);
-    await wait(evaluate,`!!${button('Download report.json')}`);
+    await evaluate(`(() => { const copy=${button(`Copy file ${saved[0].name}`)}; copy.click(); copy.click(); })()`);
+    await wait(evaluate,`!!${button(`Download ${saved[0].name}`)}`);
     assert.equal(await evaluate(`performance.getEntriesByName(location.origin+'/api/debug/tests/copy-file').length`),1);
     assert.equal(await evaluate(`!!${row}.querySelector('.ds-copy-pill.is-shown')`),false);
     assert.match(await evaluate(`${row}.querySelector('.ds-notice-row').textContent`),/only on the computer running the panel/);
@@ -215,37 +211,5 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`!!document.querySelector('dialog[aria-labelledby="test-delete-title"][open]')`);
     await evaluate(`${button('Delete')}.click()`);
     await wait(evaluate,`!document.querySelector('#test-results .item') && document.querySelector('#test-results .empty-note')?.textContent==='Run this test to see its results.'`);
-  });
-});
-
-// The running-dialog follow-ups ask for one common right edge and concise copy for both known and unknown failures.
-test('Debug Test dialog aligns every status and shows only setting values and useful cues', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
-  const workspace = await temporaryDirectory(t,{prefix:'debug-test-dialog-layout'});
-  const panel = createServer({ repo:REPO, workspace, diagnosticsDir:path.join(workspace,'diagnostics'), port:await freePort() });
-  await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(()=>panel.close());
-  await withBrowser(async ({ navigate,evaluate,send }) => {
-    await send('Emulation.setDeviceMetricsOverride',{width:390,height:900,mobile:false,deviceScaleFactor:1});
-    for (const [state, label, message, selection] of [
-      ['running','Running','Building the test app'],
-      ['conflict','Waiting','Choose Rebuild'],
-      ['done','Done','Measurements recorded'],
-      ['failed','Failed','See the log for details'],
-      ['render-scale','Running','Render scale: 150%','Anti-aliasing and Render scale while running'],
-      ['pointer','Waiting','Controller: Off\nWhen do the models disappear?','Live Pointer'],
-    ]) {
-      await navigate(`${panel.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`, `!!document.querySelector('dialog[open] .ds-dialog-instruction')`);
-      const reading = await evaluate(`(() => {
-        const dialog=document.querySelector('dialog[open]'), bar=dialog.querySelector('.ds-setup-status'), selected=bar.firstElementChild,
-          rows=[...dialog.querySelectorAll('[aria-label="Preparation progress"] > li')], right=e=>e.getBoundingClientRect().right;
-        return { message:dialog.querySelector('.ds-dialog-instruction').innerText,label:bar.lastElementChild.textContent,
-          selected:selected.textContent, fits:dialog.scrollWidth<=dialog.clientWidth && right(selected)<bar.lastElementChild.getBoundingClientRect().left,
-          rowHeights:rows.map(row=>row.getBoundingClientRect().height),
-          offsets:[...rows.map(row=>row.children[1]).filter(Boolean),[...dialog.querySelectorAll('.ds-dialog-corner-actions button')].find(button=>button.textContent==='Stop test')].map(e=>right(e)-right(bar.lastElementChild)) };
-      })()`) as { message:string;label:string;selected:string;fits:boolean;rowHeights:number[];offsets:number[] };
-      assert.equal(reading.selected,selection ?? 'Open the installed headset app and check that it still draws with Wi-Fi off');
-      assert.equal(reading.label,label); assert.equal(reading.message,message); assert.ok(reading.fits);
-      assert.equal(new Set(reading.rowHeights).size,selection ? 0 : 1,`${state}: ${reading.rowHeights}`);
-      assert.ok(reading.offsets.every(offset=>Math.abs(offset)<=1),`${state} right edge offsets: ${reading.offsets}`);
-    }
   });
 });

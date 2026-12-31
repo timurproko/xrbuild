@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { inspectZip } from '../src/artifact-zip.ts';
 import { TestArchive } from '../src/debug-test-archive.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -56,6 +57,8 @@ test('Debug Tests copies actual report, check log and ZIP files for Explorer and
   const workspace = await temporaryDirectory(t, { prefix:'debug-file-paste' }), diagnosticsDir = path.join(workspace, 'diagnostics');
   const archive = new TestArchive(diagnosticsDir), id = randomUUID(), start = Date.now();
   const log = 'pc-check-pointer-input-2026-12-31-183627-Live Pointer.txt';
+  const retry = 'pc-check-pointer-input-2026-12-31-183627-attempt-2.txt';
+  const retryText = 'Point at a button, then pinch. The button pressed.';
   const selection = { id, check:'pointer-input', part:'all', platform:'headset', app:'bundled:ui-kit', build:'unavailable', start, status:'Running', outcome:'running', instruction:'Preparing the selected check.', current:null, completed:[], prompt:null, attempt:1, files:[], shareableLog:true } as const;
   const run = { ...selection, completed:[], files:[] };
   const lease = await archive.lock();
@@ -65,6 +68,7 @@ test('Debug Tests copies actual report, check log and ZIP files for Explorer and
     await archive.finish({ ...run, status:'Done', outcome:'recorded', current:'input', completed:['models','pointer','input'] }, [
       { part:'pointer', attempt:1, question:'Hold both controllers and point at a button on the panel. Do you see the controller models and their rays?', answer:'Models and rays' },
     ], []);
+    await fs.writeFile(path.join(archive.publicRoot,id,retry),retryText);
   } finally { await lease.release(); }
   const panel = createServer({ repo:REPO, workspace, diagnosticsDir, port:await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(() => panel.close());
@@ -83,18 +87,29 @@ test('Debug Tests copies actual report, check log and ZIP files for Explorer and
       };
       await wait(`!!document.querySelector('[data-run="${id}"] summary')`);
       await evaluate(`document.querySelector('[data-run="${id}"] summary').click()`);
-      await wait(`document.querySelectorAll('[aria-label="Saved files"] li').length===3`);
+      await wait(`document.querySelectorAll('[aria-label="Saved files"] li').length===4`);
       const browserFiles = await evaluate(`[...document.querySelectorAll('[aria-label="Saved files"] li span.ds-setup-label')].map(e=>e.textContent)`);
-      assert.deepEqual(browserFiles.slice(1),['report.json',log]);
+      assert.deepEqual(browserFiles.slice(1),['report.json',retry,log]);
       for (const name of browserFiles as string[]) {
         const artifact = (await archive.history())[0].files.find(file => file.name === name)!;
         await evaluate(`(() => { const button=document.querySelector('[aria-label="Copy file ${name}"]'); button.click(); button.click(); })()`);
         await wait(`!!document.querySelector('[aria-label="Copy file ${name}"]').parentElement.querySelector('.ds-copy-pill.is-shown')`);
-        const destination = path.join(workspace, `Explorer paste ${artifact.id}`);
+        const destination = path.join(workspace, `Explorer paste ${browserFiles.indexOf(name)}`);
         await fs.mkdir(destination);
         ps.stdin.write(JSON.stringify({name,destination})+'\n');
         assert.equal((await lines.next()).value,'pasted', `${name} pasted into an Explorer window`);
-        const bytes = await fs.readFile(path.join(destination, name));
+        const pastedFile = path.join(destination,name);
+        const bytes = await fs.readFile(pastedFile);
+        if (artifact.id === 'archive') {
+          const members = new Map<string,string>();
+          await inspectZip(pastedFile, async (member, stream) => {
+            const chunks: Buffer[] = [];
+            for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+            members.set(member,Buffer.concat(chunks).toString());
+          });
+          assert.deepEqual([...members.keys()].sort(),['report.json',log,retry].sort());
+          assert.equal(members.get(retry),retryText);
+        }
         const original = await archive.file(id,artifact.id,false,artifact.id!=='archive');
         assert.deepEqual(bytes,await fs.readFile(original.full),`${name} has exactly the saved sharing bytes`);
         await send('Page.bringToFront');

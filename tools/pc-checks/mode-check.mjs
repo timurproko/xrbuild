@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { dialogSettings } from './dialog-copy.mjs';
 
 export async function switchHeadsetModes(run, document, mode, seconds, step, lane, next, { api, sleep, context, hold }) {
   const switches = [];
@@ -23,7 +22,7 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
   };
   for (const target of [mode === 'vr' ? 'mr' : 'vr', mode]) {
     if (next?.moved()) break;
-    step(`switching live to ${target.toUpperCase()}; look at whether the room or the app background is visible.`, undefined, dialogSettings(['Mode', target.toUpperCase()]));
+    step(`switching live to ${target.toUpperCase()}; look at whether the room or the app background is visible.`);
     const generation = await waitFor(async () => {
       const headset = (await api(run.port, 'GET', settingsUrl))?.headset;
       return headset?.confirmedMode?.document === document && headset.modeGeneration && (!headset.mode || headset.mode.requestId === headset.confirmedMode.requestId) ? headset.modeGeneration : null;
