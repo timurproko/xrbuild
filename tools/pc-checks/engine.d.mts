@@ -10,7 +10,7 @@ export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
   recover(reason: string): Promise<boolean>;
   completed(id: string): void;
-  part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string): void;
+  part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string, stage?: 'prepare'|'launch'|'manual-enter'|'immersive-frame'): void;
   answer(question: string, choices: string[], signal: AbortSignal, display?: { question: string; settings?: string }): Promise<string>;
   reading(value: Record<string, unknown>, part?: string): void;
   /** Offers Next while a wait or measurement runs; `signal` aborts when the person presses it, `end` withdraws the offer. */

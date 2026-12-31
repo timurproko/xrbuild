@@ -128,13 +128,13 @@ export class DebugTests {
       },
       completed: id=>{complete(id);update('completed:'+id);},
       part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; update('part:'+id); },
-      instruction: (text, preparation, displayInstruction) => {
+      instruction: (text, preparation, displayInstruction, stage) => {
         if (signal.aborted) return;
         if (!run.current && preparation && run.preparation) {
           const stage = run.preparation.steps.indexOf(preparation);
           if (stage >= 0) run.preparation.current = stage;
         }
-        run.instruction = text; run.displayInstruction = displayInstruction; update(stageOf(text));
+        run.instruction = text; run.displayInstruction = displayInstruction; update(stage ?? stageOf(text));
       },
       answer: (text, options, _signal, display) => question(text, options, false, answer => {
         // Checkpoint on acceptance so a Stop can never discard an answer the panel acknowledged.

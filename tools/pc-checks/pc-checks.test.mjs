@@ -1993,8 +1993,13 @@ const WAITING = [{ phase: 'idle' }, QUEST_OPENING, QUEST_LOADED, QUEST_LOADED, Q
 
 test('Next in Render before a frame goes on with the readback missing and the report line saying so', async t => {
   const panel = await questPanel(t, { launch: 'open-until-frame', states: WAITING, check: 'render', part: partsFor('render')[0].id });
-  const press = new AbortController(), readings = [];
-  const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
+  const press = new AbortController(), readings = [], cues = [];
+  // The Debug Tests wording request ties display copy to launch progress, not the detailed log sentence.
+  const [file] = await panel.run({ instruction: (text, _preparation, display, stage) => {
+    if (/has not drawn an immersive frame yet|^Put on the headset/.test(text)) press.abort();
+    if (display && stage) cues.push({display,stage});
+  }, advance: holdOf(press), reading: row => readings.push(row) });
+  assert.deepEqual(cues.at(-1), {display:'Put on the headset', stage:'immersive-frame'});
   assert.deepEqual(readings, [{ label: 'Rendering', movedOn: true }]);
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, /Defaults .*: moved on by the person, so this is not a measured result\. Readbacks missing: the startup readback and every live change\./);
