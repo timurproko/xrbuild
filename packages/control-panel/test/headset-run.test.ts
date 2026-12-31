@@ -1439,7 +1439,7 @@ test('XR Build Dev waits past its startup windows for a sleeping Quest, and a la
   assert.equal((await first.report('session')).status, 204);
   assert.equal((await first.report('frame')).status, 204);
   assert.equal((await starting).status, 200);
-  await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'the admitted page hands the sensor back');
+  await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'the first immersive frame hands the sensor back');
   adb.power = 'asleep'; adb.wakeReadings = ['standby'];
   const reopened = nextLaunch(adb);
   assert.equal((await runtimeRequest(adb, '/__xrb-headset/reload', { cookie: first.cookie, body: {} })).status, 204);
@@ -1629,6 +1629,56 @@ test('acceptance wifi-waits-then-launches: Wi-Fi Play waits for a remembered Que
   const log = await runLog(fixture);
   assert.equal(log.split('Waiting for the Quest to answer over Wi-Fi').length - 1, 1, 'one log line says Play waits');
   assert.ok(!log.includes(WIFI), 'the log names no address');
+  await stop(fixture);
+});
+
+// The Quest connection check's Wi-Fi step: Play woke a Quest lying on a desk, XR Build Dev's page loaded and asked for XR,
+// and the sensor went back at that moment. The real Quest never answered the request, so XR Build Dev gave way to Meta Browser.
+async function wokenWifiRuntime(t: test.TestContext) {
+  const fixture = await rememberedWifiQuest(t, 'asleep'), { adb } = fixture;
+  adb.wifiLink = WIFI;
+  await withRuntime(fixture);
+  const starting = startHeadset(fixture, 'built', 'wifi');
+  await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
+  const opened = nextLaunch(adb);
+  adb.wakeReadings = ['awake'];
+  const page = await opened;
+  assert.equal(page.searchParams.get('app-headset-entry'), 'runtime', 'the woken Quest opens XR Build Dev');
+  const app = await admitRuntime(adb, page);
+  assert.equal((await app.report('xr-requested')).status, 204);
+  await sleep(300);
+  assert.deepEqual(adb.proximity, [PROX_CLOSE], 'the page loading and asking for XR leave the put-on in place');
+  assert.ok(await markerText(), 'the hold stays recorded');
+  return { fixture, adb, app, starting };
+}
+
+test('XR Build Dev on a Quest woken over Wi-Fi keeps the put-on while it enters XR and hands the sensor back at its first immersive frame', { timeout: 25_000 }, async t => {
+  const { fixture, adb, app, starting } = await wokenWifiRuntime(t);
+  assert.equal((await app.report('session')).status, 204);
+  assert.deepEqual(adb.proximity, [PROX_CLOSE], 'the accepted session is not yet a drawn frame');
+  assert.equal((await app.report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'the first immersive frame hands the sensor back');
+  await until(markerAbsent, 'the record is cleared with the hand-back');
+  assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC]);
+  assert.equal(launches(adb).length, 1, 'XR Build Dev entered XR by itself, with no Meta Browser fallback');
+  assert.match(await runLog(fixture), /\[Headset timing\] first immersive frame \+\d+ms[\s\S]*\[Headset timing\] proximity sensor handed back \+\d+ms/,
+    'the wake check finds the hand-back after the admitted page');
+  const stopping = stop(fixture);
+  await until(async () => (await app.report('lease')).status === 404, 'Stop retires the run');
+  await app.report('left'); await stopping;
+});
+
+test('XR Build Dev that stops after asking for XR on a woken Quest hands the sensor back and still falls back to Meta Browser', { timeout: 30_000 }, async t => {
+  const { fixture, adb, starting } = await wokenWifiRuntime(t);
+  const manual = await nextLaunch(adb);
+  assert.equal(manual.searchParams.get('app-headset-entry'), 'manual');
+  await until(async () => adb.proximity.at(-1) === PROX_AUTOMATIC, 'the fallback hands the sensor back');
+  assert.deepEqual(adb.proximity, [PROX_CLOSE, PROX_AUTOMATIC], 'Meta Browser opens without another put-on');
+  await until(markerAbsent, 'the record is cleared with the hand-back');
+  assert.equal((await starting).status, 200);
+  assert.match((await state(fixture)).warning, /Switching to Meta Browser/);
+  assert.match(await runLog(fixture), /XR Build Dev fallback: XR Build Dev reached its startup time limit; last stage: WebXR requested/);
   await stop(fixture);
 });
 
