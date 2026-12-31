@@ -60,10 +60,17 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (
     <section key={library.id} {...frame} data-settings-library={library.id}>
       {!first ? <h3 className="ds-section-label">{library.title}</h3> : null}
-      {libraryGroups(library.fields).map((group, index) => <div key={group.heading?.name ?? `ungrouped-${index}`} className="settings-library-group">
-        {group.heading ? <h4 className="ds-section-label settings-library-heading" data-settings-heading={group.heading.name}>{group.heading.label}</h4> : null}
-        <Grid className="settings-grid">{group.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>
-      </div>)}
+      {libraryGroups(library.fields).map((group, index) => {
+        const grid = <Grid className="settings-grid">{group.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>;
+        if (!group.heading) return <div key={`ungrouped-${index}`} className="settings-library-group">{grid}</div>;
+        const id = `${libraryKey(library.id)}-${group.heading.name}`;
+        return (
+          <section key={group.heading.name} className="ds-stack settings-subgroup ds-section-divider settings-library-group" aria-labelledby={id}>
+            <h3 className="ds-section-label" id={id} data-settings-heading={group.heading.name}>{group.heading.label}</h3>
+            {grid}
+          </section>
+        );
+      })}
     </section>
   ) });
   if (model.ai) {

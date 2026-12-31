@@ -13,7 +13,7 @@ export const componentLibrary = {
     multi: { type: 'toggle', label: 'Several actions', default: 'on' },
     performanceHeading: { type: 'heading', label: 'Performance' },
     device: { type: 'choice', label: 'Commands model on', default: 'gpu', lock: 'next-start',
-      options: [{ value: 'gpu', label: 'Graphics card · 446 MB' }, { value: 'cpu', label: 'Processor · 821 MB' }, { value: 'either', label: 'Either · 1.25 GB' }] },
+      options: [{ value: 'gpu', label: 'Graphics card · 570 MB' }, { value: 'cpu', label: 'Processor · 570 MB' }, { value: 'either', label: 'Either · 570 MB' }] },
     load: { type: 'choice', label: 'Load models', default: 'start', lock: 'next-start',
       options: [{ value: 'start', label: 'When the app starts' }, { value: 'first-use', label: 'On first use' }] },
     diagnosticsHeading: { type: 'heading', label: 'Diagnostics' },

@@ -25,7 +25,8 @@ The model (FunctionGemma 270M, half-precision weights, 570 MB) runs in a Web Wor
 `src/test-app` is a two-state app (Design and Review) made only from UI Kit's existing controls. Start the app with
 `?voice-developer` on a loopback address, or turn Developer view on in Settings, to get typed input, a log, the declared
 controls and **Replay**, which runs 120 phrases (24 intents in English, Russian, Ukrainian, Polish and German) and
-shows accuracy per language and command kind against 90% for English and 80% for the others.
+shows accuracy per language and command kind against 90% for English and 80% for the others. A second button replays 60
+phrases (12 further intents) that were written after tuning and never used for it, so the two results stay apart.
 
 ## Tests
 

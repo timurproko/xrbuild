@@ -3,7 +3,7 @@ import type { VoiceAssistant } from '../assistant.ts';
 import { describe } from '../validator.ts';
 import type { VoiceEvent } from '../types.ts';
 import type { ModelStatus } from '../model/client.ts';
-import { PHRASES, COMMAND_KINDS, LANGUAGES } from '../test-app/phrases.ts';
+import { PHRASES, UNSEEN_PHRASES, COMMAND_KINDS, LANGUAGES } from '../test-app/phrases.ts';
 import { percent, runReplay, summarize, type PhraseResult } from '../test-app/replay.ts';
 
 /** The bar the first release is held to: correct sentences per language. */
@@ -25,7 +25,7 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [declared, setDeclared] = useState(0);
-  const [replay, setReplay] = useState<{ results: PhraseResult[]; running: boolean; done: number } | null>(null);
+  const [replay, setReplay] = useState<{ results: PhraseResult[]; running: boolean; done: number; total: number } | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => assistant.subscribe(event => setLog(entries => [...entries.slice(-199), { at: performance.now(), event }])), [assistant]);
   useEffect(() => assistant.registry.subscribe(() => setDeclared(n => n + 1)), [assistant]);
@@ -36,13 +36,13 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
     setBusy(true); setText('');
     try { await assistant.handle(sentence, 'typed'); } finally { setBusy(false); }
   };
-  const runAll = async () => {
+  const runSet = async (phrases: readonly (typeof PHRASES)[number][]) => {
     abort.current = new AbortController();
-    setReplay({ results: [], running: true, done: 0 });
+    setReplay({ results: [], running: true, done: 0, total: phrases.length });
     // The replay uses the model the app runs, on the test app held in memory, so the live screen is never touched.
-    const results = await runReplay(assistant.commands, PHRASES, { signal: abort.current.signal,
+    const results = await runReplay(assistant.commands, phrases, { signal: abort.current.signal,
       onResult: (_result, done) => setReplay(current => current && { ...current, done }) });
-    setReplay({ results, running: false, done: results.length });
+    setReplay({ results, running: false, done: results.length, total: phrases.length });
     // For the console and for a test that reads every phrase's result, not only the totals.
     (window as unknown as { voiceReplay?: PhraseResult[] }).voiceReplay = results;
   };
@@ -74,9 +74,10 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
       </div>
     </details>
     <div style={{ marginTop: 10 }}>
-      <button style={small} data-voice="replay" disabled={replay?.running} onClick={() => void runAll()}>Replay {PHRASES.length} phrases</button>{' '}
+      <button style={small} data-voice="replay" disabled={replay?.running} onClick={() => void runSet(PHRASES)}>Replay {PHRASES.length} phrases</button>{' '}
+      <button style={small} data-voice="replay-unseen" disabled={replay?.running} onClick={() => void runSet(UNSEEN_PHRASES)}>Replay {UNSEEN_PHRASES.length} unseen phrases</button>{' '}
       {replay?.running ? <button style={small} onClick={() => abort.current?.abort()}>Stop</button> : null}{' '}
-      {replay ? <span data-voice="replay-progress">{replay.done} / {PHRASES.length}</span> : null}
+      {replay ? <span data-voice="replay-progress">{replay.done} / {replay.total}</span> : null}
     </div>
     {summary ? <Table summary={summary} /> : null}
   </div>;

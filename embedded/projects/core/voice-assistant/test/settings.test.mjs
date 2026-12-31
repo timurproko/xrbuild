@@ -19,7 +19,7 @@ test('the library declares the first release settings with their approved defaul
     ['developer', 'toggle', 'Developer view', 'off'],
     ['keepText', 'toggle', 'Keep transcripts in logs', 'off'],
   ]);
-  assert.deepEqual(parameters.device.options.map(o => o.label), ['Graphics card · 446 MB', 'Processor · 821 MB', 'Either · 1.25 GB']);
+  assert.deepEqual(parameters.device.options.map(o => o.label), ['Graphics card · 570 MB', 'Processor · 570 MB', 'Either · 570 MB']);
   assert.deepEqual([parameters.device.lock, parameters.load.lock, parameters.unsure.lock], ['next-start', 'next-start', undefined]);
 });
 

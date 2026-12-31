@@ -43,15 +43,15 @@
         "options": [
           {
             "value": "gpu",
-            "label": "Graphics card · 446 MB"
+            "label": "Graphics card · 570 MB"
           },
           {
             "value": "cpu",
-            "label": "Processor · 821 MB"
+            "label": "Processor · 570 MB"
           },
           {
             "value": "either",
-            "label": "Either · 1.25 GB"
+            "label": "Either · 570 MB"
           }
         ]
       },
