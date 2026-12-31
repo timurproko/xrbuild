@@ -13,7 +13,8 @@ import { runHeadsetLane as runLane } from './mode-lane.mjs';
 import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
 import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
-import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
+import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
+import { launchCheck } from './launch-steps.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -81,7 +82,7 @@ export const CHECKS = [
   { id: 'eyes', number: 25, debugOnly: true, title: 'Headset stereo photos', seconds: 5, about: s => `takes a Recordings photo in VR, MR and VR again on the Quest over the cable and over Wi-Fi (XR Build Dev, Dev server), says for each VR photo whether the eyes differ and which side its left-only magenta and right-only cyan box landed in, and whether the MR photo is the Quest's own picture with the room; ${s} s per appearance`, minutes: 10 },
   { id: 'webxr-hands', number: 26, debugOnly: true, title: 'WebXR Hands recording', minutes: 15, about: () => 'records a short Hands take in the Browser (ending that run mid-take) and in VR and MR on the Quest over Cable and Wi-Fi, reads each back and logs a refused source with its reason; a lane this Quest cannot run is skipped and named' },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
-  { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
+  { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks; on Browser and Desktop it also stops it while it is launching, presses Play twice and tries each monitor, and records elevation, monitor, step times, the result and leftover processes' },
   { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
   { id: 'voice-microphone', number: 27, debugOnly: true, title: 'Voice microphone in the headset', minutes: 5, about: () => 'starts a disposable Dev server copy of a Voice Assistant app on the Quest over the cable and asks what its status line says once the microphone is allowed, whether a spoken command reached the app and whether Push to talk works' },
   { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input while it runs and asks what you see after each change' },
@@ -938,6 +939,7 @@ const RUNNERS = {
   },
   async launch(run, options, step) {
     const platform = options.platform ?? 'desktop';
+    if (platform !== 'headset') return launchCheck(run, options, { api, sleep, ask, begin, step, context, withRelaunch, movable, parts: selectedParts('launch', options.part) });
     let previous = null;
     // Next ends this launch's wait for the app, so the step goes on with what the app had shown by then.
     const launch = async () => {
@@ -975,7 +977,7 @@ const RUNNERS = {
       return next.moved();
     };
     const results = [];
-    for (const part of selectedParts('launch', options.part)) {
+    for (const part of selectedParts('launch', options.part).filter(part => HEADSET_LAUNCH_PARTS.includes(part.id))) {
       if (part.id === 'reopen') {
         if (!run.started) { step('Preparing an owned launch to relaunch.'); await launch(); }
         await run.stopRun(); run.started = false;
@@ -1912,7 +1914,7 @@ function folderSize(folder) {
 }
 
 // A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: each lane start's own start, hold and two live switches, and the native reference's start and hold;
-// Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open and Relaunch; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start, hold and two live switches.
+// Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors); Recorder photo and Hands: its five; Headset stereo photos: on each link, its start, hold and two live switches.
 const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 3 + MODE_LANES.reduce((n, lane) => n + lane.starts.length * 4, 0) + 2, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: 5, 'pointer-input': 9, launch: 5, recordings: 8, eyes: 3 + 2 * 4, 'voice-microphone': 4 };
 const LINE = '-'.repeat(72);
 
@@ -1925,6 +1927,7 @@ async function captureCheck(options) {
   const check = CHECKS.find(c => c.id === options.check);
   if (!check) throw new Error('Unknown PC check');
   selectedParts(check.id, options.part);
+  if (check.id === 'launch' && options.platform === 'headset' && options.part && options.part !== 'all' && !HEADSET_LAUNCH_PARTS.includes(options.part)) throw new Error('This App launch step is for Browser and Desktop; Headset has Open app and Relaunch app.');
   if (options.platform && !platformsFor(check.id).includes(options.platform)) throw new Error('This check cannot use the selected platform.');
   const startedAt = new Date();
   options.logFile = logFileFor(check.id, options.out, startedAt);
