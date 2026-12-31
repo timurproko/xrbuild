@@ -254,7 +254,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // minified local name changes (J to U, six times); same 32,602-byte length, no marker, visible text, import or URL changes.
   // A dropdown list lines up with one edge of its trigger inside the card or panel around it before falling back to the
   // window clamp. No markers, visible text, imports or URLs change.
-  'setup.mjs': ['052df2164c1a1ee3b507b5f862f806f8af40af8ac125f318ad581387b8b065f3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (video-camera, filled-hand and stereo glyphs): three icon paths are added to the shared icon table that setup
+  // bundles. No identifiers, imports, URLs or visible text change; the marker inventory stays empty.
+  'setup.mjs': ['3bc6ac8a0db7fd704fd800e2b65878fd635a472fda980b8b828bf16392e97ec2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
