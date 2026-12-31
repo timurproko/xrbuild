@@ -6,16 +6,17 @@ import path from 'node:path';
 import { HostRunner, devProcessEnvironment } from '../src/host-runner.ts';
 import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { reportsReady } from './host-stand-in.ts';
 
 async function run(t: any, managed: boolean) {
   const root = await temporaryDirectory(t, { prefix: 'native-input-launch' }); await fs.writeFile(path.join(root, 'index.html'), 'fixture');
-  const script = path.join(root, 'host.mjs'); await fs.writeFile(script, `
+  const script = path.join(root, 'host.mjs'); await fs.writeFile(script, reportsReady(`
     const value=process.env.APP_RECORDED_INPUT;
     if(value){const b=JSON.parse(value);if(!/^[a-f0-9]{64}$/.test(b.token))throw Error('Missing private bootstrap');console.log('BOOT '+JSON.stringify({version:b.version,root:b.root,origin:b.origin,epochLength:b.epoch.length}));}
     else console.log('UNBOUND');
     // Old/unsupported endpoint evidence cannot create a target.
     console.log('@recorded-input '+JSON.stringify({version:2,url:'ws://127.0.0.1:1/recorded-input'}));
-  `);
+  `));
   const broker = new RecordedInputBroker(), runner = new HostRunner(async () => [], async () => {}); runner.recordedInputs = broker;
   onTeardown(t, async () => { await runner.stop(10); await broker.close(); });
   const exit = new Promise(resolve => runner.once('exit', resolve));

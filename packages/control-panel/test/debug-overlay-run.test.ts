@@ -9,6 +9,7 @@ import { REPO } from '../src/env.ts';
 import { freePort, HostRunner } from '../src/host-runner.ts';
 import { composeDebugLayouts } from '../src/debug-layouts.ts';
 import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
+import { reportsReady } from './host-stand-in.ts';
 
 /** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
 const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
@@ -29,7 +30,7 @@ test('Run carries its Debug layouts through launch preparation into host config 
   onTeardown(t, () => app.close());
   const base = `http://127.0.0.1:${port}`;
   await write(path.join(root, 'index.html'), '<html></html>');
-  await write(path.join(root, 'fake-host.mjs'), 'setTimeout(() => process.exit(0), 100);');
+  await write(path.join(root, 'fake-host.mjs'), reportsReady('setTimeout(() => process.exit(0), 100);'));
   const runner = new HostRunner(async () => [], async () => {});
   const exited = once(runner, 'exit');
   await runner.start({ projectId: 'example', debugLayoutIds: [], mode: 'built', hostExe: process.execPath, projectDir: root, entryDir: root, hostArgs: [path.join(root, 'fake-host.mjs')] });

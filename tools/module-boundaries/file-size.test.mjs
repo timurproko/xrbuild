@@ -31,6 +31,7 @@ export const CEILINGS = {
   'packages/control-panel/src/workspace-output-retention.ts': { ceiling: 910, reason: 'Retention rules for workspace output.' },
   'embedded/plugins/publisher-webxr/src/production.mjs': { ceiling: 893, reason: 'The publisher plugin production steps.' },
   'native/host/src/recorded_input_bridge.cpp': { ceiling: 862, reason: 'The recorded-input bridge in the native host.' },
+  'packages/control-panel/src/host-runner.ts': { ceiling: 841, reason: 'The Desktop host run: spawn, the wait for the first status line, exit reasons and the foreign-host stop share one run state; the exit and wait logic already lives in host-status.ts.' },
   'native/host/src/host_channel.cpp': { ceiling: 860, reason: 'The native host channel.' },
 };
 

@@ -519,6 +519,11 @@ jobs:
           $env:XRB_TEST_BROWSER = $browser
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/preview-launch-real.fixture.ts
       - run: pnpm host --workspace=.artifacts/native-ci --plugins-only
+      - name: Real host launch through the panel server
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/host-launch-native.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/host-launch-native
       - name: Package the compiled host and bundled provider
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- packages/control-panel/test/native-package.fixture.ts
         env:
