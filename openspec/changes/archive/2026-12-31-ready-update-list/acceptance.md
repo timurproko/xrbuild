@@ -7,7 +7,8 @@ The maintainer integration decision accepts these scenarios:
 - Clicking Update opens the list at once with no checking step, even while origin is slow, right after start and after a reload, under "Checked origin" and the age of the read.
 - The open list refreshes quietly from origin, a refresh that fails leaves the list as it was, and closing it mid-refresh leaves no error in the panel log.
 - A newer commit found while Update shows keeps the current offer and list until its own list is read, and is offered then.
-- After an Update, an offer for a checkout it did not bring up to date shows again only once its list is read again.
+- After an Update that moved a checkout, an offer for a checkout it did not bring up to date shows again only once its list is read again; after one that moved nothing, Update stays and opens its list at once.
+- The conflict dialog's replan never runs while a background list read fetches origin.
 - A failed early read keeps Update hidden with no notice and is retried after 30 seconds, doubling up to five minutes.
 - Update opened with no list read, from a maintenance link, still shows the checking step first.
 - Update still applies exactly the commits of the list shown and fetches again before applying them; its button has no tooltip.
@@ -27,14 +28,15 @@ The maintainer integration decision accepts these scenarios:
     "Clicking Update opens the list at once with no checking step, even while origin is slow, right after start and after a reload, under \"Checked origin\" and the age of the read.",
     "The open list refreshes quietly from origin, a refresh that fails leaves the list as it was, and closing it mid-refresh leaves no error in the panel log.",
     "A newer commit found while Update shows keeps the current offer and list until its own list is read, and is offered then.",
-    "After an Update, an offer for a checkout it did not bring up to date shows again only once its list is read again.",
+    "After an Update that moved a checkout, an offer for a checkout it did not bring up to date shows again only once its list is read again; after one that moved nothing, Update stays and opens its list at once.",
+    "The conflict dialog's replan never runs while a background list read fetches origin.",
     "A failed early read keeps Update hidden with no notice and is retried after 30 seconds, doubling up to five minutes.",
     "Update opened with no list read, from a maintenance link, still shows the checking step first.",
     "Update still applies exactly the commits of the list shown and fetches again before applying them; its button has no tooltip."
   ],
-  "archiveDigest": "85a631f0f63dd32b65ba6147ad360142380bba85735047b0f075812a818c711e",
-  "specDigest": "e16fe9102a1135b19d5ee8ad073e2876bfe461ae3fd59ec94bf744f81d07c5d1",
-  "tasksDigest": "551c170de9ee0cdad72f123151c48d99a0d8cd256917616d4451562303375f8b",
+  "archiveDigest": "4950fbf5cdd5f0abee14735c679022e439ccb48c6bf690a5e16c4836464f0fc8",
+  "specDigest": "01731273bdcc2cfbf0a17475f5618407dd7703625b200366837e1b12cadd2060",
+  "tasksDigest": "09365ba9421f7f084392394044ba78c9324befde906dfdf4b75e321366fec0fe",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }

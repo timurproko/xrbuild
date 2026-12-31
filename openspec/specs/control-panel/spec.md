@@ -354,7 +354,7 @@ The panel SHALL check the core and selected workspace origin default branches at
 #### Scenario: Start immediately after successful Update
 - **WHEN** an explicit Update proves the advertised commits are included locally and the person starts an app before another passive check succeeds
 - **THEN** the previous offer does not reappear for those commits
-- **AND** an offer for a repository the Update did not prove is not cleared by the other repository's success, but stays hidden until the check that follows the Update reads its list again
+- **AND** an offer for a repository the Update did not prove is not cleared by the other repository's success; when the Update moved a repository, that offer stays hidden until the check that follows the Update reads its list again
 
 #### Scenario: A new remote commit after Update
 - **WHEN** the next successful passive check finds a new default-branch commit after Update
