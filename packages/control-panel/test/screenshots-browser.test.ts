@@ -755,7 +755,6 @@ test('each recording is one card: picture edge to edge, marks together top right
     assert.deepEqual(cardsNow.map(c => c.empty), [null, 'Cannot be shown', null, null], 'only the photo whose file cannot be read says Cannot be shown');
 
     const colour = (name: string) => evaluate(`(() => { const s = document.createElement('span'); s.style.color = 'var(${name})'; document.body.append(s); const c = getComputedStyle(s).color.match(/[\\d.]+/g).slice(0, 3).map(Number); s.remove(); return c; })()`) as Promise<number[]>;
-    const blue = await colour('--ds-interactive');
     const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 12);
     // Pixels of a picture of the page at the given points.
     const pixels = async (points: number[][]) => {
@@ -821,6 +820,9 @@ test('each recording is one card: picture edge to edge, marks together top right
       return { focused: document.activeElement === card && card.matches(':focus-visible'), x: Math.round(r.left), y: Math.round(r.top + r.height / 2) }; })()`) as { focused: boolean; x: number; y: number };
     assert.equal(ring.focused, true, 'Tab reaches the next card with keyboard focus');
     const [outline, gap] = await pixels([[ring.x - 3, ring.y], [ring.x - 1, ring.y]]);
+    // Read in the theme the ring is drawn in: the page starts in the system theme, which differs between machines.
+    // Read in the theme the ring is drawn in: the page starts in the system theme, which differs between machines.
+    const blue = await colour('--ds-interactive');
     assert.ok(near(outline, blue) && !near(gap, blue), `the focus ring is the app's button ring, drawn 2 px outside the card: ${JSON.stringify([outline, gap])}`);
     await shot('recordings-card-focus');
   });
