@@ -147,6 +147,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `CodeBlock` | `variant` code or log; `area` fixes a short height beside `copy` | `copy` adds the copy action in the corner |
 | `Log`, `LogEntry` | `level` warn or err tints the line | `count` from 2 shows `×n`; `badge` names the source |
 | `Media` | | `empty` shows the no-feed words over the stage |
+| `MediaCard` | `ratio` shared by every card in a grid; `marks` top right, `corner` bottom right, `meta` after the name | `current` draws the 2 px selected edge; `empty` names a picture that cannot be drawn |
 | `Text`, `Help` | `variant` body, label, help, mono; `tone` default, muted, error | |
 
 `Field` and `Glyph` sit beside them. Each has its own library page (Button, Icon button, Field, Input, Select, Checkbox, Switch, Slider, Tabs, Badge, Stack and the rest) showing every variant, size and state above.
