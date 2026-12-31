@@ -1454,7 +1454,7 @@
   {
     "method": "POST",
     "path": "projects/example/preview",
-    "feature": "projects",
+    "feature": "run",
     "discovery": "sync"
   },
   {
@@ -1484,7 +1484,31 @@
   {
     "method": "POST",
     "path": "projects/example/run",
-    "feature": "projects",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/archive/example/preview",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/archive/example/run",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/bundled:archive/example/preview",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/bundled:archive/example/run",
+    "feature": "run",
     "discovery": "sync"
   },
   {

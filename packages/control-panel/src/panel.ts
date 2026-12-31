@@ -113,7 +113,7 @@ import { discoverHandProviders, handProviderKey, webxrHandProvider, type HandPro
 import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
-import type { RunRoutePorts } from './features/run/contracts.ts';
+import type { PreviewBuiltDocument, PreviewScope, RunRoutePorts } from './features/run/contracts.ts';
 import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
@@ -537,14 +537,16 @@ export class Panel {
   private correctionArtifacts = new HandCorrectionArtifacts();
   private nativeHandObserver: { live: LiveHands; url: string; close: () => void } | null = null;
   private stopPackageWatch: () => void = () => {};
-  private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; builtDocument?: { project: Project; entry: string; timing?: HeadsetRunTiming; testOwner?: object }; /** The app's address, once the window is proven to be on the chosen screen. */ release?: string } | null = null;
+  private previewProjection: (PreviewScope & { handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; builtDocument?: PreviewBuiltDocument }) | null = null;
   /** The run routes read and drive the run through these; the run members stay here until the run feature takes them. */
-  readonly runRoutePorts: RunRoutePorts = {
+  readonly runRoutePorts: Omit<RunRoutePorts, 'resolveProject'> = {
     runner: this.runner,
     previewProjection: () => this.previewProjection,
     releasePreviewProjection: scope => { if (this.previewProjection === scope) this.previewProjection = null; },
     liveHands: () => this.liveHands,
     stopRun: () => this.stopRun(),
+    preview: this,
+    launchProject: (p, method, rest, req, res) => this.projectRoute(method, p, rest, req, res),
   };
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
@@ -815,7 +817,6 @@ export class Panel {
   private controllerAssets: { route: string; folder: string } | null = null;
   private controllerAssetsPreparing: Promise<string> | null = null;
   private controllerAssetsCleanup: Promise<void> = Promise.resolve();
-  /** What a run was admitted with and every temporary change made in it go with the run. */
   /** Stop the host, then end the run's preview and controller scope once the stop has settled. */
   private async stopRun(): Promise<void> {
     const projection = this.previewProjection, cleanup = this.headsetCleanup, preparing = this.controllerAssetsPreparing;
@@ -826,6 +827,7 @@ export class Panel {
     if (this.previewProjection === projection) this.endRun();
     await this.controllerAssetsCleanup;
   }
+  /** What a run was admitted with and every temporary change made in it go with the run. */
   private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.settingsFeature.clear(); }
   private async deliverRunHands(live: LiveHands): Promise<void> {
     if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.

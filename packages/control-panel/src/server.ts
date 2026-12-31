@@ -757,7 +757,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     plugins: panel.pluginRoutes,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
     hands: { sessions: panel.handSessions, tools: handsTools, page: panel.handsRouteService },
-    run: panel.runRoutePorts,
+    run: { ...panel.runRoutePorts, resolveProject: (id, method, rest) => featurePorts.projects.resolve(id, method, rest) },
     projects: {
       list: async discoveryPending => {
         const publicationStatusRevision = panel.publicationStatusRevision;
@@ -1015,7 +1015,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
     }
 
-    if (parts[0] === 'preview') return servePreviewFile({ panel, method, url, parts, req, res, core, workspace, fileCache, findProject, usable });
+    if (parts[0] === 'preview') return servePreviewFile({ panel: panel.runRoutePorts.preview, method, url, parts, res, core, workspace, findProject, usable });
     if (method === 'GET' && ['/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
       // Fixed core viewer dependencies, including the WebGL module's relative dependency on three.core.js.
       const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));

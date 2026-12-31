@@ -4,6 +4,7 @@ import inventory from './fixtures/panel-routes.json' with { type: 'json' };
 import { createDispatcher, match, type Route } from '../src/platform/routes.ts';
 import { createPanelRoutes } from '../src/features/index.ts';
 import { testPanelFeaturePorts } from './fixtures/panel-route-ports.ts';
+import { LEGACY_OUTSIDE_RUN_TABLE } from './fixtures/panel-routes-legacy.ts';
 
 const routes = createPanelRoutes(testPanelFeaturePorts());
 
@@ -21,6 +22,10 @@ test('approved panel route inventory resolves registered features without invoki
   }
   for (const row of inventory) {
     const result = dispatcher.match(row.method, row.path);
+    if (LEGACY_OUTSIDE_RUN_TABLE.has(`${row.method} ${row.path}`)) {
+      assert.equal(result, undefined, `${row.method} ${row.path} stays outside the run table until its owner moves`);
+      continue;
+    }
     if (!registeredFeatures.has(row.feature)) {
       assert.equal(result, undefined, `${row.method} ${row.path} belongs to an unregistered feature`);
       continue;

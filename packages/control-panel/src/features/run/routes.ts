@@ -6,6 +6,11 @@ import type { RunRoutePorts } from './contracts.ts';
 
 const HANDLED = { handled: true as const };
 
+// A project's browser preview and Run are POSTs under the projects router's own prefixes and lookup.
+const PROJECT_LAUNCHES = ['preview', 'run'] as const;
+const PROJECT_PREFIXES = [undefined, 'archive', 'bundled:archive'] as const;
+
+
 export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
   route('GET', 'preview/hands', 'wait', false, ({ req, res }) => {
     const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams, current = ports.previewProjection(), live = ports.liveHands();
@@ -49,7 +54,7 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
       throw new HttpError(409, 'fullscreen preview scope is not active');
     try { await ports.runner.closePreview(); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
-    if (ports.previewProjection() === current) ports.releasePreviewProjection(current);
+    ports.releasePreviewProjection(current);
     sendJson(res, 200, { closed: true });
     return HANDLED;
   }),
@@ -121,6 +126,14 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),
+  ...PROJECT_LAUNCHES.flatMap(action => PROJECT_PREFIXES.map(prefix => {
+    const path = prefix ? `projects/${prefix}/:project/${action}` : `projects/:project/${action}`;
+    return route('POST', path, 'sync', false, async ({ method, params, req, res }) => {
+      const id = prefix ? `${prefix}/${params.project ?? ''}` : params.project ?? '';
+      const project = await ports.resolveProject(id, method, [action]);
+      return await ports.launchProject(project, method, [action], req, res) ? HANDLED : undefined;
+    });
+  })),
   route('POST', 'run/stop-foreign', 'sync', false, async ({ req, res }) => {
     const { pid } = await readJson<{ pid?: number }>(req);
     if (!pid || !ports.runner.state().foreign.some((f) => f.pid === pid)) throw new HttpError(400, 'not a host reported as running elsewhere');
@@ -128,4 +141,4 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),
-]);
+], { decodeLiterals: true });

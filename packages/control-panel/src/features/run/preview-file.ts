@@ -1,44 +1,35 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import { HttpError, serveStatic } from '../../http.ts';
 import { prependDocumentHead } from '@app/runtime/core';
 import { headsetEndedDocument } from '@app/runtime/headset-ended';
 import { headsetPreviewHead } from '../../headset-startup.ts';
-import type { Panel } from '../../panel.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from '../../embedded-project-output.ts';
 import { assertWritablePath } from '../../project-access.ts';
 import { requireProjectOutput, projectPreviewRoute } from '../../project-build.ts';
 import { projectFile, projectPath } from '../../embedded-projects.ts';
-import { defaultEntry, readProject, type Project } from '../../projects.ts';
-import type { Manifest } from '../../projects.ts';
+import { defaultEntry, readProject, type Project, type Manifest } from '../../projects.ts';
 import { handPolicyDocument } from '../../hand-policy-document.ts';
 import { controllerMappingDocument } from '../../controller-mapping-document.ts';
 import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
 import { renderForRuntime } from '../../../ui/shared/models/render-settings.ts';
 import { previewNoticesDocument } from '../../preview-notices-document.ts';
-
-/** The panel's own state the preview file serving reads, typed as the panel exposes it. */
-export type PreviewFilePorts = Pick<Panel, 'headsetControllerAssets' | 'headsetPageCurrent' | 'headsetBuiltPreview' | 'testBrowserDocument'
-  | 'previewHandPolicy' | 'previewHeadset' | 'previewControllerMapping' | 'previewHandProfile' | 'previewManifest' | 'webBuild' | 'jobs'>;
+import type { PreviewFilePorts } from './contracts.ts';
 
 export interface PreviewFileScope {
   panel: PreviewFilePorts;
   method: string;
   url: URL;
   parts: string[];
-  req: IncomingMessage;
   res: ServerResponse;
   core: string;
   workspace: string;
-  fileCache: string;
   findProject: (id: string, scoped?: boolean) => Promise<Project>;
   usable: (p: Project) => Manifest;
 }
 
-/** /preview/[archive/]<project>/<file...>: a project's entry folder, for browser Run and the icon studio. */
-export async function servePreviewFile({ panel, method, url, parts, req, res, core, workspace, fileCache, findProject, usable }: PreviewFileScope): Promise<void> {
-  // /preview/[archive/]<project>/<file...>: a project's entry folder, for browser Run and the icon studio.
+export async function servePreviewFile({ panel, method, url, parts, res, core, workspace, findProject, usable }: PreviewFileScope): Promise<void> {
   if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
   const controllerAsset = panel.headsetControllerAssets(url.pathname);
   if (controllerAsset) return serveStatic(res, controllerAsset.folder, controllerAsset.file);

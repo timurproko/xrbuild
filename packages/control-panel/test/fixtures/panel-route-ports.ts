@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import type { PanelFeaturePorts } from '../../src/features/index.ts';
 import type { PluginRoutePort } from '../../src/features/plugins/routes.ts';
+import type { RunRoutePorts } from '../../src/features/run/contracts.ts';
+
+/** The run table reads its ports only inside handlers, so building it captures them without using them. */
+function unusedRunPort(): RunRoutePorts {
+  const failing = (): never => assert.fail('route inventory and policy tests must not invoke feature ports');
+  return new Proxy({}, { get: failing }) as RunRoutePorts;
+}
 
 const unused = async () => assert.fail('route inventory and policy tests must not invoke feature ports');
 
@@ -38,5 +45,6 @@ export function testPanelFeaturePorts(): PanelFeaturePorts {
       hostRebuild: unused, desktopCheck: unused, setupDesktop: unused, hostStatus: unused,
     },
     plugins: unusedPluginPort(),
+    run: unusedRunPort(),
   };
 }
