@@ -29,28 +29,13 @@ import { HttpError } from '../../http.ts';
 import { checkedDomain, checkedPackageStorage, checkedWindowsPackageTitle } from '../../package-storage.ts';
 import { handPackageSupport } from '../../hand-package-support.ts';
 import type { PluginCatalog } from '../../extension-catalog.ts';
+import { packageIdentityOf } from '../../package-identity.ts';
 
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 
 type Identity = (manifest: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager?: boolean) => Record<string, string>;
-
-export const packageIdentityOf: Identity = (manifest, platform, fields, publishedOnlyPackager = false) => {
-  const identity = Object.fromEntries(Object.entries(manifest.plugins?.[platform] ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && !(publishedOnlyPackager && entry[0] === 'embed')));
-  if (fields.some(field => field.key === 'title') && !identity.title) identity.title = manifest.name;
-  if (fields.some(field => field.key === 'version') && !identity.version) identity.version = '0.1.0';
-  const idField = fields.find(field => field.key === 'id' && field.deriveStyle);
-  if (idField && (!identity.id || idField.followsTitle)) {
-    const title = identity.title ?? manifest.name;
-    if (idField.deriveStyle === 'filename') identity.id = `${idField.prefix ?? ''}${title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
-    else {
-      const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'app';
-      identity.id = `${idField.prefix ?? ''}${/^[a-z]/.test(name) ? name : `app_${name}`}`;
-    }
-  }
-  return identity;
-};
 
 export function packagingOf(manifest: Manifest | null, registry: PackagerDiscovery, identityOf: Identity, metadataOnly = false): Packaging {
   const none = (platform: string, reason: string, channel = platform): Packaging => ({ available: false, platform, channel, packager: null, fields: [], errors: [], reason });

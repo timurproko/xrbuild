@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { packageIdentityOf } from './projects.ts';
+import { packageIdentityOf } from '../../package-identity.ts';
 import { ARCHIVE, isArchivedId, liveId, projectManifest } from '../../projects.ts';
 import { readBody, readJson, sendJson, HttpError } from '../../http.ts';
 import type { Job } from '../../jobs.ts';

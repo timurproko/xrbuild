@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { appSource } from './app-source.ts';
+import { pluginApiPath } from '../src/plugin-api-location.ts';
+import { Panel } from '../src/panel.ts';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 
-test('project 2D mode replaces global camera settings and keeps the remaining controls explicit', async () => {
-  const [html, app, navigation, style, design, panel, launchDescription, server, fullscreenHtml, fullscreenApp] = await Promise.all([
+test('project 2D mode replaces global camera settings and keeps the remaining controls explicit', async t => {
+  const [html, app, navigation, style, design, panel, server, fullscreenHtml, fullscreenApp] = await Promise.all([
     ...['pages/index.html', 'pages/app.js', 'features/shell/navigation.js', 'pages/style.css', 'design-system/design-system.css'].map((file) => /(?:^|\/)app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')),
     fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8'),
-    fs.readFile(path.resolve(import.meta.dirname, '../src/features/run/launch-description.ts'), 'utf8'),
     fs.readFile(path.resolve(import.meta.dirname, '../src/server.ts'), 'utf8'),
     fs.readFile(path.join(ui, 'pages/fullscreen-preview.html'), 'utf8'),
     fs.readFile(path.join(ui, 'pages/fullscreen-preview.js'), 'utf8'),
@@ -22,7 +24,11 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(app, /camera-channel-options|camera-projection-options|Camera projection|saveCameraProjection|globalSettings/);
   assert.doesNotMatch(server, /readGlobalSettings|saveGlobalSettings|settings-changed/);
   assert.doesNotMatch(panel, /XRB_DISTRIBUTION_CHANNEL|XRB_CAMERA_PROJECTION|appBuildContext/);
-  assert.match(launchDescription, /appEnv\(\)[\s\S]*XRB_CORE: this\.ports\.repo/);
+  const root = await temporaryDirectory(t, { prefix: 'camera-env' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  await fs.mkdir(core); await fs.mkdir(workspace);
+  const running = new Panel(core, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
+  onTeardown(t, () => running.dispose());
+  assert.deepEqual(running.appEnv(), { XRB_CORE: core, XRB_PLUGIN_API: pluginApiPath(core) }, 'an app script gets its core tree and plugin API, never a camera or channel key');
   assert.match(panel, /resolveRun\(\{ operation: 'host-runtime', backend: 'native', display: selection\.display, flat \}\)/);
   assert.match(panel, /--camera-projection=\$\{runtime\.cameraProjection\}/);
   assert.match(panel, /switchView: runtime\.external/);

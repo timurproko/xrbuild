@@ -17,7 +17,7 @@ export type { RuntimeSettings } from './features/settings/contracts.ts';
 import { fileURLToPath } from 'node:url';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectPath } from './embedded-projects.ts';
-import { packageIdentityOf } from './features/projects/projects.ts';
+import { packageIdentityOf } from './package-identity.ts';
 export { packageIdentityOf };
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
@@ -593,7 +593,6 @@ export class Panel {
         servicesPending: this.servicesPending, servicesProblem: this.servicesProblem, servicesNeedRestart: this.servicesNeedRestart,
         preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview,
       }),
-      settingsSaving: projectId => this.settingsWrites.has(projectId),
     });
     this.settingsFeature = new SettingsService({
       core: repo, workspace, projects,
@@ -2089,7 +2088,7 @@ export class Panel {
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
     await headsetStep(timing, 'wait for plugin changes', () => this.waitForPluginChange());
     if (!options.servicesChecked) await headsetStep(timing, 'synchronize plugin services', () => this.synchronizePluginServices(true, undefined, timing));
-    this.refuseIfLaunchBlocked(p, this.launchDescription.launchState(p));
+    this.refuseIfLaunchBlocked(p, this.launchDescription.launchState());
     this.refuseDuringUpdate();
     if (p.readOnly && !prepared) this.refuseIfBusy(p.id);
     this.refuseCaptureConflict();
@@ -3095,7 +3094,7 @@ export class Panel {
     await this.waitForPluginChange();
     await this.synchronizePluginServices(true);
     const desktopSetupBusy = await this.desktopSetup.isBusy();
-    this.refuseIfLaunchBlocked(p, this.launchDescription.launchState(p));
+    this.refuseIfLaunchBlocked(p, this.launchDescription.launchState());
     if (this.jobs.active().some(job => job.kind === 'host-rebuild' || job.kind === 'run' && !prepared)) throw new HttpError(409, 'wait for the native rebuild to finish before running');
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before running');
     if (this.jobs.active().some(job => job.kind === 'desktop-setup') || desktopSetupBusy) throw new HttpError(409, 'wait for desktop setup to finish before running');

@@ -1,5 +1,5 @@
-import type { IdentityField } from '../../packagers.ts';
-import type { Manifest } from '../../projects.ts';
+import type { IdentityField } from './packagers.ts';
+import type { Manifest } from './projects.ts';
 
 /**
  * The package identity a packager validates and builds with: the platform's string plugin settings plus derived

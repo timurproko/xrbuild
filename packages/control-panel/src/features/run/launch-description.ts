@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isAppVersion } from '@app/runtime/core';
 import { defaultIcon } from '@xr-build/app-icon';
 import { projectFile } from '../../embedded-projects.ts';
-import { packageIdentityOf } from '../projects/projects.ts';
+import { packageIdentityOf } from '../../package-identity.ts';
 import type { Packaging } from '../packaging/contracts.ts';
 import { projectPreviewRoute } from '../../project-build.ts';
 import { assertWritablePath } from '../../project-access.ts';
@@ -42,7 +42,6 @@ export interface LaunchDescriptionPorts {
   runner: { readonly busy: boolean; on(event: 'state', listener: (state: { phase: string }) => void): unknown; off(event: 'state', listener: (state: { phase: string }) => void): unknown };
   retryDeferredRefresh(): void;
   launchReadings(): LaunchReadings;
-  settingsSaving(projectId: string): boolean;
 }
 
 /** What Panel knows about its own preparation work when a launch asks whether anything blocks it. */
@@ -171,12 +170,12 @@ export class LaunchDescription {
     return true;
   }
 
-  launchState(p: Project): LaunchState {
+  launchState(): LaunchState {
     const r = this.ports.launchReadings();
     return {
       restartPending: r.restartPending, changingPlugins: r.changingPlugins || r.preparingRebuild, maintainingCache: r.maintainingCache,
       servicesPending: r.servicesPending, servicesProblem: r.servicesProblem, servicesNeedRestart: r.servicesNeedRestart,
-      preparingNativeRun: r.preparingNativeRun, preparingPreview: r.preparingPreview, settingsSaving: this.ports.settingsSaving(p.id),
+      preparingNativeRun: r.preparingNativeRun, preparingPreview: r.preparingPreview,
     };
   }
 
