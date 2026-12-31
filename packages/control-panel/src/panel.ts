@@ -1833,19 +1833,19 @@ export class Panel {
   /** Install a publisher's prerequisite as a job; see the publishing feature. */
   publisherSetup(pluginKey: string, name: string): Promise<Job> { return this.publishing.publisherSetup(pluginKey, name); }
 
-  packagingOf(m: Manifest | null, metadataOnly = false): Packaging { return getPackaging(m, this.packagers, packageIdentityOf, metadataOnly); }
+  packagingOf(m: Manifest | null, metadataOnly = false): Packaging { return getPackaging(m, this.packagers, metadataOnly); }
 
   withoutObsoleteContentChoices(m: Manifest): Manifest { return removeObsoleteContentChoices(m, this.packagers); }
 
-  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> { return getPackagingChoices(m, this.packagers, packageIdentityOf, metadataOnly); }
+  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> { return getPackagingChoices(m, this.packagers, metadataOnly); }
 
-  private selectedPackager(m: Manifest) { return choosePackager(m, this.packagers, packageIdentityOf); }
+  private selectedPackager(m: Manifest) { return choosePackager(m, this.packagers); }
 
   /** The package tools of the platform the app builds for; a Build that is under way asks for the one it was accepted with (`m`). */
   async packageSetupStatus(p: Project, m?: Manifest): Promise<PackagerSetupStatus> {
     return this.withPluginServices(async () => { this.manifestOf(p); return this.checkPackageSetupStatus(m ?? await this.runSettings.deliveryManifest(p)); });
   }
-  private checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> { return getPackageSetupStatus(m, this.packagers, packageIdentityOf); }
+  private checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> { return getPackageSetupStatus(m, this.packagers); }
 
   private packagingSetupPort(): PackagingSetupPort {
     const panel = this;

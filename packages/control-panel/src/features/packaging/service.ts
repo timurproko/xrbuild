@@ -35,9 +35,7 @@ const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'Web
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 
-type Identity = (manifest: Manifest, platform: string, fields: readonly IdentityField[], publishedOnlyPackager?: boolean) => Record<string, string>;
-
-export function packagingOf(manifest: Manifest | null, registry: PackagerDiscovery, identityOf: Identity, metadataOnly = false): Packaging {
+export function packagingOf(manifest: Manifest | null, registry: PackagerDiscovery, metadataOnly = false): Packaging {
   const none = (platform: string, reason: string, channel = platform): Packaging => ({ available: false, platform, channel, packager: null, fields: [], errors: [], reason });
   if (!manifest) return none('', 'the manifest has errors');
   if (manifest.kind !== 'app') return none('', 'test projects are not packaged');
@@ -50,7 +48,7 @@ export function packagingOf(manifest: Manifest | null, registry: PackagerDiscove
   const channel = selectedPlatform || (target === 'host' && found?.packager.standalone ? 'desktop' : found?.packager.name ?? '');
   if (!found) return none(platform, selectedPlatform ? `no packager plugin for platform "${selectedPlatform}"` : 'the app has no standalone packager');
   if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
-  const effectiveIdentity = identityOf(manifest, platform, found.packager.identityFields, publishedOnly(found.packager));
+  const effectiveIdentity = packageIdentityOf(manifest, platform, found.packager.identityFields, publishedOnly(found.packager));
   const errors = metadataOnly ? [] : found.packager.validate(effectiveIdentity).map(error => ({ field: `plugins.${platform}.${error.field}`, message: error.message }));
   return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup,
     fields: found.packager.identityFields, ...(effectiveIdentity.id ? { packageId: effectiveIdentity.id } : {}), fullscreen: found.packager.fullscreen === true,
@@ -61,7 +59,7 @@ export function withoutObsoleteContentChoices(manifest: Manifest, registry: Pack
   return withoutObsoleteEmbed(manifest, registry.found.filter(({ packager }) => publishedOnly(packager)).map(({ packager }) => packager.name));
 }
 
-export function packagingChoicesOf(manifest: Manifest | null, registry: PackagerDiscovery, identityOf: Identity, metadataOnly = false): Record<string, Packaging> {
+export function packagingChoicesOf(manifest: Manifest | null, registry: PackagerDiscovery, metadataOnly = false): Record<string, Packaging> {
   if (!manifest || manifest.kind !== 'app') return {};
   const choices: Array<[BuildTarget, string]> = [['host', ''], ['webxr', ''], ...registry.found
     .filter(({ packager }) => !packager.standalone)
@@ -70,7 +68,7 @@ export function packagingChoicesOf(manifest: Manifest | null, registry: Packager
     const candidate: Manifest = { ...manifest };
     if (target === 'webxr') candidate.target = 'webxr'; else delete candidate.target;
     if (platform) candidate.platform = platform; else delete candidate.platform;
-    return [`${target}:${platform}`, packagingOf(candidate, registry, identityOf, metadataOnly)];
+    return [`${target}:${platform}`, packagingOf(candidate, registry, metadataOnly)];
   }));
 }
 
@@ -101,7 +99,7 @@ export function deliverySelection(port: PackagingDeliveryPort, manifest: Manifes
 export async function deliveryInputs(port: PackagingDeliveryPort, own: Manifest, admission: PackagingDeliveryAdmission): Promise<PackagingDeliveryInputs> {
   const { settings, controllers } = admission;
   await port.runSettings.recheck(settings);
-  const manifest = projectRunOperation(own, settings), packaging = packagingOf(manifest, port.registry, packageIdentityOf);
+  const manifest = projectRunOperation(own, settings), packaging = packagingOf(manifest, port.registry);
   const packager = packaging.available ? packagerFor(port.registry, packaging.platform)?.packager : undefined;
   const headset = buildTargetOf(manifest) === 'webxr', selection = deliverySelection(port, manifest, settings);
   await port.requirePlatform(selection.platform);
@@ -159,7 +157,7 @@ export async function sourceExport(port: PackagingSourceExportPort, project: Pro
           projectName: m.name, identity: {}, out, workDir, signal: context.signal, log: context.line };
       }
       if (native) await port.prepareNative(context, native);
-      const packageInfo = packagingOf(m, port.delivery.registry, packageIdentityOf);
+      const packageInfo = packagingOf(m, port.delivery.registry);
       const packageTitle = m.plugins?.[packageInfo.platform]?.title;
       const title = typeof packageTitle === 'string' && packageTitle.trim() ? packageTitle : m.name;
       const result = await port.withStage('source', context.line, stage => createSourceExport({ sourceDir: project.dir, dependencyRoot: project.workingRoot ?? port.projects, native, title,
@@ -204,7 +202,7 @@ export async function packageBuild(port: PackagingBuildPort, project: Project, b
   await port.checkHandPackageSupport(settings);
   const prepare = () => port.withPluginServices(async () => preparePackageBuild(port, await port.prepareProject(project), body, admission));
   if (waiting) return port.startPackageJob(project.id, `Build package: ${manifest.name}`, async context => (await prepare()).work(context));
-  const packageInfo = packagingOf(manifest, port.delivery.registry, packageIdentityOf), native = settings.target.startsWith('host:');
+  const packageInfo = packagingOf(manifest, port.delivery.registry), native = settings.target.startsWith('host:');
   try { await port.packagePublication(manifest, packageInfo.platform, packagerFor(port.delivery.registry, packageInfo.platform)?.packager.content); }
   catch (error) { throw new HttpError(409, (error as Error).message); }
   if (await port.preparationNeeded({ action: 'package', native })) {
@@ -224,8 +222,8 @@ export async function preparePackageBuild(port: PackagingBuildPort, project: Pro
   const own = port.editableManifest(project), { settings } = admission;
   const { m, selection, plugins, config, packaging, controllers } = await deliveryInputs(port.delivery, own, admission);
   if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
-  const packager = selectedPackager(m, port.delivery.registry, packageIdentityOf);
-  const setup = await packageSetupStatus(m, port.delivery.registry, packageIdentityOf);
+  const packager = selectedPackager(m, port.delivery.registry);
+  const setup = await packageSetupStatus(m, port.delivery.registry);
   if (setup.state !== 'ready') throw new HttpError(409, setup.reason ?? 'package tools are not ready: run Setup before building', { needsSetup: setup.state });
   const baseIdentity = packageIdentityOf(m, packaging.platform, packager.identityFields, publishedOnly(packager));
   const str = (key: string) => baseIdentity[key];
@@ -347,7 +345,7 @@ export async function checkHandPackageSupport(settings: Pick<AdmittedRunSettings
 
 export async function preparePackageSetup(port: PackagingSetupPort, project: import('../../projects.ts').Project, acceptTerms: boolean, step?: string): Promise<Job> {
   port.editableManifest(project);
-  const manifest = await port.deliveryManifest(project), packager = selectedPackager(manifest, port.registry, packageIdentityOf);
+  const manifest = await port.deliveryManifest(project), packager = selectedPackager(manifest, port.registry);
   if (!packager.setup || !packager.setupStatus) throw new HttpError(409, 'this packager does not offer setup');
   const status = await port.setupStatus(project, manifest);
   // Only install an explicit missing step the packager marked installable, after its own license is accepted.
@@ -381,13 +379,13 @@ export async function preparePackageSetup(port: PackagingSetupPort, project: imp
 
 
 
-export async function packageSetupStatus(manifest: Manifest, registry: PackagerDiscovery, identityOf: Identity): Promise<PackagerSetupStatus> {
-  const packaging = packagingOf(manifest, registry, identityOf);
+export async function packageSetupStatus(manifest: Manifest, registry: PackagerDiscovery): Promise<PackagerSetupStatus> {
+  const packaging = packagingOf(manifest, registry);
   if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
   const packager = packagerFor(registry, packaging.platform)!.packager;
   if (!packager.setupStatus) return { state: 'ready' };
   let status: unknown;
-  try { status = await packager.setupStatus({ identity: Object.freeze(identityOf(manifest, packaging.platform, packager.identityFields, publishedOnly(packager))) }); }
+  try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(manifest, packaging.platform, packager.identityFields, publishedOnly(packager))) }); }
   catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
   if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
   const { state, reason, termsUrl, steps } = status;
@@ -396,8 +394,8 @@ export async function packageSetupStatus(manifest: Manifest, registry: PackagerD
       ...(detail !== undefined ? { detail } : {}), ...(installable ? { installable } : {}), ...(stepTerms ? { termsUrl: stepTerms } : {}) })) } : {}) };
 }
 
-export function selectedPackager(manifest: Manifest, registry: PackagerDiscovery, identityOf: Identity) {
-  const packaging = packagingOf(manifest, registry, identityOf);
+export function selectedPackager(manifest: Manifest, registry: PackagerDiscovery) {
+  const packaging = packagingOf(manifest, registry);
   if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
   return packagerFor(registry, packaging.platform)!.packager;
 }
