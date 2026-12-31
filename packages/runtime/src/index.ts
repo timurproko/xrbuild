@@ -82,7 +82,7 @@ import { immersivePreview } from './immersive-preview.ts';
 import { XrOpaqueBackground } from './xr-opaque-background.ts';
 import { XrLiveOutput } from './xr-live-output.ts';
 import { XrFrameTimes } from './xr-frame-times.ts';
-import { answerEyeRequest } from './xr-eye-capture.ts';
+import { EyeStill } from './xr-eye-still.ts';
 import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, HeldControllers, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSide, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
@@ -319,9 +319,7 @@ export class Runtime {
   private authoredRendering: RenderingChoice;
   private managedRendering: { overrides: RenderingChoice; reporter: ReturnType<typeof appRenderingReporter> } | null = null;
   private xrReadbackPending = false;
-  /** The panel's still request this page has not drawn yet, and the last one it answered so a repeated poll never takes it twice. */
-  private eyeRequest: string | null = null;
-  private eyeAnswered = '';
+  private readonly eyeStill = new EyeStill(() => ({ renderer: this.renderer, mixed: this.xrMode === 'immersive-ar', opaque: this.xrOutput.switchable && this.xrOutput.appearance === 'vr', passthroughBackground: this.xrOptions.passthroughBackground !== false, clipping: panelCropPlanes(this.view.panel, this.display) }));
   private drawnXrRendering: XrReadback | null = null;
   private readonly xrLayer: XrLayerBinding;
   private readonly legacyResolutionScale: number | undefined;
@@ -502,7 +500,7 @@ export class Runtime {
     this.debug = new AppDebug(this.channel, () => this.host?.hostNow() ?? performance.now());
     const host = this.host;
     if (!this.icon) this.timeline = handTimeline(host);
-    this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs(), displayMs: () => this.handToDisplayMs(), handDrops: () => this.handDropCount() }) : null;
+    this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs(), displayMs: () => this.handToDisplay.medianMs(performance.now(), this.displayLead.pageShareMs, this.displayLead.copyToVblankMs), handDrops: () => this.liveHandCapture === null ? null : this.handDrops.count(performance.now()) }) : null;
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
@@ -1018,7 +1016,7 @@ export class Runtime {
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
     this.xrOutput.apply(choice);
-    if (choice.capture && choice.capture.requestId !== this.eyeAnswered) this.eyeRequest = choice.capture.requestId;
+    this.eyeStill.ask(choice.capture);
     const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
     const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;
     // A deliberate switch off is not tracking loss: it releases touch holds and hand pointers now, not after the dropout grace.
@@ -1446,7 +1444,7 @@ export class Runtime {
     } : undefined;
     this.view.hideOverlays = this.view.scenePass ? () => suspendOverlays(this.appUiLayers, this.interaction.modalRoot, foreground?.scene) : null;
     try {
-      if (xr) { this.drawXr(scene, camera); if (this.eyeRequest) this.takeEyes(scene); }
+      if (xr) { this.drawXr(scene, camera); this.eyeStill.answer(scene); }
       else this.view.render(scene, camera, this.currentEyes, drawForeground);
     } catch (error) {
       this.immersiveRun?.report('renderer');
@@ -1696,16 +1694,6 @@ export class Runtime {
     return median(this.deliveryMs.slice(-Math.max(1, Math.round(this.channel?.hands?.trackingHz ?? 60))));
   }
 
-  /** Median over about the last second of a hand's camera frame arrival to the display refresh showing it, ms; null without a measured host delay. */
-  private handToDisplayMs(): number | null {
-    return this.handToDisplay.medianMs(performance.now(), this.displayLead.pageShareMs, this.displayLead.copyToVblankMs);
-  }
-
-  /** Hands that went missing and came back within the page's hold over the last minute; null before any hand result. */
-  private handDropCount(): number | null {
-    return this.liveHandCapture === null ? null : this.handDrops.count(performance.now());
-  }
-
   /** Physical part of the panel currently visible after mono cover-cropping. */
   private visibleDisplay(): DisplayInfo {
     if (this.stereo || this.presenting) return this.display;
@@ -1824,15 +1812,6 @@ export class Runtime {
       if (passthrough || opaqueRun) scene.background = background;
       if (passthrough) this.renderer.setClearAlpha(clearAlpha);
     }
-  }
-
-  /** Answers the panel's still request with this frame's app scene through both eyes (xr-eye-capture.ts). */
-  private takeEyes(scene: THREE.Scene): void {
-    const requestId = this.eyeRequest!;
-    this.eyeRequest = null; this.eyeAnswered = requestId;
-    const opaqueRun = this.xrOutput.switchable && this.xrMode === 'immersive-ar' && this.xrOutput.appearance === 'vr';
-    answerEyeRequest({ renderer: this.renderer, scene, href: typeof location === 'undefined' ? '' : location.href, requestId, mixed: this.xrMode === 'immersive-ar',
-      transparent: this.xrMode === 'immersive-ar' && this.xrOptions.passthroughBackground !== false && !opaqueRun, clipping: panelCropPlanes(this.view.panel, this.display) });
   }
 
   /** Reuse the app's lighting and world matrices without reparenting hands, cursor or lights. */
