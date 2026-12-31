@@ -1137,7 +1137,7 @@
     "method": "POST",
     "path": "hands/correction/retry",
     "feature": "hands",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
@@ -1689,7 +1689,7 @@
     "method": "PUT",
     "path": "hands/correction",
     "feature": "hands",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "PUT",

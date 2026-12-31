@@ -151,6 +151,10 @@ test('the run bar camera stays on screen on every frame while an app launches an
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
     };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    // A slow runner delivers the Recordings stylesheet after the page has drawn the camera, as it did when this test read
+    // 24 px beside 24 px; holding the sheet back 1.5 s makes that happen on every run.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{const real = Object.getOwnPropertyDescriptor(HTMLLinkElement.prototype, 'href');
+      Object.defineProperty(HTMLLinkElement.prototype, 'href', { ...real, set(value) { if (String(value).endsWith('/recordings.css')) setTimeout(() => real.set.call(this, value), 1500); else real.set.call(this, value); } });}` });
     await navigate(new URL('/', panel.url).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
     await evaluate(`([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample'))).click()`);
     const camera = `document.querySelector('#run-dock .ds-run-control button[aria-label="Take photo"]')`;

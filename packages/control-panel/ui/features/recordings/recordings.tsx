@@ -295,7 +295,11 @@ export default {
   version: 1,
   /** `photos` is core's screenshot host, `hands` the Recorder's: one drawer reads both and neither needs the other's route. */
   async mount({ photos, hands }: { photos: Host; hands: Host }) {
-    const sheet = document.createElement('link'); sheet.rel = 'stylesheet'; sheet.href = new URL('./recordings.css', import.meta.url).href; document.head.append(sheet);
+    // The camera's size comes from this sheet, so the run bars get no camera before it has loaded: drawn earlier, it showed at
+    // the full run bar icon size until the sheet arrived. A failed load still proceeds, with the unstyled camera.
+    const sheet = document.createElement('link'), loaded = new Promise<void>(done => { sheet.onload = sheet.onerror = () => done(); });
+    sheet.rel = 'stylesheet'; sheet.href = new URL('./recordings.css', import.meta.url).href; document.head.append(sheet);
+    await loaded;
     const tab = hands.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
     const base = createStore();
     const ctx: Context = { photos, hands, store: base, refresh };
