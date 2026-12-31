@@ -1,47 +1,57 @@
-// The live Pointer and Input test (pointer-input): Controller Style, Hand ray, the pointer's look and Input change while
-// the headset app runs, through the run's temporary settings, and the wearer says what changed (docs/pc-checks.md).
+// The live Pointer and Input test (pointer-input): the Controller switch, Ray pointer's and Dot's Modes, the pointer's look
+// and Input change while the headset app runs, through the run's temporary settings, and the wearer says what changed
+// (docs/pc-checks.md).
 import { observeHeadset } from './immersive.mjs';
 import { nextReading } from './observations.mjs';
 
 // Each step saves its start in the disposable copy, so every live change begins from a known look whichever step ran
-// before it. Hand ray is off for Live Input, as it is by default, so only a finger touch reaches the panel.
+// before it. Live Pointer starts with both inputs in each Mode, the hand's dot saved on so it stays when its ray goes. Hand
+// ray is off for Live Input, as it is by default, so only a finger touch reaches the panel.
 export const LIVE_START = {
   models: { general: { inputs: ['controller'], controllerModels: 'realistic' } },
-  pointer: { general: { inputs: ['hand','controller'], controllerModels: 'realistic', handRay: true }, pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } },
+  pointer: { general: { inputs: ['hand','controller'], controllerModels: 'realistic', handRay: true }, pointer: { rayColor: '#ffffff', rayDot: true, handDot: true, controllerDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } },
   input: { general: { inputs: ['controller'], controllerModels: 'realistic', handRay: false } },
 };
 const WHEN = ['Within a second','Took longer','Did not change','Could not tell'];
 const change = (label, headset, look) => ({ label, headset, question: `${label}: ${look}. When did it change?`, choices: WHEN });
 // Leaning back moves the head away from where the session started, where a dot drawn through a wrong view would be hidden.
 const onTip = ray => ({ label: `${ray[0].toUpperCase()}${ray.slice(1)} ray dot on tip`, question: `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`, choices: ['On the tip','Away from the tip','No dot','Could not tell'] });
+// What the panel's Pointer tab sends a running app for each choice (savePointerChoice): the Controller switch and the
+// controllers in Ray pointer's Mode are one controller choice, and Dot's Mode sets each input's dot.
+const rays = (controller, hand) => ({ controllerModels: 'realistic', controllerRay: controller, handRay: hand });
+const dots = (hand, controller) => ({ pointer: { rayDot: hand || controller, handDot: hand, controllerDot: controller } });
 const aim = height => ({ label: `${height[0].toUpperCase()}${height.slice(1)} aim`, question: `Hold a controller at ${height} height and point at a button on the panel. Is the dot round and drawn on top of the panel?`, choices: ['Round, on top','Not round','Hidden by the panel','No dot','Could not tell'] });
 /** What each step asks, in order. A step with `headset` first makes that change in the running app, then asks. */
 export const LIVE_STEPS = {
   models: [
-    { label: 'Models in hands', question: 'Realistic: hold both controllers. Are the controller models in your hands?', choices: ['In my hands','Not drawn','Not in my hands','Could not tell'] },
+    { label: 'Models in hands', question: 'Controller on: hold both controllers. Are the controller models in your hands?', choices: ['In my hands','Not drawn','Not in my hands','Could not tell'] },
     { label: 'Model buttons', question: 'Press the trigger, the grip and each button. Do they move on the models?', choices: ['Trigger and buttons move','Some do not move','Nothing moves','Could not tell'] },
     aim('waist'), aim('chest'), aim('eye'),
   ],
   pointer: [
     { label: 'Pointer start', question: 'Hold both controllers and point at a button on the panel. Do you see the controller models and their rays?', choices: ['Models and rays','Rays only','Neither','Could not tell'] },
-    change('Controller Style Off', { controllerModels: 'off' }, 'the controller models and rays should go, leaving only the dot'),
-    change('Controller Style Simple ray', { controllerModels: 'simple' }, 'a ray should show without a controller model'),
-    change('Controller Style Realistic', { controllerModels: 'realistic' }, 'the controller models should come back with their rays'),
+    change('Controller Off', { controllerModels: 'simple', controllerRay: true }, 'the controller models should go, leaving their rays'),
+    change('Controller On', { controllerModels: 'realistic', controllerRay: true }, 'the controller models should come back'),
+    change('Ray pointer Hands', rays(false, true), 'the controllers\' rays should go, leaving the models and the dot'),
     { label: 'Hand rays', question: 'Put the controllers down and raise your hands. Is there a ray from each hand?', choices: ['Ray from each hand','No hand ray','Could not tell'] },
     onTip('hand'),
-    change('Hand ray Off', { handRay: false }, 'the rays from your hands should go'),
-    change('Hand ray On', { handRay: true }, 'the rays from your hands should come back'),
-    { label: 'Pointing', question: 'Pick up the controllers and point at a button on the panel.', choices: ['Pointing','Could not tell'] },
+    change('Ray pointer Controllers', rays(true, false), 'the rays from your hands should go, leaving a dot where each hand points'),
+    { label: 'Hand dot pinch', question: 'Point a hand at a button so its dot is on it, and pinch. Did the button press?', choices: ['Pressed','Did not press','No dot','Could not tell'] },
+    change('Ray pointer both', rays(true, true), 'the rays from your hands should come back'),
+    change('Dot Controllers', dots(false, true), 'the dot where each hand points should go'),
+    change('Dot Hands', dots(true, false), 'the dot where each hand points should come back'),
+    { label: 'Controller without dot', question: 'Pick up the controllers and point at a button on the panel. Is there a ray with no dot at its end?', choices: ['Ray, no dot','A dot too','No ray','Could not tell'] },
+    change('Dot both', dots(true, true), 'the dot should come back at the end of each ray'),
     onTip('controller'),
     change('Ray Colour red', { pointer: { rayColor: '#ff3b30' } }, 'the rays should turn red'),
-    change('Ray Dot Off', { pointer: { rayDot: false } }, 'the dot at the end of each ray should go'),
-    change('Ray Dot On', { pointer: { rayDot: true } }, 'the dot should come back'),
     change('Dot Style Ring', { pointer: { dotStyle: 'ring' } }, 'the dot should become a ring'),
     change('Dot Scale 3', { pointer: { dotScale: 3 } }, 'the dot should grow to about three times its size'),
     change('Dot Colour yellow', { pointer: { dotColor: '#ffd60a' } }, 'the dot should turn yellow'),
+    change('Ray pointer None', rays(false, false), 'the rays should go, leaving the models and the dot'),
+    change('Dot None', dots(false, false), 'the dot should go'),
   ],
   input: [
-    { label: 'Controllers only', question: 'Controllers only, Realistic: do you see a ray and a controller model in each hand?', choices: ['Ray and model','Ray only','Neither','Could not tell'] },
+    { label: 'Controllers only', question: 'Controllers only, Controller on: do you see a ray and a controller model in each hand?', choices: ['Ray and model','Ray only','Neither','Could not tell'] },
     { label: 'Hands added', headset: { hands: true }, question: 'Hands are now on. Put the controllers down and touch a button on the panel with a finger. Did it respond?', choices: ['Responded','No hands drawn','Did not respond','Could not tell'] },
     { label: 'Picked up', question: 'Pick up the controllers. Are the ray and the model back in each hand?', choices: ['Ray and model back','Ray only','Neither','Could not tell'] },
     { label: 'Controllers removed', headset: { controllers: false }, question: 'Controllers are now off. Did the rays and models go?', choices: ['Gone','Still drawn','Could not tell'] },
@@ -50,7 +60,7 @@ export const LIVE_STEPS = {
 };
 export const SAVED_AFTER_STOP = 'Saved after Stop';
 /** The saved Run values a live change must never write; Live Pointer compares them after Stop with those it launched with. */
-export const LIVE_SAVED_FIELDS = ['general.inputs','general.controllerModels','general.handRay','pointer.rayColor','pointer.rayDot','pointer.dotStyle','pointer.dotScale','pointer.dotColor'];
+export const LIVE_SAVED_FIELDS = ['general.inputs','general.controllerModels','general.controllerRay','general.handRay','pointer.rayColor','pointer.rayDot','pointer.handDot','pointer.controllerDot','pointer.dotStyle','pointer.dotScale','pointer.dotColor'];
 export const LIVE_LABELS = [...Object.values(LIVE_STEPS).flat().map(s => s.label), SAVED_AFTER_STOP];
 const valueAt = (values, field) => JSON.stringify(field.split('.').reduce((value, key) => value?.[key], values) ?? null);
 
@@ -86,7 +96,7 @@ export function liveResults(rows) {
   for (const row of rows) {
     if (row.saved) {
       const { changed, temporaryCleared } = row.saved;
-      lines.push(`  ${row.label}: ${changed.length ? `WRONG: the saved ${changed.join(', ')} changed` : 'saved Input, Controller Style, Hand ray and Pointer unchanged'}; the run's temporary settings ${temporaryCleared ? 'are gone' : 'are still held (WRONG)'}`);
+      lines.push(`  ${row.label}: ${changed.length ? `WRONG: the saved ${changed.join(', ')} changed` : 'saved Input and Pointer unchanged'}; the run's temporary settings ${temporaryCleared ? 'are gone' : 'are still held (WRONG)'}`);
       continue;
     }
     const d = DIAGNOSTIC.exec(row.diagnostic ?? ''), counts = row.hands === null ? 'no input counts' : `${row.hands}:${row.controllers}:${row.tracked} (hands:controllers:tracked)`;

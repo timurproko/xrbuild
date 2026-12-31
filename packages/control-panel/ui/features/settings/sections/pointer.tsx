@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
-import { ColorField, Field, Grid, NumberSlider, Section, SelectField, Stack, Switch } from '../../../design-system/components/index.ts';
+import { ColorSwatch, Field, Flex, Grid, NumberSlider, Section, Select, SelectField, Stack, Switch } from '../../../design-system/components/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
-import type { PointerModel, PointerPreviewState, RunSwitchModel } from '../../../state/types.ts';
+import type { PointerModel, PointerPreviewState } from '../../../state/types.ts';
 import { createPointerPreview, POINTER_PREVIEW_SIZE } from '../../apps/pointer-preview.ts';
 
 function PointerPreview({ preview }: { preview: PointerPreviewState }) {
@@ -26,46 +26,50 @@ function PointerPreview({ preview }: { preview: PointerPreviewState }) {
   return <canvas ref={canvas} className="pointer-illustration" role="img" aria-label="Pointer preview" {...POINTER_PREVIEW_SIZE} />;
 }
 
-/** A group's on and off, at the right of its heading as AI's is; `hint` says what it turns on. */
-function GroupSwitch({ f, label, hint }: { f: RunSwitchModel; label: string; hint: string }) {
+/** The Controller switch at the right of its heading, as AI's is. */
+function ControllerSwitch({ f }: { f: NonNullable<PointerModel['controller']> }) {
   const input = useRef<HTMLInputElement>(null);
   // Each redraw shows the saved value, so a save that fails puts the switch back.
   useLayoutEffect(() => { if (input.current) input.current.checked = f.checked; });
-  return <Switch bare ref={input} {...f.attributes} aria-label={label} aria-description={hint} hint={hint} defaultChecked={f.checked} disabled={f.disabled} />;
+  const hint = 'Draws a model of each controller, its buttons moving. Its ray is chosen in Ray pointer, Mode.';
+  return <Switch bare ref={input} {...f.attributes} aria-label={f.label} aria-description={hint} hint={hint} defaultChecked={f.checked} disabled={f.disabled} />;
 }
 
 function Pointer({ model }: SectionProps) {
   const { controller, ray, dot, preview } = model.pointer as PointerModel;
+  const { label: styleLabel, ...style } = dot.style;
   const divider = (shown: boolean) => `settings-subgroup${shown ? ' ds-section-divider' : ''}`;
   return (
     <Grid className="settings-grid pointer-layout">
       <Stack>
-        {controller ? <Section title="Controller" className={divider(false)}>
-          <Grid className="settings-grid"><SelectField {...controller} /></Grid>
-        </Section> : null}
-        {ray ? <Section title="Ray pointer" className={divider(!!controller)} headingClass="label"
-          headingAction={ray.toggle ? <GroupSwitch f={ray.toggle} label="Ray pointer" hint="Hand ray: tracked hands point at controls out of reach. Controllers always point." /> : null}>
-          {ray.colour ? <Grid className="settings-grid"><ColorField {...ray.colour} /></Grid> : null}
-        </Section> : null}
-        <Section title="Dot" className={divider(!!controller || !!ray)} headingClass="label"
-          headingAction={<GroupSwitch f={dot.toggle} label="Dot" hint="A dot where a ray meets a control." />}>
-          {dot.fields ? (
-            <>
-              <Grid className="settings-grid">
-                <ColorField {...dot.fields.colour} />
-                <SelectField label="Style" {...dot.fields.style} />
-              </Grid>
-              <Field as="div" label={<span id="settings-pointer-dot-scale-label">Scale</span>}>
-                <NumberSlider className="cursor-scale-row" label="Scale" name={dot.fields.scale.name} min={dot.fields.scale.min} max={dot.fields.scale.max}
-                  step={dot.fields.scale.step} defaultValue={dot.fields.scale.value} disabled={dot.fields.scale.disabled} required
-                  numberProps={{ id: 'settings-pointer-dot-scale', 'aria-labelledby': 'settings-pointer-dot-scale-label', 'aria-label': undefined }}
-                  sliderProps={{ 'aria-label': 'Dot scale slider', 'data-pointer-dot-scale-preview': '' }} />
-              </Field>
-            </>
-          ) : null}
+        {controller ? <Section title="Controller" className={divider(false)} headingClass="label" headingAction={<ControllerSwitch f={controller} />} /> : null}
+        <Section title="Ray pointer" className={divider(!!controller)} headingClass="label">
+          <Grid className="settings-grid pointer-mode-row">
+            <SelectField label="Mode" labelId="settings-pointer-mode-label" {...ray.mode}
+              after={<Flex as="span" gap={12} wrap={false}>
+                <ColorSwatch name={ray.colour.name} value={ray.colour.value} label={ray.colour.swatchLabel} disabled={ray.colour.disabled} />
+                {/* Dot's style item's place, empty, so both Modes end together and both colour circles share a column. */}
+                <span className="ds-select-swatch" aria-hidden="true" />
+              </Flex>} />
+          </Grid>
+        </Section>
+        <Section title="Dot" className={divider(true)} headingClass="label">
+          <Grid className="settings-grid pointer-mode-row">
+            <SelectField label="Mode" labelId="settings-pointer-dot-mode-label" {...dot.mode}
+              after={<Flex as="span" gap={12} wrap={false}>
+                <ColorSwatch name={dot.colour.name} value={dot.colour.value} label={dot.colour.swatchLabel} disabled={dot.colour.disabled} />
+                <Select swatch {...style} buttonAttributes={{ 'aria-label': styleLabel }} />
+              </Flex>} />
+          </Grid>
+          <Field as="div" label={<span id="settings-pointer-dot-scale-label">Scale</span>}>
+            <NumberSlider className="cursor-scale-row" label="Scale" name={dot.scale.name} min={dot.scale.min} max={dot.scale.max}
+              step={dot.scale.step} defaultValue={dot.scale.value} disabled={dot.scale.disabled} required
+              numberProps={{ id: 'settings-pointer-dot-scale', 'aria-labelledby': 'settings-pointer-dot-scale-label', 'aria-label': undefined }}
+              sliderProps={{ 'aria-label': 'Dot scale slider', 'data-pointer-dot-scale-preview': '' }} />
+          </Field>
         </Section>
       </Stack>
-      {preview ? <PointerPreview preview={preview} /> : null}
+      <PointerPreview preview={preview} />
     </Grid>
   );
 }

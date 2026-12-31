@@ -3,7 +3,7 @@ import { DEFAULT_DISPLAY_LEAD_MS } from './display-lead.ts';
 import { HandCorrectionStage, type CorrectionContext, type CorrectionState, type CorrectionBudget } from './hand-correction-stage.ts';
 import { HAND_CORRECTION_ALLOWANCE_MS, type HandCorrectionModule, type CorrectionReset } from './hand-correction.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
-import { resolvePointerLook, type PointerLook } from './pointer-look.ts';
+import { handDotOn, resolvePointerLook, type PointerLook } from './pointer-look.ts';
 import { ALL_CAPABILITIES, type Vec3, type HandCapabilities, type HandsMessage } from './protocol.ts';
 
 export type HandSourcePolicy = 'off' | 'native' | 'webxr';
@@ -20,6 +20,8 @@ export interface HeadsetInputs {
   handRay: boolean;
   /** how tracked controllers are drawn: models from the app's own files, the simple ray, or no ray line (cursor only) */
   controllerModels: 'realistic' | 'simple' | 'off';
+  /** each controller's beam: on with `simple`, off with `off`, and with `realistic` unless declared `false` */
+  controllerRay: boolean;
   /** the ray's colour and the dot's look (`PointerLook`), whole */
   pointer: PointerLook;
   /**
@@ -40,7 +42,16 @@ export function headsetInputs(policy: HandSourcePolicy, declared?: unknown): Hea
   const d = declared && typeof declared === 'object' && !Array.isArray(declared) ? declared as Record<string, unknown> : {};
   const hands = policy === 'webxr' && d.hands !== false;
   const controllerModels = d.controllerModels === 'realistic' || d.controllerModels === 'off' ? d.controllerModels : 'simple';
-  return { hands, controllers: d.controllers !== false, handRay: hands && d.handRay === true, controllerModels, live: d.live === true, ...(d.mode === 'vr' || d.mode === 'mr' ? { mode: d.mode } : {}), pointer: resolvePointerLook(d.pointer) };
+  return { hands, controllers: d.controllers !== false, handRay: hands && d.handRay === true, controllerModels, controllerRay: controllerRayOn(controllerModels, d.controllerRay),
+    live: d.live === true, ...(d.mode === 'vr' || d.mode === 'mr' ? { mode: d.mode } : {}), pointer: resolvePointerLook(d.pointer) };
+}
+/** A controller's beam: `simple` is the beam alone and `off` neither model nor beam; only a realistic model drops it, with `controllerRay: false`. */
+export function controllerRayOn(controllerModels: HeadsetInputs['controllerModels'], controllerRay: unknown): boolean {
+  return controllerModels === 'simple' || controllerModels === 'realistic' && controllerRay !== false;
+}
+/** Whether hands point at controls out of reach: with the hand ray, or with a hand's dot and no beam. */
+export function handsAim(inputs: Pick<HeadsetInputs, 'hands' | 'handRay' | 'pointer'>): boolean {
+  return inputs.hands && (inputs.handRay || handDotOn(inputs.pointer, inputs.handRay));
 }
 /** Exactly once, after provider panel conversion and before shared filtering/gestures. */
 export function prepareHandFrame(frame: HandsMessage, profile: HandProfile = handProfile()): HandsMessage {

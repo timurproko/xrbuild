@@ -1,5 +1,5 @@
-// Far pointing with tracked hands in a headset session (the headset's `handRay` input, off by default): each hand's
-// target ray is a ray pointer of source `hand-ray`, and a pinch presses, drags and releases what it points at. Direct
+// Far pointing with tracked hands in a headset session (the headset's hand ray or a hand's dot, both off by default): each
+// hand's target ray is a ray pointer of source `hand-ray`, and a pinch presses, drags and releases what it points at. Direct
 // touch always wins: the ray switches off while the hand is near a control or touches one, and comes back only after
 // the hand has stayed farther away for a moment.
 import * as THREE from 'three';

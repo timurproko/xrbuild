@@ -90,19 +90,19 @@ When Headset is the current Run platform, General SHALL offer Hands and Controll
 
 ### Requirement: Headset hand ray setting
 
-The Pointer tab SHALL show Hand ray on Headset, as the switch in the Ray pointer heading, only when Hands is selected. Hand ray SHALL default Off and SHALL NOT point at runtime without Hands enabled. Applicable Headset publication SHALL carry the admitted value. Host targets SHALL NOT stamp it.
+The Pointer tab SHALL offer Hands in Ray pointer's Mode on Headset only when Hands is selected, stored as `headset.handRay`. Hand ray SHALL default Off and SHALL NOT point at runtime without Hands enabled. Applicable Headset publication SHALL carry the admitted value. Host targets SHALL NOT stamp it.
 
 #### Scenario: Default headset build
 - **WHEN** no Hand ray is explicitly selected and Hands is on
-- **THEN** the Pointer tab shows the Ray pointer switch Off and an applicable publication declares it off
+- **THEN** Ray pointer's Mode does not include Hands and an applicable publication declares the hand ray off
 
 #### Scenario: Hand ray turned on
-- **WHEN** a person turns the Ray pointer switch on in the Pointer tab
+- **WHEN** a person adds Hands to Ray pointer's Mode in the Pointer tab
 - **THEN** working settings store the Hand ray choice and the next applicable publication declares it on
 
 #### Scenario: Hands off
 - **WHEN** the person turns Hands off after enabling Hand ray
-- **THEN** the Ray pointer switch disappears and the applicable runtime does not point with hands
+- **THEN** Ray pointer's Mode no longer offers Hands and the applicable runtime does not point with hands
 
 #### Scenario: Invalid value
 - **WHEN** the app's `headset.handRay` or an admitted Hand ray setting is not a boolean
@@ -259,7 +259,7 @@ General SHALL show applicable declared runtime fields on Run, Publish and Build.
 
 #### Scenario: Conditional headset fields
 - **WHEN** Headset Input changes among None, Hands, Controllers and both
-- **THEN** Input keeps the same half-row width and stays alone in Display, while the Pointer tab shows Controller models only for Controllers, with Off, Simple ray, Realistic, and Hand ray only for Hands
+- **THEN** Input keeps the same half-row width and stays alone in Display, while the Pointer tab shows the Controller switch only for Controllers and each Mode offers only the inputs Input has
 - **AND** hidden rows have no placeholder and a completed save does not leave Input busy
 
 #### Scenario: Development option and preset comparison

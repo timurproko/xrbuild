@@ -72,7 +72,7 @@ A version 1 store (user schemas only) is read with the shipped presets ahead of 
 - The only route is `GET /api/controllers/mappings`, which answers the store, the shipped presets and the editor slots.
   Other methods on it are not served.
 - To change a stored schema, edit the file. A preview reads it at each load and a build resolves it at each build.
-- An invalid store is reported in the Controllers section and left untouched; an app that chose a user schema then
+- An invalid store is reported in the Controller section and left untouched; an app that chose a user schema then
   builds with Default and a warning.
 
 ## An app's own mapping and actions
@@ -90,7 +90,7 @@ A version 1 store (user schemas only) is read with the shipped presets ahead of 
 - `controllerActions` lists up to 32 actions the app handles. Ids match `^[A-Za-z][A-Za-z0-9._:-]{0,63}$` and must not
   be a core action or repeat; labels are 1 to 40 characters. A `button` action fits buttons and a stick direction; an
   `axis` action fits a stick axis.
-- Bindings may name an action the app does not declare. The build keeps it and logs a warning; the Controllers section
+- Bindings may name an action the app does not declare. The build keeps it and logs a warning; the Controller section
   marks it **Not declared by this app**.
 
 ## In a build
@@ -120,14 +120,14 @@ For Headset, choose **Headset** as the app's platform and set its inputs and bin
 
 The settings and bindings are taken when Publish, Build or Export is pressed. A binding edited while that job waits reaches the next one.
 
-Changing either controller's bindings (even under the same preset), input membership, the controller Style or Hand ray requires **re-publishing**. Rebuilding the APK alone does not apply those changes. An installed launcher at the same published address picks them up on its next page load without an APK rebuild solely for settings; a running app keeps its starting mapping. Build still checks only whether the app has a live publication, not whether local settings or source match it.
+Changing either controller's bindings (even under the same preset), input membership or the Pointer tab's choices requires **re-publishing**. Rebuilding the APK alone does not apply those changes. An installed launcher at the same published address picks them up on its next page load without an APK rebuild solely for settings; a running app keeps its starting mapping. Build still checks only whether the app has a live publication, not whether local settings or source match it.
 
-## Display → Controllers
+## Display → Controller
 
-Headset apps (a WebXR target with a platform) show **Controllers** in the **Display** block while Controllers is one of
+Headset apps (a WebXR target with a platform) show **Controller** in the **Display** block while Controllers is one of
 the Headset inputs; folded, it is one of the block's tabs:
 
-- The block has one preset menu, **Headset Run presets** in its header, for inputs, the controller Style, Hand ray and
+- The block has one preset menu, **Headset Run presets** in its header, for inputs, the Pointer tab's choices and
   both controllers' bindings. Controllers has no preset menu of its own, and choosing or resetting a Run preset redraws
   the bindings. Schemas and rendering dependencies load alongside project data before Settings first renders; cold
   startup uses the normal page loader, not a separate controller-loading part. A failed schema read shows a local error

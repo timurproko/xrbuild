@@ -72,7 +72,8 @@ import { handProfile, type HandProfile } from './hand-profile.ts';
 import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope, type HandDrawing } from './hand-profile-control.ts';
 import { HandCorrectionLoader } from './hand-correction-loader.ts';
 import { previewHandScope, subscribeHandProfile } from './hand-profile-preview.ts';
-import { HandFrameIngress, handSourcePolicy, headsetInputs, type HeadsetInputs } from './hand-source.ts';
+import { controllerRayOn, HandFrameIngress, handsAim, handSourcePolicy, headsetInputs, type HeadsetInputs } from './hand-source.ts';
+import { handDotOn } from './pointer-look.ts';
 import { handTimeline } from './hand-timeline.ts';
 import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
@@ -1002,8 +1003,8 @@ export class Runtime {
   setCursorScale(scale: number): void { this.cursorObject.setScale(scale); }
 
   /**
-   * Takes the panel's Controller models, Hand ray and pointer look at run time. A hand ray needs hands, which a session
-   * asks for when it starts, so it never turns on without them.
+   * Takes the panel's Controller models, controller ray, Hand ray and pointer look at run time. Hands point at a distance
+   * only while they are on, which a session asks for when it starts, so neither a hand ray nor a hand dot turns on without them.
    */
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
@@ -1013,10 +1014,11 @@ export class Runtime {
     // A deliberate switch off is not tracking loss: it releases touch holds and hand pointers now, not after the dropout grace.
     if (this.xrInputs.hands && !hands) this.handIngress.reset();
     this.xrControllers.enabled = controllers;
-    this.xrInputs = { ...this.xrInputs, hands, controllers, controllerModels: choice.controllerModels, handRay: hands && choice.handRay, pointer: choice.pointer };
+    this.xrInputs = { ...this.xrInputs, hands, controllers, controllerModels: choice.controllerModels, controllerRay: controllerRayOn(choice.controllerModels, choice.controllerRay),
+      handRay: hands && choice.handRay, pointer: choice.pointer };
     this.controllersObject.setLook(choice.pointer);
     this.controllerModelsObject?.setEnabled(controllers && choice.controllerModels === 'realistic');
-    if (!this.xrInputs.handRay) { this.xrHandRayStates = []; this.handRays.reset(); }
+    if (!handsAim(this.xrInputs)) { this.xrHandRayStates = []; this.handRays.reset(); }
   }
 
   /** The cursor style shown now: `auto` resolved for this display and the current view. */
@@ -1360,14 +1362,15 @@ export class Runtime {
     if (xr) this.controllerActions.update(this.controllerFrameList, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
     // Hands' rays after the controllers and before the touch update, which then skips a hand whose ray holds a target.
     const xrRays = xr ? this.xrHandRayStates.map(h => ({ handId: h.handId, ray: h.ray && this.worldRay(h.ray) })) : undefined;
-    const handRayList = xrRays ? this.handRays.update(xrRays, this.sceneHands) : [];
+    const handDot = handDotOn(this.xrInputs.pointer, this.xrInputs.handRay);
+    const handRayList = xrRays ? this.handRays.update(xrRays, this.sceneHands).map(r => ({ ...r, beam: this.xrInputs.handRay, dot: handDot })) : [];
     // A tap counts once, even when the next frame has no new controller read.
     for (const c of this.xrControllerStates) { c.taps = {}; c.repressed = {}; }
     const capture = replayHands ? replayHands.source.visibleCapture : this.liveHandCapture;
     const handEvidence = { sequence: capture ?? 0, visible: capture !== null && (this.handCaptureFloor === null || capture > this.handCaptureFloor) };
     this.interaction.update(this.sceneHands, this.metre, handEvidence);
-    // Controller models `off`: no beam for controllers, only the cursor where they point.
-    const controllerRays = this.xrInputs.controllerModels === 'off' ? this.controllerFrameList.map((c) => ({ id: c.id, ray: c.ray, beam: false })) : this.controllerFrameList;
+    // A controller without its ray still points and presses; only the dot where it meets a control may show.
+    const controllerRays = this.xrInputs.controllerRay ? this.controllerFrameList : this.controllerFrameList.map((c) => ({ id: c.id, ray: c.ray, beam: false }));
     this.controllersObject.update(handRayList.length ? [...controllerRays, ...handRayList] : controllerRays, this.interaction, this.metre);
     // Models follow the grip. One hides only where a hand of its own side is drawn: that controller is put down and the
     // hand is the side's input. A held controller's hand is not drawn, so its model shows, and the other side keeps its own.
@@ -1718,7 +1721,7 @@ export class Runtime {
     const held = this.heldSides = this.heldControllers.update(frame.session, now, !this.disposed && this.xrInputs.hands && this.xrInputs.controllers);
     if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands, held), now);
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
-    this.xrHandRayStates = this.disposed || !this.xrInputs.handRay ? [] : this.xrHands.readRays(frame, space, this.xrPanel, held);
+    this.xrHandRayStates = this.disposed || !handsAim(this.xrInputs) ? [] : this.xrHands.readRays(frame, space, this.xrPanel, held);
     return !!pose?.views.length;
   }
 

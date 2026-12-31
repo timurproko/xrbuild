@@ -94,7 +94,7 @@ export { settleRunValues, runBlocker, headsetRunBlocker, runRowToggles } from '.
 export { saveRunChoice, editRunParameter } from './run-params/run-edit.js';
 export { runPresetMenu, runPresetSlot, runPresetFor } from './run-params/presets.js';
 export { cursorScaleRange, rememberedCursorDot, rememberCursorDot } from './run-params/cursor.js';
-export { settingsManifestFor, setGovernorTuningLive } from './run-params/settings-models.js';
+export { settingsManifestFor, setGovernorTuningLive, pointerChoices } from './run-params/settings-models.js';
 export { FOLLOW_RENDERING, appSettingRun, headsetRender, headsetRenderValues, headsetUnsavedRender, holdLayerRefresh } from './run-params/rendering-model.js';
 export { wireNumberSlider, clearAppSettingError, currentNumberValue, restoreNumberSlider, discardNumberEdit, renderSettingsRollback, syncNumberSlider, restoreAppSettingsFields, hasAppSettingSlider } from './run-params/number-sliders.js';
 export { settingsHost, showSettings, focusIn, giveFocusBack, settingsFocus, dropSettings, redrawSettingsCard, refreshSettings } from './run-params/settings-card.js';

@@ -15,6 +15,7 @@ export interface HeadsetValues {
   controllers?: boolean;
   handRay?: boolean;
   controllerModels?: 'realistic' | 'simple' | 'off';
+  controllerRay?: boolean;
   pointer?: Partial<PointerLook>;
   mode?: 'vr' | 'mr';
 }
@@ -29,7 +30,7 @@ export interface PortableManifest extends PlatformManifest, RenderManifest {
   plugins?: Record<string, Record<string, unknown>>;
 }
 /** The general fields a headset payload reads: the input set, the ray and controller look, and the mode. */
-interface HeadsetGeneral { inputs?: readonly string[]; handRay?: boolean; controllerModels?: HeadsetValues['controllerModels']; mode?: HeadsetValues['mode'] }
+interface HeadsetGeneral { inputs?: readonly string[]; handRay?: boolean; controllerModels?: HeadsetValues['controllerModels']; controllerRay?: boolean; mode?: HeadsetValues['mode'] }
 
 /** The shared slot each Run platform is. */
 export const RUN_SLOTS: Readonly<Record<RunPlatform, string>> = Object.freeze({ desktop: 'desktop', browser: 'alt', headset: 'headset' });
@@ -120,10 +121,11 @@ export function headsetValues(manifest: Pick<PortableManifest, 'headset'> | null
   if (general.inputs) { saved.hands = general.inputs.includes('hand'); saved.controllers = general.inputs.includes('controller'); }
   if (general.handRay !== undefined) saved.handRay = general.handRay;
   if (general.controllerModels !== undefined) saved.controllerModels = general.controllerModels;
+  if (general.controllerRay !== undefined) saved.controllerRay = general.controllerRay;
   if (pointer) saved.pointer = { ...saved.pointer, ...pointer };
   if (general.mode !== undefined) saved.mode = general.mode;
   if (saved.hands === false) delete saved.handRay;
-  if (saved.controllers === false) delete saved.controllerModels;
+  if (saved.controllers === false) { delete saved.controllerModels; delete saved.controllerRay; }
   return saved;
 }
 /**

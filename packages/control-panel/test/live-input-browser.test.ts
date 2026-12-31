@@ -57,7 +57,7 @@ test('Input updates General and the separate App card immediately; a failed writ
     const snapshot = `(() => {
       const input = document.querySelector('[name="headsetInputs"]');
       const app = document.querySelector('.component-settings-card + .app-settings-card');
-      return { inputs: JSON.parse(input.value), models: document.querySelector('[name="headsetControllerModels"]')?.value ?? null,
+      return { inputs: JSON.parse(input.value), controller: document.querySelector('[name="pointerController"]')?.checked ?? null,
         app: !!app?.getClientRects().length, controllers: !!document.querySelector('.settings-section-tabs [data-tab="controllers"]'),
         tabs: [...document.querySelectorAll('.settings-section-tabs [data-tab]')].map(e=>e.dataset.tab),
         active: document.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab };
@@ -69,7 +69,7 @@ test('Input updates General and the separate App card immediately; a failed writ
     })()`;
     const expectInputs = (state: unknown, inputs: string[]) => {
       const controllers = inputs.includes('controller');
-      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: ['general', ...inputs.length ? ['pointer'] : [], ...inputs.includes('hand') ? ['hands'] : [], 'render', ...controllers ? ['controllers'] : []], active: 'general' });
+      assert.deepEqual(state, { inputs, controller: controllers ? true : null, app: true, controllers, tabs: ['general', ...inputs.length ? ['pointer'] : [], ...inputs.includes('hand') ? ['hands'] : [], 'render', ...controllers ? ['controllers'] : []], active: 'general' });
     };
     const toggle = (label = 'Controllers') => evaluate(`(() => { ${option(label)}; return ${snapshot}; })()`);
     const toggleAndCheck = async (inputs: string[], label?: string) => {

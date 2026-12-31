@@ -1,5 +1,5 @@
-import { projectRunning, headsetRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected } from '../detail.js';
-import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, headsetUnsavedRender, headsetRender, holdLayerRefresh, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
+import { projectRunning, headsetRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected, runProject } from '../detail.js';
+import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, headsetUnsavedRender, headsetRender, holdLayerRefresh, hasAppSettingSlider, redrawSettingsCard, pointerChoices } from '../run-params.js';
 import { shownSettings, api, settingsWriter, busyFields, renderSettingsStatus, ask, action } from '../api.js';
 import { patchSavedRender } from '../../../shared/models/render-settings.ts';
 import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.ts';
@@ -14,7 +14,7 @@ import { ApiError } from '../../../shared/panel-api-error.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, refreshWorkflow } from './card.js';
 import { rebasePublicationSettings } from './platform-package.js';
-import { POINTER_FIELDS, POINTER_DOT_SCALE } from '../../../shared/models/headset-pointer.ts';
+import { POINTER_FIELDS, POINTER_DOT_SCALE, controllerStored, dotModePatch } from '../../../shared/models/headset-pointer.ts';
 import { withPointerSave } from '../run-params/run-edit.js';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 
@@ -32,6 +32,39 @@ function queueAppManifest(p, before, after, { redraw = true, rollbackOnError = t
   return saving;
 }
 
+
+/**
+ * The Pointer tab's Controller switch, Ray pointer's Mode and Dot's Mode. Each writes only the inputs it offers, so one
+ * that Input hides keeps its choice; the Controller switch and Controllers in Ray pointer's Mode are one stored controller
+ * choice (`controllerStored`). Like the look, a run takes the change alone; otherwise it is saved with the app's Run values.
+ */
+function savePointerChoice(p, form, name) {
+  const choices = pointerChoices(p, runProject(p));
+  if (!choices) return;
+  let chosen = [];
+  try { chosen = name === 'pointerController' ? [] : JSON.parse(String(form.get(name) || '[]')); } catch { return; }
+  const general = {};
+  let pointer = null;
+  if (name === 'pointerDotMode') {
+    pointer = dotModePatch(choices.hands ? chosen.includes('hand') : choices.handDot, choices.controllers ? chosen.includes('controller') : choices.controllerDot);
+  } else {
+    const drawn = name === 'pointerController' ? form.get(name) === 'on' : choices.controller.drawn;
+    const ray = name === 'pointerMode' && choices.controllers ? chosen.includes('controller') : choices.controller.ray;
+    if (choices.controllers) Object.assign(general, controllerStored(drawn, ray));
+    if (name === 'pointerMode' && choices.hands) {
+      general.handRay = chosen.includes('hand');
+      // An unset hand dot follows the hand ray (`handDotOn`): it is written as it shows now, so the Modes stay apart.
+      if (choices.look.handDot === undefined) pointer = { handDot: choices.handDot };
+    }
+  }
+  const live = { ...general, ...('controllerRay' in general ? { controllerRay: general.controllerRay !== false } : {}), ...(pointer ? { pointer } : {}) };
+  return withPointerSave(p.id, name, () => projectRunning(p)
+    ? applyRunOverride(p, 'headset', live)
+    : saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => {
+      const next = runGroupValues(values, 'general', general);
+      return pointer ? runGroupValues(next, 'pointer', pointer) : next;
+    }), { name, pointer: true }));
+}
 
 export async function saveRenderEdit(p, patch) {
   if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
@@ -88,12 +121,12 @@ export async function saveSettings(p, form, changedName, field = null) {
     if (projectRunning(p)) return applyRunOverride(p, 'cursor', patch);
     await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
   }
+  if (changedName === 'pointerController' || changedName === 'pointerMode' || changedName === 'pointerDotMode') return savePointerChoice(p, form, changedName);
   if (POINTER_FIELDS[changedName]) {
     // Like the cursor: a run takes the edited choice alone; otherwise it is saved with the app's pointer group.
     const key = POINTER_FIELDS[changedName];
     let value;
-    if (key === 'rayDot') value = form.get(changedName) === 'on';
-    else if (key === 'dotScale') {
+    if (key === 'dotScale') {
       const typed = Number.parseFloat(get(changedName));
       if (!Number.isFinite(typed)) return;
       const bounded = Math.min(POINTER_DOT_SCALE.max, Math.max(POINTER_DOT_SCALE.min, typed));

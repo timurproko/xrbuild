@@ -1,5 +1,5 @@
-// How a headset's pointers look: the ray's colour and its dot, and the dot every pointer shows where it meets a control
-// (the only mark of controllers drawn with `controllerModels: off`). Run values `headset.pointer` stamp these into the page.
+// How a headset's pointers look: the ray's colour, and the dot each input shows where it meets a control (the only mark
+// of a controller drawn without its model or ray). Run values `headset.pointer` stamp these into the page.
 import { isCursorScale } from './cursor-style.ts';
 
 export const POINTER_DOT_STYLES = ['dot', 'ring', 'ring-dot'] as const;
@@ -7,12 +7,16 @@ export type PointerDotStyle = typeof POINTER_DOT_STYLES[number];
 
 export interface PointerLook {
   rayColor: string;
-  /** the dot where a ray meets a control; controllers without a ray always show it */
+  /** the dot where a ray meets a control: off hides it on every input, whatever `handDot` and `controllerDot` say */
   rayDot: boolean;
   dotStyle: PointerDotStyle;
   /** a factor on the dot's size, 1 to 5 in steps of 0.1; 1 is a 5 mm radius */
   dotScale: number;
   dotColor: string;
+  /** a tracked hand's dot; unset in a look saved before hands had their own (see `handDotOn`) */
+  handDot?: boolean;
+  /** a controller's dot; unset reads as on */
+  controllerDot?: boolean;
 }
 
 /** Today's look: a white ray with a light-blue dot of 5 mm radius. */
@@ -30,5 +34,17 @@ export function resolvePointerLook(value: unknown): PointerLook {
     dotStyle: isPointerDotStyle(d.dotStyle) ? d.dotStyle : DEFAULT_POINTER_LOOK.dotStyle,
     dotScale: isCursorScale(d.dotScale) ? d.dotScale : DEFAULT_POINTER_LOOK.dotScale,
     dotColor: isPointerColor(d.dotColor) ? d.dotColor : DEFAULT_POINTER_LOOK.dotColor,
+    ...(typeof d.handDot === 'boolean' ? { handDot: d.handDot } : {}),
+    ...(typeof d.controllerDot === 'boolean' ? { controllerDot: d.controllerDot } : {}),
   };
 }
+
+/** Whether a controller shows its dot where its ray meets a control, with or without its beam. */
+export const controllerDotOn = (look: PointerLook): boolean => look.rayDot && look.controllerDot !== false;
+
+/**
+ * Whether a tracked hand shows its dot, and so points at controls out of reach. A look saved before hands had their own
+ * dot showed it only on the hand ray, so an unset `handDot` follows the hand ray and such an app never starts pointing
+ * at a distance on its own.
+ */
+export const handDotOn = (look: PointerLook, handRay: boolean): boolean => look.rayDot && (look.handDot ?? handRay);

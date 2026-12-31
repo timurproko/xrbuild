@@ -25,34 +25,33 @@ export interface MouseModel {
   dot: { on: boolean } | null;
 }
 
-type PointerColour = { name: string; label: string; swatchLabel: string; value: string; disabled: boolean };
+/** A colour without a label: it sits after its Mode, which names it, and is disabled while the Mode is None. */
+type PointerColour = { name: string; swatchLabel: string; value: string; disabled: boolean };
 
 /** The Runtime card's Pointer tab: the Controller, Ray pointer and Dot groups. */
 export interface PointerModel {
-  /** Controller models, labelled Style; null while Controllers is off. */
-  controller: (SelectModel & { label: string }) | null;
-  /** Null while nothing can draw a ray: Hands off and Controllers off or drawing none. */
-  ray: {
-    /** Hand ray, the group's switch; null while Hands is off. */
-    toggle: RunSwitchModel | null;
-    /** The colour of every ray; null while no ray is drawn. */
-    colour: PointerColour | null;
-  } | null;
+  /** The Controller switch, which draws each controller's model; null while Input has no Controllers. */
+  controller: { label: string; checked: boolean; disabled: boolean; attributes: Attrs } | null;
+  /** Mode (Hands, Controllers, both or None) and the rays' colour. */
+  ray: { mode: SelectModel; colour: PointerColour };
+  /** Mode, the round style item, the colour and Scale; all but Mode disabled while Mode is None. */
   dot: {
-    toggle: RunSwitchModel;
-    fields: {
-      style: SelectModel;
-      colour: PointerColour;
-      scale: { name: string; value: number; min: number; max: number; step: number; disabled: boolean };
-    } | null;
+    mode: SelectModel;
+    style: SelectModel & { label: string };
+    colour: PointerColour;
+    scale: { name: string; value: number; min: number; max: number; step: number; disabled: boolean };
   };
-  preview: PointerPreviewState | null;
+  preview: PointerPreviewState;
 }
 
 export interface PointerPreviewState {
+  /** How the controller is drawn: its model (with or without its ray), the ray alone, or neither; null without Controllers. */
   models: 'off' | 'simple' | 'realistic' | null;
   hands: boolean;
   handRay: boolean;
+  controllerRay: boolean;
+  handDot: boolean;
+  controllerDot: boolean;
   look: { rayColor: string; rayDot: boolean; dotStyle: 'dot' | 'ring' | 'ring-dot'; dotScale: number; dotColor: string };
 }
 

@@ -132,7 +132,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
       await evaluate(`${runPresets}.querySelector('[data-presets-button]').click()`);
       await until(`!!${runPresets}.querySelector('[data-preset-id="${added}"]')`);
       await evaluate(`${runPresets}.querySelector('[data-preset-id="${added}"]').click()`);
-      await until(`document.querySelector('#component-settings [name="headsetControllerModels"]')?.value === 'off'`);
+      await until(`document.querySelector('#component-settings [name="pointerController"]')?.checked === false && document.querySelector('#component-settings [name="pointerMode"]')?.value === '[]'`);
       await until(`fetch('/api/projects/glasses/portable-run').then(r=>r.json()).then(v=>v.choice.kind==='preset'&&v.choice.name==='Controllers')`);
       await open(); // full page load restores both the shared slot and the Headset preset preference
       await evaluate(`document.querySelector('[data-surface="publish"]').click()`);

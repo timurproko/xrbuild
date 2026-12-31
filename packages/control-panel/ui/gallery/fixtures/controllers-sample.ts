@@ -1,4 +1,4 @@
-// A sample headset app's Controllers tab for library fixtures. The island is drawn by mountControllerIsland, the call the
+// A sample headset app's Controller tab for library fixtures. The island is drawn by mountControllerIsland, the call the
 // app's Settings card makes; the schemas are answered here the way GET /api/controllers/mappings answers them, from the
 // runtime's own built-in schemas and slots, and a binding change is kept in the document.
 import { BUILT_IN_SCHEMAS, CONTROLLER_SLOTS, DEFAULT_SCHEMA_ID, builtInSchema } from '/sdk/controller-schemas.js';
