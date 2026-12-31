@@ -11,7 +11,7 @@
 
 ## 3. Model worker, developer view and replay
 
-- [x] 3.1 Run FunctionGemma 270M in a Web Worker and add a developer view with typed input, a log and a replay of 120 phrases in five languages scored per language and command kind.
+- [x] 3.1 Add FunctionGemma 270M in a Web Worker and add a developer view with typed input, a log and a replay of 120 phrases in five languages scored per language and command kind.
 
 ## 4. Two-state test app
 
