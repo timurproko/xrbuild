@@ -1,0 +1,9 @@
+/* Select's swatch variant (Select swatch): a round item the size of a colour swatch showing the chosen option's icon alone,
+   without label or chevron, on the dropdown's fill; hover, open and focus mark its edge as a colour swatch's are marked.
+   It lives beside design-system.css, which is held to a size ceiling; a page that draws a swatch Select links it. */
+.ds-select-swatch { flex: none; width: 24px; }
+.ds-select-swatch > .dropdown-btn { display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: var(--ds-radius-round); }
+.ds-select-swatch > .dropdown-btn::after, .ds-select-swatch > .dropdown-btn .ds-option-label { display: none; }
+.ds-select-swatch > .dropdown-btn .ds-option-icon { width: 18px; height: 18px; margin: 0; }
+.ds-select-swatch > .dropdown-btn:hover:not(:disabled) { outline: 1px solid var(--ds-border-hover); outline-offset: -1px; }
+.ds-select-swatch > .dropdown-btn:is([aria-expanded="true"], :focus-visible), .ds-select-swatch > .dropdown-btn:hover:not(:disabled):is([aria-expanded="true"], :focus-visible) { box-shadow: none; outline: 2px solid var(--ds-interactive); outline-offset: -2px; }

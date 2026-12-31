@@ -125,7 +125,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Button` | `variant` default, primary, danger, ghost; `size` md, sm, lg (large answer targets) | hover, active, focus, disabled, `loading` (spinner, `aria-busy`) |
 | `IconButton`, `Icon` | `size` md, sm; one icon set (`iconSvg`) | `pressed` (`aria-pressed`), disabled, `loading` (spinning icon unless reduced motion); `label` is the accessible name. `createRefreshFeedback` keeps a manually triggered refresh icon busy for at least 600 ms without holding back results. |
 | `Input` | `size` md, sm | `invalid`, disabled; controlled (`value`, `onChange`) or uncontrolled (`defaultValue`) |
-| `Select`, `SelectField` | `compact`, `pill`, `fitOptions`, `alignEnd`, `multiple`, `swatch` (a round item showing only the chosen icon; `dotStylePicture` draws a pointer dot style for one) | `disabled`, `busy`, `busyLabel`, `error` |
+| `Select`, `SelectField` | `compact`, `pill`, `fitOptions`, `alignEnd`, `multiple`, `swatch` (a round item showing only the chosen icon, styled by `components/select-swatch.css`, which a page drawing one links; `dotStylePicture` draws a pointer dot style for one) | `disabled`, `busy`, `busyLabel`, `error` |
 | `Checkbox`, `Radio` | | checked, unchecked, disabled; the whole row is the target |
 | `Switch` | On and Off words (default), `sides` (with `reversed`), `bare` | checked, unchecked, disabled; controlled or uncontrolled |
 | `NumberInput` | `size` md, sm | `invalid`, disabled; steppers named "Increase <label>" |
