@@ -18,12 +18,12 @@ const specs = {
   handpresets: [['first','First Hands preset'], ['second','Second Hands preset']],
   'installed-package': [['installed','Capture installed package']], launch: [['open','Open app'], ['reopen','Relaunch app']],
   connection: [['cable','Cable: idle, sleep, wake, Play and unplug'], ['wifi','Wi-Fi: Play on a sleeping Quest'], ['recovery','Recovery: Cable after Wi-Fi, cable left in']],
-  recordings: [['capture','Photo and Hands']], 'webxr-hands': [['capture','Browser and Headset Hands']],
+  recordings: [['capture','Photo and Hands']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: VR, MR'], ['wifi','Wi-Fi: VR, MR']],
   eyes: [['cable','Cable: VR, MR, VR'], ['wifi','Wi-Fi: VR, MR, VR']],
   'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],
 };
-const headset = new Set(['inputs','handlook','mode','eyes','render','headset','wake','headset-package','connection','pointer-input']);
-export const platformsFor = id => id === 'webxr-hands' ? ['browser','headset'] : id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
+const headset = new Set(['inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input']);
+export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
 export function partsFor(id) { return specs[id].map(([id, name]) => ({ id, name })); }
 export const prep = {
   workspace: 'Find the workspace', setup: 'Check Headset Setup', copy: 'Prepare the disposable app',

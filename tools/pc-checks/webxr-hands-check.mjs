@@ -1,45 +1,70 @@
-// The WebXR Hands check (Debug Tests only; docs/pc-checks.md): on a Browser or Headset run it compares what the Recorder
-// offers for Hands (the source's state and, when refused, its reason), records a short take, reads it back, then ends the run
-// in the middle of a second take. One log line per case; no addresses, ports or serials.
+// The WebXR Hands check (Debug Tests only; docs/pc-checks.md): one test, one log. A Browser run and the Quest's VR and MR over Cable
+// and over Wi-Fi each compare what the Recorder offers for Hands (the source's state and, when refused, its reason) and record a short
+// take read back for its frames. The Browser run is then ended in the middle of a second take. The Quest lanes are the Headset VR and
+// MR lanes (mode-lane.mjs), so the app starts, switches and is restored as there. No addresses, ports or serials reach the log.
 import { randomUUID } from 'node:crypto';
+import { MODE_LANES } from './mode-matrix.mjs';
 
 const RECORDER = '/api/panel-extensions/bundled%3Ahand-recorder/';
+const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
 const share = frames => {
   const joints = frames.flatMap(frame => frame.hands.flatMap(hand => hand.k));
   return joints.length ? Math.round(100 * joints.filter(Boolean).length / joints.length) : null;
 };
 
-export async function webxrHandsCheck(run, { step, api, sleep, move, platform = 'browser' }) {
-  const results = [], state = () => api(run.port, 'GET', RECORDER + 'state');
-  const label = platform === 'headset' ? 'Headset' : 'Browser';
-  step(`reading what the Recorder offers for Hands on the ${label} run.`);
-  const before = await state();
-  const target = before.capture?.targets?.[0];
-  if (!target) return { phases: [], results: [`${label}: the Recorder lists no running app to record.`] };
-  if (target.platform && target.platform !== platform) results.push(`${label}: the run reports ${target.platform}, not ${platform}; the take is stamped with what the run reports.`);
+/** Records Hands alone for `seconds` and reads the take back. Resolves to its log lines; a refusal names its reason and starts nothing. */
+export async function handsTake(run, { step, api, sleep, move }, label, seconds, { endRun = false } = {}) {
+  const state = () => api(run.port, 'GET', RECORDER + 'state'), lines = [];
+  const target = (await state()).capture?.targets?.[0];
+  if (!target) return [`${label}: the Recorder lists no running app to record.`];
   const reason = target.groups?.hands;
-  if (reason === undefined || reason !== '') {
-    results.push(`${label}: Hands refused: ${String(reason || target.reason || 'no reason given').replace(/\.$/, '')}. No recording was started and no device was used.`);
-    return { phases: [], results };
-  }
-  step(`recording ${label} Hands for 5 seconds. ${move}`);
+  if (reason === undefined || reason !== '') return [`${label}: Hands refused: ${String(reason || target.reason || 'no reason given').replace(/\.$/, '')}. No recording was started and no device was used.`];
+  step(`${label}: recording Hands for ${seconds} seconds. ${move}`);
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
-  await sleep(5000);
+  await sleep(seconds * 1000);
   const active = (await state()).capture?.take;
-  if (!active) { results.push(`${label}: the recording ended before it was stopped.`); return { phases: [], results }; }
+  if (!active) return [`${label}: the recording ended before it was stopped.`];
   await api(run.port, 'POST', RECORDER + 'capture-stop', { takeId: active.id });
   const take = await listed(state, sleep, active.id);
-  if (!take) { results.push(`${label}: the recording was not listed after it stopped.`); return { phases: [], results }; }
-  results.push(await described(run, api, label, take, 'stopped by the person'));
-  step(`ending the ${label} run in the middle of a second recording.`);
+  if (!take) return [`${label}: the recording was not listed after it stopped.`];
+  lines.push(await described(run, api, label, take, 'stopped by the person'));
+  if (!endRun) return lines;
+  step(`${label}: ending the run in the middle of a second recording.`);
   const again = (await state()).capture?.targets?.[0];
-  if (!again || again.groups?.hands !== '') { results.push(`${label}: a second recording was not offered (${again?.groups?.hands || again?.reason || 'no target'}).`); return { phases: [], results }; }
+  if (!again || again.groups?.hands !== '') return [...lines, `${label}: a second recording was not offered (${again?.groups?.hands || again?.reason || 'no target'}).`];
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: again.headerId, targetEpoch: again.targetEpoch, only: 'hands' });
   await sleep(3000);
   const second = (await state()).capture?.take;
   await run.stopRun(); run.started = false;
   const ended = second ? await listed(state, sleep, second.id, true) : null;
-  results.push(ended ? await described(run, api, label, ended, 'the run ended during the take') : `${label}: ending the run during a take saved no recording.`);
+  return [...lines, ended ? await described(run, api, label, ended, 'the run ended during the take') : `${label}: ending the run during a take saved no recording.`];
+}
+
+/**
+ * The steps Browser, Cable and Wi-Fi, each when chosen. `launchBrowser` opens the app in the Browser; a Quest step runs its lane
+ * through `withRelaunch` and takes one take in VR and one in MR (the lane's own return to VR is only held).
+ */
+export async function webxrHandsCheck(run, options, io) {
+  const { step, begin, withRelaunch, launchBrowser, seconds = 4 } = io;
+  const results = ["WebXR Hands recording (Browser, then the Quest's VR and MR over Cable and Wi-Fi; each lane starts in saved VR and leaves the app's Run settings as it found them):"];
+  if (begin(options, 'browser')) {
+    step('Browser: opening the app in the Browser. Keep a hand in front of the cameras when it asks.');
+    await launchBrowser();
+    results.push(...await handsTake(run, io, 'Browser', 5, { endRun: true }));
+  }
+  for (const [connection, link] of LINKS) {
+    if (!begin(options, connection)) continue;
+    const lane = MODE_LANES.find(candidate => candidate.id === `${connection}-xr-dev`);
+    step(`${link}: starting ${run.label} on the Quest. Put on the headset; each recording says when to move a hand.`);
+    const row = await withRelaunch(run, () => run.runHeadsetLane(lane, 1, step, {
+      during: (mode, name) => /back/.test(name) ? undefined : handsTake(run, { ...io, move: 'Move one hand in front of you now.' }, `${link} ${mode.toUpperCase()}`, seconds),
+    }));
+    if (row.skipped) { results.push(`${link}: skipped, ${row.skipped}`); continue; }
+    if (!row.drawn) { results.push(`${link}: no immersive frame was drawn${row.movedOn ? ' (the person moved on)' : ''}`); if (row.movedOn) break; continue; }
+    results.push(`${link}: ${row.through}${row.fellBack ? ', MR was not available and fell back to VR' : ''}${row.unavailable ? `; live switching was not available (${row.unavailable}), so only the first appearance was recorded` : ''}`);
+    for (const phase of row.phases) if (phase.reading) results.push(...phase.reading.map(line => `  ${line}`));
+    if (row.movedOn) { results.push(`  ${link}: moved on by the person, so this is not a measured result.`); break; }
+  }
   return { phases: [], results };
 }
 
