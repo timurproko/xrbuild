@@ -76,7 +76,8 @@ of its device path that no page, log, package or command line ever gets. The sta
 Browser run (`src/preview-browser.ts`) opens on the empty `ui/pages/preview-hold.html`, which gets the app's address only once
 `src/preview-window.ps1` finds that window on the chosen screen, moving it there first when the browser opened it on another screen. A host older than this cannot answer: rebuild it.
 A Browser launch that is refused says which step failed (monitor gone, window never appeared, more than one window, window on
-another screen, browser search timed out) and writes `Browser launch of <app> refused (<reason>)` to the panel log.
+another screen, browser search timed out, browser exited, browser program could not start) and writes `Browser launch of <app> refused (<reason>)` to the panel log.
+Every Browser launch, on the primary screen too, waits for whichever comes first: the window, the started browser's exit, or Stop. An exit ends the window search at once, so the refusal comes in about a second, and its panel log line carries the exit code, lifetime, whether XR Build is elevated and the browser's last error lines. A launch stopped before its browser starts starts none.
 
 On the page, `ui/shared/models/run-settings-state.ts` holds the served view with the edits still being saved, writes them one at a time and
 hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that

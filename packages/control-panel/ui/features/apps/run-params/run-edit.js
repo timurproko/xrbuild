@@ -79,6 +79,17 @@ export async function withPointerSave(id, field, write) {
   }
 }
 
+async function chooseOutput(p, mode) {
+  const view = liveModeView(p), why = await changeLiveMode(p, mode, view?.startedMs ?? state.run?.startedMs, view?.document ?? null);
+  if (why && !view) report(new Error(why));
+}
+
+// An open Output list whose field was disabled or redrawn before the click still reaches the run.
+document.addEventListener('dropdown-refused', event => {
+  const p = selected();
+  if (p && event.detail.param === 'mode' && isHeadset(p.manifest) && headsetRunning(p)) void chooseOutput(p, event.detail.value);
+});
+
 /**
  * One Run field edit, on Run or in the Run dialog (`after` redraws the dialog): read through the app's declaration
  * (run-page-model.js), then saved as the app's Run choice. Live switches change only the matching run.
@@ -90,7 +101,8 @@ export async function editRunParameter(project, input, { dialog = false, after =
   if (!edit) return;
   if (edit.param.id === 'mode' && input.dataset.modeRun !== undefined) {
     input.value = liveModeView(p)?.confirmed ?? p.manifest?.headset?.mode ?? 'mr';
-    await changeLiveMode(p, edit.value, Number(input.dataset.modeRun), input.dataset.modeDocument);
+    const why = await changeLiveMode(p, edit.value, Number(input.dataset.modeRun), input.dataset.modeDocument || null);
+    if (why && !liveModeView(p)) report(new Error(why));
     after();
     return;
   }
@@ -129,6 +141,12 @@ export async function editRunParameter(project, input, { dialog = false, after =
   }
   const pointer = !dialog && (edit.param.id === 'controllerModels' || edit.param.id === 'handRay');
   if (projectRunning(p)) {
+    // An Output choice reaches the headset or shows why it cannot; it never returns without a word.
+    if (edit.param.id === 'mode' && isHeadset(p.manifest) && headsetRunning(p)) {
+      await chooseOutput(p, edit.value);
+      after();
+      return;
+    }
     // Input, Controller models and Hand ray take effect in the running headset app and are not saved.
     if (isHeadset(p.manifest) && LIVE_RUN_PARAMS.has(edit.param.id) && (edit.param.id !== 'inputs' || headsetRunning(p))) {
       const change = edit.param.id === 'inputs' ? { hands: edit.value.includes('hand'), controllers: edit.value.includes('controller') } : { [edit.param.id]: edit.value };

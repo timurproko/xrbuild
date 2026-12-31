@@ -6,7 +6,8 @@ import { build, type Rollup } from 'vite';
 import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-// Both eyes need an opaque first VR frame and transparent MR without another session.
+// Both eyes need an opaque first VR frame and transparent MR without another session. A check sent after a choice
+// keeps that choice (XR2-1115), so the next tracked frame shows the chosen MR and both reports follow.
 test('live Mode renders the current background in both eyes without another session', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../runtime');
   const [bundle] = await build({ root, configFile: false, logLevel: 'silent', build: { write: false, target: 'es2022', lib: { entry: path.join(root, 'test/fixtures/live-mode-pixels.ts'), name: 'liveModePixels', formats: ['iife'] }, minify: false } }) as Rollup.RollupOutput[];
@@ -31,14 +32,14 @@ test('live Mode renders the current background in both eyes without another sess
     assert.equal(proof.confirmedBeforeDraw, false);
     for (let eye = 0; eye < 2; eye++) {
       assert.deepEqual(proof.first[eye], [50, 100, 151, 255]);
-      assert.deepEqual(proof.reconciled[eye], proof.first[eye]);
+      assert.equal(proof.reconciled[eye][3], 0);
       assert.equal(proof.mr[eye][3], 0);
       assert.deepEqual(proof.vr[eye], proof.first[eye]);
       assert.deepEqual(proof.textured[eye], [220, 80, 20, 255]);
       assert.deepEqual(proof.fallback[eye], [22, 43, 64, 255]);
     }
-    assert.ok(proof.reports.includes('mode:vr:33333333-3333-4333-8333-333333333333'));
-    assert.equal(proof.reports.includes('mode:mr:44444444-4444-4444-8444-444444444444'), false);
+    assert.ok(proof.reports.includes('mode:mr:33333333-3333-4333-8333-333333333333'));
+    assert.ok(proof.reports.includes('mode:mr:44444444-4444-4444-8444-444444444444'));
     assert.ok(proof.reports.indexOf('frame') < proof.reports.indexOf('mode:mr:11111111-1111-4111-8111-111111111111'));
     assert.ok(proof.reports.includes('mode:vr:22222222-2222-4222-8222-222222222222'));
   });

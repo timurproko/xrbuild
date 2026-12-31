@@ -346,6 +346,7 @@ export class Runtime {
   private xrButton: HTMLButtonElement | null = null;
   private xrEntering = false;
   private xrPendingSession: XrSessionLike | null = null;
+  private lastTrackedXrFrame: number | null = null;
   private xrBinding: Promise<void> | null = null;
   private xrEndRequests = new WeakMap<XrSessionLike, Promise<void>>();
   private xrFrames = 0;
@@ -400,7 +401,8 @@ export class Runtime {
     if (!this.icon) this.stopLiveCursor = watchAppCursor({ href: typeof location === 'undefined' ? '' : location.href,
       apply: ({ cursor, cursorScale }) => { if (!this.disposed) { this.setCursorStyle(cursor); this.setCursorScale(cursorScale); } } });
     // Controller models, Hand ray and the pointer's look follow the panel's Pointer settings while the app runs from it.
-    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice) });
+    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice),
+      status: () => ({ frameAgeMs: this.lastTrackedXrFrame === null ? null : performance.now() - this.lastTrackedXrFrame, hidden: ((this.renderer?.xr?.getSession?.() as unknown as XrSessionLike | null) ?? this.xrPendingSession)?.visibilityState === 'hidden' }) });
     // The Headset VR and MR test adds this marker to its disposable copy to measure a native VR session beside the switchable one.
     this.xrFrameTimes = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-frame-times]') ? new XrFrameTimes() : null;
     this.xrOptions = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-native-vr]') ? { ...options.xr, passthroughBackground: false } : options.xr ?? {};
@@ -1255,6 +1257,7 @@ export class Runtime {
     if (xr && this.immersiveRun && !this.immersiveRun.usable()) return;
     const e = this.channel?.eyes;
     const trackedXrFrame = xr && this.readXr(now);
+    if (trackedXrFrame) this.lastTrackedXrFrame = now;
     // Headset joints and eyes are already predicted to the frame's display time by the headset.
     const leadMs = xr ? 0 : this.displayLead.ms;
     if (!xr && e) {
