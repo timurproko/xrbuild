@@ -227,6 +227,9 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
 }
 
 /** The capture button of one run bar: one press takes a photo (or starts and stops Hands); a right-click, the menu key or a touch-hold picks the mode. */
+/** While a Debug Tests run is active its report notes each capture under the step it happened in; with no run active the panel answers 409 and nothing is noted. */
+const noteCapture = (kind: 'photo' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
+
 function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: string; tone?: string } | null): void }) {
   const state = useStore(ctx.store);
   const [mode, setMode] = useState<'photo' | 'hands'>('photo');
@@ -243,8 +246,8 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
     setTaking(true);
     try {
       if (recording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refresh(); }
-      else if (mode === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); await ctx.refresh(); }
-      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch } }); await ctx.refresh(); }
+      else if (mode === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); void noteCapture('photo'); await ctx.refresh(); }
+      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch } }); void noteCapture('hands'); await ctx.refresh(); }
     } catch (error) { fail(error); } finally { setTaking(false); }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };

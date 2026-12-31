@@ -18,7 +18,7 @@ $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowIn
 $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true
 try { $owner.Show(); $owner.Activate(); if ($d.ShowDialog($owner) -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) } } finally { $d.Dispose(); $owner.Dispose() }`;
 
-type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>; hold(): () => void };
+type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>; hold(): () => void; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
 export class DebugTests {
   private readonly ports: Ports;
   private active: CheckRun | null = null;
@@ -37,6 +37,7 @@ export class DebugTests {
   private closing = false;
   private recovered: Promise<void> | null = null;
   private saveError: string | null = null;
+  private note: ((kind: string) => void) | null = null;
   constructor(ports: Ports) { this.ports = ports; }
   async close() { this.closing = true; this.cancel?.abort(); await this.work; }
   private async pick() {
@@ -88,6 +89,8 @@ export class DebugTests {
   }
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
     const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
+    // A capture taken from the header while this run is active is part of its report, under the step it happened in.
+    this.note = kind => { observations.push({ part: run.current, attempt: run.attempt, question: 'Capture taken', answer: kind }); update('capture'); };
     let writes = Promise.resolve(), journalError: unknown, incomplete = false;
     const startedParts: string[] = [], bench = ['turn','tune'].includes(run.check);
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
@@ -179,6 +182,9 @@ export class DebugTests {
       }
     } catch (error) { run.outcome = signal.aborted ? 'stopped' : 'failed'; run.instruction = signal.aborted ? 'Stopped.' : (error as Error).message; }
     finally {
+      this.note = null;
+      // A Hands take still recording belongs to this run: it is saved before the run's report closes.
+      await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
       run.prompt = null; update(run.outcome); await writes;
       if (journalError) throw journalError;
       await archive.finish({...run,status:'Done'}, observations, events);
@@ -199,6 +205,10 @@ export class DebugTests {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400,'Expected a test selection.');
     if (route === '/pick') { if (this.active || this.pending) throw new HttpError(409,'A test is running.'); sendJson(res,200,await this.pick()); }
     else if (route === '/start') sendJson(res,202,await this.start(body));
+    else if (route === '/capture') {
+      if (!this.active || !this.note || body.kind !== 'photo' && body.kind !== 'hands') throw new HttpError(409,'No test is running to note a capture in.');
+      this.note(body.kind === 'photo' ? 'Photo' : 'Hands'); sendJson(res,200,{ noted:true });
+    }
     else if (route === '/answer' || route === '/stop' || route === '/next') {
       const run = this.active; if (!run || body.run !== run.id) throw new HttpError(409,'This run is no longer active.');
       if (route === '/stop') this.cancel?.abort();
