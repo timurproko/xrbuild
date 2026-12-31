@@ -88,14 +88,14 @@ test('New project retains the canonical template after embedded starter retireme
   const catalog = await discoverProjectCatalog(REPO, ws);
   assert.ok(catalog.projects.some(p => p.project.id === 'test'));
   assert.ok(!catalog.projects.some(p => p.project.id === 'bundled:test'));
-  assert.equal(catalog.projects.filter(p => p.origin === 'bundled').length, 7);
+  assert.equal(catalog.projects.filter(p => p.origin === 'bundled').length, 8);
   assert.equal(await fs.readFile(preserved, 'utf8'), 'preserve personal state');
   const plan = await embeddedWorkspacePlan(REPO);
   // Debug, recorder and hand-input enroll their owner suites; the retired starter is still absent.
   assert.deepEqual(plan.packages.map(p => p.relative).sort(), [
     '.app-runtime', 'plugins/agents', 'plugins/debug', 'plugins/hand-recorder', 'plugins/input-hands', 'plugins/input-hands/samples/hand-tracking',
     'plugins/platform-headset/packager', 'plugins/publisher-azure', 'plugins/publisher-webxr',
-    'projects/archive/hello-cube', 'projects/core/launcher', 'projects/core/ui-kit',
+    'projects/archive/hello-cube', 'projects/core/launcher', 'projects/core/ui-kit', 'projects/core/voice-assistant',
   ]);
   assert.ok(!plan.packages.some(p => p.relative === 'projects/unsorted/test'));
 });
