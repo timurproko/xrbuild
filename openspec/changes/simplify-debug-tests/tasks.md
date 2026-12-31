@@ -8,4 +8,4 @@
 - [x] Give Prerequisites rows even height and outer spacing.
 - [x] Align the selected step on the left of the running status.
 - [x] Remove secondary descriptions while retaining actionable prerequisites.
-- [ ] Verify the combined views, answer sharing decision and focused tests.
+- [x] Verify the combined views, answer sharing decision and focused tests.
