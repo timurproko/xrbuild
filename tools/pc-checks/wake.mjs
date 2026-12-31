@@ -42,7 +42,7 @@ export async function wakeCheck(run, seconds, { step, sleep, api, answer, readin
     const next = movable(advance, signal);
     try {
       await run.runOnHeadset('cable', seconds, run.headsetSource, async () => { survival = await observe(next); }, {
-        reload: false, tolerateEnd: true, beforeStart, next, evidence: drawn => { evidence = drawn; },
+        reload: false, tolerateEnd: true, beforeStart, next, drawn: 'App open', evidence: drawn => { evidence = drawn; },
       });
     } catch (error) {
       const partial = [...(evidence ? wakeResults('Cable', evidence) : []), survivalLine(survival, null)];

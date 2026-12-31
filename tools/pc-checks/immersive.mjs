@@ -1,20 +1,21 @@
 import { movable } from './next.mjs';
 
-// What the person should do, or what the panel waits for, from the panel's own run state. Every headset test that waits for the
-// first immersive frame says it through this one function, so the dialog never repeats one sentence across different stages.
+// What the person should do, or what the panel waits for, from the panel's own run state, in a few plain words. Every headset
+// test that waits for the first immersive frame says it through this one function.
 // `queued`: the panel answered the launch with a job that has not started the run yet.
 export function headsetWaitText(state, run, queued = false) {
   const head = state.projectId === run.project.id && state.phase !== 'idle' ? state.headset : undefined;
   const warning = state.projectId === run.project.id && state.phase !== 'idle' && state.warning ? `${state.warning} ` : '';
   if (!head) {
-    if (queued) return 'The panel queued this launch behind another job. Waiting for it to start.';
-    if (state.projectId === run.project.id && state.phase === 'starting') return `${warning}Starting the Dev server for the app copy.`;
-    return 'Preparing the app copy and its Dev dependencies.';
+    if (queued) return 'The app opens after the current task';
+    if (state.projectId === run.project.id && state.phase === 'starting') return `${warning}Starting the app`;
+    return 'Preparing the app';
   }
-  if (head.stage === 'enter' && !head.automatic) return `${warning}Press Enter in Meta Browser on the headset.`;
-  if (!head.pageLoaded) return `${warning}Waking the headset if it is asleep, then opening the app on it. Wear the headset.`;
-  if (head.stage === 'session') return `${warning}The immersive session started. Put on the headset and wait for the app's first frame.`;
-  return `${warning}The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.`;
+  if (head.stage === 'enter' && !head.automatic) return `${warning}Press Enter in Meta Browser`;
+  if (!head.pageLoaded) return `${warning}Opening the app on the headset`;
+  // The session's first counted frame needs a tracked viewer pose, which a headset off the head does not give.
+  if (head.stage === 'session') return `${warning}Put on the headset so it can track you`;
+  return `${warning}Put on the headset`;
 }
 
 const STAGES = ['preparing the copy', 'starting the Dev server', 'opening the app', 'first drawn frame'];
@@ -52,7 +53,9 @@ export class LaunchEnded extends Error {}
 // `job` is the panel's launch answer, or a function returning it while the launch request is still pending.
 // `wait.pending()` is true while that request has not answered; `wait.failure()` is its error; `wait.moved()` is true once the person pressed Next,
 // which ends the wait and resolves to null. Each wait stage is said through `run.waiting`, never as a numbered step of the check.
+// `wait.drawn` is the launching test's own text, said the moment the app draws: no waiting text may stay up over a drawing app.
 export async function freshImmersion(run, job, api, sleep, previous, wait = {}) {
+  if (!wait.drawn) throw new TypeError('A headset launch needs the text the dialog shows once its app draws.');
   const jobOf = typeof job === 'function' ? job : () => job;
   const timer = new StartTimer();
   let outcome = 'ended before the first drawn frame';
@@ -81,6 +84,7 @@ export async function freshImmersion(run, job, api, sleep, previous, wait = {}) 
         if (state.phase === 'running' && head?.frameReady && head.frameDocument && head.frameDocument !== previous) {
           run.startedMs = state.startedMs;
           outcome = 'drawn';
+          run.waiting(wait.drawn);
           return head;
         }
       }
@@ -108,7 +112,8 @@ export async function launchHeadset(run, body, api, sleep, previous, wait = {}) 
   return { head, job: launch };
 }
 
-export async function observeHeadset(run, values, api, sleep, step, observe, advance) {
+// `shown`: what the dialog shows once the app draws (freshImmersion's `wait.drawn`).
+export async function observeHeadset(run, values, api, sleep, step, observe, advance, shown) {
   await run.stopAny();
   let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
   if (view.platform !== 'headset') view = await run.runOnDesktop(view, 'headset');
@@ -122,7 +127,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
   // Next stays offered through the wait and the measuring that follows, and once pressed it stays pressed for this step.
   const next = movable(advance), moved = next.moved;
   try {
-    const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, previous, { moved });
+    const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, previous, { moved, drawn: shown });
     const read = async () => {
       if (!drawn) return {};
       const { state } = await api(run.port, 'GET', '/api/run');

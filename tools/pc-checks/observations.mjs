@@ -23,6 +23,7 @@ export async function collectInputs(run, variant, io) {
   const rows = [];
   for (const style of stylesOf(variant)) {
     const general = { inputs: variant.inputs ?? ['hand','controller'], ...(style ? { controllerModels: style } : {}) };
+    const name = style && { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' }[style];
     await relaunch(() => observeHeadset(run, { general }, api, sleep, step, async (read, settings, stop) => {
       const sample = async (label) => {
         if (!stop.moved()) step('Answer saved. Measuring for a few seconds: keep your hands and controllers as you answered.');
@@ -32,7 +33,6 @@ export async function collectInputs(run, variant, io) {
         rows.push(row); reading(row);
       };
       if (style) {
-        const name = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' }[style];
         await ask(`${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell']);
         await sample(`${name}: aim`);
         await ask(`${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell']);
@@ -45,7 +45,7 @@ export async function collectInputs(run, variant, io) {
         await ask('Raise your hands, then press a controller trigger. What worked?', ['Hands only','Controller also worked','Neither','Could not tell']);
         await sample('Hands only');
       }
-    }, advance));
+    }, advance, style ? `Controller Style: ${name}` : `Input: ${variant.name}`));
   }
   return rows;
 }
@@ -69,5 +69,5 @@ export async function collectAppearance(run, part, presets, io) {
     for (const side of ['left','right']) await ask(`Does a button respond when you touch it with your ${side} hand?`, ['Responded','Did not respond','Could not tell']);
     if (stop.moved() && !flagged) reading({ ...settings, presetName, movedOn: true });
     return { preset: presetName, mode: settings.mode, observed: true, movedOn: stop.moved() };
-  }, advance));
+  }, advance, `Mode: ${mode.toUpperCase()}`));
 }

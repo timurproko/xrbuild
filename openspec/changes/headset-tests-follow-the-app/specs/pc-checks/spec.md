@@ -33,3 +33,24 @@ Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Ea
 
 - **WHEN** the run's readings enter the shareable report
 - **THEN** the preset appears only as a hashed identity and its name stays in the local log
+
+## ADDED Requirements
+
+### Requirement: Headset tests replace the waiting text when the app draws
+
+While a headset Debug Test waits for its app, the dialog SHALL name the panel's start stage in a few plain words, such as "Put on the headset". The moment the panel confirms the app's first drawn frame, the dialog SHALL show the launching test's own short text instead, so no waiting text stays up over a drawing app. A text about a setting SHALL show only the setting's name and value. The log's start stage names SHALL stay as they are.
+
+#### Scenario: Render step draws
+
+- **WHEN** a Headset Render variants step's app draws its first frame
+- **THEN** the dialog shows that step's setting and value, such as "Anti-aliasing: On", in place of the waiting text
+
+#### Scenario: Render change while the app runs
+
+- **WHEN** the Render step that changes settings while the app runs makes a change
+- **THEN** the dialog shows only that setting and its new value, such as "Render scale: 150%"
+
+#### Scenario: Every headset test
+
+- **WHEN** any headset test that waits for its app through the panel's run state sees the first drawn frame
+- **THEN** its own text replaces the waiting text before the test reads, asks or records anything else
