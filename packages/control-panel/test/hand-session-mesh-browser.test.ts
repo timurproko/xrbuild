@@ -57,7 +57,6 @@ test('Hands viewport loads the complete SDK mesh graph, samples final pose and c
   const descriptor = await run.start(plugin), profile = handProfile({ offsetMm: { x: 20, y: -10, z: 5 }, sizeFactor: 1.2 });
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
-      await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-view-error') && (!document.querySelector('#hands-view-error').hidden || document.body?.dataset.handsView === 'ready')`);
       assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true);
       await evaluate(`(async()=>{window.v=(await import('/pages/hands.ts')).handsPage.view;window.meshFrames=[];window.shownPoses=new Map();
@@ -100,7 +99,6 @@ test('Hands viewport relays a recorded thumb rest frame and keeps fitting after 
   const constraints = { version: 1, key: 'core/constraints', provider: 'core/constraints', filteringPolicy: 'post-filter', settingsVersion: 1, settings: {} };
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
-      await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-view-error') && (!document.querySelector('#hands-view-error').hidden || document.body?.dataset.handsView === 'ready')`);
       const clips = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url)));
       const frame = clips.find(f => f.seq === 3634);
@@ -170,7 +168,6 @@ test('Hands viewport sends joint frames to a declaring processor while a layer s
   const constraints = { version: 1, key: 'core/constraints', provider: 'core/constraints', filteringPolicy: 'post-filter', settingsVersion: 1, settings: {} };
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
-      await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-view-error') && (!document.querySelector('#hands-view-error').hidden || document.body?.dataset.handsView === 'ready')`);
       await evaluate(`(async()=>{window.v=(await import('/pages/hands.ts')).handsPage.view;window.meshFrames=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'mesh-frames'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
       const frame = decodeMessage(handsMessage([{ id: 1, handedness: 1 }], 0));

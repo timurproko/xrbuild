@@ -44,3 +44,10 @@ test('owner Chrome lets Windows choose its local TCP ports, with no later switch
   assert.equal(disabled.length, 1);
   assert.ok(disabled[0].slice('--disable-features='.length).split(',').includes('TcpPortRandomizationWin'));
 });
+
+// Bug: a web font request that hung held the calibration page's load event, so the page never showed and the test failed with
+// 'Page not ready'. The shared launch rule fails every outside host at once, before any lookup.
+test('owner Chrome fails every outside host at launch, as the panel\'s test Chrome does', () => {
+  const args = browserArguments('C:/profile', 'about:blank');
+  assert.ok(args.some(arg => arg.startsWith('--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1')));
+});
