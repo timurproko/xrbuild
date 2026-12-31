@@ -49,4 +49,5 @@ phrases (12 further intents) that were written after tuning and never used for i
 `pnpm test` in this project runs the parser, context, validator, assistant, settings, speech input (recorded speech through the
 real recogniser) and the typed-commands browser-level test. The typed-commands test needs `XRB_CORE` to point at the core checkout.
 The layout test draws both states in Chrome at three window shapes and checks that nothing is cut off or overlaps; it also needs
-`XRB_PLUGIN_API` and `XRB_TEST_BROWSER`, and is skipped without a browser.
+`XRB_PLUGIN_API` and `XRB_TEST_BROWSER`, and is skipped without a browser. The boot test starts the app through `src/main.tsx`
+in Chrome, as a window does, and fails if start-up throws or the test app is not drawn; it needs the same two variables.
