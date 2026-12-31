@@ -45,6 +45,11 @@ export interface SelectModel {
   pill?: boolean;
   fitOptions?: boolean;
   alignEnd?: boolean;
+  /**
+   * A round item the size of a colour swatch that shows only the chosen option's icon (Dot's style). Its menu, aligned to
+   * its end, lists each option with its icon; `buttonAttributes` must name it, as it shows no label.
+   */
+  swatch?: boolean;
   /** A multiple choice shows this word whatever is chosen (the View menu); without it the button names the choice. */
   summary?: string;
   /** Group titles by option value: the list shows a heading where the group changes. */
@@ -75,7 +80,7 @@ export function Select(model: SelectModel) {
   const restoreFocus = useRef(model.restoreFocusAfterRefresh), cancelRestore = useRef<() => void>(() => {});
   heard.current = model.onChange; momentary.current = model.momentary; restoreFocus.current = model.restoreFocusAfterRefresh;
   const { name, options, labels = {}, multiple, busyLabel } = model;
-  const invalid = model.error ? true : undefined, variant = model.compact || model.pill || model.fitOptions || model.alignEnd;
+  const invalid = model.error ? true : undefined, variant = model.compact || model.pill || model.fitOptions || model.alignEnd || model.swatch;
   useLayoutEffect(() => {
     if (!owner.current || busyLabel) return;
     if (model.controlled && input.current) input.current.value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
@@ -119,7 +124,7 @@ export function Select(model: SelectModel) {
   }, []);
   const value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
   return (
-    <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.pill ? 'ds-select-pill' : model.compact && 'ds-select-compact', model.alignEnd && 'ds-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
+    <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.pill ? 'ds-select-pill' : model.compact && 'ds-select-compact', (model.alignEnd || model.swatch) && 'ds-select-align-end', model.swatch && 'ds-select-swatch')} aria-busy={model.busy ? true : undefined} {...model.owner}
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
       data-default={model.defaultLabel ?? ''} data-reselect={model.reselect || undefined} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-mark-labels={model.markLabels ? JSON.stringify(model.markLabels) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}

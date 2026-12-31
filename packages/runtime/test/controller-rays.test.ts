@@ -163,14 +163,20 @@ test('pointer look: the ray takes its colour, brightens over a control and keeps
   assert.equal(mesh(rays, 0).material.opacity, 0.55, 'dimmer off a control');
 });
 
-test('pointer look: Dot off hides the dot of a ray, but a pointer without a beam keeps it', () => {
+// Intent: the Pointer tab's Dot Mode picks each input's dot apart from its ray (the approved Pointer tab design).
+test('pointer look: each input shows its dot with or without its beam, and Dot off hides every dot', () => {
   const { ix, rays } = hovering();
-  rays.setLook({ ...DEFAULT_POINTER_LOOK, rayDot: false });
-  rays.update([{ id: ID, ray: ray(0) }], ix, 1);
-  assert.equal(mesh(rays, 1).visible, false);
+  rays.setLook({ ...DEFAULT_POINTER_LOOK, controllerDot: false });
   rays.update([{ id: ID, ray: ray(0), beam: false }], ix, 1);
-  assert.equal(mesh(rays, 1).visible, true);
-  assert.equal(mesh(rays, 0).visible, false);
+  assert.equal(mesh(rays, 1).visible, false, 'a controller without its dot shows none, beam or not');
+  rays.setLook(DEFAULT_POINTER_LOOK);
+  rays.update([{ id: ID, ray: ray(0), beam: false }], ix, 1);
+  assert.deepEqual([mesh(rays, 0).visible, mesh(rays, 1).visible], [false, true], 'the dot alone, without a beam');
+  rays.update([{ id: ID, ray: ray(0), dot: false }], ix, 1);
+  assert.deepEqual([mesh(rays, 0).visible, mesh(rays, 1).visible], [true, false], 'an input that says no dot shows its beam alone');
+  rays.setLook({ ...DEFAULT_POINTER_LOOK, rayDot: false });
+  rays.update([{ id: ID, ray: ray(0), beam: false }], ix, 1);
+  assert.equal(mesh(rays, 1).visible, false, 'Dot off: no dot even without a beam');
 });
 
 test('pointer look: the dot takes its style, colour and scale, and dips while pressed', () => {

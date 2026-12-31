@@ -1,4 +1,4 @@
-// The Controllers tab of a headset app: both controllers drawn with a menu per input. Their bindings are a Headset Run value
+// The Controller tab of a headset app: both controllers drawn with a menu per input. Their bindings are a Headset Run value
 // (`controllers`), saved like every Run value and kept in Headset Run presets, so the Run presets icon in the block's header
 // saves, applies and resets them with Display. Without a saved value the app's own mapping shows: the schema its app.json
 // `controllerMapping` names in the workspace store (GET /api/controllers/mappings), or Default.
@@ -52,7 +52,7 @@ export function controllerSettingsHtml(p, { running = false, hands = ['left', 'r
     <div data-controller-map-host style="display: contents"></div></div>`).join('');
 }
 
-/** Draws the controller sections in the island, which the Controllers tab owns, in place of what it showed. */
+/** Draws the controller sections in the island, which the Controller tab owns, in place of what it showed. */
 export function fillControllerSettings(island, p, options) {
   island.innerHTML = controllerSettingsHtml(p, options);
 }
@@ -103,7 +103,7 @@ export async function mountControllerSettings(section, p, { api, edit, saved = (
 }
 
 /**
- * Fills a Controllers tab island (fillControllerSettings) and wires it (mountControllerSettings); the returned function
+ * Fills a Controller tab island (fillControllerSettings) and wires it (mountControllerSettings); the returned function
  * unwires it. The app's Settings card and the Design library's Controller map page both draw the island through this one
  * call, so the page shows what the app draws.
  */
@@ -111,7 +111,7 @@ export function mountControllerIsland(island, p, { hands, api, edit, saved = () 
   fillControllerSettings(island, p, { running, hands, saved, heading });
   void mountControllerSettings(island.querySelector('[data-controller-settings]'), p, { api, report, running, saved, edit, heading });
   // With the schemas read, the call above has mounted before it returns. The undo can run after a newer island mounted
-  // (the Controllers section undoes after React's commit), so it takes away only this island's mount.
+  // (the Controller section undoes after React's commit), so it takes away only this island's mount.
   const own = mounted;
   return () => { if (own && mounted === own) void mountControllerSettings(null, null, { api, report }); };
 }

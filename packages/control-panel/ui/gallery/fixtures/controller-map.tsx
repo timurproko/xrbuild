@@ -1,4 +1,4 @@
-// The Controllers section of a headset app's Display card, drawn by the app's own Settings card and controller island
+// The Controller section of a headset app's Display card, drawn by the app's own Settings card and controller island
 // (controllers-sample.ts) with sample data: the Left tab, the Right tab, read-only while the app runs, and the warnings
 // a saved mapping and the schema store can show. A binding change draws the card again, as the app does once it saves.
 import './memory-storage.ts';
@@ -20,14 +20,13 @@ const STATES: Record<string, { hand: 'left' | 'right'; running?: boolean; bindin
   },
 };
 
-// The sample headset app's Display fields as the live panel builds them: Input, Controller models and Hand ray.
+// The sample headset app's Display fields as the live panel builds them: Input. Its pointers are the Pointer section's.
 const dropdown = { raw: true, defaultLabel: '', disabledOptions: [], busyLabel: null, error: null, busy: false };
 const general = (running: boolean) => ({
   dropdowns: [
     { ...dropdown, label: 'Input', name: 'headsetInputs', value: ['hand', 'controller'], options: ['hand', 'controller'], labels: { hand: 'Hands', controller: 'Controllers' }, multiple: true, disabled: running, attributes: { 'data-run-param': 'inputs' } },
-    { ...dropdown, label: 'Controller models', name: 'headsetControllerModels', value: 'realistic', options: ['off', 'simple', 'realistic'], labels: { off: 'Off', realistic: 'Realistic', simple: 'Simple ray' }, multiple: false, disabled: running, attributes: { 'data-run-param': 'controllerModels' } },
   ],
-  switches: [{ labelId: 'sample-hand-ray-label', label: 'Hand ray', tooltip: null, checked: false, disabled: running, attributes: { id: 'sample-hand-ray' }, inverted: false, sides: null }],
+  switches: [],
 });
 
 try {

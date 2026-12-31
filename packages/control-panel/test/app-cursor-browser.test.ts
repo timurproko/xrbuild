@@ -127,9 +127,12 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     await open('plain');
     assert.equal(await evaluate(`!!document.querySelector('#component-settings .cursor-settings-group')`), false, 'no MOUSE section without Mouse');
 
-    // The global Settings page has no Cursor.
+    // The global Settings page shows no Cursor. The app opened last keeps its own settings card in the page, hidden, and
+    // draws it a moment after Settings does, so only a control the page shows counts.
+    await open('launcher');
     await navigate(`${f.server.url}settings/`, `!!document.querySelector('#panel-appearance')`);
-    assert.equal(await evaluate(`!!document.querySelector('#app-preferences, [name="cursor"]')`), false);
+    assert.equal(await evaluate(`document.querySelector('#global-settings').getClientRects().length > 0`), true, 'Settings is the page shown');
+    assert.equal(await evaluate(`[...document.querySelectorAll('#app-preferences, [name="cursor"]')].filter(e => e.getClientRects().length > 0).length`), 0);
   });
 });
 

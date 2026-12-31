@@ -24,6 +24,8 @@ export const HEADSET_RUN = {
       tooltip: 'How controllers look in the headset: no ray (only the dot where it points), a simple ray, or realistic models with their buttons moving.',
       options: [{ value: 'off', label: 'Off' }, { value: 'simple', label: 'Simple ray' }, { value: 'realistic', label: 'Realistic' }],
       binding: { path: 'headset.controllerModels', elideDefault: true }, record: { path: 'headset.controllerModels' } },
+    { id: 'controllerRay', label: 'Controller ray', control: 'switch', default: true, summary: false, visibleWhen: CONTROLLERS, placement: 'pointer',
+      binding: { path: 'headset.controllerRay', elideDefault: true }, record: { path: 'headset.controllerRay' } },
     { id: 'dev', label: 'Dev server', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run from source with live reload instead of the last build.',
       preset: false, summary: false, placement: 'platform-row', live: true, visibleWhen: { equals: [{ fact: 'devAvailable' }, true] },
       disabledWhen: [{ when: { any: [{ equals: [{ fact: 'running' }, true] }, { equals: [{ fact: 'busy' }, true] }] }, reason: 'Stop the app to change its Run values.' }],

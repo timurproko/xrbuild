@@ -1,6 +1,9 @@
-import { Button, Field, Grid, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';
+import { Button, dotStylePicture, Field, Grid, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';
 import { APP_ICON_FALLBACK } from '/features/apps/app-icon.ts';
 import { definePage } from '../library.ts';
+
+// A round item's options draw their own pictures; these are the Pointer tab's dot styles in a sample colour.
+const dotIcons = { dot: dotStylePicture('dot', '#7cc4ff'), ring: dotStylePicture('ring', '#7cc4ff') };
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 
@@ -13,8 +16,8 @@ const appLabels = { 'sample-blue': 'Sample app', 'sample-green': 'Another app', 
 const appIcons = { 'sample-blue': '/gallery/fixtures/sample-app-blue.svg', 'sample-green': '/gallery/fixtures/sample-app-green.svg', missing: '/shared/no-such-icon.svg' };
 
 export default definePage({
-  description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. In a two-column field grid, a dropdown left alone on the last row runs the full width. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback.',
-  usedIn: 'Every settings form, Debug workspace and Screenshots filter (compact), Headset Run connection, Build package mode',
+  description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. In a two-column field grid, a dropdown left alone on the last row runs the full width. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback. A swatch is a round item showing only the chosen icon, named by its button.',
+  usedIn: 'Every settings form, Debug workspace and Screenshots filter (compact), Headset Run connection, Build package mode, Pointer dot style (swatch)',
   variants: [
     { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'], { controlled: true })} /> },
     { label: 'Scrolling plain list', node: <SelectField label="Language" {...pick('sample-scroll-plain', 'option-1', Array.from({length:18}, (_, i) => `option-${i+1}`))} /> },
@@ -31,6 +34,8 @@ export default definePage({
     { label: 'Loading pill', node: <Select pill name="sample-pill-loading" value="cable" options={['cable']} busyLabel="Checking…" /> },
     { label: 'Fit options', node: <SelectField label="Fit options" {...pick('sample-fit', 'one', ['one', 'a much longer option'], { fitOptions: true })} /> },
     { label: 'Align end', node: <SelectField label="Align end" {...pick('sample-end', 'one', ['one', 'two'], { compact: true, alignEnd: true })} /> },
+    { label: 'Swatch', node: <Select swatch name="sample-swatch" value="ring" options={['dot', 'ring']} labels={{ dot: 'Dot', ring: 'Ring' }} icons={dotIcons} buttonAttributes={{ 'aria-label': 'Dot style, Ring' }} /> },
+    { label: 'Disabled swatch', node: <Select swatch disabled name="sample-swatch-disabled" value="dot" options={['dot', 'ring']} labels={{ dot: 'Dot', ring: 'Ring' }} icons={dotIcons} buttonAttributes={{ 'aria-label': 'Dot style, Dot' }} /> },
     { label: 'Multiple', node: <SelectField label="Multiple" {...pick('sample-multi', ['one', 'three'] as unknown as string, ['one', 'two', 'three'], { multiple: true })} /> },
     { label: 'Marked', node: <SelectField label="Marked options" {...pick('sample-marked', 'ready', ['ready', 'warning', 'failed'], { marks: { ready: 'ok', warning: 'warn', failed: 'err' }, details: { ready: 'Verified', warning: 'Needs review', failed: 'Retry' } })} /> },
     { label: 'App icons', node: <SelectField label="App" name="sample-app-icons" value="sample-green" options={apps} labels={appLabels} icons={appIcons} iconFallback={APP_ICON_FALLBACK} /> },

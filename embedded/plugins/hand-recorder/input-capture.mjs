@@ -17,6 +17,10 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
   const registry=new Map(adapters.map(adapter=>[adapter.kind,adapter]));
   if(!registry.size||registry.size!==adapters.length)throw new Error('Invalid capture adapter registry');
   const supported=targets?.version===1&&activity?.version===1&&adapters.some(a=>a.supported);
+  // A take may be limited to one group of kinds (Hands alone), so a run that also enables Mouse still offers a Hands-only take.
+  const groupOf=kind=>registry.get(kind)?.group??kind;
+  const view=(t,only)=>!t||!only?t:{...t,enabledKinds:t.enabledKinds.filter(k=>groupOf(k)===only)};
+  const currentOf=t=>view(snapshot.targets.find(x=>sameTarget(x,t.target)),t.only);
   const selected=t=>adapters.filter(a=>t.enabledKinds.includes(a.kind));
   const sources=t=>selected(t).flatMap(adapter=>adapter.sources(t).map(source=>({adapter,source})));
   const match=(reader,entry)=>reader.adapter===entry.adapter&&reader.adapter.sourceKey(reader.source)===entry.adapter.sourceKey(entry.source);
@@ -46,7 +50,8 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
   function status() {
     refresh();const active=busy(),t=take;
     return {phase:t?.phase??'idle',busy:active,error,latestSavedId,latestSavedPartialReason,saveSerial,
-      targets:snapshot.targets.map(target=>({...(target.platform?{platform:target.platform}:{}),targetId:target.targetId,targetEpoch:target.targetEpoch,headerId:target.headerId,eligible:!active&&!unavailable(target),reason:active?'Another take is recording or saving.':unavailable(target)})),
+      targets:snapshot.targets.map(target=>({...(target.platform?{platform:target.platform}:{}),targetId:target.targetId,targetEpoch:target.targetEpoch,headerId:target.headerId,eligible:!active&&!unavailable(target),reason:active?'Another take is recording or saving.':unavailable(target),
+        groups:Object.fromEntries([...new Set(target.enabledKinds.map(groupOf))].map(g=>[g,active?'Another take is recording or saving.':unavailable(view(target,g))]))})),
       take:t?{id:t.id,headerId:t.target.headerId,targetEpoch:t.target.targetEpoch,elapsedMs:t.startWall===null?0:elapsed(t,t.endWall??now()),maxMs:t.maxMs,paused:t.paused,pauseKnown:!t.pauseUncertain}:null};
   }
   function clearDeadline(t){if(t.deadline!==null){cancelTimeout(t.deadline);t.deadline=null;}}
@@ -58,7 +63,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
   }
   function updateTarget() {
     const t=take;if(!t||!['arming','recording'].includes(t.phase))return;
-    const current=snapshot.targets.find(x=>sameTarget(x,t.target));
+    const current=currentOf(t);
     if(!current?.running||policy(current)!==policy(t.target)) {
       if(t.phase==='arming'){t.cancelStart=true;return;}
       void finish(current?.running?'input-policy-changed':'target-stopped',current?.changedAtMs??now(),!current||!!current.running);return;
@@ -196,21 +201,22 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
     t.lastCheckpoint=watermark;
     t.checkpoint=t.writer.checkpoint(watermark).catch(()=>{void finish('storage-write-failed',now(),true);}).finally(()=>{t.checkpoint=null;});
   }
-  async function start({commandId,headerId,targetEpoch}) {
+  async function start({commandId,headerId,targetEpoch,only}) {
     if(typeof commandId!=='string'||commandId.length>80||!commandId)throw new Error('Invalid capture command');
     if(commands.has(commandId))return commands.get(commandId);
     if(busy())throw new Error('A take is already recording or saving');
-    refresh();const target=snapshot.targets.find(t=>t.headerId===headerId&&t.targetEpoch===targetEpoch),reason=unavailable(target);
+    if(only!==undefined&&(typeof only!=='string'||!adapters.some(a=>(a.group??a.kind)===only)))throw new Error('Invalid capture selection');
+    refresh();const target=view(snapshot.targets.find(t=>t.headerId===headerId&&t.targetEpoch===targetEpoch),only),reason=unavailable(target);
     if(reason)throw new Error(reason);
     const maxMs=clipLimit(settings().maxDurationSeconds??120)*1000;
-    const lease=activity.reserveCapture(),t={id:randomUUID(),target:structuredClone(target),phase:'arming',paused:false,pauseUncertain:false,startWall:null,endWall:null,maxMs,lease,
+    const lease=activity.reserveCapture(),t={id:randomUUID(),target:structuredClone(target),only:only??null,phase:'arming',paused:false,pauseUncertain:false,startWall:null,endWall:null,maxMs,lease,
       intervals:[],readers:[],ordinal:0,latenessMs:500,deadline:null,uncertainTimer:null,checkpoint:null,lastCheckpoint:0,partialReason:null,cleanupBlocked:false,cancelStart:false};
     take=t;error='';
     const work=(async()=>{
       try{
         t.readers=sources(target).map(({adapter,source},i)=>({adapter,source,track:adapter.descriptor(source,i),handle:null,work:null,sequence:0,segment:0,lastInterval:-1,lastRead:0,through:Infinity,controlClose:false}));
         t.writer=await makeWriter(workspace,{id:t.id,platform:t.target.platform,tracks:t.readers.map(r=>r.track),maxDurationSeconds:maxMs/1000,latenessMs:t.latenessMs});
-        refresh();const current=snapshot.targets.find(x=>sameTarget(x,t.target));
+        refresh();const current=currentOf(t);
         if(t.cancelStart||closed||signal?.aborted||unavailable(current,true)||sources(current).some(s=>!t.readers.some(r=>match(r,s))))throw new Error('Capture target changed while arming');
         t.startWall=now();t.intervals=[{start:t.startWall,end:null,activeStart:0,index:0,starts:frontiers(current)}];t.phase='recording';
         for(const r of t.readers){const s=sources(current).find(s=>match(r,s))?.source;if(s&&r.adapter.eligible(s))arm(t,r,s);}
@@ -233,7 +239,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
     if(t.pauseUncertain||partial)t.partialReason??=t.pauseUncertain?'pause-unverified':reason;
     clearDeadline(t);clearUncertainty(t);
     if(t.pauseUncertain)t.lossAt=Math.min(t.lossAt??Infinity,elapsed(t,t.endWall));
-    refresh();const current=snapshot.targets.find(x=>sameTarget(x,t.target));
+    refresh();const current=currentOf(t);
     const requestFrontier=t.nativeDrain=!t.partialReason&&current?.running&&current.kind==='hands'&&['user','maximum'].includes(reason)&&t.readers.every(r=>typeof r.handle?.frontier==='function');
     const observed=t.readers.map(r=>(current?sources(current).find(s=>match(r,s))?.source.lastSequence:null)??r.lastRead);
     for(const [i,r] of t.readers.entries())r.through=requestFrontier?Infinity:observed[i];

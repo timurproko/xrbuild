@@ -20,8 +20,8 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.artifacts', '.git'
 export const CEILINGS = {
   'packages/control-panel/src/panel.ts': { ceiling: 6039, reason: 'The composition root; open branches add code here until the panel server is split into feature modules.' },
   'packages/control-panel/src/server.ts': { ceiling: 1871, reason: 'Server start-up and routing; open branches add routes here until the feature modules take them.' },
-  'tools/pc-checks/engine.mjs': { ceiling: 2313, reason: 'Shared execution and comparisons for the PC and headset diagnostics.' },
-  'packages/runtime/src/index.ts': { ceiling: 2149, reason: 'The runtime entry; its public surface grows with each API.' },
+  'tools/pc-checks/engine.mjs': { ceiling: 2064, reason: 'Shared execution of the PC and headset diagnostics; its summaries moved to summaries.mjs to leave room.' },
+  'packages/runtime/src/index.ts': { ceiling: 2152, reason: 'The runtime entry; its public surface grows with each API.' },
   'native/host/src/main.cpp': { ceiling: 1444, reason: 'The native host entry point.' },
   'packages/control-panel/ui/design-system/design-system.css': { ceiling: 1420, reason: 'The design-system stylesheet; grows with each shared component, such as folding sidebar headings, card headers, output lists, floating dialogs with their drag handle and header band, lone field-grid dropdowns, the Update review list, field-height segmented tabs, the waiting run button and the in-place dropdown save spinner.' },
   'native/host/src/packaged_mesh.cpp': { ceiling: 1079, reason: 'Packaged mesh support in the native host.' },

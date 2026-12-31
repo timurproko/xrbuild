@@ -3,23 +3,27 @@ import { isPointerColor, isPointerDotStyle, resolvePointerLook, type PointerLook
 import { isCursorScale } from './cursor-style.ts';
 
 export interface HeadsetPointerChoice { controllerModels: 'off' | 'simple' | 'realistic'; handRay: boolean; pointer: PointerLook;
+  /** a realistic model's beam; absent reads as on (`controllerRayOn`) */
+  controllerRay?: boolean;
   /** Input, live in a Run from the panel; absent keeps what the page started with */
-  hands?: boolean; controllers?: boolean; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string } }
+  hands?: boolean; controllers?: boolean; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string };
+  /** A still of both eyes the panel waits for (Recordings, Headset photo) */ capture?: { requestId: string } }
 
 /** Where a run started from the panel reads these while it runs: the same managed launch scope as its cursor. */
 export function headsetPointerEndpoint(href: string): URL | null {
   const endpoint = componentSettingsEndpoint(href);
-  if (endpoint) endpoint.pathname = '/api/headset-pointer';
+  if (endpoint) { endpoint.pathname = '/api/headset-pointer'; endpoint.searchParams.set('eyes', '1'); }
   return endpoint;
 }
 
 function validChoice(value: unknown): value is HeadsetPointerChoice {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const c = value as Record<string, unknown>, p = c.pointer as Record<string, unknown> | undefined;
-  const mode = c.mode as Record<string, unknown> | undefined, probe = c.modeProbe as Record<string, unknown> | undefined;
+  const optional = (...values: unknown[]) => values.every(v => v === undefined || typeof v === 'boolean');
+  const mode = c.mode as Record<string, unknown> | undefined, probe = c.modeProbe as Record<string, unknown> | undefined, capture = c.capture as Record<string, unknown> | undefined;
   const validId = (id: unknown) => typeof id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id);
-  return (probe === undefined || !!probe && typeof probe === 'object' && validId(probe.requestId)) && (mode === undefined || !!mode && typeof mode === 'object' && (mode.mode === 'mr' || mode.mode === 'vr') && validId(mode.requestId)) && ['off', 'simple', 'realistic'].includes(c.controllerModels as string) && typeof c.handRay === 'boolean' && [c.hands, c.controllers].every(v => v === undefined || typeof v === 'boolean') && !!p && typeof p === 'object'
-    && isPointerColor(p.rayColor) && typeof p.rayDot === 'boolean' && isPointerDotStyle(p.dotStyle) && isCursorScale(p.dotScale) && isPointerColor(p.dotColor);
+  return (capture === undefined || !!capture && typeof capture === 'object' && validId(capture.requestId)) && (probe === undefined || !!probe && typeof probe === 'object' && validId(probe.requestId)) && (mode === undefined || !!mode && typeof mode === 'object' && (mode.mode === 'mr' || mode.mode === 'vr') && validId(mode.requestId)) && ['off', 'simple', 'realistic'].includes(c.controllerModels as string) && typeof c.handRay === 'boolean' && optional(c.hands, c.controllers, c.controllerRay) && !!p && typeof p === 'object'
+    && isPointerColor(p.rayColor) && typeof p.rayDot === 'boolean' && isPointerDotStyle(p.dotStyle) && isCursorScale(p.dotScale) && isPointerColor(p.dotColor) && optional(p.handDot, p.controllerDot);
 }
 
 /**
@@ -42,8 +46,8 @@ export function watchHeadsetPointer(options: { href: string; apply(choice: Heads
       const value: unknown = JSON.parse(text);
       if (!validChoice(value) || text === last) return;
       last = text;
-      options.apply({ controllerModels: value.controllerModels, handRay: value.handRay, pointer: resolvePointerLook(value.pointer),
-        ...(value.hands !== undefined ? { hands: value.hands } : {}), ...(value.controllers !== undefined ? { controllers: value.controllers } : {}), ...(value.mode ? { mode: value.mode } : {}), ...(value.modeProbe ? { modeProbe: value.modeProbe } : {}) });
+      options.apply({ controllerModels: value.controllerModels, handRay: value.handRay, pointer: resolvePointerLook(value.pointer), ...(value.controllerRay !== undefined ? { controllerRay: value.controllerRay } : {}),
+        ...(value.hands !== undefined ? { hands: value.hands } : {}), ...(value.controllers !== undefined ? { controllers: value.controllers } : {}), ...(value.mode ? { mode: value.mode } : {}), ...(value.modeProbe ? { modeProbe: value.modeProbe } : {}), ...(value.capture ? { capture: value.capture } : {}) });
     } catch { /* keep the current look while the panel is unavailable */ }
     finally { clearTimeout(timeout); controller = undefined; }
   };

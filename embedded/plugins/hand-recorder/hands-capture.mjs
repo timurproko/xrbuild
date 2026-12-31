@@ -5,7 +5,7 @@ import { INPUT_LIMITS, SCHEMAS } from './input-format.mjs';
 export function handsCaptureAdapter(capabilities={}) {
   const raw=capabilities.rawHandPublicationsV1;
   return {
-    kind:'hands',supported:raw?.version===1,
+    kind:'hands',group:'hands',supported:raw?.version===1,
     sourceKey:s=>JSON.stringify([s.sourceId,s.sourceEpoch,s.observationEpoch]),
     sources:target=>target.sources,
     eligible:source=>source.eligible&&source.clockMapping,

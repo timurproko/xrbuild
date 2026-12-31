@@ -101,7 +101,7 @@ export function savedRunValues(p, kind) {
   if (kind === 'rendering') return renderIntent(m);
   if (kind === 'headset') {
     const saved = m.headset ?? {};
-    return { hands: saved.hands !== false, controllers: saved.controllers !== false, ...(saved.controllerModels !== undefined ? { controllerModels: saved.controllerModels } : {}), ...(saved.handRay !== undefined ? { handRay: saved.handRay } : {}), pointer: { ...saved.pointer } };
+    return { hands: saved.hands !== false, controllers: saved.controllers !== false, ...(saved.controllerModels !== undefined ? { controllerModels: saved.controllerModels } : {}), ...(saved.controllerRay !== undefined ? { controllerRay: saved.controllerRay } : {}), ...(saved.handRay !== undefined ? { handRay: saved.handRay } : {}), pointer: { ...saved.pointer } };
   }
   return { ...(m.cursor !== undefined ? { cursor: m.cursor } : {}), ...(typeof m.cursorScale === 'number' ? { cursorScale: m.cursorScale } : {}) };
 }
@@ -162,9 +162,9 @@ export async function hydrateRunOverrides() {
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
 export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$/;
 
-export const LIVE_RUN_PARAMS = new Set(['inputs', 'controllerModels', 'handRay']);
+export const LIVE_RUN_PARAMS = new Set(['inputs', 'controllerModels', 'controllerRay', 'handRay']);
 
-export const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|pointer(?:RayColor|RayDot|DotStyle|DotScale|DotColor)$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$)/;
+export const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|pointer(?:Controller|Mode|RayColor|DotMode|DotStyle|DotScale|DotColor)$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$)/;
 
 /**
  * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose

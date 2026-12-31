@@ -19,6 +19,7 @@ import { DEFAULT_PORT, log, openLog, panelLogFile, panelPort, PANEL_DIR, project
 import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
 import { isHeadsetConnection } from './headset-adb.ts';
+import { MAX_EYE_PNG_BYTES } from './headset-eye-capture.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   defaultEntry,
@@ -888,10 +889,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
     // Like the rendering report, a run's AI call is a scoped POST from a managed app page, not a panel write.
     const aiCall = method === 'POST' && url.pathname === '/api/app-ai';
+    const handsReport = method === 'POST' && url.pathname === '/api/app-hands';
     const headsetReport = method === 'POST' && url.pathname === '/api/headset/frame';
-    const reject = checkRequest(report || aiCall || headsetReport ? 'GET' : method, req.headers, port);
+    // The running headset page's still of both eyes, answering the request the panel put to it.
+    const eyeUpload = method === 'POST' && url.pathname === '/api/headset-eyes';
+    const reject = checkRequest(report || aiCall || handsReport || headsetReport || eyeUpload ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
-    if (report || aiCall) {
+    if (report || aiCall || handsReport || eyeUpload) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
       res.setHeader('access-control-allow-origin', origin);
@@ -944,6 +948,24 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       let body: unknown;
       try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid rendering baseline'); }
       panel.reportRenderingBaseline(url.searchParams, body);
+      res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      return;
+    }
+
+    if (handsReport) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App hands scope is not active');
+      const raw = await readBody(req, 256 * 1024);
+      let body: unknown;
+      try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid WebXR hand report'); }
+      return sendJson(res, 200, panel.reportAppHands(url.searchParams, body));
+    }
+
+    if (eyeUpload) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset capture scope is not active');
+      const request = url.searchParams.get('request') ?? '', refused = url.searchParams.get('refused');
+      const taken = refused !== null ? panel.headsetEyes.refuse(request, refused)
+        : panel.headsetEyes.accept(request, await readBody(req, MAX_EYE_PNG_BYTES), { mode: url.searchParams.get('mode') ?? '', separationMm: Number(url.searchParams.get('separationMm')), width: Number(url.searchParams.get('width')), height: Number(url.searchParams.get('height')) });
+      if (!taken) throw new HttpError(410, 'No headset photo is waiting');
       res.writeHead(204, { 'cache-control': 'no-store' }).end();
       return;
     }
@@ -1143,6 +1165,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // The Controller models, Hand ray and pointer look a running headset page reads live, behind the same run scope.
     if (is('GET', 'headset-pointer')) {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
+      // Only a page that can answer a still says so; the photo path reads that to fall back to the system photo at once.
+      if (url.searchParams.get('eyes') === '1') panel.headsetEyes.seen();
       const choice = panel.headsetPointer(await findProject(url.searchParams.get('project')!));
       if (!choice || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
       res.setHeader('cache-control', 'no-store');

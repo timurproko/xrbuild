@@ -23,6 +23,8 @@ export function handsApiRoutes(ports: HandsApiPorts): Route[] {
     if (!await ports.page.pageRoute(method, path, req, res)) throw new HttpError(404, 'not found');
     return { handled: true };
   };
+  // Saving a correction layer reads its own registry and never touches packager or publisher services. A forced plugin scan
+  // before it took 2 to 20 s on a slow disk, so the save waited behind a scan it does not use.
   const page = (method: string, path: string, discovery: 'wait' | 'sync' | 'independent') => defineRoute(method, path, 'hands', discovery, false, panelRoute);
   return [
     ...[
@@ -31,12 +33,12 @@ export function handsApiRoutes(ports: HandsApiPorts): Route[] {
       page('GET', 'hands/correction/module/:owner/:module', 'wait'), page('GET', 'hands/postprocessing', 'wait'),
       page('GET', 'hands/presets', 'wait'), page('GET', 'hands/runtime', 'wait'),
       page('PATCH', 'hands/presets/:id', 'sync'), page('POST', 'hands/apply', 'sync'),
-      page('POST', 'hands/correction/retry', 'sync'), page('POST', 'hands/drawing', 'sync'),
+      page('POST', 'hands/correction/retry', 'independent'), page('POST', 'hands/drawing', 'sync'),
       page('POST', 'hands/postprocessing/retry', 'sync'), page('POST', 'hands/postprocessing/setup', 'sync'),
       page('POST', 'hands/postprocessing/setup-help', 'sync'), page('POST', 'hands/postprocessing/setup-input', 'sync'),
       page('POST', 'hands/postprocessing/setup-plan', 'sync'), page('POST', 'hands/postprocessing/setup/cancel', 'sync'),
       page('POST', 'hands/presets', 'sync'), page('POST', 'hands/presets/import', 'sync'),
-      page('PUT', 'hands', 'sync'), page('PUT', 'hands/correction', 'sync'), page('PUT', 'hands/postprocessing', 'sync'),
+      page('PUT', 'hands', 'sync'), page('PUT', 'hands/correction', 'independent'), page('PUT', 'hands/postprocessing', 'sync'),
       page('PUT', 'hands/presets/:id/values', 'sync'), page('PUT', 'hands/presets/order', 'sync'), page('PUT', 'hands/presets/selected', 'sync'),
     ],
     defineRoute('GET', 'hands/session', 'hands', 'independent', false, session),

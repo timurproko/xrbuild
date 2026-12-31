@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_POINTER_LOOK, resolvePointerLook, watchHeadsetPointer, headsetPointerEndpoint } from '../src/core.ts';
-import { headsetInputs } from '../src/hand-source.ts';
+import { DEFAULT_POINTER_LOOK, controllerDotOn, handDotOn, resolvePointerLook, watchHeadsetPointer, headsetPointerEndpoint } from '../src/core.ts';
+import { handsAim, headsetInputs } from '../src/hand-source.ts';
 
 // Intent: the pointer look has one set of defaults (today's look), repaired field by field; a headset page keeps its stamped look.
 test('the pointer look starts as today\'s look and repairs a bad field without touching the rest', () => {
@@ -15,6 +15,25 @@ test('the pointer look starts as today\'s look and repairs a bad field without t
     { ...DEFAULT_POINTER_LOOK, dotStyle: 'ring' });
 });
 
+// Intent: apps saved with the earlier Style and Dot switch keep how they look and behave (the approved Pointer tab design).
+test('saved controller styles and dots keep their meaning: Simple ray, Off, Realistic without its ray and an unset hand dot', () => {
+  const inputs = (declared: object) => headsetInputs('webxr', { hands: true, controllers: true, ...declared });
+  assert.equal(inputs({ controllerModels: 'simple' }).controllerRay, true, 'Simple ray: the ray alone');
+  assert.equal(inputs({ controllerModels: 'off', controllerRay: true }).controllerRay, false, 'Off: no ray');
+  assert.equal(inputs({ controllerModels: 'realistic' }).controllerRay, true, 'Realistic: the model and its ray');
+  assert.equal(inputs({ controllerModels: 'realistic', controllerRay: false }).controllerRay, false, 'the model without its ray');
+  assert.equal(inputs({}).controllerRay, true, 'an unstamped page draws the simple ray');
+  assert.deepEqual(resolvePointerLook({ handDot: true, controllerDot: 'no' }), { ...DEFAULT_POINTER_LOOK, handDot: true }, 'a bad dot is unset');
+  const look = (pointer: object) => resolvePointerLook(pointer);
+  assert.deepEqual([handDotOn(look({}), false), handDotOn(look({}), true)], [false, true], 'an unset hand dot follows the hand ray');
+  assert.deepEqual([handDotOn(look({ handDot: true }), false), handDotOn(look({ handDot: false }), true)], [true, false]);
+  assert.equal(handDotOn(look({ rayDot: false, handDot: true }), true), false, 'Dot off hides the hand dot');
+  assert.deepEqual([controllerDotOn(look({})), controllerDotOn(look({ controllerDot: false })), controllerDotOn(look({ rayDot: false }))], [true, false, false]);
+  assert.equal(handsAim(inputs({ pointer: { handDot: true } })), true, 'a hand with its dot points without its ray');
+  assert.equal(handsAim(inputs({})), false, 'a saved app with hands and no hand ray does not point at a distance');
+  assert.equal(handsAim(inputs({ hands: false, handRay: true, pointer: { handDot: true } })), false, 'never without hands');
+});
+
 // Intent: a Run's change in the panel reaches the page within about a second, and the page stops asking when the run is over.
 test('the headset pointer poller applies each new choice once and stops when the panel answers 404', async () => {
   const href = 'https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5173&app-project=launcher&app-hand-profile-run=run-1';
@@ -22,14 +41,15 @@ test('the headset pointer poller applies each new choice once and stops when the
   assert.equal(endpoint.pathname, '/api/headset-pointer');
   assert.equal(endpoint.searchParams.get('project'), 'launcher');
   const choice = (controllerModels: string, dotScale = 1, input: object = {}) => ({ controllerModels, handRay: false, pointer: { ...DEFAULT_POINTER_LOOK, dotScale }, ...input });
-  const answers: Array<{ status: number; body?: unknown }> = [{ status: 200, body: choice('realistic') }, { status: 200, body: choice('realistic') }, { status: 200, body: { controllerModels: 'cdn' } }, { status: 200, body: choice('off', 3, { hands: false, controllers: true }) }, { status: 200, body: choice('off', 3, { hands: 'no' }) }, { status: 404 }];
+  const answers: Array<{ status: number; body?: unknown }> = [{ status: 200, body: choice('realistic') }, { status: 200, body: choice('realistic') }, { status: 200, body: { controllerModels: 'cdn' } }, { status: 200, body: choice('off', 3, { hands: false, controllers: true }) }, { status: 200, body: choice('off', 3, { hands: 'no' }) },
+    { status: 200, body: choice('realistic', 2, { controllerRay: false }) }, { status: 200, body: choice('realistic', 2, { controllerRay: 'no' }) }, { status: 404 }];
   let calls = 0;
   const seen: any[] = [];
   const fetcher = (async () => { const a = answers[Math.min(calls++, answers.length - 1)]; return new Response(a.body === undefined ? null : JSON.stringify(a.body), { status: a.status }); }) as typeof fetch;
   const stop = watchHeadsetPointer({ href, intervalMs: 5, fetch: fetcher, apply: c => seen.push(c) })!;
   for (let i = 0; i < 100 && calls < answers.length; i++) await new Promise(r => setTimeout(r, 5));
   stop();
-  assert.deepEqual(seen, [choice('realistic'), choice('off', 3, { hands: false, controllers: true })], 'Input arrives with the rest; repeats and malformed answers apply nothing');
+  assert.deepEqual(seen, [choice('realistic'), choice('off', 3, { hands: false, controllers: true }), choice('realistic', 2, { controllerRay: false })], 'Input and the controller ray arrive with the rest; repeats and malformed answers apply nothing');
   const after = calls; await new Promise(r => setTimeout(r, 30));
   assert.equal(calls, after, 'no further reads after the run is over');
 });

@@ -1433,7 +1433,7 @@ test('Workflow gallery previews each Headset Run state without device or restart
   });
 });
 
-test('Controller map page draws the app\'s Controllers tab: Left and Right tabs, one field per slot, no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
+test('Controller map page draws the app\'s Controller tab: Left and Right tabs, one field per slot, no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});

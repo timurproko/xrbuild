@@ -6,7 +6,7 @@ import { registerSection, type SectionProps } from '../registry.ts';
 const HAND_LABELS = { left: 'Left', right: 'Right' } as const;
 
 /**
- * The Controllers tab of the Display group: the bindings of one controller at a time, which controller-mapping.js draws into
+ * The Controller tab of the Display group: the bindings of one controller at a time, which controller-mapping.js draws into
  * the island beside that controller's drawing. Left and Right are secondary tabs, and the chosen one is kept in this browser;
  * a platform that declares one side shows that side with its title and no tabs. The bindings are a Headset Run value, so
  * the group's Run presets menu is their only preset menu. The tab's own title is the section heading.
@@ -39,4 +39,4 @@ function Controllers({ model }: SectionProps) {
   );
 }
 
-registerSection({ key: 'controllers', title: 'Controllers', when: (_features, model) => !!model.app.controllers, Component: Controllers });
+registerSection({ key: 'controllers', title: 'Controller', when: (_features, model) => !!model.app.controllers, Component: Controllers });

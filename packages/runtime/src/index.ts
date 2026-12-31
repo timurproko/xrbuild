@@ -12,12 +12,11 @@
 import * as THREE from 'three';
 export { excludeFromAmbientOcclusion } from './ao-participation.ts';
 import { HostChannel } from './channel.ts';
-import { eyeWidthShare, renderingFromLaunch, resolveRendering, selectRendering, UPSCALE_LABELS, UPSCALER_TYPES, upscaledSceneSize, type XrReadback, type EyeWidthReport, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
+import { eyeWidthShare, resolveRendering, selectRendering, UPSCALE_LABELS, UPSCALER_TYPES, upscaledSceneSize, type XrReadback, type EyeWidthReport, type RenderingChoice, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
 import { PostProcess } from './post-process.ts';
 import { createEyePasses, createEyeScenePass, needsPasses, supportsScenePass } from './render-passes.ts';
 import { appRenderingReporter, watchAppRendering } from './app-rendering-client.ts';
 import { connectAppSettings, type AppSettings } from './app-settings-client.ts';
-import type { AppSetting } from './app-settings.ts';
 export { connectAppSettings, type AppSettings } from './app-settings-client.ts';
 export { appSettingDeclarationErrors, appSettingValueErrors, resolveAppSettings, appSettingsDocument, appSettingsLaunchParameters, type AppSetting, type AppSettingValue, type AppSettingValues } from './app-settings.ts';
 export { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, EYE_WIDTH_DEFAULT, EYE_WIDTH_LABELS, EYE_WIDTH_MODES, eyeWidthShare, FOVEATION, isFoveation, isEyeWidthMode, isEyeWidthReport, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_APPLIED, UPSCALE_LABELS, UPSCALE_MODES, isAmbientOcclusionMode, isAntialiasMode, isFoveationReport, isXrReadback, isQualityPreset, isRenderScale, isUpscaleMode, isUpscalerType, upscaledSceneSize, patchRendering, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, selectRendering, type AmbientOcclusionMode, type AntialiasMode, type EyeWidthMode, type EyeWidthReport, type FoveationReport, type XrReadback, type QualityPreset, type RenderingChoice, type RenderingPatch, type RenderingProfile, type RenderingSettings, type UpscaleApplied, type UpscaleMode, type UpscaleReport, type UpscalerType } from './rendering-settings.ts';
@@ -39,9 +38,9 @@ import { nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffec
 import { installAppShell } from './app-shell.ts';
 export { CURSOR_SCALE, CURSOR_STYLES, DEFAULT_CURSOR_STYLE, isCursorScale, isStoredCursorScale, nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, isCursorStyle, type CursorStyle, type EffectiveCursorStyle, type NativeCursorStyle } from './cursor-style.ts';
 import { HandVisual, HandVisualPrecompile } from './hand-visual.ts';
-import { HandInput, DEFAULT_HAND_INPUT, isValidHand, type Hand, type HandEvent, type HandInputOptions } from './hands.ts';
+import { HandInput, DEFAULT_HAND_INPUT, isValidHand, type Hand, type HandEvent } from './hands.ts';
 import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client.ts';
-import { Interactor, type InteractorOptions } from './interaction/core/interactor.ts';
+import { Interactor } from './interaction/core/interactor.ts';
 import { MouseCursor } from './interaction/core/cursor.ts';
 import { watchAppCursor } from './app-cursor-client.ts';
 import { watchHeadsetPointer, type HeadsetPointerChoice } from './headset-pointer-client.ts';
@@ -67,12 +66,13 @@ import type { ReturnControl } from './return-control.ts';
 import { PointerEmulation, pointerProvenance } from './pointer.ts';
 import { type HandCapabilities, type PagePerformance, type PlatformInfo, type StatusMessage, type Vec3 } from './protocol.ts';
 import { toSceneHand, type SceneHand } from './scene-hands.ts';
-import { nominalEyes, panelCropPlanes, pointerEyePosition, StereoRenderer, type AppCamera, type EyePair, type PanelMapping } from './stereo.ts';
+import { nominalEyes, panelCropPlanes, pointerEyePosition, StereoRenderer, type AppCamera, type EyePair } from './stereo.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
 import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope, type HandDrawing } from './hand-profile-control.ts';
 import { HandCorrectionLoader } from './hand-correction-loader.ts';
 import { previewHandScope, subscribeHandProfile } from './hand-profile-preview.ts';
-import { HandFrameIngress, handSourcePolicy, headsetInputs, type HeadsetInputs } from './hand-source.ts';
+import { controllerRayOn, HandFrameIngress, handsAim, handSourcePolicy, headsetInputs, type HeadsetInputs } from './hand-source.ts';
+import { handDotOn } from './pointer-look.ts';
 import { handTimeline } from './hand-timeline.ts';
 import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
@@ -80,6 +80,9 @@ export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerT
 import { immersivePreview } from './immersive-preview.ts';
 import { XrOpaqueBackground } from './xr-opaque-background.ts';
 import { XrLiveOutput } from './xr-live-output.ts';
+import { XrFrameTimes } from './xr-frame-times.ts';
+import { WebXrHandStream } from './webxr-hand-stream.ts';
+import { EyeStill } from './xr-eye-still.ts';
 import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, HeldControllers, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSide, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
@@ -126,86 +129,8 @@ export { ControllerRays, CONTROLLER_RAY_LOOK, type ControllerRayInput } from './
 export { ControllerModels, CONTROLLER_MODELS_FOLDER, resolveControllerProfile, type ControllerModelInput, type ControllerModelsManifest } from './xr-controller-models.ts';
 export { HandRays, HAND_RAY, HAND_RAY_KINDS, type HandRayInput } from './xr-hand-rays.ts';
 export { ControllerActions, MOVE_PANEL_SPEED, STEP_REPEAT, THUMBSTICK, type ControllerActionEvent, type ControllerActionListener, type ControllerFrame, type ControllerPanelControl } from './controller-actions.ts';
-
-/** An app's own rendering defaults. `upscale: 'app'` declares that the app applies Upscale itself; the panel's Upscale still reaches it as `runtime.rendering.upscale`. */
-export type RenderingOption = Omit<RenderingChoice, 'upscale'> & { upscale?: RenderingChoice['upscale'] | 'app' };
-
-export interface RuntimeOptions {
-  /** how panel metres map into the scene; default: panel in front of your camera */
-  mapping?: PanelMapping;
-  /** per-eye render resolution multiplier (1 = panel pixels); the app's Rendering > Render scale wins when set */
-  resolutionScale?: number;
-  /**
-   * The app's own rendering defaults; the app's Rendering settings (launch parameters or a built page's stamp) win.
-   * `passes: false`: the app draws its own post-processing, so the runtime only reports the settings (`runtime.rendering`).
-   */
-  rendering?: RenderingOption & { passes?: boolean };
-  /** App-owned declarations, as in the project's app.json. */
-  appSettings?: readonly AppSetting[];
-  /**
-   * `handsOverScene: false` lets the scene's depth occlude the hands (a hand reaching behind an object is hidden by it).
-   * Default true: hands are drawn over everything, so fingers are never cut by app geometry. Also `handsObject.overScene`.
-   */
-  handsOverScene?: boolean;
-  /** turn hands into pointer events on the canvas (pinch = click/drag); default true */
-  pointer?: boolean;
-  /** Enable mouse interaction and the managed app's round cursor; default true, subject to launch input selection. */
-  mouse?: boolean;
-  /**
-   * Mouse cursor appearance; managed launch preference takes precedence. Default: auto (the scene arrow in 3D on a
-   * display whose window spans the panel, the system pointer otherwise).
-   */
-  cursor?: CursorStyle;
-  /** A factor on the drawn cursor's size, 0.5 to 3; managed launch preference takes precedence. Default 1. */
-  cursorScale?: number;
-  hands?: HandInputOptions;
-  /** shared interaction core: tuning overrides (see DEFAULT_TUNING) */
-  interaction?: InteractorOptions;
-  /**
-   * Expected delay from a frame's hand sample to the panel lighting up, ms, used where the host measures none (a browser
-   * or an older host). A host that measures its display delay replaces it with the measured one.
-   */
-  displayLatencyMs?: number;
-  /**
-   * Icon view (page opened with `?app-icon`): Runtime draws the scene square on a transparent
-   * background, answers the icon studio, and tells the host the frame is ready after `readyMs`.
-   * Set `autoReady: false` and call iconReady() yourself when the icon frame needs loading first.
-   * `create`: the app's 3D icon (the default export of its `src/icon.js`); the icon view then draws only that
-   * object, fitted, through an orthographic camera, instead of the app's scene.
-   */
-  icon?: { autoReady?: boolean; readyMs?: number; create?: IconFactory };
-  /** WebXR headset session (no host): session kind, Enter button, virtual panel size and placement */
-  xr?: XrOptions;
-  /**
-   * In the fullscreen host, reveal a small close X when the mouse moves. Pressing it asks for confirmation. Default off;
-   * the app's Debug > Close button and a built page's setting win. Not shown in a browser or over a launcher return control.
-   */
-  closeButton?: boolean;
-  /** App display name for the close confirmation. By default the runtime uses the page title. */
-  appName?: string;
-}
-
-/**
- * The app's rendering settings for this page: a panel run's launch parameters (`app-aa`, `app-render-scale`), else
- * what a built page carries (`__APP_RENDERING__`), else `fallback` (the app's own RuntimeOptions.rendering).
- */
-function pageRenderingChoice(fallback?: RenderingOption): RenderingChoice {
-  const launch = new URLSearchParams(globalThis.location?.search ?? '');
-  const page = (globalThis as { __APP_RENDERING__?: RenderingChoice }).__APP_RENDERING__;
-  return selectRendering(renderingFromLaunch(key => launch.get(key)), page, fallback);
-}
-export function pageRendering(fallback?: RenderingOption): RenderingSettings {
-  return resolveRendering(pageRenderingChoice(fallback));
-}
-
-/**
- * Recommended WebGLRenderer options. The app's Anti-aliasing: `auto` uses the browser's multisampling in a 2D view and
- * none side by side (the biggest GPU cost on a 3D display); On turns it on whatever the view; every other choice turns it off, because the runtime then
- * multisamples or filters each eye itself.
- */
-export function rendererOptions(rendering?: RenderingOption): THREE.WebGLRendererParameters {
-  return { antialias: multisamples(pageRendering(rendering).antialias), powerPreference: 'high-performance' };
-}
+import { pageRenderingChoice, type RuntimeOptions } from './runtime-options.ts';
+export { pageRendering, rendererOptions, type RenderingOption, type RuntimeOptions } from './runtime-options.ts';
 
 /** The page's view: 3D (two eyes side by side, woven by the display) or 2D (one view, a plain picture). */
 export interface RuntimeView {
@@ -275,6 +200,8 @@ export class Runtime {
   private readonly handToDisplay = new HandToDisplay();
   private readonly handDrops = new HandDrops(DEFAULT_HAND_INPUT.graceMs);
   private readonly frameIntervals: number[] = [];
+  /** Per-frame XR frame times for the headset VR and MR test; null in every other page. */
+  private xrFrameTimes: XrFrameTimes | null = null;
   /** the `core.frame` debug topic; samples only while some client watches it (null without a host) */
   private readonly frameTopic: FrameTopic | null;
   private rendererTopic: RendererTopic | null = null;
@@ -314,6 +241,7 @@ export class Runtime {
   private authoredRendering: RenderingChoice;
   private managedRendering: { overrides: RenderingChoice; reporter: ReturnType<typeof appRenderingReporter> } | null = null;
   private xrReadbackPending = false;
+  private readonly eyeStill = new EyeStill(() => ({ renderer: this.renderer, mixed: this.xrMode === 'immersive-ar', opaque: this.xrOutput.switchable && this.xrOutput.appearance === 'vr', passthroughBackground: this.xrOptions.passthroughBackground !== false, clipping: panelCropPlanes(this.view.panel, this.display) }));
   private drawnXrRendering: XrReadback | null = null;
   private readonly xrLayer: XrLayerBinding;
   private readonly legacyResolutionScale: number | undefined;
@@ -362,6 +290,7 @@ export class Runtime {
   private readonly xrOptions: XrOptions;
   private readonly xrPanel: VirtualPanel;
   private readonly xrHands = new XrHands();
+  private readonly xrHandStream = new WebXrHandStream(globalThis.location?.href ?? ''); // reports hand joints to the panel for a Recorder take; inert without a managed panel
   private readonly xrControllers = new XrControllers();
   private xrControllerStates: XrControllerState[] = [];
   private readonly heldControllers = new HeldControllers();
@@ -472,7 +401,9 @@ export class Runtime {
       apply: ({ cursor, cursorScale }) => { if (!this.disposed) { this.setCursorStyle(cursor); this.setCursorScale(cursorScale); } } });
     // Controller models, Hand ray and the pointer's look follow the panel's Pointer settings while the app runs from it.
     if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice) });
-    this.xrOptions = options.xr ?? {};
+    // The Headset VR and MR test adds this marker to its disposable copy to measure a native VR session beside the switchable one.
+    this.xrFrameTimes = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-frame-times]') ? new XrFrameTimes() : null;
+    this.xrOptions = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-native-vr]') ? { ...options.xr, passthroughBackground: false } : options.xr ?? {};
     this.xrPanel = new VirtualPanel(this.xrOptions.panel);
     this.xrRig.matrixAutoUpdate = false;
     this.xrRig.add(this.xrCamera);
@@ -492,7 +423,7 @@ export class Runtime {
     this.debug = new AppDebug(this.channel, () => this.host?.hostNow() ?? performance.now());
     const host = this.host;
     if (!this.icon) this.timeline = handTimeline(host);
-    this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs(), displayMs: () => this.handToDisplayMs(), handDrops: () => this.handDropCount() }) : null;
+    this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs(), displayMs: () => this.handToDisplay.medianMs(performance.now(), this.displayLead.pageShareMs, this.displayLead.copyToVblankMs), handDrops: () => this.liveHandCapture === null ? null : this.handDrops.count(performance.now()) }) : null;
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
@@ -966,6 +897,7 @@ export class Runtime {
     this.xrControllers.detach();
     this.xrControllerStates = [];
     this.heldControllers.reset(); this.heldSides = new Set();
+    this.xrHandStream.end();
     this.reportedInputs = '';
     this.controllerFrameList = [];
     this.controllerActions.reset();
@@ -1002,21 +934,23 @@ export class Runtime {
   setCursorScale(scale: number): void { this.cursorObject.setScale(scale); }
 
   /**
-   * Takes the panel's Controller models, Hand ray and pointer look at run time. A hand ray needs hands, which a session
-   * asks for when it starts, so it never turns on without them.
+   * Takes the panel's Controller models, controller ray, Hand ray and pointer look at run time. Hands point at a distance
+   * only while they are on, which a session asks for when it starts, so neither a hand ray nor a hand dot turns on without them.
    */
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
     this.xrOutput.apply(choice);
+    this.eyeStill.ask(choice.capture);
     const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
     const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;
     // A deliberate switch off is not tracking loss: it releases touch holds and hand pointers now, not after the dropout grace.
     if (this.xrInputs.hands && !hands) this.handIngress.reset();
     this.xrControllers.enabled = controllers;
-    this.xrInputs = { ...this.xrInputs, hands, controllers, controllerModels: choice.controllerModels, handRay: hands && choice.handRay, pointer: choice.pointer };
+    this.xrInputs = { ...this.xrInputs, hands, controllers, controllerModels: choice.controllerModels, controllerRay: controllerRayOn(choice.controllerModels, choice.controllerRay),
+      handRay: hands && choice.handRay, pointer: choice.pointer };
     this.controllersObject.setLook(choice.pointer);
     this.controllerModelsObject?.setEnabled(controllers && choice.controllerModels === 'realistic');
-    if (!this.xrInputs.handRay) { this.xrHandRayStates = []; this.handRays.reset(); }
+    if (!handsAim(this.xrInputs)) { this.xrHandRayStates = []; this.handRays.reset(); }
   }
 
   /** The cursor style shown now: `auto` resolved for this display and the current view. */
@@ -1360,14 +1294,15 @@ export class Runtime {
     if (xr) this.controllerActions.update(this.controllerFrameList, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
     // Hands' rays after the controllers and before the touch update, which then skips a hand whose ray holds a target.
     const xrRays = xr ? this.xrHandRayStates.map(h => ({ handId: h.handId, ray: h.ray && this.worldRay(h.ray) })) : undefined;
-    const handRayList = xrRays ? this.handRays.update(xrRays, this.sceneHands) : [];
+    const handDot = handDotOn(this.xrInputs.pointer, this.xrInputs.handRay);
+    const handRayList = xrRays ? this.handRays.update(xrRays, this.sceneHands).map(r => ({ ...r, beam: this.xrInputs.handRay, dot: handDot })) : [];
     // A tap counts once, even when the next frame has no new controller read.
     for (const c of this.xrControllerStates) { c.taps = {}; c.repressed = {}; }
     const capture = replayHands ? replayHands.source.visibleCapture : this.liveHandCapture;
     const handEvidence = { sequence: capture ?? 0, visible: capture !== null && (this.handCaptureFloor === null || capture > this.handCaptureFloor) };
     this.interaction.update(this.sceneHands, this.metre, handEvidence);
-    // Controller models `off`: no beam for controllers, only the cursor where they point.
-    const controllerRays = this.xrInputs.controllerModels === 'off' ? this.controllerFrameList.map((c) => ({ id: c.id, ray: c.ray, beam: false })) : this.controllerFrameList;
+    // A controller without its ray still points and presses; only the dot where it meets a control may show.
+    const controllerRays = this.xrInputs.controllerRay ? this.controllerFrameList : this.controllerFrameList.map((c) => ({ id: c.id, ray: c.ray, beam: false }));
     this.controllersObject.update(handRayList.length ? [...controllerRays, ...handRayList] : controllerRays, this.interaction, this.metre);
     // Models follow the grip. One hides only where a hand of its own side is drawn: that controller is put down and the
     // hand is the side's input. A held controller's hand is not drawn, so its model shows, and the other side keeps its own.
@@ -1433,7 +1368,7 @@ export class Runtime {
     } : undefined;
     this.view.hideOverlays = this.view.scenePass ? () => suspendOverlays(this.appUiLayers, this.interaction.modalRoot, foreground?.scene) : null;
     try {
-      if (xr) this.drawXr(scene, camera);
+      if (xr) { this.drawXr(scene, camera); this.eyeStill.answer(scene); }
       else this.view.render(scene, camera, this.currentEyes, drawForeground);
     } catch (error) {
       this.immersiveRun?.report('renderer');
@@ -1453,6 +1388,10 @@ export class Runtime {
     this.rendererTopic?.frame(now);
     this.revealResumeCover();
 
+    if (xr && trackedXrFrame && this.xrFrameTimes) {
+      const report = this.xrFrameTimes.frame(now, this.renderer.xr.getSession()?.frameRate);
+      if (report) this.immersiveRun?.report(report as `frames:${string}`);
+    } else if (!xr) this.xrFrameTimes?.gap();
     if (this.lastFrameAt > 0) {
       this.frameIntervals.push(now - this.lastFrameAt);
       if (this.frameIntervals.length > 120) this.frameIntervals.shift();
@@ -1679,16 +1618,6 @@ export class Runtime {
     return median(this.deliveryMs.slice(-Math.max(1, Math.round(this.channel?.hands?.trackingHz ?? 60))));
   }
 
-  /** Median over about the last second of a hand's camera frame arrival to the display refresh showing it, ms; null without a measured host delay. */
-  private handToDisplayMs(): number | null {
-    return this.handToDisplay.medianMs(performance.now(), this.displayLead.pageShareMs, this.displayLead.copyToVblankMs);
-  }
-
-  /** Hands that went missing and came back within the page's hold over the last minute; null before any hand result. */
-  private handDropCount(): number | null {
-    return this.liveHandCapture === null ? null : this.handDrops.count(performance.now());
-  }
-
   /** Physical part of the panel currently visible after mono cover-cropping. */
   private visibleDisplay(): DisplayInfo {
     if (this.stereo || this.presenting) return this.display;
@@ -1716,9 +1645,9 @@ export class Runtime {
     if (!this.xrPanel.anchored) return false;
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
     const held = this.heldSides = this.heldControllers.update(frame.session, now, !this.disposed && this.xrInputs.hands && this.xrInputs.controllers);
-    if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands, held), now);
+    if (!this.disposed) { this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands, held), now); this.xrHandStream.sample(frame, space, this.xrPanel, now, this.xrInputs.hands, held); }
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
-    this.xrHandRayStates = this.disposed || !this.xrInputs.handRay ? [] : this.xrHands.readRays(frame, space, this.xrPanel, held);
+    this.xrHandRayStates = this.disposed || !handsAim(this.xrInputs) ? [] : this.xrHands.readRays(frame, space, this.xrPanel, held);
     return !!pose?.views.length;
   }
 
@@ -1908,6 +1837,7 @@ export class Runtime {
     if (this.disposed) return;
     this.disposed = true;
     this.immersiveRun?.dispose(); this.immersiveRun = null;
+    this.xrHandStream.dispose();
     this.xrOpaqueBackground.dispose();
     this.nativeRecordedInput?.dispose(); this.nativeMouse?.dispose(); this.nativeHands?.dispose();
     this.offIconControls?.(); this.offIconServing?.();

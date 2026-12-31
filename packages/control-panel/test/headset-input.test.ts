@@ -27,6 +27,9 @@ test('headset setting: both inputs on unless explicitly false, the hand ray off 
   assert.deepEqual(headsetInputsOf({ headset: { handRay: true } }), { hands: true, controllers: true, handRay: true, controllerModels: 'realistic', mode: 'mr', pointer: { rayColor: '#ffffff', rayDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } });
   assert.equal(headsetInputsOf({ headset: { controllerModels: 'simple' } }).controllerModels, 'simple');
   assert.equal(headsetInputsOf({ headset: { controllerModels: 'off' } }).controllerModels, 'off');
+  // The Controller switch on with no ray in Ray pointer's Mode (the approved Pointer tab): only false is carried.
+  assert.equal(headsetInputsOf({ headset: { controllerRay: false } }).controllerRay, false);
+  assert.equal('controllerRay' in headsetInputsOf({ headset: { controllerRay: true } }), false);
   // Mode is MR unless the manifest says vr; an unknown value is refused on validation and reads as MR.
   assert.equal(headsetInputsOf({ headset: { mode: 'vr' } }).mode, 'vr');
   assert.equal(headsetInputsOf({ headset: { mode: 'mr' } }).mode, 'mr');
@@ -38,6 +41,8 @@ test('headset setting: both inputs on unless explicitly false, the hand ray off 
   for (const mode of ['vr', 'mr']) assert.deepEqual(validateManifest({ ...base, headset: { mode } }, '.'), []);
   assert.deepEqual(validateManifest({ ...base, headset: { mode: 'ar' } }, '.').map(e => e.field), ['headset.mode']);
   for (const controllerModels of ['realistic', 'simple', 'off']) assert.deepEqual(validateManifest({ ...base, headset: { controllerModels } }, '.'), []);
+  assert.deepEqual(validateManifest({ ...base, headset: { controllerRay: false, pointer: { handDot: true, controllerDot: false } } }, '.'), []);
+  assert.deepEqual(validateManifest({ ...base, headset: { controllerRay: 'no', pointer: { handDot: 1 } } }, '.').map(e => e.field), ['headset.controllerRay', 'headset.pointer.handDot']);
   for (const [headset, field] of [[[], 'headset'], ['on', 'headset'], [{ hands: 'false' }, 'headset.hands'], [{ controller: true }, 'headset.controller'], [{ handRay: 'yes' }, 'headset.handRay'], [{ handRay: 1 }, 'headset.handRay'], [{ controllerModels: 'models' }, 'headset.controllerModels'], [{ controllerModels: true }, 'headset.controllerModels']] as const)
     assert.deepEqual(validateManifest({ ...base, headset }, '.').map(e => e.field), [field]);
   assert.equal(isHeadsetBuild({ target: 'webxr', platform: 'headset' }), true);
@@ -118,6 +123,8 @@ test('headset pages stamp their declared inputs next to the hand policy; other p
   assert.ok(stamped.indexOf('__APP_XR_INPUTS__') < stamped.indexOf('type="module"'), 'declared before the app module runs');
   assert.equal(handPolicyDocument(stamped, 'webxr', undefined, true, true, { hands: true, controllers: false, handRay: false, controllerModels: 'off', mode: 'mr' }), stamped, 'restaging is idempotent');
   assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true, handRay: true, controllerModels: 'realistic', mode: 'mr' }).includes(`__APP_XR_INPUTS__={"hands":true,"controllers":true,"handRay":true,"controllerModels":"realistic","mode":"mr",${look}};`));
+  assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', controllerRay: false, mode: 'mr' })
+    .includes(`"controllerModels":"realistic","controllerRay":false,"mode":"mr"`), 'a model without its ray is stamped; an absent one reads as on');
   // Intent: a Run's page marks itself live so its session asks for hand tracking whatever Input it started with; a Build's page does not.
   assert.ok(handPolicyDocument(html, 'webxr', undefined, true, true, { hands: false, controllers: false, handRay: false, controllerModels: 'simple', mode: 'mr', live: true }).includes(`"mode":"mr",${look},"live":true};`));
   assert.equal(stamped.includes('"live"'), false, 'a page that is not a Run carries no marker');

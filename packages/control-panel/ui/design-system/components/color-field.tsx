@@ -8,11 +8,18 @@ import { tip } from './tooltip.tsx';
 export function ColorField({ label, name, value, error, disabled, swatchLabel }: { label: string; name: string; value: string; error?: string | null; disabled?: boolean; swatchLabel?: string }) {
   return (
     <Field label={label} error={error}>
-      <span className="component-color-row">
-        <input type="hidden" name={name} defaultValue={value ?? ''} aria-invalid={error ? true : undefined} />
-        <button type="button" className="ds-swatch component-color" data-component-color={name} data-color-value={value ?? ''}
-          aria-label={swatchLabel ?? `Choose ${label.toLowerCase()}`} aria-haspopup="dialog" disabled={disabled} style={{ backgroundColor: value }} {...tip(value)} />
-      </span>
+      <ColorSwatch name={name} value={value} label={swatchLabel ?? `Choose ${label.toLowerCase()}`} invalid={!!error} disabled={disabled} />
     </Field>
+  );
+}
+
+/** The swatch and hidden input alone, after a control that names what it colours (Pointer's Mode); `label` is its spoken name. */
+export function ColorSwatch({ name, value, label, invalid, disabled }: { name: string; value: string; label: string; invalid?: boolean; disabled?: boolean }) {
+  return (
+    <span className="component-color-row">
+      <input type="hidden" name={name} defaultValue={value ?? ''} aria-invalid={invalid ? true : undefined} />
+      <button type="button" className="ds-swatch component-color" data-component-color={name} data-color-value={value ?? ''}
+        aria-label={label} aria-haspopup="dialog" disabled={disabled} style={{ backgroundColor: value }} {...tip(value)} />
+    </span>
   );
 }

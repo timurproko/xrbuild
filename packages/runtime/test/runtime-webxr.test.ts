@@ -716,19 +716,19 @@ test('a visible mouse cursor waits for the controller pass even with scene-occlu
 test('a headset page asks for hand tracking, and tracked sources with both inputs, from its declared inputs', async t => {
   t.after(() => { delete g.__APP_HAND_POLICY__; delete g.__APP_XR_INPUTS__; });
   for (const [policy, declared, features, inputs] of [
-    ['webxr', { hands: true, controllers: true }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
-    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false, controllerModels: 'simple' }],
-    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: true, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: true }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple', controllerRay: true }],
+    ['webxr', { hands: true, controllers: false }, ['hand-tracking'], { hands: true, controllers: false, handRay: false, controllerModels: 'simple', controllerRay: true }],
+    ['webxr', { hands: true, controllers: true, handRay: true }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: true, controllerModels: 'simple', controllerRay: true }],
     // The hand ray never runs without hands.
-    ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
-    ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['off', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple', controllerRay: true }],
+    ['webxr', { hands: false, controllers: true, handRay: true }, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple', controllerRay: true }],
     // A page without a declaration (not a headset build) keeps the hand policy's rule, and has no hand ray.
-    ['off', undefined, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple' }],
-    ['webxr', undefined, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['off', undefined, [], { hands: false, controllers: true, handRay: false, controllerModels: 'simple', controllerRay: true }],
+    ['webxr', undefined, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple', controllerRay: true }],
     // Controller models are drawn only as declared; an unknown value draws the simple ray.
-    ['webxr', { hands: true, controllers: true, controllerModels: 'realistic' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'realistic' }],
-    ['webxr', { hands: true, controllers: true, controllerModels: 'off' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'off' }],
-    ['webxr', { hands: true, controllers: true, controllerModels: 'cdn' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple' }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'realistic' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', controllerRay: true }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'off' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'off', controllerRay: false }],
+    ['webxr', { hands: true, controllers: true, controllerModels: 'cdn' }, ['hand-tracking', 'tracked-sources'], { hands: true, controllers: true, handRay: false, controllerModels: 'simple', controllerRay: true }],
   ] as const) {
     g.__APP_HAND_POLICY__ = policy;
     if (declared) g.__APP_XR_INPUTS__ = declared; else delete g.__APP_XR_INPUTS__;
@@ -1231,7 +1231,8 @@ test('realistic: the model shows at the grip in the controller pass, moves its t
   assert.equal((s.models!.children.at(-1) as THREE.Group).children.length, 0, 'the session end removes the models');
 });
 
-// Quest report: turning Controller models Off during a Controllers-only Run must leave a round hit dot.
+// Quest report: turning Controller models Off during a Controllers-only Run must leave a round hit dot. Since the Pointer tab
+// gave Dot its own Mode (choose-pointer-inputs), that dot shows while Dot's Mode has Controllers, and Dot at None draws none.
 test('a live Controllers-only Run replaces the Realistic model and beam with a round hit dot', { timeout: 5000 }, async t => {
   const inputs = { hands: false, controllers: true, live: true };
   const s = await modelSession(t, 'realistic', inputs);
@@ -1264,7 +1265,12 @@ test('a live Controllers-only Run replaces the Realistic model and beam with a r
   s.runtime.applyHeadsetPointer({ controllerModels: 'off', handRay: false, pointer });
   s.frame();
   assert.ok(!drawn.has(model) && !drawn.has(beam), 'Off submits neither the model nor the beam');
-  assert.ok(dot instanceof THREE.Mesh && dot.geometry instanceof THREE.CircleGeometry && drawn.has(dot), 'Off still submits the round dot over the button');
+  assert.equal(drawn.has(dot), false, 'Off with Dot at None submits no dot');
+  drawn.clear();
+  s.runtime.applyHeadsetPointer({ controllerModels: 'off', handRay: false, pointer: { ...pointer, rayDot: true } });
+  s.frame();
+  assert.ok(!drawn.has(model) && !drawn.has(beam), 'Off with a dot still submits neither the model nor the beam');
+  assert.ok(dot instanceof THREE.Mesh && dot.geometry instanceof THREE.CircleGeometry && drawn.has(dot), 'Off with Dot on Controllers submits the round dot over the button');
   controller.press(0, true); s.frame();
   controller.press(0, false); s.frame();
   assert.equal(clicks, 1, 'Off changes appearance without disabling input');

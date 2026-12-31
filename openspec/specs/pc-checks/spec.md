@@ -512,6 +512,7 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery
 - **THEN** the results say the miss did not recur and its cause and recovery are unverified, and say when that Play found ADB over Wi-Fi already on so the leg that can cause the miss did not run
 
 ### Requirement: The live Pointer and Input test changes settings while the headset app runs
+
 The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer and Live Input, each on a disposable Dev server copy over the cable. It SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and take a reading of the page's input counts and controller diagnostic. One report SHALL hold every answer and reading.
 
 #### Scenario: Realistic models from three heights
@@ -520,11 +521,11 @@ The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer
 
 #### Scenario: Pointer changes without Stop
 - **WHEN** the Live Pointer step runs
-- **THEN** it changes Controller models to Off, Simple ray and Realistic, Hand ray off and on, the ray Colour, the ray Dot off and on, and the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
+- **THEN** it turns the Controller switch off and on, sets Ray pointer's Mode to Controllers, Hands, both and None, changes the ray Colour, sets Dot's Mode to Controllers, Hands and None, and changes the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
 
 #### Scenario: Saved values after Stop
 - **WHEN** the Live Pointer step stops its run
-- **THEN** it reads back the saved Input, Controller models, Hand ray and Pointer values, reports any that differ from those it launched with, and reports whether the run's temporary settings are gone
+- **THEN** it reads back the saved Input, Controller models, controller ray, Hand ray and Pointer values, reports any that differ from those it launched with, and reports whether the run's temporary settings are gone
 
 #### Scenario: Input changes without Stop
 - **WHEN** the Live Input step runs from Controllers only with Realistic models
@@ -564,3 +565,35 @@ Live Pointer SHALL ask, once for a hand ray and once for a controller ray, wheth
 #### Scenario: A hand ray with the controllers put down
 - **WHEN** no controller has a ray and a hand's ray is on
 - **THEN** the controller diagnostic reads the dot of that hand's ray
+
+### Requirement: The headset VR and MR test measures every lane in one log
+
+Check 17, `mode`, SHALL offer one step per Cable or Wi-Fi, XR Build Dev or manual Meta Browser, and Dev server or Built lane, plus a Native VR reference step. Each lane SHALL switch VR to MR and back by itself, restore the Run settings, and log frame-time percentiles, missed frames and refresh rate.
+
+#### Scenario: The cable XR Build Dev Dev server lane starts in saved MR
+- **WHEN** that lane runs
+- **THEN** it runs once from saved VR and once from saved MR
+
+#### Scenario: A lane cannot run
+- **WHEN** the Quest is not reachable over a link or XR Build Dev is not installed
+- **THEN** the log names the lane and why it was skipped, and the test is not recorded as complete
+
+#### Scenario: A lane needs a press in the headset
+- **WHEN** the manual Meta Browser entry waits for Enter
+- **THEN** the dialog says to press Enter in Meta Browser on the headset
+
+#### Scenario: Native VR is compared
+- **WHEN** the Native VR reference step runs in the same log
+- **THEN** each measured lane's VR and MR readings are given as differences from the native VR readings
+
+### Requirement: The headset stereo photos test compares eyes, markers and layers in one log
+
+Debug Tests SHALL offer Headset stereo photos, one step per Cable and Wi-Fi, that takes a photo in VR, MR and VR again, and logs for each whether the eyes differ, whether the left-only and right-only markers landed in their own halves, how much of each eye is transparent and which layers are absent by design.
+
+#### Scenario: Two distinct eyes
+- **WHEN** a photo holds two real views
+- **THEN** the log says each marker was in its own eye and the eyes differ
+
+#### Scenario: A lane cannot run
+- **WHEN** the Quest is not reachable over a link
+- **THEN** the log names the lane and why it was skipped, and the test is not recorded as complete

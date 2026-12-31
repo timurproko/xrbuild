@@ -213,8 +213,8 @@ steps), a Dial by one detent, a Segmented to the next or previous option. A cont
 
 ## Hand ray in a headset session
 
-With the headset app's Hand ray setting on (off by default), a tracked hand also points at controls out of reach: its
-target ray hovers them and a pinch presses, drags and releases Buttons, Switches, Segmented options and Slider or
+With Hands in the headset app's Ray pointer Mode (off by default), or in its Dot Mode alone, which draws the dot
+without the ray, a tracked hand also points at controls out of reach: its target ray hovers them and a pinch presses, drags and releases Buttons, Switches, Segmented options and Slider or
 Dial handles, with `source: 'hand-ray'`. Grab and volume targets (Trackball, movable objects) stay touch-only. Touch
 always wins: the ray switches off while the index fingertip or pinch point is within 10 cm of an enabled control, or
 the hand hovers or holds one by touch, and comes back once the hand has stayed beyond 13 cm for 0.15 s. Only a pinch

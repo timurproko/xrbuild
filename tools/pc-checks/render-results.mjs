@@ -1,4 +1,4 @@
-// Result lines for the headset Render variants and Mode tests, and the helpers that read a Render variant (docs/pc-checks.md).
+// Result lines for the headset Render variants, and the helpers that read a Render variant (docs/pc-checks.md).
 export const renderPatch = change => typeof change === 'number' ? { foveation: change } : change;
 const ANTIALIAS_WORDS = { auto: 'Auto', on: 'On', off: 'Off' };
 export const liveRenderLabel = patch => Object.entries(patch).map(([key, value]) => key === 'foveation' ? `Foveation to ${value}`
@@ -46,30 +46,7 @@ function liveLayerVerdict(v) {
     + (held ? `Foveation stayed ${v.before.foveation}.` : v.before?.layer && read.length ? 'Foveation did not stay at its startup value.' : 'Foveation could not be compared.');
 }
 
-/** The Modes the mode check starts, each by itself. */
-export const MODE_VARIANTS = [{ mode: 'vr', name: 'VR' }, { mode: 'mr', name: 'MR' }];
-
 export function liveSwitchUnavailableReason(reason) {
   return ({ 'no-ar': 'Mixed reality is not available in this browser.', 'opt-out': 'This app does not allow passthrough background switching.', recovery: 'Output cannot be changed in this VR session. Stop and start again to use MR.' })[reason] ?? 'No reason was reported.';
 }
 
-/**
- * One line per Mode of what the run really used, then what the lane means. The panel reports a fallback only for MR, so an MR run
- * with no fallback was accepted as mixed reality and a VR run was always VR.
- */
-export function modeResults(variants) {
-  const lines = ['Headset Output (what the run used, not what was saved):'];
-  for (const v of variants) {
-    const r = v.reading;
-    if (!r) { lines.push(`  ${v.name}: no reading`); continue; }
-    if (r.movedOn) lines.push(`  ${v.name}: moved on by the person, so this is not a measured result.`);
-    if (!r.lane) { lines.push(`  ${v.name} saved: no immersive frame was drawn before the person moved on`); continue; }
-    const used = !r.drawn ? 'no immersive frame was drawn' : v.mode === 'vr' ? 'VR' : r.fellBack ? 'VR (MR was not available, the blue notice shows)' : 'MR';
-    lines.push(`  ${v.name} saved: ${used}, started through ${r.lane}${r.stillRunning ? '' : ', but the run had ended when it was read'}`);
-    if (r.switches?.length) for (const change of r.switches) lines.push(`    Live switch to ${change.mode.toUpperCase()}: confirmed in ${change.elapsedMs} ms`);
-    else if (!r.movedOn) lines.push(`    Live switches not tested: ${r.unavailableReason ? liveSwitchUnavailableReason(r.unavailableReason) : r.fellBack ? 'MR fell back to VR.' : 'No confirmation.'}`);
-  }
-  const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
-  lines.push('', lanes.length ? `Lane covered by this run: ${lanes.join(', ')}. Run the check again with XR Build Dev ${lanes[0] === 'XR Build Dev' ? 'removed (Remove under Headset in the panel)' : 'installed (Install under Headset in the panel)'} to cover the other lane.` : 'No lane was read.');
-  return lines;
-}

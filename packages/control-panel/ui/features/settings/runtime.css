@@ -3,6 +3,9 @@
 /* The settings can change height independently of the preview's 16:9 art. */
 .pointer-layout { align-items: start; }
 .pointer-illustration { display: block; width: 100%; height: auto; border-radius: var(--ds-radius-md); cursor: pointer; touch-action: none; }
+/* Each Mode fills its row and pushes its colour, and Dot's style, to the row's end. */
+.pointer-mode-row > .ds-field-label:has(> .field-with-status) { grid-column: 1 / -1; }
+.pointer-mode-row .field-with-status { grid-template-columns: minmax(0, 1fr) max-content; }
 @container (max-width: 560px) {
   .pointer-layout { --ds-grid-columns: 1; }
 }

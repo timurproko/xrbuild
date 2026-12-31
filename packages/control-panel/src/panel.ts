@@ -73,6 +73,7 @@ import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
+import { WebXrHandBroker } from './webxr-hand-publications.ts';
 import { DeliveredAppInputBroker } from './delivered-app-input.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
 import { nativeInputDocumentPolicy, nativeInputKinds } from './recorded-input-policy.ts';
@@ -82,6 +83,7 @@ import { effectiveSettings, settingInUseText, handStatusText, type PluginSetting
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import type { ScreenshotRecord } from './screenshots.ts';
+import { EyeFallbackError, HeadsetEyeBroker } from './headset-eye-capture.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
@@ -246,8 +248,8 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
-/** The live-changeable Headset values: Controller models, Hand ray and the pointer's look. */
-export interface HeadsetLive { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; handRay?: boolean; pointer?: Partial<PointerLook> }
+/** The live-changeable Headset values: Input, Controller models and ray, Hand ray and the pointer's look. */
+export interface HeadsetLive { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; controllerRay?: boolean; handRay?: boolean; pointer?: Partial<PointerLook> }
 
 /** An app's cursor style and scale as runs and packages start it (Runtime > Mouse). */
 /** What a publication stages: the browser hand policy, its profile and the Headset inputs. */
@@ -432,6 +434,8 @@ export class Panel {
     if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
     return this.diagnosticScope.run(this.diagnosticOwner, operation);
   }
+  /** A Debug test asked this headset Run to skip XR Build Dev so it can measure the manual Meta Browser lane. Every headset Run request sets it, so it never outlives the test that held it. */
+  private metaBrowserOnly = false;
   private testLaunchOwner(): object | undefined {
     const owner = this.diagnosticScope.getStore();
     return owner && owner === this.diagnosticOwner ? owner : undefined;
@@ -460,6 +464,8 @@ export class Panel {
   }
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
+  /** A running Browser or Headset page's own WebXR hand joints; its sources end with the run that reported them. */
+  readonly webxrHands = new WebXrHandBroker(() => performance.now(), ({ targetId, sessionId }) => { const t = this.runner.captureState(); return !!t && t.running && t.targetId === targetId && t.sessionId === sessionId; });
   readonly deliveredAppInputs = new DeliveredAppInputBroker();
   readonly recordedInputs = new RecordedInputBroker();
   readonly captureTargets: InputCaptureTargets;
@@ -600,9 +606,9 @@ export class Panel {
     const testRun = process.env.XRB_TEST_RUN && process.env.XRB_TEST_ROOT;
     this.stagingCleanup = { ledger: cleanupLedgerFile(testRun ? path.join(process.env.XRB_TEST_ROOT!, 'xrb-home') : originalXrbuildHome()), keep: process.env.XRB_KEEP_STAGING === '1' };
     this.debugTools = new DebugTools(repo, workspace);
-    this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t), () => performance.now(), this.deliveredAppInputs);
+    this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t), () => performance.now(), this.deliveredAppInputs, this.webxrHands);
     this.runner.on('state',()=>this.captureTargets.changed());
-    this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope),
+    this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), webxrHandPublicationsV1: this.webxrHands.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope),
       ...(scope.owner.endsWith(':agents') ? { appAiStorageV1: async (id: string) => {
         try { return (await this.runSettings.appAiSettings(id)).storage; }
         catch (error) { if (error instanceof HttpError && error.status === 404) return undefined; throw error; }
@@ -842,7 +848,7 @@ export class Panel {
     await this.controllerAssetsCleanup;
   }
   /** What a run was admitted with and every temporary change made in it go with the run. */
-  private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.settingsFeature.clear(); }
+  private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.headsetEyes.cancel(); this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.settingsFeature.clear(); }
   private async deliverRunHands(live: LiveHands): Promise<void> {
     if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
     const expected = live.envelope;
@@ -2076,6 +2082,12 @@ export class Panel {
    */
   appRendering(p: Project): RenderingChoice { return this.settingsFeature.appRendering(p); }
 
+  /** A run's own page reports its WebXR hand joints; only the run that is active for this project may. */
+  reportAppHands(query: URLSearchParams, body: unknown): { record: boolean; panelNowMs: number } {
+    const target = this.runner.captureState();
+    if (!this.componentSettingsScope(query) || !target || target.targetId !== query.get('project') || (target.platform !== 'browser' && target.platform !== 'headset')) throw new HttpError(404, 'App hands scope is not active');
+    return this.webxrHands.report({ targetId: target.targetId, sessionId: target.sessionId, platform: target.platform }, body);
+  }
   reportRenderingBaseline(query: URLSearchParams, body: unknown): void { this.settingsFeature.reportRenderingBaseline(query, body); }
 
   private renderEdit(body: unknown): RenderEdit { return settingsRenderEdit(body); }
@@ -2183,12 +2195,13 @@ export class Panel {
     return this.settingsFeature.setRunSettings(p, run, body);
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
-  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string } } | null {
+  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
     const state = this.runner.state(), document = state.phase === 'running' ? state.headset?.frameDocument : undefined;
-    return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}) };
+    return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
+      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}) };
   }
   /** The running app as it was admitted; another app as it is. */
   private runningManifest(p: Project): Manifest { return this.activeRun?.projectId === p.id ? this.activeRun.manifest : this.manifestOf(p); }
@@ -2251,7 +2264,7 @@ export class Panel {
         current.release = address;
         return child;
       };
-      await this.runner.startPreview({ screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
+      await this.runner.startPreview({ screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => this.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
           headsetDev: warm?.dev,
@@ -2862,7 +2875,7 @@ export class Panel {
       // Meta Browser in Dev loads from the Dev server, so that port is carried with the panel's before the run holds the Quest.
       let carried: number[];
       for (;;) {
-        carried = dev && !(reach.runtime?.identity && reach.runtime.remote) ? ports : ports.slice(0, 1);
+        carried = dev && !(!this.metaBrowserOnly && reach.runtime?.identity && reach.runtime.remote) ? ports : ports.slice(0, 1);
         try { await headsetStep(timing, 'panel reverse mapping', () => reach.link.reverse(reach.serial, carried)); break; }
         catch (error) {
           if (connection !== 'wifi' || !headsetUnreachable(error) || !current()) throw error;
@@ -2872,7 +2885,7 @@ export class Panel {
           reserved = undefined;
         }
       }
-      const { link, serial, browser, runtime } = reach, mapped = carried;
+      const { link, serial, browser } = reach, runtime = this.metaBrowserOnly ? undefined : reach.runtime, mapped = carried;
       this.headsetShot = { link, serial };
       mappings.push(until => link.unreverse(serial, mapped, until));
       firstAwake ??= wake.untilAwake(reach.power);
@@ -3386,7 +3399,8 @@ export class Panel {
     switch (rest[0]) {
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
-        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[] }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps'] : ['mode', 'token']);
+        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps, lane } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane'] : ['mode', 'token']);
+        if (headsetRun) this.metaBrowserOnly = lane === 'meta-browser' && this.debugTestHeld;
         if (headsetRun && !isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
         if (mode !== 'dev' && mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
         const runMode: RunMode = mode;
@@ -3492,6 +3506,8 @@ export class Panel {
     return false;
   }
 
+  /** The one still of both eyes a running headset page is asked for (see headset-eye-capture.ts). */
+  readonly headsetEyes = new HeadsetEyeBroker();
   private screenshotFeature?: ScreenshotService;
   get screenshotService(): ScreenshotService {
     return this.screenshotFeature ??= new ScreenshotService({
@@ -3502,8 +3518,20 @@ export class Panel {
       captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
-        try { await quest.link.captureScreenshot(quest.serial, target); }
-        catch (error) { throw error instanceof HeadsetError ? new HttpError(409, error.message) : error; }
+        // The Meta capture service's Both Eyes route is not proven to give separate synchronized eyes, so it is not used: the
+        // running page draws its own scene through each eye of one frame. When it cannot, the photo is the single system
+        // photo this panel always took, saved as mono with the reason.
+        try {
+          const shot = await this.headsetEyes.request();
+          await fs.writeFile(target, shot.bytes);
+          return { stereo: true, mode: shot.mode };
+        } catch (error) {
+          if (!(error instanceof EyeFallbackError)) throw error;
+          const file = target.replace(/\.png$/, '.jpg');
+          try { await quest.link.captureScreenshot(quest.serial, file); }
+          catch (failure) { throw failure instanceof HeadsetError ? new HttpError(409, failure.message) : failure; }
+          return { stereo: false, why: error.why, file };
+        }
       },
       openFolder: async (folder, file) => {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
@@ -3660,7 +3688,7 @@ export class Panel {
     await within(Promise.all(jobs.map(job => this.jobs.wait(job))), this.serviceCloseMs, 'cancelled jobs').catch(error => log(`[panel] Shutdown: ${(error as Error).message}`));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const extensions = this.extensions.close(), recorded = this.recordedInputs.close();
-    this.captureTargets.close(); this.rawHandPublications.close(); this.deliveredAppInputs.close();
+    this.captureTargets.close(); this.webxrHands.close(); this.rawHandPublications.close(); this.deliveredAppInputs.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();

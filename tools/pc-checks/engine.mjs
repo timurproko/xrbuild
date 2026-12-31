@@ -4,13 +4,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { collectAppearance, collectInputs } from './observations.mjs';
+import { collectAppearance, collectInputs, inputSteps } from './observations.mjs';
 import { collectLive, liveResults } from './live.mjs';
 import { headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
-import { runHeadsetMode as runMode, switchHeadsetModes as switchModes } from './mode-check.mjs';
-import { liveRenderLabel, liveSwitchUnavailableReason, MODE_VARIANTS, modeResults, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
-export { liveSwitchUnavailableReason, MODE_VARIANTS, modeResults, renderResults };
+import { switchHeadsetModes as switchModes } from './mode-check.mjs';
+import { runHeadsetLane as runLane } from './mode-lane.mjs';
+import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
+import { liveRenderLabel, liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
+export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -25,7 +27,11 @@ import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { connectionCheck } from './connection.mjs';
 import { recordingsCheck } from './recordings-check.mjs';
+import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
+import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
+  eyeWidthResults, inputsResults, presentResults, shakeResults, RENDER_VARIANTS } from './summaries.mjs';
+export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
 export { LIVE_LABELS, LIVE_SAVED_FIELDS } from './live.mjs';
@@ -33,7 +39,6 @@ export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings,
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const DEV_PANEL_PORTS = [5181, 5192];
 const PANEL_PORTS = [5180, ...DEV_PANEL_PORTS];
-const SETTLE_S = 10;
 // Each Eye width is held this long: SETTLE_S for the page to apply it, then the 30 s of readings the comparison asks for.
 const EYE_WIDTH_S = 40;
 // Each Scene detail level is held this long, with the same settling and 30 s of readings.
@@ -69,14 +74,16 @@ export const CHECKS = [
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 10 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
-  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy in each saved Output, switches both ways while it runs, and holds each appearance for ${s} s`, minutes: 4 },
+  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable copy on the Quest in every lane (Cable and Wi-Fi, XR Build Dev and Meta Browser by hand, Dev server and Built), switches VR to MR and back by itself in each, holds each appearance for ${s} s and compares with a native VR session; a lane this Quest cannot run is skipped and named`, minutes: 30 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
   { id: 'recordings', number: 24, debugOnly: true, title: 'Recorder photo and Hands', minutes: 3, about: () => 'takes a photo of the running app and, where the app supports it, a short Hands recording while you move a hand; reads both back from the Recordings library and says what was stored' },
+  { id: 'eyes', number: 25, debugOnly: true, title: 'Headset stereo photos', seconds: 5, about: s => `takes a Recordings photo in VR, MR and VR again on the Quest over the cable and over Wi-Fi (XR Build Dev, Dev server), each with a magenta box only the left eye can draw and a cyan box only the right eye can draw, and says per photo whether the eyes differ, which side each box landed in and how much of each eye is transparent; ${s} s per appearance`, minutes: 10 },
+  { id: 'webxr-hands', number: 26, debugOnly: true, title: 'WebXR Hands recording', minutes: 15, about: () => 'records a short Hands take in the Browser (ending that run mid-take) and in VR and MR on the Quest over Cable and Wi-Fi, reads each back and logs a refused source with its reason; a lane this Quest cannot run is skipped and named' },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
   { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
   { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
-  { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes Controller models, Hand ray, the pointer\'s look and Input while it runs and asks what you see after each change' },
+  { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input while it runs and asks what you see after each change' },
 ];
 /** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
 export const numberOf = (c, i) => c.number ?? i + 1;
@@ -312,6 +319,8 @@ export class AppRun {
   }
 
   note(text) { this.log.say(`[${clock()}] ${text}`); }
+  // A launch shows as many wait stages as the panel's run state passes through, so a wait is said without a step number and the steps keep to the check's total.
+  waiting(text) { context().instruction?.(text); this.note(text); }
   state() { return api(this.port, 'GET', '/api/run/state'); }
 
   async stopAny() {
@@ -542,7 +551,7 @@ export class AppRun {
       return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
     };
     try {
-      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, step, undefined, { moved: next.moved });
+      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, undefined, { moved: next.moved });
       if (!head) { context().reading?.({ label: 'Rendering', movedOn: true }); return { before: null, after: [], movedOn: true }; }
       const read = async () => {
         const {state} = await api(this.port,'GET','/api/run');
@@ -587,23 +596,15 @@ export class AppRun {
     }
   }
 
-
-  /**
-   * One Mode on the Quest, by itself: the disposable app saves the Mode, starts over the cable, and the panel's own reading of the
-   * run is taken once the app has drawn. Resolves to what the run really used: the lane (XR Build Dev or Meta Browser), whether
-   * the panel saw a fallback from MR to VR, and whether XR Build Dev is installed on the Quest.
-   */
-  async runHeadsetMode(mode, seconds, step) {
-    return runMode(this, mode, seconds, step, { api, launchHeadset, sleep, movable, context });
-  }
-
+  /** One lane of the Headset VR and MR matrix (mode-lane.mjs); `native` holds a page that keeps VR native instead of switching. */
+  runHeadsetLane(lane, seconds, step, options = {}) { return runLane(this, lane, seconds, step, { api, launchHeadset, sleep, movable, context, ...options }); }
 
   /**
    * One Input choice on the Quest, by itself: the disposable app saves the ticks (`inputs`, the Display > Input list; null keeps
    * both), starts over the cable, and for `seconds` the panel's reading of what the page's session reported is polled twice a
    * second. Resolves to every distinct reading in the order first seen, and the lane.
    */
-  async runHeadsetInputs(inputs, seconds, step) {
+  async runHeadsetInputs(inputs, seconds) {
     await this.stopAny();
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
@@ -620,7 +621,7 @@ export class AppRun {
         const { state } = await api(this.port, 'GET', '/api/run');
         if (state.projectId !== this.project.id) continue;
         if (state.phase === 'running' && state.headset?.frameReady) drawn = state.headset;
-        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; step('press Enter in Meta Browser on the headset to continue.'); }
+        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; this.waiting('Press Enter in Meta Browser on the headset to continue.'); }
       }
       if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
       const seen = [];
@@ -876,267 +877,6 @@ export async function readHostLog(workspace, projectId) {
   return null;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Summaries
-
-const lowest = values => pct(values, 0);
-
-function phaseSummary(phase) {
-  const settled = phase.samples.filter(s => s.t >= SETTLE_S);
-  const page = settled.map(s => s.pageFps), hands = settled.map(s => s.handsHz);
-  const seen = phase.samples.filter(s => s.hands > 0).length;
-  return `${phase.name.padEnd(9)} page ${fmt(median(page))} fps (lowest ${fmt(lowest(page))}) | hands ${fmt(median(hands))} fps (lowest ${fmt(lowest(hands))}) | a hand seen in ${seen} of ${phase.samples.length} s`;
-}
-
-export function sampleTable(phase) {
-  return [`${phase.name}, every second: s | page fps | hand fps | hands | hand state`,
-    ...phase.samples.map(s => `${String(s.t).padStart(4)} | ${fmt(s.pageFps).padStart(6)} | ${fmt(s.handsHz).padStart(6)} | ${s.hands ?? '-'} | ${s.handState}${s.handText ? `: ${s.handText}` : ''}`)];
-}
-
-// Hosts name tracking rates in fps; hosts built before that change wrote Hz.
-function pacingByPhase(lines) {
-  const phases = new Map();
-  let sync = null, eye = null, images = null;
-  for (const line of lines) {
-    const g = /frame governor (on|off), lowest (\d+) fps, tracking target (\d+) (?:fps|Hz), step (\d+) fps/.exec(line);
-    if (g) { sync = g[1] === 'off' ? 'Sync off' : `Sync on (Render ${g[2]}, Tracking ${g[3]}, Rate step ${g[4]})`; continue; }
-    // The page logs Eye width only when it changes what it draws, so a run at Full has no such line until Panel.
-    const e = /\[render\] eye width (?:full\b|panel: drawn (\d+x\d+))/.exec(line);
-    if (e) { eye = e[1] ? `Eye width Panel (drawn ${e[1]} per eye)` : 'Eye width Full'; continue; }
-    const c = CAMERA_IMAGES.exec(line);
-    if (c) { images = `camera images ${c[2]}`; continue; }
-    const p = /pacing \(([^)]*)\): page ([\d.]+) fps, tracking ([\d.]+) (?:fps|Hz), pass ([\d.]+) ms/.exec(line);
-    if (!p) continue;
-    const current = [sync, eye, images].filter(Boolean).join(', ') || 'start (saved settings)';
-    if (!phases.has(current)) phases.set(current, []);
-    phases.get(current).push({ page: Number(p[2]), tracking: Number(p[3]), pass: Number(p[4]) });
-  }
-  return phases;
-}
-
-/**
- * The host's pacing reports from host.log, one line per state of Sync render with tracking, Eye width and the camera
- * images; `run` names the run when a check reads the host.log of more than one.
- */
-export function pacingSummary(hostLines, run = null) {
-  const out = [`Host pacing reports${run ? ` of the ${run} run` : ''}, every 5 s (median page fps, tracking fps, tracker pass ms; pass max):`];
-  if (!hostLines) return [...out, 'host.log was not readable.'];
-  const phases = pacingByPhase(hostLines);
-  if (!phases.size) out.push('No pacing reports: the host paced frames by its clock (no hand input or no host-driven frames).');
-  for (const [name, rows] of phases) out.push(`${name}: page ${fmt(median(rows.map(r => r.page)))} | tracking ${fmt(median(rows.map(r => r.tracking)))} fps | pass ${fmt(median(rows.map(r => r.pass)))} ms (max ${fmt(Math.max(...rows.map(r => r.pass)))}) | ${rows.length} reports`);
-  return out;
-}
-
-const signed = x => x === null || !Number.isFinite(x) ? '-' : `${x >= 0 ? '+' : ''}${x.toFixed(1)}`;
-
-/** The width x height per eye the page drew in most settled seconds of a phase, from the host's status. */
-function drawnSize(phase) {
-  const counts = new Map();
-  for (const s of phase.samples) if (s.t >= SETTLE_S && s.eyeW && s.eyeH) { const k = `${s.eyeW}x${s.eyeH}`; counts.set(k, (counts.get(k) ?? 0) + 1); }
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-}
-
-/**
- * The results of the eyewidth check: the two rates the header fps widgets show (page and hand tracking) at Full and at
- * Panel, how wide each eye was drawn, the difference, whether this display squeezes each eye at all, and the verdict.
- * `report` is the run's { page, shown } eye width, or null when the page did not say; `verdict` is null when unasked.
- */
-export function eyeWidthResults({ full, panel, report, verdict }) {
-  const settled = (phase, key) => median(phase.samples.filter(s => s.t >= SETTLE_S).map(s => s[key]));
-  const gap = key => { const a = settled(panel, key), b = settled(full, key); return a === null || b === null ? null : a - b; };
-  const drawn = { full: drawnSize(full), panel: drawnSize(panel) };
-  const out = [`Status samples after ${SETTLE_S} s settling (median, lowest):`,
-    `${phaseSummary(full)} | drawn ${drawn.full ?? '-'} per eye`,
-    `${phaseSummary(panel)} | drawn ${drawn.panel ?? '-'} per eye`,
-    `Panel minus Full (medians): page ${signed(gap('pageFps'))} fps | hands ${signed(gap('handsHz'))} fps`];
-  if (!report) out.push('The page did not say how wide the display shows each eye, so Panel drew the whole width like Full. Update XR Build, then run this again.');
-  else if (report.shown >= report.page) out.push(`This display shows each eye at the page's whole width (${report.page} px), so Panel draws the same as Full here.`);
-  else {
-    out.push(`The display shows ${report.shown} of each ${report.page}-pixel eye, so Panel draws ${Math.round((100 * report.shown) / report.page)}% of the pixels Full draws.`);
-    const width = Number(drawn.panel?.split('x')[0]);
-    if (width >= report.page) out.push(`Panel did not take effect: the page kept drawing ${drawn.panel} per eye.`);
-  }
-  out.push(verdict === null ? 'What you saw at Panel: not asked (unattended run).' : `What you saw at Panel: ${verdict}`);
-  return out;
-}
-
-// The present check: the same hand timeline read with the host's present option off and on.
-
-/** The trace without its first `skipMs`, which hold the page settling after the start (every event has its time in field 5). */
-export function settledTimeline(trace, skipMs = SETTLE_S * 1000) {
-  const from = trace.startQpcMs + skipMs;
-  return { ...trace, startQpcMs: from, events: trace.events.filter(e => e[5] >= from) };
-}
-
-// The plan's bar for this log: the picture reaches the display within about one refresh of the call (present to sync of
-// 17 ms or less) and sample to sync falls by a refresh or so. Tracking and page rates wander by a few fps between two runs.
-const PRESENT_GAIN_MS = 15;
-const PRESENT_TO_SYNC_MS = 17;
-const RATE_LOSS_FPS = 3;
-const REPEAT_RISE_POINTS = 5;
-
-/** The readings of one variant, from its hand timeline and its status samples (null where the run gave none). */
-export function presentReadings({ analysis, phase }) {
-  const settled = phase.samples.filter(s => s.t >= SETTLE_S);
-  const share = analysis.refreshes.total ? (100 * analysis.refreshes.repeated) / analysis.refreshes.total : null;
-  return {
-    presentCall: median(analysis.presentCall), presentToSync: median(analysis.presentToSync),
-    drawToPaint: [median(analysis.drawToPaintFast), median(analysis.drawToPaintSlow)],
-    sampleToSync: [median(analysis.sampleToSyncFast), median(analysis.sampleToSyncSlow)],
-    pageFps: median(settled.map(s => s.pageFps)), trackingFps: median(settled.map(s => s.handsHz)),
-    queuedShare: analysis.queuedAhead.share,
-    refreshes: analysis.refreshes.total, repeated: analysis.refreshes.repeated, repeatedShare: share,
-  };
-}
-
-/**
- * The results of the present check: both variants side by side, then the verdict. `optionSeen` is whether the host said in its
- * log that it presented at the next refresh. The verdict names the first thing that makes the comparison meaningless, else
- * whether the option shortened sample to sync (the picture's whole way from the hand's sample to the display) and brought present to sync under one refresh, without
- * costing page or tracking fps or more repeated pictures.
- */
-export function presentResults({ off, on }) {
-  const a = presentReadings(off), b = presentReadings(on);
-  const range = ([fast, slow]) => `${fmt(fast)} to ${fmt(slow)}`;
-  const lines = [
-    `Medians over the settled part of each 60-second hand timeline (after ${SETTLE_S} s), Sync off:`,
-    `${''.padEnd(34)}${'option off'.padStart(16)}${'option on'.padStart(16)}`,
-    ...[
-      ['present call (ms)', x => fmt(x.presentCall)],
-      ['present to sync (ms)', x => fmt(x.presentToSync)],
-      ['draw to paint (ms)', x => range(x.drawToPaint)],
-      ['sample to sync (ms)', x => range(x.sampleToSync)],
-      ['presents with a picture queued ahead', x => x.queuedShare === null ? '-' : `${fmt(x.queuedShare)} %`],
-      ['page (fps)', x => fmt(x.pageFps)],
-      ['tracking (fps)', x => fmt(x.trackingFps)],
-      ['refreshes that repeated a picture', x => x.refreshes ? `${x.repeated} of ${x.refreshes}` : '-'],
-    ].map(([label, read]) => `${label.padEnd(34)}${read(a).padStart(16)}${read(b).padStart(16)}`),
-  ];
-  const gain = a.sampleToSync[0] !== null && b.sampleToSync[0] !== null ? a.sampleToSync[0] - b.sampleToSync[0] : null;
-  const verdict = (() => {
-    if (!on.optionSeen) return 'Not tested: the host did not present at the next refresh with the option on (see the present line of its host.log). Update XR Build, then run this again.';
-    if (off.optionSeen) return 'Not tested: the host presented at the next refresh with the option off.';
-    if (gain === null || [a.presentCall, b.presentCall].includes(null)) return 'Not tested: a hand timeline gave no complete chain from sample to display. Keep a hand moving in front of the cameras for the whole recording.';
-    const losses = [];
-    if (a.pageFps !== null && b.pageFps !== null && a.pageFps - b.pageFps > RATE_LOSS_FPS) losses.push(`page fps fell ${fmt(a.pageFps - b.pageFps)}`);
-    if (a.trackingFps !== null && b.trackingFps !== null && a.trackingFps - b.trackingFps > RATE_LOSS_FPS) losses.push(`tracking fps fell ${fmt(a.trackingFps - b.trackingFps)}`);
-    if (a.repeatedShare !== null && b.repeatedShare !== null && b.repeatedShare - a.repeatedShare > REPEAT_RISE_POINTS) losses.push(`repeated refreshes rose ${fmt(b.repeatedShare - a.repeatedShare)} points`);
-    if (losses.length) return `Worse: sample to sync changed by ${signed(-gain)} ms, but ${losses.join(' and ')}.`;
-    if (gain >= PRESENT_GAIN_MS && b.presentToSync !== null && b.presentToSync <= PRESENT_TO_SYNC_MS) return `Better: sample to sync fell ${fmt(gain)} ms (the present call ${fmt(a.presentCall)} to ${fmt(b.presentCall)} ms), with page fps, tracking fps and repeated refreshes no worse.`;
-    return `No gain: sample to sync changed by ${signed(-gain)} ms and present to sync is ${fmt(b.presentToSync)} ms with the option on; Better needs a fall of ${PRESENT_GAIN_MS} ms or more and present to sync of ${PRESENT_TO_SYNC_MS} ms or less.`;
-  })();
-  lines.push('', `Verdict: ${verdict}`);
-  return lines;
-}
-
-// The shake check: five variants of the hand's path to the screen, each from its own hand timeline.
-
-/** Smoothing, the rebuilt corrective skeleton filter (hand-correction-modules.ts). */
-const SMOOTHING = { owner: 'core', id: 'experimental-refiner' };
-/** Sync render with tracking at the values the plan measured (XR2-660). */
-const SHAKE_SYNC = { frameGovernorMinFps: 45, frameGovernorTargetHz: 60, frameGovernorStepFps: 10 };
-/** `layer`: null runs no correction layer; else Smoothing alone with these settings, the others at their defaults. */
-export const SHAKE_VARIANTS = [
-  { file: 'no-layer', column: 'no layer', title: 'No correction layer, Sync render off', sync: false, layer: null },
-  { file: 'sync-on', column: 'Sync on', title: 'No correction layer, Sync render on (Render 45, Tracking 60, Rate step 10)', sync: true, layer: null },
-  { file: 'smoothing-0', column: 'Smooth 0%', title: 'Smoothing, Prediction 0%, Sync render off', sync: false, layer: { prediction: 0 } },
-  { file: 'smoothing-50', column: 'Smooth 50%', title: 'Smoothing, Prediction 50%, Sync render off', sync: false, layer: { prediction: 50 } },
-  { file: 'smoothing-100', column: 'Smooth 100%', title: 'Smoothing, Prediction 100%, Sync render off', sync: false, layer: { prediction: 100 } },
-];
-
-/** The readings of one variant from its settled hand timeline and its status samples (null or empty where the run gave none). */
-export function shakeReadings({ analysis: a, phase }) {
-  const settled = phase.samples.filter(s => s.t >= SETTLE_S);
-  return {
-    poseBins: a.poseJitter.bins, drawnMoving: a.drawnJitter.moving, drawnStill: a.drawnJitter.still,
-    steps: a.wristSteps, ageSample: a.poseAge.atSample, ageTarget: a.poseAge.atTarget,
-    refreshes: a.refreshes, pageFps: median(settled.map(s => s.pageFps)), trackingFps: median(settled.map(s => s.handsHz)),
-    pass: a.inference, loss: a.handLoss, recorded: a.wristsRecorded && a.counts.poseWrists > 0,
-  };
-}
-
-/**
- * The results of the shake check: every variant in a column, then how each differs from the first. `variants` are
- * `{ column, title, analysis, phase }` in order. No verdict: the log informs the Sync render default and the layer's
- * default Prediction, which the person picks.
- */
-export function shakeResults(variants) {
-  const reads = variants.map(shakeReadings);
-  const width = 14;
-  const mm = (reading, digits = 2) => reading.rms === null ? '-' : `${reading.rms.toFixed(digits)} (${reading.n})`;
-  const both = (values, f = fmt) => values.length ? `${f(median(values))} / ${f(pct(values, .95))}` : '-';
-  const table = (label, read) => `${label.padEnd(44)}${reads.map(r => String(read(r)).padStart(width)).join('')}`;
-  const lines = [
-    `Medians over the settled part of each hand timeline (after ${SETTLE_S} s). Jitter is RMS in mm, with the number of wrists in brackets.`,
-    `${''.padEnd(44)}${variants.map(v => v.column.padStart(width)).join('')}`, '',
-  ];
-  lines.push(
-    'Tracker wrist jitter by speed (m/s):',
-    ...reads[0].poseBins.map((b, i) => table(`  ${b.name}`, r => mm(r.poseBins[i]))),
-    table('Drawn wrist jitter moving, over 0.3 m/s', r => mm(r.drawnMoving)),
-    table('Drawn wrist jitter still, under 0.05', r => mm(r.drawnStill)),
-    table('Wrist steps uneven (%)', r => r.steps.draws ? (r.steps.uneven * 100).toFixed(0) : '-'),
-    table('Wrist step error (mm)', r => fmt(r.steps.errorMm)),
-    table('Lag behind the tracker (mm)', r => fmt(r.steps.lagMm)),
-    table('Pose age at sample p50 / p95 (ms)', r => both(r.ageSample)),
-    table('Pose age at display target p50 / p95 (ms)', r => both(r.ageTarget)),
-    table('Refreshes that repeated a picture', r => r.refreshes.total ? `${r.refreshes.repeated} of ${r.refreshes.total}` : '-'),
-    table('Page (fps)', r => fmt(r.pageFps)),
-    table('Tracking (fps)', r => fmt(r.trackingFps)),
-    table('Tracker pass p50 / p95 (ms)', r => both(r.pass)),
-    table('Hands lost: drops / lost', r => `${r.loss.drops} / ${r.loss.lost}`),
-    '',
-  );
-  const base = reads[0], change = (a, b, digits = 2) => a === null || b === null ? 'not measured' : `${b - a >= 0 ? '+' : ''}${(b - a).toFixed(digits)}`;
-  lines.push(`Against ${variants[0].column}:`);
-  reads.slice(1).forEach((r, i) => lines.push(`  ${variants[i + 1].column}: drawn jitter moving ${change(base.drawnMoving.rms, r.drawnMoving.rms)} mm, lag ${change(base.steps.lagMm, r.steps.lagMm, 1)} mm, page ${change(base.pageFps, r.pageFps, 1)} fps, tracking ${change(base.trackingFps, r.trackingFps, 1)} fps, repeated refreshes ${r.refreshes.total ? `${r.refreshes.repeated} of ${r.refreshes.total}` : '-'}`));
-  if (reads.some(r => !r.recorded)) lines.push('', 'A variant shows no wrist figure when its hand timeline holds no tracker wrist: use Update, then Rebuild in the panel, keep a hand moving in front of the cameras, and run the check again.');
-  return lines;
-}
-
-/** A variant's `live` entries: a Foveation number, or the Render values to change while the app runs. */
-export const RENDER_VARIANTS = [
-  { name: 'Defaults (Anti-aliasing Auto, Render scale 100%, Foveation 0.5)', render: {} },
-  { name: 'Anti-aliasing On', render: { antialias: 'on' } },
-  { name: 'Anti-aliasing Off', render: { antialias: 'off' } },
-  { name: 'Render scale 150%', render: { renderScale: 1.5 } },
-  { name: 'Foveation 0 at startup', render: { foveation: 0 }, live: [1, 0] },
-  { name: 'Foveation 1 at fresh startup', render: { foveation: 1 } },
-  { name: 'Anti-aliasing and Render scale while running', render: {}, live: [{ antialias: 'off' }, { renderScale: 1.5 }, { antialias: 'on' }, { renderScale: 1 }] },
-];
-
-
-/** The Input ticks the inputs check starts, each by itself: what is saved (`null`: nothing, so both are ticked) and what to do. */
-export const INPUT_VARIANTS = [
-  { name: 'Hands only', inputs: ['hand'], hands: true, controllers: false, cue: 'raise your hands in front of you, then pick up a controller and press its trigger: only the hands should work.' },
-  { name: 'Controllers only', inputs: ['controller'], hands: false, controllers: true, cue: 'pick up the controllers, then put them down and raise your hands: only the controllers should work.' },
-  { name: 'Both', inputs: null, hands: true, controllers: true, cue: 'put the controllers down and touch a button with a hand, pick one up, then hold one controller and touch with the other hand.' },
-];
-
-/**
- * One line per Input choice: the distinct readings the page's session reported, in order, as hands drawn : active controllers :
- * controllers only tracked, and whether they match the ticks. Hand and controller at once is reported, never required: it depends
- * on Meta's browser, and a headset that only switches between them never shows a reading with both.
- */
-export function inputsResults(variants) {
-  const lines = ['Headset Hands and Controllers (what the session reported, not what was saved):'];
-  for (const v of variants) {
-    const seen = v.reading?.seen;
-    if (!seen) { lines.push(`  ${v.name}: no reading`); continue; }
-    if (!seen.length) { lines.push(`  ${v.name}: the page reported no inputs`); continue; }
-    const most = key => Math.max(...seen.map(r => r[key]));
-    const wrong = [!v.hands && most('hands') > 0 ? 'a hand was drawn although Hands is off' : '', !v.controllers && most('controllers') + most('tracked') > 0 ? 'a controller was read although Controllers is off' : ''].filter(Boolean);
-    lines.push(`  ${v.name}: ${seen.map(r => `${r.hands}:${r.controllers}:${r.tracked}`).join('  ')}  (hands:controllers:tracked)  ${wrong.length ? `WRONG: ${wrong.join('; ')}` : 'matches the ticks'}${v.reading.stillRunning ? '' : ', but the run had ended when it was read'}`);
-    if (v.hands && v.controllers) {
-      const together = seen.some(r => r.hands > 0 && r.controllers > 0);
-      lines.push(`    hand and controller at the same time: ${together ? 'seen' : 'not seen (this headset or browser may only switch between them, or you did not hold both)'}`);
-      lines.push(`    a controller tracked but not active: ${seen.some(r => r.tracked > 0) ? 'seen' : 'not seen'}`);
-    }
-  }
-  const lanes = [...new Set(variants.map(v => v.reading?.lane).filter(Boolean))];
-  lines.push('', lanes.length ? `Lane: ${lanes.join(', ')}.` : 'No lane was read.');
-  return lines;
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The checks. Each one starts the app, holds its phases and returns the lines of its Results section.
@@ -1180,6 +920,8 @@ const RUNNERS = {
     return { phases: [], results: liveResults(rows) };
   },
   recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE }),
+  eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options) }),
+  'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open' }, step) }),
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
     const results = [];
@@ -1205,7 +947,7 @@ const RUNNERS = {
       const request = { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) };
       if (platform === 'headset') {
         run.started = true; run.startedMs = null;
-        const { head } = await launchHeadset(run, request, api, sleep, step, previous, { moved: next.moved });
+        const { head } = await launchHeadset(run, request, api, sleep, previous, { moved: next.moved });
         if (head) previous = head.frameDocument;
       } else {
         const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, request, 600000);
@@ -1365,15 +1107,41 @@ const RUNNERS = {
     return { phases: [], results: renderResults(variants) };
   },
 
-  // Each Mode starts the app again, so a refused or unsupported MR in one never reaches the other.
+  // Each lane starts the app again, so a refusal or fallback in one never reaches the next. A lane this Quest cannot run is skipped and named.
   async mode(run, options, step) {
-    const seconds = secondsOf('mode', options), variants = [];
-    for (const variant of MODE_VARIANTS) {
-      if (!begin(options, variant.mode)) continue;
-      step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at whether the room or the app's own background is behind it.`);
-      variants.push({ ...variant, reading: await withRelaunch(run, () => run.runHeadsetMode(variant.mode, seconds, step)) });
+    const seconds = secondsOf('mode', options), rows = [], phases = [];
+    // A lane that starts in both Modes is one step, so its two runs share one phase of the saved measurements.
+    const keep = row => {
+      const samples = (row.phases ?? []).flatMap(p => p.samples), phase = phases.find(p => p.lane === row.id);
+      if (phase) phase.samples.push(...samples); else phases.push({ lane: row.id, name: row.lane ? row.name.replace(/ \(starts in \w+\)$/, '') : row.name, samples });
+      rows.push(row);
+    };
+    // Test-only page marker: the runtime counts the time between its XR frames in a fixed histogram and sends it with its reports.
+    const original = fs.readFileSync(run.headsetSource, 'utf8');
+    fs.appendFileSync(run.headsetSource, '<meta name="app-xr-frame-times" content="on">');
+    let native = null;
+    try {
+    for (const lane of MODE_LANES) for (const start of lane.starts) {
+      if (!begin(options, lane.id)) break;
+      step(`${lane.name}: starting ${run.label} on the Quest${lane.starts.length > 1 ? ` in saved ${start.toUpperCase()}` : ''}. Put on the headset${lane.entry === 'manual' ? ' and press Enter in Meta Browser when the dialog asks' : ''}.`);
+      const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { start }));
+      if (row.skipped) { context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server }); run.log.record(`${lane.name}: skipped, ${row.skipped}`); keep(row); break; }
+      else if (row.drawn && !row.movedOn && context().answer) await ask(`${lane.name}: was the room visible in MR and the app's own background in VR?`, ['Yes, both', 'The room was missing in MR', "The app's background was missing in VR", 'Could not tell']);
+      keep(row);
+      if (row.movedOn) break;
     }
-    return { phases: [], results: modeResults(variants) };
+    if (begin(options, NATIVE_STEP.id)) {
+      const device = await api(run.port, 'GET', '/api/headset/device?connection=cable'), installed = device.runtime?.installed === true;
+      const lane = { id: NATIVE_STEP.id, name: `${NATIVE_STEP.name} (Cable · ${installed ? 'XR Build Dev' : 'Meta Browser (manual)'} · Dev server)`, connection: 'cable', server: 'dev', entry: installed ? 'runtime' : 'manual', lane: installed ? 'XR Build Dev' : 'Meta Browser' };
+      step(`${lane.name}: starting ${run.label} with its page keeping VR native.`);
+      // A test-only page marker: the runtime reads it as the app opting out of passthrough switching, so its VR session is immersive-vr.
+      fs.appendFileSync(run.headsetSource, '<meta name="app-xr-native-vr" content="on">');
+      native = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { native: true }));
+      phases.push({ name: native.name, samples: (native.phases ?? []).flatMap(p => p.samples) });
+    }
+    } finally { fs.writeFileSync(run.headsetSource, original); }
+    // The native reference compares lanes begun in this log; one run in another log is not carried over.
+    return { phases, results: matrixResults(rows, native) };
   },
 
   // Each choice starts the app again, so the ticks of one never reach the next.
@@ -1387,7 +1155,7 @@ const RUNNERS = {
         variants.push({ ...variant, reading: { lane: rows[0]?.lane, stillRunning: true, seen: rows.filter(row => row.hands !== null) } });
         continue;
       }
-      variants.push({ ...variant, reading: await run.runHeadsetInputs(variant.inputs, seconds, step) });
+      variants.push({ ...variant, reading: await run.runHeadsetInputs(variant.inputs, seconds) });
     }
     return { phases: [], results: inputsResults(variants) };
   },
@@ -1499,7 +1267,6 @@ const RUNNERS = {
     return { phases: [], results, appendix: done.filter(d => d.command !== 'sweep').flatMap(d => runReports(d.runs ?? [])), closing: ['Verdicts, one per setting:', ...verdicts] };
   },
 
-
   // Both Eye widths run in one app run, switched for that run only, so the two readings differ by Eye width alone.
   async eyewidth(run, options, step) {
     step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
@@ -1606,8 +1373,6 @@ const CAMERA_FPS = 60;
 const VIEW_TOLERANCE = 0.05;
 // A hand timeline camera record: [6, input, camera, frame number, 0, arrival ms, 0] (native/host/src/hand_timeline.h).
 const CAMERA_RECORD = 6;
-// The host logs each change of its camera image stream with the seconds since it started.
-const CAMERA_IMAGES = /^\s*([\d.]+) \[host\] camera images (on|off)\b/;
 
 /**
  * Checks before any app starts that the host and the hand tracker are built from the workspace's current source, so the
@@ -2141,7 +1906,9 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 8 + MODE_VARIANTS.length * 2, inputs: 8, handlook: 5, 'pointer-input': 9, recordings: 5 };
+// A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: each lane start's own start, hold and two live switches, and the native reference's start and hold;
+// Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open and Relaunch; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start, hold and two live switches.
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 3 + MODE_LANES.reduce((n, lane) => n + lane.starts.length * 4, 0) + 2, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: 5, 'pointer-input': 9, launch: 5, recordings: 8, eyes: 3 + 2 * 4 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -2159,7 +1926,7 @@ async function captureCheck(options) {
   if (Number.isSafeInteger(options.attempt) && options.attempt > 1) options.logFile = options.logFile.replace(/\.txt$/, `-attempt-${options.attempt}.txt`);
   const log = context().createLog?.(options.logFile) ?? new RunLog(options.logFile);
   context().log = log;
-  const total = STEP_COUNTS[check.id] ?? selectedParts(check.id, options.part).length;
+  const counted = STEP_COUNTS[check.id], total = typeof counted === 'function' ? counted(!!context().answer) : counted ?? selectedParts(check.id, options.part).length;
   let n = 0;
   const step = (text, preparation) => { context().instruction?.(text, preparation); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
   const envPort = Number(process.env.XRB_PANEL_PORT) || null;
@@ -2213,7 +1980,7 @@ async function captureCheck(options) {
       sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
       run = new AppRun({ ...panel, project, label: name }, log);
       run.packageAdb = packageAdb;
-    } else if (['headset','render','wake','mode','inputs','handlook','connection','pointer-input'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
+    } else if (['headset','render','wake','mode','eyes','inputs','handlook','connection','pointer-input'].includes(check.id) || check.id === 'launch' && options.platform === 'headset') {
       if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Preparing the disposable Dev server app.', prep.copy);
@@ -2257,7 +2024,7 @@ async function captureCheck(options) {
       } catch (error) { log.record(error.message); throw new Error('Could not confirm cancellation of the owned preparation. The disposable copy was preserved.'); }
     }
     const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'inputs', 'connection', 'pointer-input'].includes(check.id) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'eyes', 'inputs', 'connection', 'pointer-input'].includes(check.id) && run ? await run.restorePlatform() : null;
     try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
     step('results');
     log.say(LINE);
