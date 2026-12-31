@@ -279,10 +279,7 @@ bool measure(ID3D11Device* device, IMFDXGIDeviceManager* manager, const std::wst
   ComPtr<ID3D11Texture2D> texture;
   const HRESULT made = device->CreateTexture2D(&desc, &initial, &texture);
   if (FAILED(made)) { *why = "The GPU could not make a " + pixels(size) + " encoder surface (" + hex(made) + ")."; return false; }
-  // CREATE_NEW refuses an occupied name, so cleanup below only ever deletes a file this probe made.
-  HANDLE reserved = CreateFileW(probePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr);
-  if (reserved == INVALID_HANDLE_VALUE) { *why = "The probe file name was already in use."; return false; }
-  CloseHandle(reserved);
+  // The name is unique to this process and instant, and the sink refuses an existing file, so cleanup only deletes what this probe made.
   Sink sink;
   std::string closeWhy;
   const auto finish = [&](bool ok) {

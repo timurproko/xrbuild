@@ -207,3 +207,21 @@ test('a clip the host closes the moment it starts is saved, not lost between the
   assert.equal(state.stops, 0);
   assert.deepEqual((await service.list()).map(r => r.state), ['complete']);
 });
+
+// Intent: XR2-979 review finding pin-capture-to-owned-run. A host that answers the stop with its writer still held is not closed: a failed sidecar write must not delete the file it still writes.
+test('a failed sidecar write keeps the file when the host answers its stop with the writer still held', async t => {
+  const { service, state, file } = await setup(t);
+  const store = service.store as unknown as { write(record: unknown): Promise<void> }, write = store.write.bind(store); let writes = 0;
+  store.write = async record => { if (++writes > 1) throw new Error('sidecar disk error'); return write(record); };
+  state.stopAnswer = { ok: false, reason: 'still finalizing', writerMayBeLive: true } as HostVideoStop;
+  await assert.rejects(service.start(), /sidecar disk error/);
+  assert.ok((await fs.stat(file())).size > 0);
+});
+
+test('a failed sidecar write removes the clip once the host reports its writer closed', async t => {
+  const { service, file } = await setup(t);
+  const store = service.store as unknown as { write(record: unknown): Promise<void> }, write = store.write.bind(store); let writes = 0;
+  store.write = async record => { if (++writes > 1) throw new Error('sidecar disk error'); return write(record); };
+  await assert.rejects(service.start(), /sidecar disk error/);
+  await assert.rejects(fs.stat(file()));
+});

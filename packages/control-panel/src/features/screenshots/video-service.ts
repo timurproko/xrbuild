@@ -104,8 +104,9 @@ export class VideoService {
       // A host that cannot be shown to have closed the clip still owns it: the record stays, marked as written by it, for a later recovery.
       if (!current.opened && (error as { writerMayBeLive?: boolean }).writerMayBeLive) throw new HttpError(409, 'The display host did not confirm it had not started the video; any file it made is kept and recovered once the host has ended.');
       // A clip the host already opened is closed first, and only a clip with a closed writer is removed.
-      let live = false;
-      if (current.opened && this.ports.host.owner() === owner) live = await this.ports.host.stop(owner).then(() => false, (stopError: { writerMayBeLive?: boolean }) => stopError.writerMayBeLive === true);
+      // A host that was replaced, or that answers its stop with the writer still held, keeps the file for recovery.
+      let live = current.opened === true && this.ports.host.owner() !== owner;
+      if (current.opened && !live) live = await this.ports.host.stop(owner).then(answer => answer.writerMayBeLive === true, (stopError: { writerMayBeLive?: boolean }) => stopError.writerMayBeLive === true);
       if (!live) await this.store.remove(record).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }

@@ -1113,6 +1113,7 @@ int main() {
         videoRetired.push_back(std::move(videoRecorder));
         videorec::Result none;
         none.reason = "The recording stopped before an encoder was ready.";
+        none.pending = true;  // the cancelled worker still owns the file until the host exits or reaps it
         videoStopped(none, why);
       } else if (videoRecorder && !videoStopping) {
         videoRecorder->requestStop(channel::hostTimeMs());
