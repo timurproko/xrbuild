@@ -380,7 +380,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // imports or URLs.
   // Re-pinned (timeline): design-system.css adds the ds-timeline rules and the --ds-shadow-gap token for the gap around its
   // handles. Setup draws no timeline. Only those rules change: no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['e55337d938c555dc67dde924cd7c57f2d9b7f38add936a5b14fef776b93f3bd8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (opaque floating dialog backdrop): the floating dialog's backdrop also ends above the status bar or open drawer
+  // and is painted in the page surface token instead of the scrim. Setup draws no floating dialog. Only that rule changes:
+  // no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['ae08cb305cad6d32432666c767eff48c04a88eb83336ffe8e355b272bef0c36a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
