@@ -202,6 +202,8 @@ export class UpdateFeature implements UpdateRoutePort {
       const listing = this.incomingRead;
       listing?.stop.abort();
       await listing?.work.catch(() => {});
+      // The fetch queued with this Update writes the same remote-tracking refs as the job's own fetch: it ends first.
+      await Promise.all([...this.queuedFetches].map(fetch => fetch.work));
       return runUpdate(this.ports.workspace, ctx, { core: this.ports.repo, ...this.ports.deps(), activation: await this.updateActivationOrigin(), heldReviewToken, reviewed });
     });
   }

@@ -37,6 +37,51 @@ async function serverFixture(t: TestContext) {
   return { ...f, server, request, finish, builds, buildScopes, project, onCleanup: (close: () => unknown) => cleanup.push(close) };
 }
 
+type ServerFixture = Awaited<ReturnType<typeof serverFixture>>;
+
+/**
+ * Routes the panel's Update Git through the fixture's real runner and holds the queued Update's fetch at its `git fetch`
+ * until `release()` or its stop signal. `running` holds every call not yet settled; `overlaps` names each other Git call
+ * that began while one of the queued fetch's calls was running.
+ */
+function holdQueuedFetch(f: ServerFixture) {
+  const reached = gate(), held = gate(), running = new Set<Promise<unknown>>(), overlaps: string[] = [];
+  let signal: AbortSignal | undefined, inFlight = 0;
+  f.onCleanup(async () => { held.release(); await Promise.allSettled(running); });
+  f.server.panel.updateDeps.git = (args, cwd, opts) => {
+    // Before the queued Update's job exists only its fetch runs Update Git; once the job exists, the fetch's calls are the
+    // ones carrying its stop signal.
+    const queued = !f.server.panel.jobs.list().length || (!!signal && opts?.signal === signal);
+    if (queued) signal ??= opts?.signal;
+    if (!queued && inFlight) overlaps.push(args[0]!);
+    const work = (async () => {
+      if (queued) inFlight++;
+      try {
+        if (queued && args[0] === 'fetch') {
+          reached.release();
+          const stop = opts?.signal;
+          await new Promise<void>(resolve => {
+            void held.wait.then(resolve);
+            if (stop?.aborted) resolve(); else stop?.addEventListener('abort', () => resolve(), { once: true });
+          });
+        }
+        return await f.runner(args, cwd, opts);
+      } finally { if (queued) inFlight--; }
+    })();
+    running.add(work); void work.finally(() => running.delete(work)).catch(() => {});
+    return work;
+  };
+  return { reached: reached.wait, release: held.release, running, overlaps };
+}
+
+async function runApp(f: ServerFixture) {
+  await f.server.panel.runner.startPreview({ projectId: 'demo', projectDir: path.join(f.workspace.checkout, 'projects/demo') }, 'built', async (_url, started) => {
+    const browser = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    await once(browser, 'spawn'); started(browser);
+    return browser;
+  });
+}
+
 test('job cancellation and status bypass plugin discovery while an Update command is running', async t => {
   const f = await serverFixture(t);
   f.server.panel.synchronizePluginServices = async () => { assert.fail('Cancel and job polling must not require plugin discovery'); };
@@ -184,38 +229,36 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
 // Bug seen on Windows, locally and in CI: closing left the queued Update's fetch writing core/.git, so removing the fixture
 // failed (EBUSY on .git/FETCH_HEAD, ENOTEMPTY on .git).
 test('closing the panel stops a running app without starting the Update queued behind it', { timeout: 90000 }, async t => {
-  const f = await serverFixture(t), runner = f.server.panel.runner;
-  // The queued fetch waits at its first fetch until something stops it, so closing always overlaps it.
-  const fetching = gate(), held = gate(), running = new Set<Promise<unknown>>();
-  f.onCleanup(async () => { held.release(); await Promise.allSettled(running); });
-  f.server.panel.updateDeps.git = (args, cwd, opts) => {
-    const work = (async () => {
-      if (args[0] === 'fetch') {
-        fetching.release();
-        await new Promise<void>(resolve => {
-          void held.wait.then(resolve);
-          if (opts?.signal?.aborted) resolve(); else opts?.signal?.addEventListener('abort', () => resolve(), { once: true });
-        });
-      }
-      return f.runner(args, cwd, opts);
-    })();
-    running.add(work); void work.finally(() => running.delete(work)).catch(() => {});
-    return work;
-  };
+  const f = await serverFixture(t), runner = f.server.panel.runner, fetch = holdQueuedFetch(f);
   await f.core.publish(); const before = f.core.head();
-  await runner.startPreview({ projectId: 'demo', projectDir: path.join(f.workspace.checkout, 'projects/demo') }, 'built', async (_url, started) => {
-    const browser = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
-    await once(browser, 'spawn'); started(browser);
-    return browser;
-  });
+  await runApp(f);
   const queued = await f.request('POST');
   assert.equal(queued.status, 202); assert.equal(queued.data.queued, true);
-  await fetching.wait;
+  // Held at its fetch until closing stops it, so closing always overlaps it.
+  await fetch.reached;
   await f.server.close();
-  assert.equal(running.size, 0, 'closing ended the queued fetch\'s Git');
+  assert.equal(fetch.running.size, 0, 'closing ended the queued fetch\'s Git');
   assert.equal(runner.busy, false, 'closing stopped the app');
   assert.deepEqual(f.server.panel.jobs.list().map(job => job.kind), []);
   assert.equal(f.core.head(), before);
+});
+
+// Bug: a queued Update that started when the app stopped ran its own Git while the fetch queued with it still ran, so two
+// fetches could update the same remote-tracking ref at once.
+test('a queued Update waits for the fetch queued with it before running its own Git', { timeout: 90000 }, async t => {
+  const f = await serverFixture(t), fetch = holdQueuedFetch(f);
+  const target = await f.core.publish();
+  await runApp(f);
+  assert.equal((await f.request('POST')).data.queued, true);
+  await fetch.reached;
+  // Stopping the app starts the queued Update; the held fetch then goes on through both clones.
+  await f.server.panel.runner.stop();
+  const job = f.server.panel.jobs.list()[0]!;
+  assert.equal(job.kind, 'update');
+  fetch.release();
+  assert.equal((await f.finish(job.id)).state, 'done');
+  assert.deepEqual(fetch.overlaps, [], 'the Update ran no Git while the queued fetch ran');
+  assert.equal(f.core.head(), target);
 });
 
 // Bug: Update pressed while a Debug test prepared, before its app launched, was not queued behind the test. The test holds
