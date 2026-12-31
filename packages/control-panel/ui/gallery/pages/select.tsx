@@ -16,7 +16,7 @@ export default definePage({
   description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. In a two-column field grid, a dropdown left alone on the last row runs the full width. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback.',
   usedIn: 'Every settings form, Debug workspace and Screenshots filter (compact), Headset Run connection, Build package mode',
   variants: [
-    { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} /> },
+    { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'], { controlled: true })} /> },
     { label: 'Scrolling plain list', node: <SelectField label="Language" {...pick('sample-scroll-plain', 'option-1', Array.from({length:18}, (_, i) => `option-${i+1}`))} /> },
     { label: 'Scrolling pill', node: <Select pill name="sample-scroll-pill" value={examples[0]} options={examples} groups={modelGroups} raw /> },
     { label: 'Scrolling multi-select', node: <SelectField label="Models" name="sample-scroll-multi" value={[examples[0], examples[2]]} multiple options={examples} groups={modelGroups} raw /> },

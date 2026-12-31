@@ -3,7 +3,7 @@
 import type { ComponentType } from 'react';
 import type { SettingsModel } from '../../state/types.ts';
 
-export interface SectionProps { model: SettingsModel; entry: SectionEntry }
+export interface SectionProps { model: SettingsModel; entry: SectionEntry; epoch: number }
 
 export interface SectionEntry {
   /** Stable: names the tab, its saved order and the panel's id (`settings-section-<key>`). */

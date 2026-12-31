@@ -109,8 +109,8 @@ test('Headset fields come from its declaration in its own namespace: Output, Inp
     ['inputs', ['hand'], { name: 'headsetDialogInputs', attributes: {} }],
     ['handRay', true, { labelId: 'dialog-settings-headset-hand-ray-label', id: 'dialog-act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
   ]);
-  // The declaration locks only Output while an app runs; Input is limited to the active Headset Run by the page, and the Pointer fields change live.
-  assert.deepEqual(runFieldViews(view(HEADSET, { facts: { running: true } })).map(f => [f.id, f.disabled]), [['mode', true], ['inputs', false], ['handRay', false], ['controllerModels', false]]);
+  // The panel gates Output on the current headset document instead of a declaration-wide lock.
+  assert.deepEqual(runFieldViews(view(HEADSET, { facts: { running: true } })).map(f => [f.id, f.disabled]), [['mode', false], ['inputs', false], ['handRay', false], ['controllerModels', false]]);
 });
 
 test('field edits write exactly what the Display, Input and Headset fields always wrote', () => {

@@ -301,7 +301,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
       await setInputs(inputs);
       assert.equal(await evaluate(`!!document.querySelector('[name="headsetControllerModels"]')`), inputs.includes('controller'));
       assert.equal(await evaluate(`!!document.querySelector('#component-settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
-      assert.equal(await evaluate(`document.querySelector('#component-settings .runtime-settings').children.length`), 2);
+      assert.equal(await evaluate(`document.querySelectorAll('#component-settings .runtime-settings > :not([role="status"])').length`), 2);
       assert.equal(await evaluate(`!!document.querySelector('[data-settings-key="controllers"] [data-controller-group]')`), inputs.includes('controller'), 'The Controllers section follows Controllers');
       assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"], .settings-section-tabs [data-tab="right"]')`), false, 'no controller tabs');
       assert.deepEqual((await saved()).general, { inputs, handRay: true, controllerModels: 'off' }, 'hidden preferences remain saved');

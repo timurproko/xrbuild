@@ -4,14 +4,13 @@
 import { admitRunDeclaration, type CheckedRunDeclarationV1 } from '../../src/run-declarations.ts';
 import { runRegistryOf } from '../../src/run-declarations.ts';
 
-const RUNNING = [{ when: { equals: [{ fact: 'running' }, true] }, reason: 'Stop the app to change its Run values.' }];
 const HANDS = { includes: [{ param: 'inputs' }, 'hand'] }, CONTROLLERS = { includes: [{ param: 'inputs' }, 'controller'] };
 export const HEADSET_RUN = {
   version: 1, platform: 'headset',
   presets: { kind: 'headset', legacy: { marker: 'headset', constants: { display: 'desktop', monitor: 0, fullscreen: false, flat: false } } },
   capabilities: {},
   parameters: [
-    { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr', disabledWhen: RUNNING,
+    { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr',
       tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
       options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
       binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
