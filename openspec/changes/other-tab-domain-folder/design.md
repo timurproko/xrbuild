@@ -22,6 +22,12 @@ packages keep data, to saved settings, or to the tab order.
   names both.
 - The button is the shared text field's trailing action, as the API key field draws its show button; the field then
   labels its input by id because a label wraps one control.
+- At a fractional display scale the browser draws a 1px border as one whole screen pixel, so inputs and dropdowns,
+  whose height comes from their text line, padding and border, end up a fraction of a pixel shorter than
+  `--ds-select-h`. Segmented tabs in a labeled field were held to that token and stood taller. They are now built the
+  same way as inputs, so the two snap alike. The box beside the Platform tabs, which centres the package mode pill on
+  them, takes its height from a zero-width strut built the same way, for the same reason. Raising every input and
+  dropdown to the token instead would reach every input in the panel, many with heights of their own.
 
 ## Risks / Trade-offs
 
