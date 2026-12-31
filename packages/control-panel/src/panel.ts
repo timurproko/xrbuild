@@ -229,9 +229,13 @@ async function packageLinksReady(root: string, entries: Awaited<ReturnType<typeo
 async function writePackageGraphStamp(root: string): Promise<void> {
   const file = path.join(root, PACKAGE_GRAPH_STAMP);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, `${packageGraphFingerprint(await readPackageGraph(root))}\n`, 'utf8');
+  const graph = await readPackageGraph(root);
+  await fs.writeFile(file, `${packageGraphFingerprint(graph)}\n${packageGraphFingerprint(packagerGraph(graph))}\n`, 'utf8');
 }
-export async function packageGraphReady(root: string): Promise<boolean> {
+/** The package files outside app projects (projects/*): all a plugin packager can load. An app's own packages install inside its build job. */
+function packagerGraph(entries: Awaited<ReturnType<typeof readPackageGraph>>) { return entries.filter(({ file }) => file.split(path.sep)[0] !== 'projects'); }
+/** `packagers` compares only what a package request needs; a stamp written before it existed has one line and falls back to the full graph. */
+export async function packageGraphReady(root: string, scope: 'all' | 'packagers' = 'all'): Promise<boolean> {
   if (!await fs.access(path.join(root, 'node_modules')).then(() => true, () => false)) return false;
   const lock = await fs.readFile(path.join(root, 'pnpm-lock.yaml'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (lock !== null) {
@@ -240,8 +244,9 @@ export async function packageGraphReady(root: string): Promise<boolean> {
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (stamp === null) return false;
-  const graph = await readPackageGraph(root);
-  return stamp.trim() === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
+  const [all, packagers] = stamp.trim().split(/\r?\n/);
+  const full = await readPackageGraph(root), graph = scope === 'packagers' && packagers ? packagerGraph(full) : full;
+  return (graph === full ? all : packagers) === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
@@ -868,9 +873,9 @@ export class Panel {
     installWorkspace: (ctx: Pick<JobContext, 'run' | 'line' | 'jobId'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
-  private async workspacePackagesStale(): Promise<boolean> {
+  private async workspacePackagesStale(scope: 'all' | 'packagers' = 'all'): Promise<boolean> {
     if (!await fs.access(path.join(this.workspace, 'package.json')).then(() => true, () => false)) return false;
-    try { return !await packageGraphReady(this.workspace); } catch { return true; }
+    try { return !await packageGraphReady(this.workspace, scope); } catch { return true; }
   }
   private preparingRebuild = false;
   private exclusivePreparationJob: number | undefined;
@@ -901,7 +906,7 @@ export class Panel {
     return new PreparationList<JobContext, DeliveryNeeds>([
       {
         id: 'workspace-packages', label: 'workspace packages', exclusive: true,
-        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
+        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale(request.action === 'package' ? 'packagers' : 'all')
           ? { ready: false, reason: 'The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.' } : READY,
         // Rebuild or an explicit isolated startup installs them; startup exits before the serving child loads modules.
         preparedBy: request => request.action === 'rebuild' || request.action === 'startup',
@@ -3218,8 +3223,11 @@ export class Panel {
     return projectMove(this.repo, this.workspace, this.projects, p, toArchive);
   }
 
-  deleteProject(p: Project): Promise<void> {
-    return projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
+  /** Removing an app takes its package files out of the graph; a workspace that was installed before stays installed, so no Rebuild is asked for. */
+  async deleteProject(p: Project): Promise<void> {
+    const ready = await packageGraphReady(this.workspace).catch(() => false);
+    await projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
+    if (ready && !this.workspaceInstalls.size && !await packageGraphReady(this.workspace).catch(() => false)) await writePackageGraphStamp(this.workspace);
   }
 
   /** Opens a folder in Explorer or a file in its default app, in front of the browser (open-folder.ps1). */
