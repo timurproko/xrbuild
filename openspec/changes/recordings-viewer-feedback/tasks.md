@@ -16,3 +16,15 @@
 
 - [x] 4.1 Put the panel's copy icon button before More options in a photo's viewer, copy the eye on screen at full resolution with the shared Copied and Copy failed notice, take Copy out of More options, and cover it with a browser test that reads the picture back from the clipboard.
 
+
+## 5. A one-line viewer header
+
+- [ ] 5.1 Show the name and platform on one line in the viewer's header, drop the Photo, Video and Hands words, keep only a real fact such as a mono reason or App scene only under the name, and cover it with a browser test.
+
+## 6. The Recordings drawer's scrollbar at its right edge
+
+- [ ] 6.1 Put the Recordings drawer's scrollbar at the drawer's right edge like the page's main scrollbar, never over a tile, with the tiles lined up with the heading and the collapse arrow, fix it at the shared drawer if Jobs and Logs share the fault, and cover it with a browser test.
+
+## 7. Each recording is one card
+
+- [ ] 7.1 Add the shared media card rule and a MediaCard component with its Design page, draw each recording in the drawer as one card with its picture edge to edge, a details row, corner marks, a prominent selected outline and the cannot-be-read words, and cover it with a browser test.

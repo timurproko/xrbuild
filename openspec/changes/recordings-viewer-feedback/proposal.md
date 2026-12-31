@@ -14,6 +14,11 @@ switch and Compare. Further review items join this change as they are reported.
   Hands takes and turn off at the first and last recording.
 - A photo's viewer has the panel's copy button before More options; it copies the eye on screen as an image at full
   resolution and says Copied or Copy failed.
+- The viewer's header is one line with the name and platform; a real fact, such as why a headset photo has one eye, is
+  the only line under it.
+- The Recordings drawer's scrollbar sits at the drawer's right edge, like the page's main scrollbar, never over a tile.
+- Each recording in the drawer is one card: the picture edge to edge, a details row with the name and platform, corner
+  marks for stereo, kind and length, and a prominent outline on the selected recording.
 
 ## Impact
 
