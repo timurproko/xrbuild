@@ -58,10 +58,10 @@ test('a Settings press completes when a background load answers before its relea
     await wait(`document.body.dataset.panelLoaded !== undefined && !!${output} && ${output}.textContent.trim() !== 'Refreshing' && !!document.querySelector('#component-settings .cursor-preview img') && !!document.querySelector('#act-fullscreen')`, 'Settings has the reads it started');
 
     const presets = '.component-settings-card .settings-owner-heading .run-presets-menu';
-    await evaluate(`void (window.pressedCard = document.querySelector('#component-settings'))`);
+    await evaluate(`void (window.pressedCard = document.querySelector('#act-fullscreen'))`);
     await pressDuringLoad(`${presets} [data-presets-button]`, 'sample-copy-a');
     await wait(`(()=>{const m=document.querySelector(${JSON.stringify(`${presets} .ds-preset-menu`)});if(!m||m.hidden)return false;const r=m.getBoundingClientRect();return r.height>0&&document.elementFromPoint(r.x+r.width/2,r.y+Math.min(12,r.height/2))?.closest('.ds-preset-menu')===m&&/Save preset/.test(m.textContent)})()`, 'the presets menu opens on the press');
-    await wait(`document.querySelector('#component-settings') !== window.pressedCard`, 'the redraw the app list asked for runs after the release');
+    await wait(`!window.pressedCard.isConnected && !!document.querySelector('#act-fullscreen')`, 'the redraw the app list asked for runs after the release');
     await click(`${presets} [data-presets-button]`);
     await wait(`document.querySelector(${JSON.stringify(`${presets} .ds-preset-menu`)})?.hidden !== false`, 'a second click closes the menu');
 

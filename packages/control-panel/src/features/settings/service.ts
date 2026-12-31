@@ -21,7 +21,7 @@ export interface SettingsServicePorts {
   workspace: string;
   projects: string;
   runningManifest(project: Project): Manifest;
-  run(): { busy: boolean; projectId: string | null; startedMs: number | null };
+  run(): { busy: boolean; projectId: string | null; startedMs: number | null; phase?: string; frameDocument?: string };
   previewScope(): { token: string; session: string; route: string } | null;
   nativeRunId(): string | null;
   isHeadsetRun(projectId: string): boolean;
@@ -188,13 +188,30 @@ export class SettingsService {
       const headset = body.headset as Record<string, unknown> | null;
       if (!headset || typeof headset !== 'object' || Array.isArray(headset)) throw new HttpError(400, 'headset must be an object');
       if (!this.ports.isHeadsetRun(project.id)) throw new HttpError(409, 'This run is not a headset run');
-      for (const key of Object.keys(headset)) if (!['hands', 'controllers', 'controllerModels', 'handRay', 'pointer'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
+      for (const key of Object.keys(headset)) if (!['hands', 'controllers', 'controllerModels', 'handRay', 'pointer', 'mode', 'modeProbe'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
       if (headset.controllerModels !== undefined && !CONTROLLER_MODES.includes(headset.controllerModels as ControllerModelsMode)) throw new HttpError(400, `controllerModels must be one of ${CONTROLLER_MODES.join(', ')}`);
       if (headset.handRay !== undefined && typeof headset.handRay !== 'boolean') throw new HttpError(400, 'handRay must be true or false');
       for (const key of ['hands', 'controllers'] as const) if (headset[key] !== undefined && typeof headset[key] !== 'boolean') throw new HttpError(400, `${key} must be true or false`);
       if (headset.pointer !== undefined) { const errors = pointerErrors(headset.pointer); if (errors.length) throw new HttpError(400, errors[0][1], errors.map(([field, message]) => ({ field: `pointer.${field}`, message }))); }
-      const held = current.headset ?? {};
-      next.headset = { ...held, ...(headset.hands !== undefined ? { hands: headset.hands as boolean } : {}), ...(headset.controllers !== undefined ? { controllers: headset.controllers as boolean } : {}), ...(headset.controllerModels !== undefined ? { controllerModels: headset.controllerModels as ControllerModelsMode } : {}), ...(headset.handRay !== undefined ? { handRay: headset.handRay } : {}),
+      if (headset.mode !== undefined && headset.modeProbe !== undefined) throw new HttpError(400, 'Choose a Mode or reconcile it, not both');
+      const request = (headset.mode !== undefined ? headset.mode : headset.modeProbe) as Record<string, unknown> | null | undefined;
+      if (request !== undefined) {
+        const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+        if (!request || typeof request !== 'object' || Array.isArray(request) || Object.keys(request).some(key => !['mode', 'requestId', 'document', 'generation', 'supersedes'].includes(key)) || typeof request.requestId !== 'string' || !uuid.test(request.requestId) || typeof request.document !== 'string' || !uuid.test(request.document) || (headset.mode !== undefined ? !['mr', 'vr'].includes(request.mode as string) || typeof request.generation !== 'string' || !uuid.test(request.generation) || request.supersedes !== undefined : request.mode !== undefined || request.generation !== undefined || (request.supersedes !== undefined && (typeof request.supersedes !== 'string' || !uuid.test(request.supersedes))))) throw new HttpError(400, 'Invalid Mode request');
+        if (state.phase !== 'running' || state.frameDocument !== request.document) throw new HttpError(409, 'The headset document or run changed; Mode was not applied');
+      }
+      const held = { ...current.headset };
+      const pending = held.mode && held.mode.document === state.frameDocument && held.mode.requestId !== held.confirmedMode?.requestId ? held.mode : undefined;
+      if (headset.mode !== undefined) {
+        if ((headset.mode as { generation: string }).generation !== held.modeGeneration || (pending && pending.requestId !== (headset.mode as { requestId: string }).requestId)) throw new HttpError(409, 'Mode must be reconciled before changing it');
+        delete held.modeProbe;
+      }
+      if (headset.modeProbe !== undefined) {
+        if (pending && pending.requestId !== (headset.modeProbe as { supersedes?: string }).supersedes) throw new HttpError(409, 'A Mode change is already in progress');
+        delete held.mode;
+        held.modeGeneration = (headset.modeProbe as { requestId: string }).requestId;
+      }
+      next.headset = { ...held, ...(headset.mode !== undefined ? { mode: headset.mode as NonNullable<RuntimeSettings['headset']>['mode'] } : {}), ...(headset.modeProbe !== undefined ? { modeProbe: headset.modeProbe as NonNullable<RuntimeSettings['headset']>['modeProbe'] } : {}), ...(headset.hands !== undefined ? { hands: headset.hands as boolean } : {}), ...(headset.controllers !== undefined ? { controllers: headset.controllers as boolean } : {}), ...(headset.controllerModels !== undefined ? { controllerModels: headset.controllerModels as ControllerModelsMode } : {}), ...(headset.handRay !== undefined ? { handRay: headset.handRay } : {}),
         ...(headset.pointer !== undefined ? { pointer: { ...held.pointer, ...headset.pointer as Partial<PointerLook> } } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];

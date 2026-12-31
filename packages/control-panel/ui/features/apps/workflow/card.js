@@ -237,8 +237,8 @@ export function hideWorkflow() {
 }
 
 /**
- * Draws the selected app's view. The Settings controls are remounted; the Workflow card's controls stay in place
- * unless `force` is set. `animate` eases the card from the height it has now to its new one.
+ * Draws the selected app's view. Workflow controls stay in place unless `force` is set.
+ * `animate` eases the card from its current height.
  */
 export function renderDetail(force = false, { animate = false } = {}) {
   // Focus can be restored to a new checkbox, but its native Space activation belongs to the node that got keydown.
@@ -284,7 +284,7 @@ export function renderDetail(force = false, { animate = false } = {}) {
   workflowGeneralError = null;
   workflowHost ??= Object.assign(document.createElement('div'), { className: 'workflow-host' });
   if (el.firstElementChild !== workflowHost) el.prepend(workflowHost);
-  // A redraw makes the Settings controls again: read the focus before anything changes and give it back after.
+  // Read focus before a redraw so a remount can restore it within the same settings scope.
   const focused = settingsFocus();
   // The Builds rows are in place before the card draws, so its height transition measures the final layout.
   refreshBuilds();

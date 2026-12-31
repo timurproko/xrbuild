@@ -1552,6 +1552,7 @@ test('mode results name the session each Mode got and the lane, and ask for the 
   assert.match(both, /MR saved: MR, started through XR Build Dev/);
   assert.match(both, /again with XR Build Dev removed/);
   assert.match(text([{ ...MODE_VARIANTS[1], reading: reading({ fellBack: true, lane: 'Meta Browser' }) }]), /MR saved: VR \(MR was not available, the blue notice shows\), started through Meta Browser[\s\S]*again with XR Build Dev installed/);
+  assert.match(text([{ ...MODE_VARIANTS[0], reading: reading({ unavailableReason: 'no-ar' }) }]), /Live switches not tested: Mixed reality is not available in this browser\./);
   assert.match(text([{ ...MODE_VARIANTS[0], reading: reading({ drawn: false }) }]), /no immersive frame was drawn/);
   assert.match(text([{ ...MODE_VARIANTS[1], reading: null }]), /MR: no reading/);
 });
@@ -1996,7 +1997,7 @@ test('Next in Mode after the first frame skips the hold but still reads the sess
   const press = new AbortController(), readings = [], started = Date.now();
   const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
   assert.ok(Date.now() - started < 10000, 'the 15 s Mode hold was cut short');
-  assert.deepEqual(readings, [{ label: 'Mode', lane: 'XR Build Dev', mode: 'vr', document: 'document-1', movedOn: true }]);
+  assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'vr', document: 'document-1', modeAvailable: false, movedOn: true }]);
   assert.match(fs.readFileSync(file, 'utf8'), /VR: moved on by the person, so this is not a measured result\.\r?\n\s+VR saved: VR, started through XR Build Dev/);
 });
 

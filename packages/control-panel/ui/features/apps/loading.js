@@ -13,6 +13,7 @@ import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
 import { servicesOf, withKnownServices } from '../../shared/models/known-services.ts';
 import { serialReads } from '../../shared/models/serial-reads.ts';
 import { redrawSettingsCard } from './run-params.js';
+import { observeLiveMode } from './detail/live-mode.ts';
 
 
 
@@ -392,6 +393,7 @@ export async function loadRun() {
   // A pending snapshot must not undo a live run or status update. A native frame can update only state.status.
   if (state.run !== run || state.status !== status) return;
   state.run = r?.state ?? null;
+  observeLiveMode(state.run);
   state.status = state.run?.status ?? null;
   // Opened on an app that is already drawing: its rates are settled, show them at once.
   state.statsSince = state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;

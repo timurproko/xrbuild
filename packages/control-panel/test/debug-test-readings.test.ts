@@ -17,7 +17,7 @@ test('a reading moved on after measuring names only what the measuring did not g
 
 test('a Render or Mode step moved on before its readback names the reading it lacks', () => {
   assert.deepEqual(shareReading({ label: 'Rendering', movedOn: true }).missing, ['immersive frame', 'active-layer readback']);
-  assert.deepEqual(shareReading({ label: 'Mode', document: 'doc-1', lane: 'XR Build Dev', movedOn: true }).missing, ['mode reading']);
+  assert.deepEqual(shareReading({ label: 'Output', document: 'doc-1', lane: 'XR Build Dev', movedOn: true }).missing, ['mode reading']);
 });
 
 test('a measured reading is not marked moved on', () => {
