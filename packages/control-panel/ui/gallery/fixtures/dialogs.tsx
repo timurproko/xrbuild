@@ -143,8 +143,8 @@ try {
     const card = preparationCard(document);
     document.body.append(card.element);
     card.render({ at: 3, step: 'Compile the host and selected plugins.' });
-  } else if (state === 'update-review') {
-    rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' }).showReview(reviewPresentation({ phase: 'result', read: REVIEW_READ }), {});
+  } else if (state === 'update-checking' || state === 'update-review') {
+    rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' }).showReview(reviewPresentation(state === 'update-checking' ? { phase: 'checking' } : { phase: 'result', read: REVIEW_READ }), {});
   } else if (state in JOBS) {
     const progress = rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' });
     progress.show({ id: 1, kind: 'desktop-setup', title: 'install example components', error: null, ...JOBS[state] });

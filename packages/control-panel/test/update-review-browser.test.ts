@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
 import { freePort } from '../src/host-runner.ts';
@@ -10,10 +12,15 @@ import { fixture, git } from './helpers/update-fixture.ts';
 // Source: the XR2-1012 plan the captain approved. Update opens on a plain list of what will come (pull request number, name,
 // details folded; Core then Workspace) with one primary Update; the corner X and Escape close it with no job, and Cancel
 // belongs to the running update only. Update lands exactly the listed commits.
-test('Update lists what it brings first and starts, pinned to the listed commits, only on Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180_000 }, async t => {
+// The captain's later ask: while it checks, the dialog is the small Loading dialog (spinner, title, one line), with no empty
+// body and no disabled Update, and it grows into the list without a jump; a checkout with nothing new is not listed; the
+// line under the title is "Checked origin just now." with no counts; Details opens in the inset block Jobs uses, with its
+// copy button, scrolling inside it.
+test('Update checks in the small dialog, lists only what is new and starts, pinned to the listed commits, only on Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180_000 }, async t => {
   const f = await fixture(t);
-  const coreTip = await f.core.publish('shared.txt', 'two\n', 'feat(core): list the incoming changes (#41)\n\nShows what comes before Update runs.');
-  const workspaceTip = await f.workspace.publish('shared.txt', 'two\n', 'fix(workspace): keep the details folded (#42)');
+  // Long enough that Details has to scroll inside its block.
+  const notes = ['Shows what comes before Update runs.', '', ...Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of the description.`)].join('\n');
+  const coreTip = await f.core.publish('shared.txt', 'two\n', `feat(core): list the incoming changes (#41)\n\n${notes}`);
   const before = { core: f.core.head(), workspace: f.workspace.head() };
   const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
   const panel = server.panel;
@@ -24,14 +31,25 @@ test('Update lists what it brings first and starts, pinned to the listed commits
   await panel.remoteUpdates.check();
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    // The page holds the check while the test reads the checking state, records each size easing of the Update dialog, and
+    // records what Copy writes.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const request = window.fetch;
+      window.holdCheck = () => { window.checkHeld = new Promise(resolve => { window.releaseCheck = () => { window.checkHeld = null; resolve(); }; }); };
       window.fetch = async (url, init) => {
         const route = new URL(url, location.href).pathname;
         if (route === '/api/host') return Response.json({exists: true, outdated: false, componentsNeedRebuild: false, appsNeedRebuild: []});
         if (route === '/api/host/setup') return Response.json({canBuild: true});
+        if (route === '/api/update/incoming' && init?.method === 'POST' && window.checkHeld) await window.checkHeld;
         return request(url, init);
       };
+      window.dialogEasings = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        if (this.matches('[data-ds-rebuild-dialog]')) window.dialogEasings.push(frames.map(frame => [parseFloat(frame.width), parseFloat(frame.height)]));
+        return animate.call(this, frames, options);
+      };
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async text => { window.copied = text; }}});
     }` });
     const update = `document.querySelector('[data-status-item="update"]')`;
     const dialog = `document.querySelector('[data-ds-rebuild-dialog]')`;
@@ -40,29 +58,66 @@ test('Update lists what it brings first and starts, pinned to the listed commits
       const check = () => { if (${condition}) resolve(true); else if (performance.now() >= end) resolve(false); else requestAnimationFrame(check); };
       check();
     })`), true, label);
+    const titled = (text: string) => `${dialog}?.open && ${dialog}.querySelector('[data-ds-rebuild-title]').textContent.trim() === ${JSON.stringify(text)}`;
     const shown = `(() => { const d = ${dialog}, visible = element => !!element && !element.hidden && element.checkVisibility();
       return { open: d.open, title: d.querySelector('[data-ds-rebuild-title]').textContent.trim(), message: d.querySelector('[data-ds-rebuild-message]').textContent,
         headings: [...d.querySelectorAll('.ds-update-changes h2')].map(h => h.textContent),
         rows: [...d.querySelectorAll('.ds-update-changes .item')].map(row => [row.querySelector('.title').textContent, row.querySelector('.value').textContent]),
-        details: [...d.querySelectorAll('.ds-update-changes details')].map(item => [item.open, item.querySelector('p').textContent]),
         buttons: [...d.querySelectorAll('.ds-dialog-actions button')].filter(visible).map(button => button.textContent),
         primary: [...d.querySelectorAll('.ds-dialog-actions button.primary')].filter(visible).map(button => button.textContent),
-        listVisible: visible(d.querySelector('.ds-update-changes')), logFrame: visible(d.querySelector('.ds-copy-block')) }; })()`;
+        listVisible: visible(d.querySelector('.ds-update-changes')), corner: visible(d.querySelector('[data-ds-rebuild-x]')),
+        width: Math.round(d.getBoundingClientRect().width) }; })()`;
+    const shots = process.env.XRB_UPDATE_REVIEW_SHOTS;
+    const shoot = async (name: string) => { if (shots) await writeFile(path.join(shots, `${name}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); };
+    // The settled size: a still frame is the size the easing ends at.
+    const settled = `!${dialog}.getAnimations().length`;
     await navigate(server.url, `${update}?.checkVisibility()`);
 
+    // While it checks: the small progress dialog, its spinner, title and one line, and the corner X; no list and no buttons.
+    await evaluate('window.holdCheck()');
     await evaluate(`${update}.click()`);
-    await until(`${dialog}?.open && ${dialog}.querySelector('[data-ds-rebuild-title]').textContent.trim() === '2 new changes'`, 'the review lists both checkouts');
+    await until(titled('Checking for updates'), 'the check opens the small dialog');
+    assert.deepEqual(await evaluate(shown), {
+      open: true, title: 'Checking for updates', message: 'Refreshing from origin…', headings: [], rows: [], buttons: [], primary: [],
+      listVisible: false, corner: true, width: 430,
+    }, 'the Loading dialog look: no empty body and no disabled Update');
+    assert.equal(await evaluate(`${dialog}.querySelector('[data-ds-rebuild-status]').dataset.state`), 'running', 'its spinner turns');
+    await shoot('checking');
+    // The corner X closes it while it checks: no job, nothing moved.
+    await evaluate(`${dialog}.querySelector('[data-ds-rebuild-x]').click()`);
+    await until(`!${dialog}.open`, 'the corner X closes the check');
+    await evaluate('window.releaseCheck()');
+    assert.equal(panel.jobs.active().length, 0);
+
+    // The list: only Core, which has a change; Workspace has nothing new and no heading.
+    await evaluate('window.holdCheck(); window.dialogEasings.length = 0');
+    await evaluate(`${update}.click()`);
+    await until(titled('Checking for updates'), 'the check opens again');
+    await evaluate('window.releaseCheck()');
+    await until(`${titled('1 new change')} && ${settled}`, 'the list replaces the check');
     const review = await evaluate(shown);
     assert.deepEqual(review, {
-      open: true, title: '2 new changes', message: 'Core 1, Workspace 1. Checked origin just now.',
-      headings: ['Core · 1 new', 'Workspace · 1 new'],
-      rows: [['feat(core): list the incoming changes', '#41'], ['fix(workspace): keep the details folded', '#42']],
-      details: [[false, 'Shows what comes before Update runs.']],
-      buttons: ['Update'], primary: ['Update'], listVisible: true, logFrame: false,
-    }, 'a plain list with folded details and one primary Update: no Cancel, no Copy, no log frame');
-    assert.equal(await evaluate(`document.querySelectorAll('[data-ds-rebuild-dialog] .ds-update-changes .ds-copy-block, [data-ds-rebuild-dialog] .ds-update-changes .log').length`), 0);
-    const shot = process.env.XRB_UPDATE_REVIEW_SHOT;
-    if (shot) await (await import('node:fs/promises')).writeFile(shot, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      open: true, title: '1 new change', message: 'Checked origin just now.', headings: ['Core · 1 new'],
+      rows: [['feat(core): list the incoming changes', '#41']], buttons: ['Update'], primary: ['Update'], listVisible: true, corner: true, width: 660,
+    }, 'only what is new, under a line with no counts, and one primary Update');
+    const full = await evaluate(`Math.round(${dialog}.getBoundingClientRect().height)`);
+    const [[from, to]] = (await evaluate('window.dialogEasings')).map((frames: number[][]) => frames.map(size => size.map(Math.round)));
+    assert.equal(from![0], 430, 'the easing starts at the small dialog');
+    assert.deepEqual(to, [660, full], 'and ends at the full one');
+    assert.ok(from![1] < full, 'growing taller, not jumping');
+    await shoot('review');
+
+    // Details opens in the inset block with its copy button and scrolls inside it, so the dialog stays within the window.
+    await evaluate(`${dialog}.querySelector('.ds-update-changes details > summary').click()`);
+    await until(`${dialog}.querySelector('.ds-update-changes details').open && ${settled}`, 'Details opens');
+    const details = await evaluate(`(() => { const block = ${dialog}.querySelector('.ds-update-changes details .ds-copy-block'), pre = block.querySelector('pre');
+      return { text: pre.textContent, copy: block.querySelector('button.ds-copy-action').getAttribute('aria-label'), scrolls: pre.scrollHeight > pre.clientHeight,
+        inside: ${dialog}.getBoundingClientRect().bottom <= innerHeight }; })()`);
+    assert.deepEqual(details, { text: notes, copy: 'Copy details', scrolls: true, inside: true });
+    await shoot('details');
+    await evaluate(`${dialog}.querySelector('.ds-update-changes details button.ds-copy-action').click()`);
+    await until(`window.copied !== undefined && ${dialog}.querySelector('.ds-update-changes .ds-copy-pill')?.textContent === 'Copied'`, 'Copy confirms like a job log');
+    assert.equal(await evaluate('window.copied'), notes, 'Copy takes the whole description');
 
     // The corner X closes the review: no job, nothing moved.
     await evaluate(`${dialog}.querySelector('[data-ds-rebuild-x]').click()`);
@@ -70,9 +125,11 @@ test('Update lists what it brings first and starts, pinned to the listed commits
     assert.equal(panel.jobs.active().length, 0);
     assert.deepEqual({ core: f.core.head(), workspace: f.workspace.head() }, before, 'closing changed nothing');
 
-    // Escape does the same.
+    // Once Workspace has a change too, both are listed, Core then Workspace; Escape closes the review.
+    const workspaceTip = await f.workspace.publish('shared.txt', 'two\n', 'fix(workspace): keep the details folded (#42)');
     await evaluate(`${update}.click()`);
-    await until(`${dialog}.open && ${dialog}.querySelector('[data-ds-rebuild-title]').textContent.trim() === '2 new changes'`, 'the review opens again');
+    await until(titled('2 new changes'), 'the review lists both checkouts');
+    assert.deepEqual(await evaluate(`(${shown}).headings`), ['Core · 1 new', 'Workspace · 1 new']);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(`!${dialog}.open`, 'Escape closes the review');
@@ -80,7 +137,7 @@ test('Update lists what it brings first and starts, pinned to the listed commits
 
     // A change merged after the review waits for the next Update.
     await evaluate(`${update}.click()`);
-    await until(`${dialog}.open && ${dialog}.querySelector('[data-ds-rebuild-title]').textContent.trim() === '2 new changes'`, 'the review opens once more');
+    await until(titled('2 new changes'), 'the review opens once more');
     const later = await f.core.publish('other.txt', 'two\n', 'feat(core): merged after the review (#43)');
     const ended = once(panel.jobs, 'end', { signal: t.signal });
     await evaluate(`[...${dialog}.querySelectorAll('.ds-dialog-actions button')].find(button => button.textContent === 'Update').click()`);

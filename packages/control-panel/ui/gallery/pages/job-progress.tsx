@@ -8,7 +8,8 @@ export default definePage({
   description: "What the panel shows while a job runs, when it ends, while a workspace prepares and after the session closes.",
   usedIn: "Rebuild, Update (its review before it runs), Setup, Dev server",
   variants: [
-    { label: 'Update review', frame: frame('update-review', 540) },
+    { label: 'Checking for updates', frame: frame('update-checking', 200) },
+    { label: 'Update review', frame: frame('update-review', 620) },
     { label: 'Running', frame: frame('progress') },
     { label: 'Done', frame: frame('success') },
     { label: 'Failed', frame: frame('failure') },
