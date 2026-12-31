@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { runOperationFixture as fixture } from './run-operation.fixture.ts';
+import { barrier, runOperationFixture as fixture } from './run-operation.fixture.ts';
 
 // Source: the review's decoding, gate and launch findings, observed through the real server: the discovery order, the
 // refusal and the launch target, not the route table alone. The host start is intercepted, so `started` shows whether a
@@ -18,20 +18,32 @@ test('the run state reads by its plain segments; an encoded separator in it is n
   assert.deepEqual(joined.json, { error: 'no route GET /api/run%2Fstate' });
 });
 
-// The review's gate finding: discovery is observed at the server's own synchronization call. A plain Stop never
-// synchronizes; the encoded separator alias synchronizes before the host is stopped.
-test('the encoded Stop alias synchronizes discovery before it stops; a plain Stop does not', async t => {
+// The review's gate finding: discovery is observed at the server's own synchronization call, which the test holds open. A plain
+// Stop never synchronizes; the encoded separator alias synchronizes, and the host is stopped only after that synchronization
+// completes.
+test('the encoded Stop alias waits for discovery to finish before it stops; a plain Stop does not', async t => {
   const f = await fixture(t), order: string[] = [];
   const { panel } = f, synchronize = panel.synchronizePluginServices.bind(panel), stop = panel.runner.stop.bind(panel.runner);
-  panel.synchronizePluginServices = async (...args: unknown[]) => { order.push('synchronize'); return synchronize(...args); };
+  const entered = barrier(), release = barrier();
+  panel.synchronizePluginServices = async (...args: unknown[]) => {
+    order.push('synchronize');
+    entered.open();
+    await release.opened;
+    order.push('synchronized');
+    return synchronize(...args);
+  };
   panel.runner.stop = async (...args: unknown[]) => { order.push('stop'); return stop(...args); };
   const plain = await f.client.request('POST', '/api/run/stop', {});
   assert.equal(plain.status, 200, JSON.stringify(plain.json));
   assert.deepEqual(order, ['stop'], 'a plain Stop bypasses discovery');
   order.length = 0;
-  const alias = await f.client.request('POST', '/api/run%2Fstop', {});
-  assert.equal(alias.status, 200, JSON.stringify(alias.json));
-  assert.deepEqual(order, ['synchronize', 'stop'], 'the alias waits for discovery, then stops');
+  const alias = f.client.request('POST', '/api/run%2Fstop', {});
+  await entered.opened;
+  assert.deepEqual(order, ['synchronize'], 'the alias is waiting on discovery, and the host is not stopped yet');
+  release.open();
+  const aliased = await alias;
+  assert.equal(aliased.status, 200, JSON.stringify(aliased.json));
+  assert.deepEqual(order, ['synchronize', 'synchronized', 'stop'], 'the alias stops the host after discovery finished');
 });
 
 // The review's archive finding: an archived target that launches under its plain action is refused behind an encoded slash
