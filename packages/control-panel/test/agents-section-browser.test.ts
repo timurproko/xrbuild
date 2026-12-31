@@ -1887,9 +1887,9 @@ test('The AI tab keeps known providers during reload, then hides and restores un
         .observe(document.querySelector('.settings-host'), { subtree: true, childList: true, characterData: true });
     })()`);
     const redraw = async () => {
-      await evaluate(`document.querySelector('#component-settings').dataset.drawnBefore = ''`);
+      await evaluate(`document.querySelector('.app-settings-card').dataset.drawnBefore = ''`);
       server.hub.send('hands-in-use', { handsInUse: [] });
-      await wait(`!document.querySelector('#component-settings').hasAttribute('data-drawn-before')`);
+      await wait(`!!document.querySelector('.app-settings-card:not([data-drawn-before])')`);
     };
     // Two of the redraws read while the panel's plugin services are away.
     for (let count = 0; count < 5; count++) { await evaluate(`window.__aiServicesAway = ${count === 2 || count === 3}`); await redraw(); }
