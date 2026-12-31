@@ -267,7 +267,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // No imports, URLs or visible text change; the marker inventory stays empty.
   // Re-pinned (both of the above together): the bundle holds the size easing and the two chevron paths, 34,247 bytes; no
   // marker, visible text, import or URL changes.
-  'setup.mjs': ['6344817fdb915883860b9635e48ab99fde4c7db2275692bdf26d06de8e8475df', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (recording counter): run-status.js adds recordingCounter, which setup never calls, so it is tree-shaken and
+  // the minifier only renames the local behind the openPackagedSetup export (Tn to Hn, 2 places). Same 34,247-byte length;
+  // no marker, visible text, import or URL changes.
+  'setup.mjs': ['e6aa7dcd4e0f8302aad0f3850646660ca0daa339858aa39728de8d153828bcdf', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
