@@ -1617,7 +1617,7 @@
     "method": "POST",
     "path": "screenshots/delete",
     "feature": "screenshots",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",

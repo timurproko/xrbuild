@@ -90,6 +90,8 @@ test('a restart with changed files keeps Apps working while the updated page loa
 
     // While the updated page loads, the first page is still the one in view, says Restarting and scrolls under the wheel.
     assert.deepEqual(await evaluate(`({ first: window.firstApps === true, label: ${label}?.hidden === false && ${label}.textContent.trim() })`), { first: true, label: 'Restarting' });
+    // Captain report: the first page kept reading the new panel with its old code and showed an error dialog for it.
+    assert.equal(await evaluate('document.xrbConsole.events.readyState'), 2, 'the first page no longer listens to the new panel while it waits');
     const box = await evaluate(`(() => { const r = document.querySelector('${pane}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: 240 });
     await waitFor(`window.firstApps === true && document.querySelector('${pane}').scrollTop > 0`, 'a scrolled settings column on the first page', 5000);

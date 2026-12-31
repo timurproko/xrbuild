@@ -34,6 +34,7 @@ function connect() {
   // A failed jobs read leaves no revision: the panel then sends every job.
   url.searchParams.set('jobs', activity.jobsRevision ?? '');
   const es = panelEvents = new EventSource(url);
+  document.xrbStopPanelEvents = () => es.close();
   addEventListener('pagehide', () => es.close(), { once: true });
   // The console listens first, so the jobs store and run log are current when this page's handlers run.
   activity.useEvents(es);

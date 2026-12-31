@@ -19,6 +19,8 @@ export interface ScreenshotPorts {
   openFolder(path: string, file?: string): Promise<void>;
   /** Reads the Quest's log again for what became of the capture made at headset clock `since`; null while no headset has taken a photo. */
   mediaSyncWindow(window: { since: string; removedAfter: number | null; until: string | null }): Promise<MediaSyncReading | null>;
+  /** The file of a Hands take the Recorder lists, or null when it lists none with this ID. */
+  takeFile(id: string): Promise<string | null>;
 }
 
 /** What Recordings owes the person about the headset keeping a copy of its captures, kept on this PC. */
@@ -96,4 +98,9 @@ export class ScreenshotService implements ScreenshotRoutePort {
   async mediaSyncNote(): Promise<boolean> { const state = await this.noteState(); return state.seen && !state.gotIt; }
   async acknowledgeMediaSyncNote(): Promise<void> { await this.saveNoteState({ ...await this.noteState(), gotIt: true }); }
   mediaSyncWindow(window: { since: string; removedAfter: number | null; until: string | null }): Promise<MediaSyncReading | null> { return this.ports.mediaSyncWindow(window); }
+  async openTakeFolder(id: string): Promise<void> {
+    const file = await this.ports.takeFile(id);
+    if (!file) throw new HttpError(404, 'That recording is no longer there');
+    await this.ports.openFolder(path.dirname(file), file);
+  }
 }

@@ -217,7 +217,7 @@ test('More options in the full-screen viewer opens its menu above the viewer at 
 
       await press(more);
       assert.equal(await evaluate(onTop), true, `at ${width} px the menu opens on the press and is drawn above the viewer`);
-      assert.equal(await evaluate(rows), 'Save left eye…,Save right eye…');
+      assert.equal(await evaluate(rows), 'Save left eye…,Save right eye…,Delete');
       await shot(`viewer-menu-${width}`);
       await press(more);
       assert.equal(await evaluate(`document.querySelector('${menu}').hidden`), true, 'a second press on More options closes the menu');
@@ -306,8 +306,8 @@ test('the viewer bar holds previous and next arrows beside the count that step a
     await shot('viewer-arrows-hands');
     // Tab walks the header, the timeline, Play and the arrows in that order.
     const order: string[] = [];
-    for (let i = 0; i < 7; i++) { await key('Tab'); order.push(await evaluate(`document.activeElement.getAttribute('aria-label')`)); }
-    assert.deepEqual(order, ['Close', 'Position', 'In', 'Out', 'Play', 'Previous recording', 'Next recording']);
+    for (let i = 0; i < 8; i++) { await key('Tab'); order.push(await evaluate(`document.activeElement.getAttribute('aria-label')`)); }
+    assert.deepEqual(order, ['More actions', 'Close', 'Position', 'In', 'Out', 'Play', 'Previous recording', 'Next recording']);
     // Enter on the focused arrow steps to the last recording, where Next turns off and focus moves to Previous.
     await key('Enter');
     await until(`document.querySelector('dialog.shot-viewer[open] .shot-count')?.textContent === '3 of 3'`);
@@ -387,7 +387,7 @@ test('Copy image beside More options copies the eye on screen at full resolution
 
     await press(tile);
     await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-stage > .rec-skeleton')`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-actions button[aria-label]')].map(b => b.getAttribute('aria-label'))`), ['Close'], 'a Hands take has no copy button and no menu');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-actions button[aria-label]')].map(b => b.getAttribute('aria-label'))`), ['More actions', 'Close'], 'a Hands take has no copy button');
     await press(next);
     await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-frame[data-layout="single"]')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-actions button[aria-label]')].map(b => b.getAttribute('aria-label'))`), ['Copy image', 'More actions', 'Close'], 'Copy image sits just before More options');

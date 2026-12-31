@@ -43,7 +43,13 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return { handled: true };
     }
     if (key === 'POST open-folder') {
-      const body = await readJson<{ id?: unknown }>(req);
+      const body = await readJson<{ id?: unknown; take?: unknown }>(req);
+      if (body.take !== undefined) {
+        if (typeof body.take !== 'string') throw new HttpError(400, 'That recording is not known');
+        await service.openTakeFolder(body.take);
+        sendJson(res, 200, { opened: true });
+        return { handled: true };
+      }
       const record = typeof body.id === 'string' ? await service.store.find(body.id) : null;
       await service.openFolder(record);
       sendJson(res, 200, { opened: true });
@@ -56,6 +62,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     defineRoute('POST', 'screenshots/media-sync-note-ack', 'screenshots', 'sync', false, handle),
     defineRoute('GET', 'screenshots/image', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/capture', 'screenshots', 'sync', false, handle),
-    defineRoute('POST', 'screenshots/delete', 'screenshots', 'sync', false, handle),
+    // Deleting a photo reads and removes only its own files, so it does not wait for a plugin check.
+    defineRoute('POST', 'screenshots/delete', 'screenshots', 'independent', false, handle),
     defineRoute('POST', 'screenshots/open-folder', 'screenshots', 'independent', false, handle)];
 }

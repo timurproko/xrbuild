@@ -8,4 +8,6 @@ export interface ScreenshotRoutePort {
   acknowledgeMediaSyncNote(): Promise<void>;
   mediaSyncWindow(window: { since: string; removedAfter: number | null; until: string | null }): Promise<MediaSyncReading | null>;
   openFolder(record: ScreenshotRecord | null): Promise<void>;
+  /** Opens the folder of a Hands take the Recorder lists, with its file selected. */
+  openTakeFolder(id: string): Promise<void>;
 }
