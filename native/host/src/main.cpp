@@ -140,11 +140,12 @@ int main() {
     rawFlag(argc, argv, L"export-in", &inFlag);
     rawFlag(argc, argv, L"export-out", &outFlag);
     std::string why;
+    videorec::ClipProbe probe;
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    const bool ok = (eyeFlag == L"left" || eyeFlag == L"right") && !inFlag.empty() && !outFlag.empty() && videorec::exportEye(inFlag, outFlag, eyeFlag == L"right", &why);
+    const bool ok = (eyeFlag == L"left" || eyeFlag == L"right") && !inFlag.empty() && !outFlag.empty() && videorec::exportEye(inFlag, outFlag, eyeFlag == L"right", &why, 240000, &probe);
     if (SUCCEEDED(com)) CoUninitialize();
     const std::string reason = ok ? std::string() : why.empty() ? std::string("The export needs an eye, an input and an output.") : why;
-    printf("@video %s\n", nlohmann::json{{"event", "exported"}, {"ok", ok}, {"reason", reason}}.dump().c_str());
+    printf("@video %s\n", nlohmann::json{{"event", "exported"}, {"ok", ok}, {"reason", reason}, {"pictures", probe.pictures}, {"firstMs", probe.firstMs}, {"lastMs", probe.lastMs}, {"widestGapMs", probe.widestGapMs}, {"seekedMs", probe.seekedMs}, {"first", probe.colours[0]}, {"middle", probe.colours[1]}, {"last", probe.colours[2]}}.dump().c_str());
     fflush(stdout);
     LocalFree(argv);
     return ok ? 0 : 1;

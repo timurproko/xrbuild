@@ -132,6 +132,14 @@ void failNextFirstFrames(int count);
 // walks up memory), all lie inside the `span` bytes that start at `base`: the buffer a decoder says is readable.
 bool rowsFit(const unsigned char* base, size_t span, const unsigned char* first, ptrdiff_t pitch, int rows, size_t rowBytes);
 
-bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs = 240000);
+// What an export read from the decoded clip, for the check that has no decoder of its own: the pictures' times and the selected
+// eye's own average colour at the first, middle and last picture, and where a seek to the clip's middle landed.
+struct ClipProbe {
+  uint64_t pictures = 0;
+  double firstMs = 0, lastMs = 0, widestGapMs = 0, seekedMs = -1;
+  unsigned char colours[3][3] = {};  // first, middle, last picture: the selected eye's average R, G, B
+};
+
+bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs = 240000, ClipProbe* probe = nullptr);
 
 }  // namespace videorec

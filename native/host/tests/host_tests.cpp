@@ -2032,10 +2032,14 @@ static void testVideoRecorder() {
     std::vector<LONGLONG> stamps;
     EXPECT(writeSbsClip(path, 1280, 360, &stamps));
     const std::vector<uint8_t> before = readAll(path);
+    videorec::ClipProbe probes[2];
     for (const bool right : {false, true}) {
       const std::wstring out = dir + (right ? L"\\right.mp4" : L"\\left.mp4");
       std::string why;
-      const bool exported = videorec::exportEye(path, out, right, &why);
+      videorec::ClipProbe& probe = probes[right ? 1 : 0];
+      const bool exported = videorec::exportEye(path, out, right, &why, 240000, &probe);
+      // Intent: the Debug Tests Station comparison reads a clip through this probe, so it is proven on a clip whose pictures are known.
+      EXPECT(probe.pictures >= stamps.size() && std::fabs(probe.firstMs - stamps.front() / 10000.0) < 1.0 && probe.widestGapMs < 70.0 && probe.seekedMs >= 1900.0);
       if (!exported) std::printf("exportEye refused: %s\n", why.c_str());
       EXPECT(exported && why.empty());
       Decoded eye;
@@ -2054,6 +2058,10 @@ static void testVideoRecorder() {
       EXPECT(isColour(eye.top.back(), right ? 255 : 255, right ? 0 : 255, right ? 255 : 0));
       EXPECT(isColour(eye.bottom.front(), 0, 255, right ? 255 : 0) && isColour(eye.bottom.back(), 0, 255, right ? 255 : 0));
     }
+    // The two eyes of the fixture hold different colours, so a probe that read the wrong half would show the same colour twice.
+    int apart = 0;
+    for (int c = 0; c < 3; c++) apart = (std::max)(apart, std::abs(static_cast<int>(probes[0].colours[0][c]) - static_cast<int>(probes[1].colours[0][c])));
+    EXPECT(apart > 40);
     EXPECT(readAll(path) == before);  // the source is never touched
     std::string slow;
     EXPECT(!videorec::exportEye(path, dir + L"\\late.mp4", true, &slow, 0) && slow.find("too long") != std::string::npos && !std::filesystem::exists(dir + L"\\late.mp4"));

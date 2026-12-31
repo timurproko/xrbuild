@@ -1,5 +1,6 @@
 #include "video_recorder.h"
 
+#include <array>
 #include <windows.h>
 #include <objbase.h>
 #include <d3d11.h>
@@ -849,7 +850,7 @@ bool rowsFit(const unsigned char* base, size_t span, const unsigned char* first,
   return low >= 0 && high <= static_cast<int64_t>(span);
 }
 
-bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs) {
+bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs, ClipProbe* probe) {
   ComScope com;
   if (!com.usable()) { *reason = "COM could not start (" + hex(com.hr) + ")."; return false; }
   MfScope mf;
@@ -900,6 +901,8 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
   if (!writer.open(output, eye, rows, &why)) { *reason = why; return false; }
   std::vector<uint8_t> crop(static_cast<size_t>(eye) * 4 * rows);
   uint64_t frames = 0;
+  std::vector<LONGLONG> stamps;
+  std::vector<std::array<unsigned char, 3>> means;
   while (why.empty()) {
     if (Clock::now() > deadline) { why = "The export took too long and was stopped."; break; }
     DWORD flags = 0;
@@ -951,9 +954,37 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
     if (locked2D) flat->Unlock2D(); else buffer->Unlock();
     if (!exact) { why = "A picture of the video is shorter than its size."; break; }
     if (!writer.write(crop.data(), stamp, duration, &why)) break;
+    if (probe) {
+      const double at = static_cast<double>(stamp) / 10000.0;
+      if (frames == 0) probe->firstMs = at; else probe->widestGapMs = (std::max)(probe->widestGapMs, at - probe->lastMs);
+      probe->lastMs = at;
+      stamps.push_back(stamp);
+      uint64_t sum[3] = {};
+      for (size_t i = 0; i < crop.size(); i += 4) { sum[0] += crop[i + 2]; sum[1] += crop[i + 1]; sum[2] += crop[i]; }
+      const size_t pixels = crop.size() / 4;
+      means.push_back(std::array<unsigned char, 3>{static_cast<unsigned char>(sum[0] / pixels), static_cast<unsigned char>(sum[1] / pixels), static_cast<unsigned char>(sum[2] / pixels)});
+    }
     frames++;
   }
   if (why.empty() && frames == 0) why = "The video has no picture to export.";
+  if (probe && why.empty()) {
+    probe->pictures = frames;
+    for (int c = 0; c < 3; c++) { probe->colours[0][c] = means.front()[c]; probe->colours[1][c] = means[means.size() / 2][c]; probe->colours[2][c] = means.back()[c]; }
+    // A seek to the middle of the clip lands on a picture near it: the clip is seekable, not only playable from its start.
+    PROPVARIANT middle;
+    PropVariantInit(&middle);
+    middle.vt = VT_I8;
+    middle.hVal.QuadPart = stamps[stamps.size() / 2];
+    if (SUCCEEDED(reader->SetCurrentPosition(GUID_NULL, middle))) {
+      for (int tries = 0; tries < 50 && probe->seekedMs < 0; tries++) {
+        DWORD flags = 0;
+        LONGLONG stamp = 0;
+        ComPtr<IMFSample> sample;
+        if (FAILED(reader->ReadSample(video, 0, nullptr, &flags, &stamp, &sample)) || (flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR))) break;
+        if (sample) probe->seekedMs = static_cast<double>(stamp) / 10000.0;
+      }
+    }
+  }
   std::string finishWhy;
   const bool finished = writer.finish(&finishWhy);
   if (why.empty() && !finished) why = finishWhy;
