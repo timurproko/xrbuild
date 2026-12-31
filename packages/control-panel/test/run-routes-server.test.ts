@@ -24,26 +24,36 @@ test('the run state reads by its plain segments; an encoded separator in it is n
 test('the encoded Stop alias waits for discovery to finish before it stops; a plain Stop does not', async t => {
   const f = await fixture(t), order: string[] = [];
   const { panel } = f, synchronize = panel.synchronizePluginServices.bind(panel), stop = panel.runner.stop.bind(panel.runner);
-  const entered = barrier(), release = barrier();
+  // Armed only for the alias request: a plain Stop that synchronizes runs straight through and fails its own assertion.
+  const seam: { entered?: ReturnType<typeof barrier>; hold?: ReturnType<typeof barrier> } = {};
   panel.synchronizePluginServices = async (...args: unknown[]) => {
     order.push('synchronize');
-    entered.open();
-    await release.opened;
+    if (seam.hold && seam.entered) { seam.entered.open(); await seam.hold.opened; }
+    await synchronize(...args);
     order.push('synchronized');
-    return synchronize(...args);
   };
   panel.runner.stop = async (...args: unknown[]) => { order.push('stop'); return stop(...args); };
   const plain = await f.client.request('POST', '/api/run/stop', {});
   assert.equal(plain.status, 200, JSON.stringify(plain.json));
   assert.deepEqual(order, ['stop'], 'a plain Stop bypasses discovery');
   order.length = 0;
-  const alias = f.client.request('POST', '/api/run%2Fstop', {});
-  await entered.opened;
-  assert.deepEqual(order, ['synchronize'], 'the alias is waiting on discovery, and the host is not stopped yet');
-  release.open();
-  const aliased = await alias;
-  assert.equal(aliased.status, 200, JSON.stringify(aliased.json));
-  assert.deepEqual(order, ['synchronize', 'synchronized', 'stop'], 'the alias stops the host after discovery finished');
+  const hold = barrier(), entered = barrier();
+  seam.hold = hold; seam.entered = entered;
+  // Settles whether the answer comes or fails, so a rejected request never leaves an unhandled promise behind.
+  const alias = f.client.request('POST', '/api/run%2Fstop', {}).then(reply => ({ reply }), error => ({ error }));
+  try {
+    // An alias that skips discovery answers first, which fails here instead of waiting for a gate entry that never comes.
+    const first = await Promise.race([entered.opened.then(() => 'entered'), alias.then(() => 'answered')]);
+    assert.equal(first, 'entered', 'the alias enters discovery before it answers');
+    assert.deepEqual(order, ['synchronize'], 'the host is not stopped while discovery is held');
+    hold.open();
+    const done = await alias;
+    if ('error' in done) throw done.error;
+    assert.equal(done.reply.status, 200, JSON.stringify(done.reply.json));
+    assert.deepEqual(order, ['synchronize', 'synchronized', 'stop'], 'the alias stops the host after discovery finished');
+  } finally {
+    hold.open();
+  }
 });
 
 // The review's archive finding: an archived target that launches under its plain action is refused behind an encoded slash
