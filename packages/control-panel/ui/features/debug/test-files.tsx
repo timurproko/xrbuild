@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Badge, Button, CodeBlock, Flex, IconButton, Input, Item, ItemList, Notice, SelectField, Stack, Text, type Tone } from '../../design-system/components/index.ts';
+import { Badge, Button, CodeBlock, Flex, IconButton, Input, Item, ItemList, Notice, SelectField, Stack, type Tone } from '../../design-system/components/index.ts';
 import { Dialog, DialogActions, EmptyState } from '../../design-system/composites/index.ts';
 import { copyWithStatus, showCopyStatus } from '../../design-system/enhancers/job-log.js';
 import { duration } from '../../shared/duration.ts';
@@ -28,9 +28,6 @@ const OUTCOME: Record<CheckRun['outcome'], { tone: Tone; word: string }> = {
   recorded: { tone: 'ok', word: 'done' }, failed: { tone: 'err', word: 'failed' }, interrupted: { tone: 'err', word: 'interrupted' },
   stopped: { tone: 'neutral', word: 'stopped' }, incomplete: { tone: 'warn', word: 'incomplete' }, running: { tone: 'run', word: 'running' },
 };
-const ENDED_STEP: Partial<Record<CheckRun['outcome'], string>> = { stopped: 'Stopped', failed: 'Failed', interrupted: 'Interrupted' };
-type Report = { observations?: { part?: string; question?: string; answer?: string }[] };
-
 function SavedFiles({ run, warn }: { run: CheckRun; warn(text: string): void }) {
   const [fallback, setFallback] = useState<{ file: RunFile; reason: string } | null>(null);
   const copying = useRef(false);
@@ -62,18 +59,10 @@ function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; 
       actions={<DialogActions><Button action onClick={close}>Cancel</Button><Button action variant="danger" onClick={confirm}>Delete</Button></DialogActions>} />
   </dialog>;
 }
-function ResultRow({ run, spec, scope, app, platform, remove, warn }: { run: CheckRun; spec: CheckItem; scope: string; app: string; platform: string; remove(id: string): void; warn(text: string): void }) {
+function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun; scope: string; app: string; platform: string; remove(id: string): void; warn(text: string): void }) {
   const [open, setOpen] = useState(false), [text, setText] = useState<string | null>(null), [asking, ask] = useState(false);
   const look = OUTCOME[run.outcome], when = new Date(run.start).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const name = `${scope} Â· ${app} Â· ${platform} Â· ${when}`, partName = (id: string) => spec.parts.find(p => p.id === id)?.name ?? id;
-  const where = run.current ? partName(run.current) : 'preparation';
-  const ended = run.outcome === 'stopped' ? `Stopped during ${where}.` : run.outcome === 'failed' ? `Failed during ${where}: ${run.instruction}` : run.outcome === 'recorded' ? null : run.instruction;
-  const parts = run.part === 'all' ? spec.parts : spec.parts.filter(p => p.id === run.part);
-  let report: Report | null = null;
-  try { report = text === null ? null : JSON.parse(text) as Report; } catch { /* The report box still shows the text as saved. */ }
-  const answers = (part: string) => (report?.observations ?? []).filter(o => o.part === part && o.question && o.answer);
-  const result = (part: string) => run.completed.includes(part) ? 'Recorded' : part === run.current ? ENDED_STEP[run.outcome] ?? 'Not run' : 'Not run';
-  // The report is read when the row first opens; the steps' answers come from it.
+  const name = `${scope} · ${app} · ${platform} · ${when}`;
   const toggle = (now: boolean) => {
     setOpen(now);
     if (now && text === null) void testApi<{ text: string }>('/file', { run: run.id, artifact: 'report' }).then(value => setText(value.text)).catch(e => warn(e.message));
@@ -83,10 +72,6 @@ function ResultRow({ run, spec, scope, app, platform, remove, warn }: { run: Che
     value={<><IconButton icon="trash" tone="danger" className="ds-item-reveal" label={`Delete result ${name}`} tooltip="Delete" onClick={() => ask(true)} /><Badge tone={look.tone}>{look.word}</Badge></>}
     body={<details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>report{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
       {open && text !== null && <Stack>
-        {ended && <Text as="p">{ended}</Text>}
-        {(parts.length > 1 || parts.some(p => answers(p.id).length)) && <ol className="ds-setup-checks" aria-label="Steps">{parts.map((p, i) => <li className="ds-setup-step" key={p.id}>
-          <span><span className="ds-setup-label">{parts.length > 1 ? `${i + 1}. ` : ''}{p.name}</span>{answers(p.id).map((o, n) => <Text as="p" variant="help" key={n}>{o.question} <strong>{o.answer}</strong></Text>)}</span>
-          <Badge tone={result(p.id) === 'Failed' ? 'err' : 'neutral'}>{result(p.id)}</Badge></li>)}</ol>}
         <CodeBlock variant="log" copy={{ label: 'Copy full report', onClick: event => void copyWithStatus(event.currentTarget, () => text) }}>{text}</CodeBlock>
         <SavedFiles run={run} warn={warn} />
       </Stack>}
@@ -94,7 +79,7 @@ function ResultRow({ run, spec, scope, app, platform, remove, warn }: { run: Che
     {asking && <ConfirmDelete name={name} close={() => ask(false)} confirm={() => { ask(false); remove(run.id); }} />}</>;
 }
 export function TestHistory({ runs, spec, appName, targets, remove, warn }: { runs: CheckRun[]; spec: CheckItem; appName(id: string): string; targets: Record<string,string>; remove(id: string): void; warn(text: string): void }) {
-  return runs.length ? <ItemList output aria-label="Results">{runs.map(run => <ResultRow key={run.id} run={run} spec={spec} scope={run.part === 'all' ? 'All steps' : spec.parts.find(p => p.id === run.part)?.name ?? run.part}
+  return runs.length ? <ItemList output aria-label="Results">{runs.map(run => <ResultRow key={run.id} run={run} scope={run.part === 'all' ? 'All steps' : spec.parts.find(p => p.id === run.part)?.name ?? run.part}
     app={run.app ? appName(run.app) : run.appLabel ?? spec.title} platform={targets[run.platform] ?? run.platform} remove={remove} warn={warn} />)}</ItemList> : <EmptyState as="p">Run this test to see its results.</EmptyState>;
 }
 export function PathDialog({ runs, close }: { runs: CheckRun[]; close(): void }) {

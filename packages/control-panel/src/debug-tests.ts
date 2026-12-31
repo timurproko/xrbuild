@@ -41,7 +41,8 @@ export class DebugTests {
   private recovered: Promise<void> | null = null;
   private saveError: string | null = null;
   private note: ((kind: string) => void) | null = null;
-  constructor(ports: Ports) { this.ports = ports; }
+  private readonly runCheck: typeof executeCheck;
+  constructor(ports: Ports, runCheck = executeCheck) { this.ports = ports; this.runCheck = runCheck; }
   async close() { this.closing = true; this.cancel?.abort(); await this.work; }
   private async pick() {
     if (process.platform !== 'win32') throw new HttpError(409, 'Choose an installed application on Windows.');
@@ -103,12 +104,12 @@ export class DebugTests {
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
       this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
-    const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }) => {
+    const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }, accepted?: (answer: string) => void) => {
       signal.throwIfAborted();
       run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: options, recovery, settings:display?.settings }; run.instruction = text; run.displayInstruction = display?.question; update(recovery ? 'recovery' : 'observation');
       let stop: () => void = () => {};
       try { return await new Promise<string>((resolve, reject) => {
-        this.respond = resolve; stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
+        this.respond = answer => { accepted?.(answer); resolve(answer); }; stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
       }); } finally { signal.removeEventListener('abort', stop); this.respond = null; run.prompt = null; }
     };
     const io: CheckIO = {
@@ -132,16 +133,12 @@ export class DebugTests {
         }
         run.instruction = text; run.displayInstruction = displayInstruction; update(stage ?? stageOf(text));
       },
-      answer: async (text, options, _signal, display) => {
-        const answer = await question(text, options, false, display);
-        // Free text stays with the local capture. Only the runner's finite answer set can enter a shareable report.
+      answer: (text, options, _signal, display) => question(text, options, false, display, answer => {
         if (['Could not tell','Could not compare','Reference unavailable'].includes(answer)) incomplete = true;
-        observations.push({ part: run.current, attempt:run.attempt, question: text, answer: options.includes(answer) ? answer : 'Custom observation (local only)' });
-        fs.appendFileSync(path.join(archive.folder(run.id), 'observations.txt'), `${text}\n${answer}\n`, {mode:0o600});
-        // The answered question must not stay on screen without buttons while the next step prepares.
-        run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined;
-        update('answer'); return answer;
-      },
+        observations.push({ part:run.current, attempt:run.attempt, question:text, answer });
+        run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined;
+        update('answer');
+      }),
       reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
@@ -170,7 +167,7 @@ export class DebugTests {
     try {
       for (;;) {
         try {
-          await executeCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
+          await this.runCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
           signal.throwIfAborted();
           if (!bench && run.current) complete(run.current);
           const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
