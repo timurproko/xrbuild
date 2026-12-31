@@ -10,7 +10,7 @@ import { HttpError, readJson, sendJson } from './http.ts';
 import { shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
-import { diagnosticLog } from './debug-test-diagnostics.ts';
+import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
 import type { CheckItem, CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.ts';
 
@@ -135,7 +135,7 @@ export class DebugTests {
       },
       answer: (text, options, _signal, display) => question(text, options, false, display, answer => {
         if (['Could not tell','Could not compare','Reference unavailable'].includes(answer)) incomplete = true;
-        observations.push({ part:run.current, attempt:run.attempt, question:text, answer });
+        observations.push({ part:run.current, attempt:run.attempt, question:text, answer:diagnosticText(answer) });
         run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined;
         update('answer');
       }),
