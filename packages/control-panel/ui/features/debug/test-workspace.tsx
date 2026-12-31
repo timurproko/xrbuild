@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
-import { Badge, Card, CardHeading, Field, Flex, Grid, Icon, IconButton, Notice, Segmented, SegmentedButton, Select, SelectField, Sidebar, Spacer, Stack, Tabs, Text } from '../../design-system/components/index.ts';
+import { Badge, Card, CardHeading, Field, Flex, Grid, Icon, IconButton, Notice, Segmented, SegmentedButton, Select, SelectField, Sidebar, Spacer, Stack, Tabs } from '../../design-system/components/index.ts';
 import { EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { SearchBar } from '../../design-system/composites/search-field.tsx';
 import { SidebarItem, SidebarList, SidebarSection } from '../../design-system/composites/sidebar-list.tsx';
@@ -27,27 +27,21 @@ type Need = { text: string; live?: 'headset' | 'free' | 'met' };
 const cameras: Need = {text:'Hand-tracking cameras connected to this PC'}, moveHand: Need = {text:'Sit at the display and move a hand when asked'};
 const holdHand: Need = {text:'Hold a hand in view when asked: still, then slow, then fast'}, wear: Need = {text:'Wear the headset during the test'};
 const quest: Need = {text:'Quest connected over USB',live:'headset'};
-/**
- * What a test needs, in plain words: `warnings` are unmet needs that stop Play, `needs` what the person does or connects
- * first, and `play` the one line on what Play then does by itself.
- */
+/** Only unmet needs that block Play go in warnings; checklist rows can also describe a test's effects. */
 function preparation(spec: CheckItem, platform: string, app: Project|undefined, exe: TestState['exe']) {
   const warnings: string[] = [], needs: Need[] = [];
-  let play = 'Play prepares a disposable copy of the app, then runs it.';
   if (spec.id === 'installed-package') {
     if (!exe) warnings.push('Choose an installed Windows executable.');
     needs.push({text:'No other package or panel app running',live:'free'},cameras,moveHand);
-    play = 'Play verifies the executable, then starts it without the panel.';
   } else if (camera.includes(spec.id)) {
-    needs.push(cameras,holdHand);
-    play = spec.id === 'record' ? 'Play closes the app and records the cameras.' : 'Play checks the camera benchmark, then records and replays the cameras unattended.';
+    needs.push(cameras,holdHand,{text:'Save your work before the test closes the app'},{text:'The test saves camera images on this PC'});
   } else {
     if (!app) warnings.push('Choose a workspace app.');
     if (spec.id === 'headset-package') {
       if (app && app.id !== 'bundled:ui-kit') warnings.push('Select UI Kit for the embedded package check.');
       else if (app) needs.push({text:'UI Kit selected',live:'met'});
       needs.push({text:'Exactly one Quest connected over USB',live:'headset'},wear);
-      play = 'Play builds a UI Kit package, installs and verifies it on the Quest, and removes it afterwards.';
+      needs.push({text:'The test installs and removes a temporary app on the headset'});
     } else if (platform === 'headset') {
       if (app && !app.manifest?.scripts?.dev) warnings.push('Choose an app with a Dev server script.');
       else if (app) needs.push({text:'An app with a Dev server script',live:'met'});
@@ -56,12 +50,7 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
       if (spec.id === 'wake') needs.push({text:'Take the headset off when asked, until its screen is dark'});
       if (spec.id === 'inputs' || spec.id === 'pointer-input') needs.push({text:'Both controllers within reach'});
       if (spec.id === 'handlook') needs.push({text:'Uses the Hands preset chosen in the app\'s Headset Hands tab, or the default hand.'});
-      play = spec.id === 'pointer-input'
-        ? 'Play opens a disposable Dev server copy on the Quest and checks the connection before each step. While the app runs it changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input by itself and asks after each change; your app and its saved settings stay as they are.'
-        : 'Play prepares a disposable Dev server copy and checks the headset connection before launch.';
-    } else if (platform === 'browser') {
-      play = 'Play opens the app in the browser, then relaunches it.';
-    } else {
+    } else if (platform === 'desktop') {
       if (spec.id === 'scene') {
         if (app && !app.manifest?.appSettings?.some(v=>v.id==='sceneDetail' && v.type==='enum')) warnings.push('Select an app with the Scene detail setting.');
         else if (app) needs.push({text:'An app with the Scene detail setting',live:'met'});
@@ -69,10 +58,9 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
       if (spec.id === 'cameraview') needs.push({text:'An app whose hands come from the hand-tracking cameras'});
       if (spec.id === 'handpresets') needs.push({text:'At least two saved Hands presets'});
       if (spec.id !== 'launch') needs.push(cameras,moveHand);
-      if (spec.id === 'launch') play = 'Play opens the app, then relaunches it.';
     }
   }
-  return {needs,warnings,play};
+  return {needs,warnings};
 }
 function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const [state,setState]=useState(initial), [mode,setMode]=useState(initial.active?'test':(location.hash === '#test' ? 'test' : sessionStorage.getItem('debug.mode') || 'overlay'));
@@ -85,7 +73,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   // choice among them. A running test keeps the platform it started on.
   const platform = run?.platform ?? (spec.platforms.length === 1 ? spec.platforms[0] : spec.platforms.includes(platformChoice ?? '') ? platformChoice! : spec.platforms[0]);
   const folded = new Set<string>(readList(foldedGroups)), fold=(title:string)=>{const next=new Set(folded);if(!next.delete(title))next.add(title);setFoldedGroups(JSON.stringify([...next]));};
-  const {needs,warnings,play:playLine}=preparation(spec,platform,selectedApp,state.exe), history=state.history.filter(r=>r.check === spec.id);
+  const {needs,warnings}=preparation(spec,platform,selectedApp,state.exe), history=state.history.filter(r=>r.check === spec.id);
   const recent = history.find(r=>r.part===part && r.platform===platform && r.app===app);
   const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?'Running':state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || linkError?'Not ready':'Ready';
   const refresh=async()=>{const v=++revision.current;const next=await testApi<TestState>();if(v===revision.current){setState(next);setLinkError('');}};
@@ -146,12 +134,11 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
       {!camera.includes(spec.id) && spec.id!=='installed-package' && <Grid><SelectField name="test-app" label="App" value={selectedApp?.id ?? ''} options={projects.map(p=>p.id)} labels={Object.fromEntries(projects.map(p=>[p.id,p.manifest?.name ?? p.id]))} icons={Object.fromEntries(projects.map(p=>[p.id,appIconSrc(p)]))} iconFallback={APP_ICON_FALLBACK} placeholder="Choose an app" searchable onChange={setApp} /></Grid>}</Stack></Card>
       <Card><CardHeading><h2>Prerequisites</h2></CardHeading>
         {warnings.map(text=><Notice key={text} message={text}/>)}
-        {spec.id==='installed-package' && <Grid><SelectField name="installed-test-app" label="Installed Windows app" hint="Play verifies the installed .exe, not the workspace copy." value={state.exe?.id ?? ''} placeholder="Choose an .exe" options={[...(state.exe?[state.exe.id]:[]),'pick']} labels={{...(state.exe?{[state.exe.id]:state.exe.name}:{}),pick:'Browse for an .exe…'}} disabled={pending} onChange={v=>{if(v==='pick')void action(()=>testApi('/pick',{}));}} /></Grid>}
+        {spec.id==='installed-package' && <Grid><SelectField name="installed-test-app" label="Installed Windows app" value={state.exe?.id ?? ''} placeholder="Choose an .exe" options={[...(state.exe?[state.exe.id]:[]),'pick']} labels={{...(state.exe?{[state.exe.id]:state.exe.name}:{}),pick:'Browse for an .exe…'}} disabled={pending} onChange={v=>{if(v==='pick')void action(()=>testApi('/pick',{}));}} /></Grid>}
         {needs.length>0 && <ul className="ds-setup-checks" aria-label="Before Play">{needs.map(need=><li className="ds-setup-step" key={need.text}><span className="ds-setup-label">{need.text}</span>{need.live==='headset'?<HeadsetNeed/>:need.live==='met'?<Badge tone="ok">Ready</Badge>:need.live==='free'?(state.busy && !run?<Badge tone="warn">Busy</Badge>:<Badge tone="ok">Free</Badge>):null}</li>)}</ul>}
-        <Text as="p" variant="help">{playLine}</Text>
       </Card>
       <Card><Stack><Tabs label="Test results" selected={tab} onSelect={setTab} tabs={[{key:'steps',label:'Tests',count:spec.parts.length,panelId:'test-results'},{key:'history',label:'Results',count:history.length,panelId:'test-results'}]} actions={<Popover icon="more-vertical" label="Actions">{close=><><MenuItem onClick={()=>{close();consoleDrawer()?.show('log');}}>Open Logs</MenuItem><MenuItem disabled={!history.some(r=>r.files.length)} onClick={()=>{close();setPathMenu(true);}}>Copy local path</MenuItem></>}</Popover>} />
-      <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} spec={spec} appName={v=>projects.find(p=>p.id===v)?.manifest?.name ?? v} targets={targets} remove={run=>void action(()=>testApi('/delete',{run}))} warn={notify}/>:<ul className="ds-choice-list ds-setup-checks ds-setup-choices" aria-label="Test steps">{[...(spec.parts.length>1?[{id:'all',name:'All steps',seconds:undefined}]:[]),...spec.parts].map(p=><li className="ds-setup-step" key={p.id}><button type="button" aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{(run?.completed ?? recent?.completed)?.includes(p.id) ? <Badge tone="neutral">Done</Badge> : running && run.current===p.id ? <Badge tone="run">Running</Badge>:<small className="muted">{p.id==='all'?`${spec.parts.length} parts`:p.seconds?`${p.seconds} s`:''}</small>}</Flex></button></li>)}</ul>}</div></Stack></Card>
+      <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} spec={spec} appName={v=>projects.find(p=>p.id===v)?.manifest?.name ?? v} targets={targets} remove={run=>void action(()=>testApi('/delete',{run}))} warn={notify}/>:<ul className="ds-choice-list ds-setup-checks ds-setup-choices" aria-label="Test steps">{[...(spec.parts.length>1?[{id:'all',name:'All steps',seconds:undefined}]:[]),...spec.parts].map(p=><li className="ds-setup-step" key={p.id}><button type="button" aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{(run?.completed ?? recent?.completed)?.includes(p.id) ? <Badge tone="neutral">Done</Badge> : running && run.current===p.id ? <Badge tone="run">Running</Badge>:null}</Flex></button></li>)}</ul>}</div></Stack></Card>
       {(linkError || state.error) && <EmptyState error role="alert">{linkError || state.error}</EmptyState>}</Stack>
     </>}
     {running && <RunModal run={run} spec={spec} pending={pending} stop={stop} next={()=>void action(()=>testApi('/next',{run:run.id}))} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}))} />}
