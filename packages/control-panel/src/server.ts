@@ -58,6 +58,7 @@ import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
 import { servePreviewFile } from './features/run/preview-file.ts';
+import { launchRunAction } from './features/run/launch.ts';
 import { defaultSettingsPort, projectSettingsRoute, runSettingsProjectRoute } from './features/settings/routes.ts';
 import { deleteProjectIcon, readProjectIcon, saveProjectIcon, saveProjectManifest } from './features/projects/service.ts';
 import { developmentSnapshotRefusal } from './features/update/routes.ts';
@@ -759,7 +760,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     hands: { sessions: panel.handSessions, tools: handsTools, page: panel.handsRouteService },
     run: panel.runRoutePorts,
     projects: {
-      launchRun: (project, method, rest, req, res) => panel.runRoutePorts.launchProject(project, method, rest, req, res),
+      launchRun: launchRunAction(panel.runRoutePorts),
       list: async discoveryPending => {
         const publicationStatusRevision = panel.publicationStatusRevision;
         const catalog = await discoverProjectCatalog(core, workspace, projects);

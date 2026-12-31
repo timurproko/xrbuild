@@ -4,7 +4,8 @@ import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createDispatcher, match } from '../src/platform/routes.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from '../src/features/index.ts';
-import type { RunRoutePorts } from '../src/features/run/contracts.ts';
+import type { LaunchAction, RunRoutePorts } from '../src/features/run/contracts.ts';
+import { launchRunAction } from '../src/features/run/launch.ts';
 import type { Project } from '../src/projects.ts';
 import { testPanelFeaturePorts } from './fixtures/panel-route-ports.ts';
 
@@ -51,7 +52,7 @@ function fakeRunPorts(calls: string[], foreign: Array<{ pid: number }> = []): Ru
     releasePreviewProjection: () => { calls.push('releasePreviewProjection'); },
     liveHands: () => null,
     stopRun: async () => { calls.push('stopRun'); state.phase = 'idle'; },
-    launchProject: async (p: Project, method: string, rest: string[]) => { calls.push(`launch ${p.id} ${method} ${rest.join('/')}`); return true; },
+    launchCore: async (p: Project, action: LaunchAction) => { calls.push(`launch ${p.id} ${action}`); return true; },
   };
 }
 
@@ -69,7 +70,7 @@ function dispatcherWith(calls: string[], foreign?: Array<{ pid: number }>) {
       route: async () => false,
       launchRun: async (p: Project, method: string, rest: string[], req: IncomingMessage, res: ServerResponse) => {
         calls.push(`launchRun ${p.id} ${method} ${rest.join('/')}`);
-        return run.launchProject(p, method, rest, req, res);
+        return launchRunAction(run)(p, method, rest, req, res);
       },
     },
   };
@@ -122,6 +123,17 @@ test('a separator inside a segment never joins two segments of a segment-only ro
   assert.equal(match(routes, 'GET', 'run%2Fstate'), undefined, 'the server read run/state by its plain segments only');
   assert.equal(match(routes, 'POST', 'run%2F/stop'), undefined, 'run//stop is not Stop: main joined it to a key no route had');
   assert.equal(match(routes, 'GET', 'plugins%2Fdiscovery'), undefined, 'segment-decoded routes keep their plain segments');
+});
+
+// Source: the review's plugin finding. A slash inside a Plugin parameter is that parameter, not a separator alias to a
+// literal, so the route keeps its own discovery; a malformed parameter refuses the route as the old strict decode did.
+test('a slash in a Plugin parameter keeps the route discovery, and a malformed parameter refuses it', () => {
+  const routes = createPanelRoutes({ ...testPanelFeaturePorts(), run: fakeRunPorts([]) });
+  const found = match(routes, 'GET', 'plugins/manage/missing%2Fname/icon');
+  assert.ok(found, 'the icon route matches the encoded parameter');
+  assert.equal(found.route.discovery, 'independent', 'a parameter with a slash does not wait for discovery');
+  assert.equal(found.params.id, 'missing/name');
+  assert.equal(match(routes, 'GET', 'plugins/manage/%E0/icon'), undefined, 'a malformed parameter is refused, not passed on raw');
 });
 
 // Gate order, observed through the dispatcher's own prepare step. A plain Stop bypasses discovery; an encoded separator
@@ -215,13 +227,13 @@ test('an encoded state read answers from the run ports', async () => {
 test('a launch of an archived project is resolved under its archive id, then handed to the run feature', async () => {
   const calls: string[] = [];
   await call(dispatcherWith(calls), 'POST', 'projects/archive/example/run');
-  assert.deepEqual(calls, ['resolve archive/example POST run', 'launchRun archive/example POST run', 'launch archive/example POST run']);
+  assert.deepEqual(calls, ['resolve archive/example POST run', 'launchRun archive/example POST run', 'launch archive/example run']);
 });
 
 test('a launch under the workspace archive prefix is resolved under its workspace archive id', async () => {
   const calls: string[] = [];
   await call(dispatcherWith(calls), 'POST', 'projects/workspace:archive/example/preview');
-  assert.deepEqual(calls, ['resolve workspace:archive/example POST preview', 'launchRun workspace:archive/example POST preview', 'launch workspace:archive/example POST preview']);
+  assert.deepEqual(calls, ['resolve workspace:archive/example POST preview', 'launchRun workspace:archive/example POST preview', 'launch workspace:archive/example preview']);
 });
 
 // The projects router reads projects/archive/run as the archived project archive/run with no action, so it is never a

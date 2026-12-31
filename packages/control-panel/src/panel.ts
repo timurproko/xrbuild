@@ -539,13 +539,13 @@ export class Panel {
   private stopPackageWatch: () => void = () => {};
   private previewProjection: (PreviewScope & { handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; builtDocument?: PreviewBuiltDocument }) | null = null;
   /** The run routes read and drive the run through these; the run members stay here until the run feature takes them. */
-  readonly runRoutePorts: Omit<RunRoutePorts, 'resolveProject'> = {
+  readonly runRoutePorts: RunRoutePorts = {
     runner: this.runner,
     previewProjection: () => this.previewProjection,
     releasePreviewProjection: scope => { if (this.previewProjection === scope) this.previewProjection = null; },
     liveHands: () => this.liveHands,
     stopRun: () => this.stopRun(),
-    launchProject: (p, method, rest, req, res) => this.projectRoute(method, p, rest, req, res),
+    launchCore: (p, action, req, res) => this.projectRoute('POST', p, [action], req, res),
   };
   /** The panel's preview state and build that the preview file serving reads, bound by name rather than the whole Panel. */
   // Each port reads the method when it is called, so a replaced method (a test seam) is the one that answers.

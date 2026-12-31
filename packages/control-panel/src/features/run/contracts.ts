@@ -27,6 +27,9 @@ export interface PreviewBuiltDocument {
   testOwner?: object;
 }
 
+/** The two launches a project's id and action can name: a browser preview and a Run. */
+export type LaunchAction = 'preview' | 'run';
+
 export interface RunRoutePorts {
   runner: Pick<HostRunner, 'busy' | 'state' | 'logLines' | 'clearLog' | 'setPaused' | 'stop' | 'stopForeign' | 'setCameras' | 'setView'
     | 'setFrameGovernor' | 'setFrameGovernorTuning' | 'setPreviewView' | 'closePreview'>;
@@ -35,8 +38,8 @@ export interface RunRoutePorts {
   liveHands(): Pick<LiveHands, 'envelope' | 'acknowledge'> | null;
   /** Stop the run and the work its preview and headset left behind, then end the run's scope. */
   stopRun(): Promise<void>;
-  /** The launch core of a project's browser preview or Run, which stays in the Panel until the launch move. The projects feature hands it each launch once it has normalized the project id. */
-  launchProject(p: Project, method: string, rest: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean>;
+  /** The launch core of a project's browser preview or Run, which stays in the Panel until the launch move. The launch adapter in this feature calls it once the projects feature has normalized the project id. */
+  launchCore(p: Project, action: LaunchAction, req: IncomingMessage, res: ServerResponse): Promise<boolean>;
 }
 
 export interface PreviewFilePorts {

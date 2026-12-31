@@ -96,9 +96,10 @@ function compareRouteSpecificity(left: Route, right: Route): number {
 }
 
 /**
- * Matches one route against the raw path segments. Raw segments are the default. A route that opts in decodes them in one
- * of two ways the old server used: `segments` decodes each segment (the server's own checks), `joined` decodes each segment
- * and joins them with '/' into the key Panel.route switched on, so an encoded separator in a literal names the same route.
+ * Matches one route against the raw path segments. Raw segments are the default. A route that opts in compares its literals
+ * in one of two ways the old server used: `segments` decodes each segment (the server's own checks), `joined` decodes each
+ * segment and joins them with '/' into the key Panel.route switched on, so an encoded separator in a literal names the same
+ * route. Parameters are always decoded once, strictly, from their raw segment: a malformed one refuses the route.
  */
 function matchRoute(route: Route, raw: string[]): Record<string, string> | undefined {
   const pattern = segments(route.path);
@@ -107,8 +108,6 @@ function matchRoute(route: Route, raw: string[]): Record<string, string> | undef
     return !pattern.some(segment => segment.startsWith(':')) && raw.map(decodeSegment).join('/') === pattern.join('/') ? {} : undefined;
   }
   const actual = route.decodeLiterals === 'segments' ? raw.map(decodeSegment) : raw;
-  // Decoded segments are already decoded: a parameter is read from them as they are, and a raw one is decoded once here.
-  const value = (segment: string) => route.decodeLiterals ? segment : decodeURIComponent(segment);
   const restIndex = pattern.findIndex(segment => segment.startsWith(':') && segment.endsWith('*'));
   if (restIndex === -1 ? pattern.length !== actual.length : !(restIndex === pattern.length - 1 && actual.length > restIndex)) return undefined;
   const params: Record<string, string> = {};
@@ -116,12 +115,12 @@ function matchRoute(route: Route, raw: string[]): Record<string, string> | undef
     const expected = pattern[index]!;
     if (expected.startsWith(':') && expected.endsWith('*')) {
       // A rest parameter is nonempty, so the exact GET debug route stays outside debug/:path*.
-      try { params[expected.slice(1, -1)] = actual.slice(index).map(value).join('/'); }
+      try { params[expected.slice(1, -1)] = raw.slice(index).map(segment => decodeURIComponent(segment)).join('/'); }
       catch { return undefined; }
       break;
     }
     if (expected.startsWith(':')) {
-      try { params[expected.slice(1)] = value(actual[index]!); }
+      try { params[expected.slice(1)] = decodeURIComponent(raw[index]!); }
       catch { return undefined; }
     } else if (expected !== actual[index]) return undefined;
   }
@@ -136,9 +135,9 @@ export function match(routes: readonly Route[], method: string, path: string): R
   for (const route of candidates) {
     const params = matchRoute(route, raw);
     if (!params) continue;
-    // An encoded separator alias is not one of the independent reads: the old gate only let the plain segments through,
-    // so it waits for discovery as any other request does.
-    const separatorAlias = route.decodeLiterals !== undefined && raw.some(segment => decodeSegment(segment).includes('/'));
+    // An encoded separator alias to a joined literal is not one of the independent reads: the old gate only let the plain
+    // segments through, so it waits for discovery as any other request does. A slash inside a parameter is no alias.
+    const separatorAlias = route.decodeLiterals === 'joined' && raw.some(segment => decodeSegment(segment).includes('/'));
     return { route: separatorAlias && route.discovery === 'independent' ? { ...route, discovery: 'wait' } : route, params };
   }
   return undefined;
