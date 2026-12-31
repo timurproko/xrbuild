@@ -37,8 +37,13 @@ async function fixture(t: TestContext, { browser = false } = {}) {
   await put('pnpm-lock.yaml', `lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n  projects/unsorted/sample:\n    dependencies:\n      '@app/runtime':\n        specifier: file:./runtime\n        version: link:runtime\n  projects/unsorted/sample/runtime: {}\n`);
   const server = createServer({ repo: core, workspace, port: await freePort() });
   const opened: string[] = []; server.panel.openInShell = target => { opened.push(target); };
+  // A page lists packages again when an exported ZIP appears, and the listing reads each new ZIP with Windows' tar, which
+  // holds it without delete sharing. close() stops waiting for requests at its shutdown limit, which a slow runner reaches
+  // mid-read, so the folder is removed only after every listing has ended.
+  const listings: Promise<unknown>[] = [], list = server.panel.packages.list.bind(server.panel.packages);
+  server.panel.packages.list = () => { const listing = list(); listings.push(listing); return listing; };
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  onTeardown(t, () => server.close());
+  onTeardown(t, async () => { await server.close(); await Promise.allSettled(listings); });
   return { server, root, workspace, opened, put };
 }
 
