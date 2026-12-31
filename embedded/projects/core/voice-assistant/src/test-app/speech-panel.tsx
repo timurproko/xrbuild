@@ -42,10 +42,10 @@ export function SpeechPanel() {
   const result = feedback && speech.result ? speech.result : null;
   const on = speech.state !== 'off' && speech.state !== 'blocked';
   return <>
-    <Button title={on ? 'Microphone on' : 'Microphone off'} shape="round" text="" icon={Mic} enabled={voice} position={[-0.19, -0.168, 0]}
+    <Button title={on ? 'Microphone on' : 'Microphone off'} shape="round" text="" icon={Mic} enabled={voice} configure={control => { control.status.visible = false; }} position={[-0.19, -0.168, 0]}
       onClick={() => { void controller.press(); }} onRelease={() => { void controller.release(); }} />
     <Label text={clip(status, 92)} align="left" tone="muted" size={0.008} position={[-0.155, Y.status, 0]} />
-    {heard ? <Label text={clip(`Heard: ${heard}`, 64, true)} align="left" size={0.0095} position={[-0.155, Y.heard, 0]} /> : null}
+    {heard ? <Label text={`Heard: ${clip(heard, 56, true)}`} align="left" size={0.0095} position={[-0.155, Y.heard, 0]} /> : null}
     {result ? <Label text={clip(result.text, 72)} align="left" tone={result.kind === 'ran' || result.kind === 'undone' ? undefined : 'muted'} size={0.0095} position={[-0.155, Y.result, 0]} /> : null}
     {result?.kind === 'clarify' && result.candidates ? result.candidates.slice(0, 3).map((candidate, index) =>
       <Button key={candidate.id} title={candidate.label} shape="pill" compact text={clip(candidate.label, 16)} position={[-0.1 + index * 0.1, Y.choices, 0]} onClick={() => { void assistant.handle(candidate.label, 'typed'); }} />) : null}
