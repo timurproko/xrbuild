@@ -2,10 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-/** The parts of @bubblewrap/core 1.27.0's generated Android project that the Meta launcher patch edits, cut from its real output. */
+/** The parts of @bubblewrap/core 1.28.1's generated Android project that the Meta launcher patch edits, cut from its real output. */
 export async function writeGeneratedProject(dir, packageId) {
   const write = async (file, text) => { await fs.mkdir(path.dirname(path.join(dir, file)), { recursive: true }); await fs.writeFile(path.join(dir, file), text); };
-  await write('app/build.gradle', "dependencies {\n    implementation fileTree(include: ['*.jar'], dir: 'libs')\n    \n        implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'\n    \n}\n");
+  await write('app/build.gradle', "dependencies {\n    implementation fileTree(include: ['*.jar'], dir: 'libs')\n    \n        implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'\n    \n}\n");
   await write('app/src/main/AndroidManifest.xml', `<manifest package="${packageId}"><application>
         <activity android:name="LauncherActivity" android:exported="true">
             <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL"
