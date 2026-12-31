@@ -16,8 +16,8 @@ type View = Eye | 'compare';
 type Host = any;
 /** A joint a WebXR page reported as invalid is null; it is neither drawn nor given a position. */
 interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null }
-/** The mode chosen in the capture menu outlives each bar's slot, which the run bars may rebuild; `seen` is the run each bar last named, so a bar that names a different or a new run starts on Photo. */
-interface CaptureChoice { mode: 'photo' | 'video' | 'hands'; seen: WeakMap<Element, { id: string | null; generation: number }> }
+/** The mode chosen in the capture menu outlives each bar's slot, which the run bars may rebuild; `seen` is the run each bar last named by its identity (app and start time), so a bar that names a different or a new run starts on Photo once; readiness changes within a run keep the choice. */
+interface CaptureChoice { mode: 'photo' | 'video' | 'hands'; seen: WeakMap<Element, { id: string | null }> }
 interface Context { photos: Host; hands: Host; store: Store; refresh(): Promise<void>; choice: CaptureChoice }
 
 const EYE_KEY = 'panel.screenshotEye';
@@ -385,11 +385,11 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
   useEffect(() => {
     follow.current = () => {
       if (!host) return;
-      const { id, generation, active } = runControlTarget(host), before = ctx.choice.seen.get(host);
+      const { id } = runControlTarget(host), before = ctx.choice.seen.get(host);
       // A new run is only noted once it can reset the mode: while the old clip is still closing the reset waits and replays.
-      if (before !== undefined && id !== null && active && generation !== before.generation && recordingRef.current) return;
-      ctx.choice.seen.set(host, { id, generation });
-      if (before !== undefined && id !== null && active && generation !== before.generation) setMode('photo');
+      if (before !== undefined && id !== null && id !== before.id && recordingRef.current) return;
+      ctx.choice.seen.set(host, { id });
+      if (before !== undefined && id !== null && id !== before.id) setMode('photo');
     };
     const run = () => follow.current();
     run(); host?.addEventListener('ds-run-target-changed', run);
