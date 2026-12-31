@@ -845,6 +845,9 @@ test('Recordings shows the headset copy note once after a capture read as sync o
     await input.shot('recordings-media-sync-note');
     await input.press('#activity-plugin-bundled-hand-recorder-recordings .rec-sync-note button');
     await input.until(`!${note}`);
-    assert.equal((await (await fetch(new URL('/api/screenshots/list', panel.url))).json() as { mediaSyncNote: boolean }).mediaSyncNote, false, 'Got it is saved');
+    // The note leaves the screen at once and the save follows, so the saved state is polled rather than read straight after the press.
+    const saved = async () => (await (await fetch(new URL('/api/screenshots/list', panel.url))).json() as { mediaSyncNote: boolean }).mediaSyncNote;
+    for (let i = 0; i < 50 && await saved(); i++) await sleep(40);
+    assert.equal(await saved(), false, 'Got it is saved');
   });
 });
