@@ -2,7 +2,7 @@
 
 ### Requirement: Libraries declare exposed parameters without starting applications
 
-A component-library app SHALL be able to declare typed, serializable parameter metadata, defaults and supported values. Consumers SHALL explicitly declare which libraries they use. Discovery SHALL resolve those declarations without mounting apps, executing their run entries or requesting devices. The supported parameter kinds SHALL be a choice, a `#rrggbb` colour, a toggle (`on` or `off`), several-of (option values joined by `|`) and a heading that has a label and no value. A parameter MAY be shown only while named sibling parameters have given values, and MAY declare `lock: 'next-start'`.
+A component-library app SHALL be able to declare typed, serializable parameters with defaults and supported values, and consumers SHALL name the libraries they use. Discovery SHALL not mount apps or request devices. The kinds SHALL be a choice, a `#rrggbb` colour, a toggle (`on` or `off`), several-of (values joined by `|`) and a value-less heading. A parameter MAY depend on sibling values and MAY declare `lock: 'next-start'`.
 
 #### Scenario: Launcher consumes UI Kit
 - **WHEN** the panel discovers Launcher and its UI Kit library reference
