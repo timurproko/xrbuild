@@ -20,11 +20,14 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
 // The Apps header's own run control, the one every page other than Apps shows for the running app.
 const CAMERA = '[data-app-run-header] .shot-camera';
+// The Apps page's own run control, in its run dock.
+const APPS_CAMERA = '#run-dock .ds-run-control .shot-camera';
 const STATUS = '[data-app-run-header] .ds-run-status';
 
 test('the capture button takes a photo, offers Video, records with the same glyph pressed red, saves once when its run ends and starts each new run on Photo', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'capture-slot' }), workspace = path.join(root, 'workspace');
-  await fs.mkdir(workspace, { recursive: true });
+  await fs.mkdir(path.join(workspace, 'projects/unsorted/sample'), { recursive: true });
+  await fs.writeFile(path.join(workspace, 'projects/unsorted/sample/xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
   const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'capture-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
   process.env.USERPROFILE = profile;
@@ -129,10 +132,23 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.ok(later > first, `the elapsed time moves (${first} then ${later})`);
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), false, 'the pressed button stays usable as Stop while recording');
     // Under the pointer the button is still red: the run button's shared hover must not win over the pressed state.
-    const centre = await evaluate(`(() => { const r = document.querySelector('${CAMERA}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: centre.x, y: centre.y });
-    await until(`document.querySelector('${CAMERA}').matches(':hover')`);
-    assert.deepEqual(await evaluate(`(() => { const probe = document.createElement('i'); probe.style.color = 'var(--err)'; document.body.append(probe); const red = getComputedStyle(probe).color; probe.remove(); const s = getComputedStyle(document.querySelector('${CAMERA}')); return [s.color === red, s.borderTopColor === red]; })()`), [true, true], 'the hovered recording button is red, not the shared hover fill');
+    const redUnderPointer = async (page: string, button = CAMERA) => {
+      const centre = await evaluate(`(() => { const r = document.querySelector('${button}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: centre.x, y: centre.y });
+      await until(`document.querySelector('${button}').matches(':hover')`);
+      assert.deepEqual(await evaluate(`(() => { const probe = document.createElement('i'); probe.style.color = 'var(--err)'; document.body.append(probe); const red = getComputedStyle(probe).color; probe.remove(); const s = getComputedStyle(document.querySelector('${button}')); return [s.color === red, s.borderTopColor === red]; })()`), [true, true], `the hovered recording button is red on ${page}, not the shared hover fill`);
+    };
+    await redUnderPointer('Hands');
+    // Intent: XR2-1065 finding keep-video-pressed-red-under-pointer. The Apps page mounts the same run control: the same glyph stays
+    // pressed red under the pointer there, at the wide and the phone-sized window, and the pictures are taken in both.
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`document.querySelector('${APPS_CAMERA}')?.getAttribute('aria-pressed') === 'true'`, 'the Apps page shows the recording');
+    assert.equal(await evaluate(`document.querySelector('${APPS_CAMERA} svg').outerHTML`), idle, 'the Apps page shows the same glyph');
+    await redUnderPointer('Apps', APPS_CAMERA);
+    await shoot('slot-pressed-video-apps', true);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await navigate(new URL('/hands/', panel.url).href, `document.querySelector('${CAMERA}')?.getAttribute('aria-pressed') === 'true'`);
     assert.equal(await post('capture'), 200, 'a photo may be taken while a clip records');
     assert.equal(starts, 1, 'the refused repeat started nothing');
     await shoot('slot-pressed-video', true);

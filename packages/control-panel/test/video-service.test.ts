@@ -6,6 +6,8 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { HostVideoClips } from '../src/host-video.ts';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { VideoService, type HostClip, type HostVideoStop, type VideoHostPort } from '../src/features/screenshots/video-service.ts';
@@ -103,17 +105,11 @@ test('a host that cannot record, no running app and a nearly full disk each refu
   assert.deepEqual(await service.list(), []);
 });
 
-test('only one clip records at a time', async t => {
-  const { service } = await setup(t);
-  await service.start();
-  await assert.rejects(service.start(), /already being recorded/);
-  await service.stop();
-});
-
-test('two starts at once begin one clip, never two', async t => {
+test('only one clip records at a time, even for two starts at once', async t => {
   const { service } = await setup(t);
   const results = await Promise.allSettled([service.start(), service.start()]);
   assert.deepEqual(results.map(r => r.status).sort(), ['fulfilled', 'rejected']);
+  await assert.rejects(service.start(), /already being recorded/);
   await service.stop();
 });
 
@@ -225,17 +221,6 @@ test('a stop the host is slow to answer leaves the clip untouched until its writ
   assert.deepEqual((await service.list()).map(r => r.state), ['complete']);
 });
 
-test('a clip the host closes the moment it opens is saved, not lost between the start and the answer', async t => {
-  const { service, state } = await setup(t);
-  const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
-  const start = host.start.bind(host);
-  host.start = (target, format, owner) => { const clip = start(target, format, owner); const close = state.closeClip!; void clip.opened.then(() => close({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true })); return clip; };
-  await service.start().catch(() => {});
-  await idle(service);
-  assert.equal(state.stops, 0);
-  assert.deepEqual((await service.list()).map(r => r.state), ['complete']);
-});
-
 test('a host that refuses the clip, or never opens it, leaves no tile and no record', async t => {
   const refused = await setup(t);
   refused.state.openRefused = 'The page could not be converted for the video encoder.';
@@ -260,6 +245,7 @@ test('a clip closed in the same turn as its start keeps both eyes', async t => {
   host.start = (target, format, owner) => { const clip = start(target, format, owner); void clip.opened.then(() => state.closeClip!({ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true })); return clip; };
   await service.start().catch(() => {});
   await idle(service);
+  assert.equal(state.stops, 0, 'a clip the host already closed is not stopped again');
   assert.deepEqual((await service.list()).map(r => [r.state, r.layout]), [['complete', 'sbs']]);
 });
 
@@ -278,6 +264,30 @@ test('a Start that timed out and then saw the host exit keeps a partial clip, or
     // The timeout came first, so it stays the clip's reason whatever the host says when it closes.
     if (answer.ok) assert.match((await service.list())[0].reason ?? '', /did not start the video in time/);
   }
+});
+
+// Intent: XR2-979 review finding commit-quiet-fragments-and-stop-on-failure. The settlement here is the real one: the display host
+// is an actual process that dies after a Start timeout, and its 'close' event, not a message, ends the clip. The footage is one whole
+// fragment and a torn tail; the clip is listed as that fragment and the timeout stays its reason.
+test('a display host process that dies after a Start timeout leaves its one whole fragment as a partial clip with the timeout as its reason', async t => {
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  t.after(() => { child.kill(); });
+  const clips = new HostVideoClips(), owner = {}, whole = await fs.readFile(STEREO);
+  const firstFragmentEnd = whole.indexOf(Buffer.from('moof'), whole.indexOf(Buffer.from('moof')) + 1) - 4;
+  let target = '';
+  const host: VideoHostPort = { availability: () => null, owner: () => owner, writerPid: () => child.pid ?? null,
+    start: (file, format, _owner, fileId) => { target = file; return clips.start(child, file, format, fileId); } };
+  const userRoot = await temporaryDirectory(t, { prefix: 'video-real-close' });
+  const service = new VideoService({ userRoot, run: () => ({ phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform: 'station' } as ScreenshotRun), host, format: async () => 'h264', offered: async () => ['h264'], processStart: async () => null, freeBytes: async () => 100 * 1024 ** 3, pollMs: 20, openMs: 40, closeMs: 40 });
+  await assert.rejects(service.start(), /did not start the video in time/);
+  await fs.writeFile(target, Buffer.concat([whole.subarray(0, firstFragmentEnd), Buffer.alloc(40, 7)]));
+  const gone = new Promise(resolve => child.once('close', resolve));
+  child.kill();
+  await gone;
+  await idle(service);
+  const [clip] = await service.list();
+  assert.deepEqual([clip.state, clip.layout], ['partial', 'sbs']);
+  assert.match(clip.reason ?? '', /did not start the video in time/);
 });
 
 // Intent: XR2-979 review finding own-output-from-first-open. A host that refuses because the name is occupied never owned the file:

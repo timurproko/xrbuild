@@ -1849,6 +1849,15 @@ static videorec::Result recordPage(ID3D11Device* device, ID3D11DeviceContext* co
   return rec.stop(at + holdMs);
 }
 
+// The identity the host reads from a handle, "<volume serial>:<file index>"; the panel's own reading of the same file is compared against it in video-store.test.ts.
+static std::string fileIdOf(const std::wstring& file) {
+  const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  BY_HANDLE_FILE_INFORMATION info{};
+  const bool read = h != INVALID_HANDLE_VALUE && GetFileInformationByHandle(h, &info);
+  if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+  return read ? std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string((uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow) : std::string();
+}
+
 static void testVideoRecorder() {
   // Intent: sizes, scaling and bitrates the plan fixes: 0.15, 0.10 and 0.08 bit per pixel at 30 fps held between 2 and 40 Mb/s.
   EXPECT(videorec::codedSize(1923, 1081, false, "h264") == (videorec::Size{1922, 1080}));
@@ -1923,13 +1932,6 @@ static void testVideoRecorder() {
 
       // Intent (own-output-from-first-open): the host adopts exactly the file the panel reserved, named by "<volume serial>:<file index>".
       // An empty file that is not that one is refused and left alone; the adopted one cannot be moved or deleted while it is written.
-      const auto fileIdOf = [](const std::wstring& file) {
-        const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        BY_HANDLE_FILE_INFORMATION info{};
-        const bool read = h != INVALID_HANDLE_VALUE && GetFileInformationByHandle(h, &info);
-        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-        return read ? std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string((uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow) : std::string();
-      };
       const std::wstring other = dir + L"\\other.mp4";
       { std::ofstream(other, std::ios::binary); }
       videorec::Recorder misnamed;
@@ -2046,6 +2048,17 @@ static void testVideoRecorder() {
         videorec::Result again;
         EXPECT(!r.poll(&again));  // one outcome
       }
+      // Intent (commit-quiet-fragments-and-stop-on-failure): a close that fails on a clip that took no picture is no release either.
+      {
+        videorec::injectFailure(3);
+        videorec::Recorder r;
+        EXPECT(open(r, dir + L"\\early.mp4", false));
+        r.requestStop(0.0);
+        videorec::Result outcome;
+        bool settled = false;
+        for (const auto began = std::chrono::steady_clock::now(); !settled && std::chrono::steady_clock::now() - began < std::chrono::seconds(3);) { settled = r.poll(&outcome); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        EXPECT(!settled);
+      }
     }
     // Intent: a clip that never took a frame leaves no file, and a refused start names why.
     if (page) {
@@ -2068,6 +2081,10 @@ int main(int argc, char** argv) {
     testFrameGovernorSwitch();
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "frame governor tests passed", g_failures);
     return g_failures ? 1 : 0;
+  }
+  if (argc == 3 && std::string(argv[1]) == "video-id") {
+    std::printf("%s", fileIdOf(std::wstring(argv[2], argv[2] + std::strlen(argv[2]))).c_str());
+    return 0;
   }
   if (argc == 2 && std::string(argv[1]) == "video") {
     testVideoRecorder();

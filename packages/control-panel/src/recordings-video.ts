@@ -200,11 +200,6 @@ export class VideoStore {
       return handle;
     } catch (error) { await handle.close(); throw error; }
   }
-  /** The clip's path once its file has been opened and checked to be the reserved one: for a reader that can only be given a path. */
-  async verifiedPath(record: Pick<VideoRecord, 'app' | 'file' | 'fileId'>): Promise<string> {
-    await (await this.openClip(record)).close();
-    return this.filePath(record);
-  }
   private async unpin(id: string): Promise<void> {
     const pin = this.pins.get(id);
     this.pins.delete(id);
@@ -243,6 +238,8 @@ export class VideoStore {
   async finish(record: VideoRecord, outcome: { dropped?: number; reason?: string }): Promise<VideoRecord | null> {
     const kept = await this.readRecord(record.app, record.id);
     if (!kept) return null;
+    // An id deleted and taken again is another clip: a finisher of the first one never ends or returns it.
+    if (kept.token !== record.token) return null;
     if (kept.state !== 'recording') return kept;
     // Whatever ends here ends the pin too: the writer is gone, so the file's number can no longer be handed on.
     await this.unpin(kept.id);
@@ -324,6 +321,8 @@ export class VideoStore {
       if (!APP.test(app)) continue;
       try { await this.realDirectory(path.join(this.videoRoot, app)); } catch { continue; }
       for (const name of await fs.readdir(path.join(this.videoRoot, app)).catch(() => [] as string[])) {
+        // An outcome whose reservation is gone belongs to a clip deleted while its finisher was still linking: nothing reads it, so it goes.
+        if (name.endsWith(ENDED) && ID.test(name.slice(0, -ENDED.length)) && await this.reservation(app, name.slice(0, -ENDED.length)) === 'missing') { await fs.rm(path.join(this.videoRoot, app, name), { force: true }); continue; }
         if (!name.endsWith('.json') || !ID.test(name.slice(0, -5))) continue;
         const record = await this.readRecord(app, name.slice(0, -5));
         if (record) { found.push(record); this.where.set(record.id, app); }
@@ -368,11 +367,28 @@ export class VideoStore {
     await fs.rm(this.sidecar(record.app, record.id), { force: true });
   }
 
-  /** Removes the reserved file while it is still empty, and only after its handle has been checked to be the reserved one; anything else is left alone. */
+  /**
+   * Removes the reserved file, and only that file. The name is moved to one of its own first, since a name cannot be unlinked through a
+   * handle: what was moved is then checked to be the reserved file (and, for `emptyOnly`, to be empty) before it is deleted. Anything else
+   * is kept under its new name when it cannot be put back, never deleted. A host still writing the file makes the move fail, and nothing has changed.
+   */
+  private async takeFile(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>, emptyOnly: boolean): Promise<void> {
+    const name = this.filePath(record), grave = `${name}.${randomUUID()}.del`;
+    if (!(await fs.lstat(name)).isFile()) throw Object.assign(new Error('That is not a regular file.'), { code: 'NOTCLIP' });
+    await fs.rename(name, grave);
+    let ours = false;
+    try {
+      const handle = await this.openClip({ ...record, file: path.basename(grave) });
+      try { ours = !emptyOnly || (await handle.stat()).size === 0; } finally { await handle.close(); }
+    } catch { ours = false; }
+    if (ours) { await fs.rm(grave, { force: true }); return; }
+    await fs.link(grave, name).then(() => fs.rm(grave, { force: true }), () => {});
+  }
+
+  /** Removes the reserved file while it is still empty; anything else is left alone. */
   private async removeEmpty(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
     await this.unpin(record.id);
-    const empty = await this.openClip(record).then(async handle => { const { size } = await handle.stat(); await handle.close(); return size === 0; }, () => false);
-    if (empty) await fs.rm(this.filePath(record), { force: true });
+    await this.takeFile(record, true).catch(() => {});
   }
   /** Ends a clip that was never written: the reserved file goes while it is still empty, and its reservation with it. */
   async removeReservation(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
@@ -386,14 +402,8 @@ export class VideoStore {
    */
   async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
     try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
-    // A file this panel cannot open or tell apart, or that the system will not delete, leaves everything as it was: no metadata goes first.
-    try {
-      await (await this.openClip(record)).close();
-      await fs.rm(this.filePath(record), { force: true });
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT' && code !== 'NOTCLIP') throw error;
-    }
+    // A file that the system will not let go of (a host still holds it) leaves everything as it was: no metadata goes first.
+    try { await this.takeFile(record, false); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     await this.unpin(record.id);
     this.where.delete(record.id);
     for (const file of [this.sidecar(record.app, record.id), this.ended(record.app, record.id)]) {

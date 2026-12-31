@@ -164,27 +164,18 @@ test('each eye of a clip with a cut-off tail is exported from its playable bytes
   assert.equal(createHash('sha256').update(await fs.readFile(source)).digest('hex'), before, 'the source is unchanged');
 });
 
-// Intent (XR2-979 review, serve-and-export-one-playable-clip): a source that cannot be read to its end never leaves a shortened eye
-// as a finished export, even when the program ends cleanly at the early end of its input.
-test('a clip that cannot be read to its end fails the export though the program exits cleanly', async t => {
+// Intent (XR2-979 review, serve-and-export-one-playable-clip): the export reads exactly the playable prefix the viewer plays. A source that
+// cannot be read to its end, or that ends sooner, never leaves a shortened eye as a finished export, even when the program ends cleanly.
+test('a clip that cannot be read to its playable end fails the export though the program exits cleanly', async t => {
   const { request } = await standIn(t, `
     const { writeFileSync } = await import('node:fs');
     process.stdin.resume();
     process.stdin.on('close', () => { writeFileSync(out, 'short'); });`);
   await assert.rejects(exportEye({ ...request, eye: 'left', bytes: 100 }), /could not be read/);
   await fs.writeFile(request.input, Buffer.alloc(100));
+  await assert.rejects(exportEye({ ...request, eye: 'left', bytes: 200 }), /could not be read/);
   await exportEye({ ...request, eye: 'left', bytes: 100 });
   assert.equal(await fs.readFile(request.output, 'utf8'), 'short');
-});
-
-// Intent (XR2-979 review, serve-and-export-one-playable-clip): the export reads exactly the playable prefix the viewer plays; a file that ends sooner fails it.
-test('a file shorter than its playable part fails the export', async t => {
-  const { request } = await standIn(t, `
-    const { writeFileSync } = await import('node:fs');
-    process.stdin.resume();
-    process.stdin.on('close', () => { writeFileSync(out, 'short'); });`);
-  await fs.writeFile(request.input, Buffer.alloc(100));
-  await assert.rejects(exportEye({ ...request, eye: 'left', bytes: 200 }), /could not be read/);
 });
 
 // Intent (XR2-979 review, both-eye-exports-read-the-whole-input): a program that exits cleanly without reading its input never leaves a finished eye.

@@ -66,7 +66,8 @@ export function describeProbe(tag, clip, source, left, right, photoHalves) {
   if (photoHalves && (near(L, R, 8) || near(photoHalves.left, photoHalves.right, 8))) lines.push(`${tag} eye pixels: NOT PROVEN, the two eyes are one colour, so a match with the photo cannot tell which eye is which.`);
   else if (photoHalves) {
     const rightWay = near(L, photoHalves.left) && near(R, photoHalves.right), swapped = near(L, photoHalves.right) && near(R, photoHalves.left);
-    lines.push(`${tag} eye pixels: ${rightWay ? 'each eye matches the same half of a photo taken just before' : swapped ? 'the eyes are swapped against a photo taken just before' : 'the eyes do not match a photo taken just before (the app may have changed)'}.`);
+    if (rightWay && swapped) lines.push(`${tag} eye pixels: NOT PROVEN, each eye is within tolerance of both halves of the photo, so the match cannot tell the right way round from swapped.`);
+    else lines.push(`${tag} eye pixels: ${rightWay ? 'each eye matches the same half of a photo taken just before' : swapped ? 'the eyes are swapped against a photo taken just before' : 'the eyes do not match a photo taken just before (the app may have changed)'}.`);
   }
   return lines;
 }
@@ -83,7 +84,8 @@ export function describeSource(tag, expected, source, eyes) {
   lines.push(`${tag} source: ${source.codec === codec ? `stored as ${source.codec}` : `stored as ${source.codec}, not the ${codec} that was asked for`}, ${source.width}x${source.height}, ${source.pictures} pictures decode${expected.dropped ? `; ${expected.dropped} were dropped while recording` : ' with none dropped'}.`);
   if (!eyes) return lines;
   for (const [name, eye] of [['left', eyes.left], ['right', eyes.right]]) {
-    lines.push(`${tag} ${name} file: ${eye.codec === source.codec ? eye.codec : `${eye.codec}, not the stored clip's ${source.codec}`}, ${eye.width === source.width / 2 && eye.height === source.height ? `half the width, ${eye.width}x${eye.height}` : `${eye.width}x${eye.height}, not half of ${source.width}x${source.height}`}; ${near(eye.first, source[name === 'left' ? 'first' : 'second'], 12) ? `its colour is the ${name} half of the stored clip` : `its colour is not the ${name} half of the stored clip`}.`);
+    const indistinct = near(source.first, source.second, 12);
+    lines.push(`${tag} ${name} file: ${eye.codec === source.codec ? eye.codec : `${eye.codec}, not the stored clip's ${source.codec}`}, ${eye.width === source.width / 2 && eye.height === source.height ? `half the width, ${eye.width}x${eye.height}` : `${eye.width}x${eye.height}, not half of ${source.width}x${source.height}`}; ${indistinct ? `colour NOT PROVEN, the stored clip's two halves are one colour, so this file's colour cannot say which half it is` : near(eye.first, source[name === 'left' ? 'first' : 'second'], 12) ? `its colour is the ${name} half of the stored clip` : `its colour is not the ${name} half of the stored clip`}.`);
   }
   return lines;
 }

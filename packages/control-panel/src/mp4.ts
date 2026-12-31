@@ -58,10 +58,11 @@ export interface Fragments { timescale: number; fragments: number; durationMs: n
  * Reads the movie header's time scale and size, then reads the end of the timeline (the later of the summed sample durations and the last fragment's start plus its length) over every complete `moof` + `mdat` pair.
  * `keepBytes` is where the last whole fragment ends; `indexEnd` also keeps a whole seek index after it.
  */
-export async function inspectFragments(file: string | FileHandle): Promise<Fragments | null> {
+export async function inspectFragments(file: string | FileHandle, limit?: number): Promise<Fragments | null> {
   const opened = typeof file === 'string', handle = opened ? await fs.open(file, 'r') : file;
   try {
-    const { size } = await handle.stat();
+    // `limit` reads only the clip's playable prefix, so a damaged tail after it decides nothing.
+    const size = Math.min((await handle.stat()).size, limit ?? Infinity);
     const { boxes } = await readTopLevel(handle, size);
     const moov = boxes.find(box => box.type === 'moov');
     // No `moov` and nothing after the leading boxes is an empty clip; anything else this cannot read is reported, so unread bytes are never taken for none.

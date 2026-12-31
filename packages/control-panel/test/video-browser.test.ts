@@ -16,6 +16,15 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 const DRAWER = '#activity-plugin-bundled-hand-recorder-recordings';
 
+/** Waits for the Recordings item; a miss says how far the page got, so a slow module load can be told from an item that never came. */
+async function untilRecordingsItem(until: (expr: string) => Promise<void>, evaluate: (expr: string) => Promise<unknown>) {
+  try { await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`); }
+  catch (error) {
+    console.error('Recordings item missing:', JSON.stringify(await evaluate(`({ items: [...document.querySelectorAll('[data-console-item]')].map(i => i.dataset.consoleItem), modules: performance.getEntriesByType('resource').filter(r => /\\.(js|css)/.test(r.name)).map(r => [r.name.split('/').pop(), Math.round(r.responseEnd)]).slice(-12), now: Math.round(performance.now()) })`)));
+    throw error;
+  }
+}
+
 /** A panel with one app and one stereo Station clip copied from `source`, finished as the store finishes any clip. */
 async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source: string, prefix: string) {
   const root = await temporaryDirectory(t, { prefix }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
@@ -31,7 +40,7 @@ async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source
   const record = await store.begin({ app: 'sample', appName: 'Sample', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.now() - 60000 });
   await fs.copyFile(source, store.filePath(record));
   await store.finish(record, {});
-  return { panel, store };
+  return { panel, store, record };
 }
 
 test('a stereo video tile and viewer follow the prototype: left eye first, eyes switch, the Save menu offers the clip and each eye, Delete removes it', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
@@ -66,7 +75,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await untilRecordingsItem(until, evaluate);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 1`);
 
@@ -148,15 +157,15 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
 // from the one playing video, so a clip whose colours change shows the same moment in both and keeps its time across the switch;
 // Save offers the original file, streams it into the chosen file, and a cancelled dialog fetches nothing.
 test('Compare shows one moment of the clip in both eyes and keeps its time; Save streams the original and each eye in order, a refused eye leaves no file and a cancel fetches nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
-  const { panel, store } = await panelWithClip(t, path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'), 'video-compare');
+  const { panel, store, record } = await panelWithClip(t, path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'), 'video-compare');
   const original = await fs.readFile(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'));
 
-  await withBrowser(async ({ navigate, evaluate, send }) => {
+  await withBrowser(async ({ navigate, evaluate, send, on }) => {
     const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await untilRecordingsItem(until, evaluate);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 1`);
     await evaluate(`document.querySelector('${DRAWER} .ds-media-card').click()`);
@@ -217,11 +226,14 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
         return Promise.resolve(new Response(new ReadableStream({ async start(controller) { for (const part of window.parts) { controller.enqueue(part); await new Promise(resolve => setTimeout(resolve, 150)); } controller.close(); } }), { status: 200 }));
       };
     })()`);
-    const choose = async (label: string) => {
+    const choose = async (label: string, beforeClick?: () => Promise<void>) => {
+      // A pressed row closes its menu a moment later; pressing the button before that would close the menu instead of opening it.
+      await until(`!document.querySelector('[role=menu]:not([hidden])')`);
       const more = await evaluate(`(()=>{const r=document.querySelector('dialog.shot-viewer [aria-label="More actions"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: more.x, y: more.y, button: 'left', clickCount: 1 });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: more.x, y: more.y, button: 'left', clickCount: 1 });
       await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].some(i => i.textContent === '${label}')`);
+      await beforeClick?.();
       await evaluate(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].find(i => i.textContent === '${label}').click()`);
     };
     await evaluate(`window.choice = 'cancel'`);
@@ -255,7 +267,7 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await until(`window.saved.length === ${refused + 1} && window.saved[${refused}].aborted`);
     assert.deepEqual(await evaluate(`[window.saved[${refused}].closed, window.saved[${refused}].chunks.length]`), [0, 0], 'nothing is written and the file is not closed as complete');
     // Without the dialog every row is the browser's own download of the address: no clip is fetched into memory, and a refused original is shown, not downloaded.
-    await evaluate(`window.showSaveFilePicker = undefined; window.links = []; HTMLAnchorElement.prototype.click = function () { window.links.push([this.getAttribute('href'), this.download]); }; window.fetched = []; { const before = window.fetch; window.refuseOriginal = true; window.fetch = (...args) => window.refuseOriginal && String(args[0]).includes('/video?') ? Promise.resolve(new Response(JSON.stringify({ error: 'That video is no longer there' }), { status: 404 })) : before(...args); }`);
+    await evaluate(`window.showSaveFilePicker = undefined; window.links = []; window.nativeClick = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { window.links.push([this.getAttribute('href'), this.download]); }; window.fetched = []; { const before = window.fetch; window.refuseOriginal = true; window.fetch = (...args) => window.refuseOriginal && String(args[0]).includes('/video?') ? Promise.resolve(new Response(JSON.stringify({ error: 'That video is no longer there' }), { status: 404 })) : before(...args); }`);
     // A refused original is shown and starts no download.
     await choose('Save…');
     await until(`document.body.textContent.includes('That video is no longer there')`);
@@ -267,5 +279,16 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await choose('Save right eye…');
     await until(`window.links.length === 2`);
     assert.deepEqual(await evaluate(`[window.links[1][1], window.links[1][0].includes('video-eye') && window.links[1][0].includes('eye=right'), window.fetched.filter(url => url.includes('/video?') || url.includes('/video-eye?')).length]`), ['Sample-right.mp4', true, 1], 'an eye is a plain link and is not made twice');
+    // Chrome's own download of an eye the panel refuses (the file is gone, so the real route answers 404): the real link is followed, and the
+    // download ends cancelled, never completed, with no file in the download folder.
+    await evaluate(`HTMLAnchorElement.prototype.click = window.nativeClick`);
+    const folder = await temporaryDirectory(t, { prefix: 'video-downloads' }), states: string[] = [];
+    const stop = on<{ state: string }>('Page.downloadProgress', progress => states.push(progress.state));
+    await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: folder });
+    await choose('Save left eye…', () => fs.rm(store.filePath(record)));
+    for (let i = 0; i < 150 && !states.some(state => state !== 'inProgress'); i++) await sleep(40);
+    stop();
+    assert.deepEqual(states.filter(state => state !== 'inProgress'), ['canceled'], 'Chrome ends the refused download as cancelled, not completed');
+    assert.deepEqual(await fs.readdir(folder), [], 'no file, finished or partial, reaches the download folder');
   });
 });

@@ -3,6 +3,7 @@
 // is gone is recovered by one panel only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -11,20 +12,17 @@ import { VideoStore } from '../src/recordings-video.ts';
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
 const entry = { app: 'cube', appName: 'Cube', platform: 'desktop' as const, layout: 'single' as const, width: 320, height: 120 };
 
-test('a link at the recordings folder is refused before anything is created through it', async t => {
-  const user = await temporaryDirectory(t, { prefix: 'video-store' }), outside = await temporaryDirectory(t, { prefix: 'video-outside' });
-  await fs.symlink(outside, path.join(user, 'recordings'), 'junction');
-  await assert.rejects(new VideoStore(user).begin(entry), /link/);
-  assert.deepEqual(await fs.readdir(outside), []);
-});
-
-test('a link at the video folder is refused too, and the export folder follows the same rule', async t => {
-  const user = await temporaryDirectory(t, { prefix: 'video-store' }), outside = await temporaryDirectory(t, { prefix: 'video-outside' });
+test('a link at the library base, the recordings folder or the video folder is refused before anything is created through it, and so is one at the export folder', async t => {
+  const outside = await temporaryDirectory(t, { prefix: 'video-outside' });
+  for (const at of ['base', 'recordings', 'recordings/video']) {
+    const user = await temporaryDirectory(t, { prefix: 'video-store' });
+    if (at.includes('/')) await fs.mkdir(path.join(user, 'recordings'));
+    await fs.symlink(outside, path.join(user, at), 'junction');
+    await assert.rejects(new VideoStore(at === 'base' ? path.join(user, at) : user).begin(entry), /link/);
+    assert.deepEqual(await fs.readdir(outside), []);
+  }
+  const user = await temporaryDirectory(t, { prefix: 'video-store' });
   await fs.mkdir(path.join(user, 'recordings'));
-  await fs.symlink(outside, path.join(user, 'recordings', 'video'), 'junction');
-  await assert.rejects(new VideoStore(user).begin(entry), /link/);
-  assert.deepEqual(await fs.readdir(outside), []);
-  await fs.rm(path.join(user, 'recordings', 'video'), { recursive: true });
   await fs.symlink(outside, path.join(user, 'recordings', '.export'), 'junction');
   await assert.rejects(new VideoStore(user).exportPath(), /link/);
 });
@@ -99,15 +97,6 @@ test('a clip whose file holds no whole fragment is removed', async t => {
   await fs.writeFile(store.filePath(empty), whole.subarray(0, whole.indexOf(Buffer.from('moof')) - 4));
   assert.equal(await store.finish(empty, {}), null);
   assert.deepEqual(await fs.readdir(path.join(store.videoRoot, 'cube')), []);
-});
-
-// Intent: review finding contain-video-storage: a linked library base is refused, and a start refusal removes only its own record.
-test('a link at the library base is refused before anything is created through it', async t => {
-  const outside = await temporaryDirectory(t, { prefix: 'video-outside' }), user = await temporaryDirectory(t, { prefix: 'video-store' });
-  const base = path.join(user, 'base');
-  await fs.symlink(outside, base, 'junction');
-  await assert.rejects(new VideoStore(base).begin(entry), /link/);
-  assert.deepEqual(await fs.readdir(outside), []);
 });
 
 // Intent: XR2-979 review finding own-output-from-first-open. The panel creates the clip's empty file itself, so removing a
@@ -307,4 +296,27 @@ test('a delete that cannot tell or open the media changes nothing, and one that 
   await store.remove(record);
   assert.deepEqual(await fs.readdir(folder), [`${record.id}.mp4`], 'another file at the name is left alone');
   assert.equal(await fs.readFile(store.filePath(record), 'utf8'), 'someone else');
+});
+
+test('an outcome left without its reservation by a finisher that died after linking is cleared, and a finisher of a replaced id ends nothing', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  assert.equal(await store.finish({ ...record, token: 'another-clips-token' }, {}), null, 'a stale finisher is no finisher of this clip');
+  await store.remove(record);
+  await fs.writeFile(path.join(folder, `${record.id}.final.json`), JSON.stringify(record));
+  assert.deepEqual(await store.list(), []);
+  assert.equal((await fs.readdir(folder)).includes(`${record.id}.final.json`), false);
+});
+
+// Intent (own-output-from-first-open): the identity the panel sends at Start is the one the host reads from its own handle on that file.
+// Needs the built host tests (native lane output); where they are not built the test is skipped, which proves nothing.
+test('the identity the panel reserves a clip by is the identity the host reads from the same file', async t => {
+  const exe = process.env.XRB_HOST_TESTS_EXE ?? path.join(import.meta.dirname, '..', '..', '..', '.artifacts', 'native-ci', 'build', 'Release', 'host-tests.exe');
+  if (!await fs.stat(exe).then(() => true, () => false)) return t.skip('host-tests.exe is not built here');
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  const host = execFileSync(exe, ['video-id', store.filePath(record)], { encoding: 'utf8' });
+  assert.match(record.fileId ?? '', /^\d+:\d+$/);
+  assert.equal(host, record.fileId);
 });

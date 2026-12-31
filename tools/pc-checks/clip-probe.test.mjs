@@ -68,3 +68,16 @@ test('a stored clip is read against its format, and each saved eye against half 
   assert.match(bad, /left file: h264, 320x120, not half of 320x120/);
   assert.match(bad, /right file: h264, half the width, 160x120; its colour is not the right half/);
 });
+
+// Intent: XR2-1065 finding make-station-log-prove-the-cases: where two candidates cannot be told apart the log says NOT PROVEN, never the
+// first one's name. Colours 30 apart sit inside the 40 tolerance of each other, so both eye assignments match the photo.
+test('eyes that fit the photo either way round, and a stored clip whose halves are one colour, are not named as matched', () => {
+  const close = { left: [100, 0, 0], right: [130, 0, 0] };
+  const either = describeProbe('t', clip, decoded(), decoded({ first: [100, 0, 0] }), decoded({ first: [130, 0, 0] }), close).join(' ');
+  assert.match(either, /eye pixels: NOT PROVEN, each eye is within tolerance of both halves/);
+  assert.doesNotMatch(either, /matches the same half|eyes are swapped/);
+  const grey = [90, 90, 90], file = { codec: 'h264', width: 160, height: 120, pictures: 60, first: grey };
+  const flat = describeSource('v', { format: 'h264', dropped: 0 }, { codec: 'h264', width: 320, height: 120, pictures: 60, first: grey, second: grey }, { left: file, right: file }).join(' ');
+  assert.match(flat, /left file: h264, half the width, 160x120; colour NOT PROVEN/);
+  assert.doesNotMatch(flat, /its colour is the/);
+});

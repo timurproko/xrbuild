@@ -373,7 +373,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // the --video-formats key and probe query, which runs before the app host starts and never reaches prerequisite admission; and
 // host_tests.cpp covers the recorder. CMakeLists.txt links FFmpeg's libraries delay-loaded and stages them with ffmpeg.exe and
 // ffprobe.exe beside the host through a build target that runs on every build, so a changed notice is copied too. Setup resources, prerequisite admission and dependency pins other than FFmpeg's are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'c979f010ff76c9005054a0d8088f10d363799cd7d65203118e3375e0b34894d8';
+export const REVIEWED_PREREQUISITE_PRODUCER = 'ae747c184a9c33260ae35815706eda4e92c82826eea5d848f202e7decf44587b';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

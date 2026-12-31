@@ -417,16 +417,16 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
     // The one terminal path for every ending, whether the encoder started or not: nothing more reaches the file, a clip that never took a
     // real picture is emptied by its handle, and the handle is closed here once. A close that failed does not show the file let go: the
     // clip is then never announced, and only the host process ending settles it.
-    auto release = [&](bool wrote) {
+    auto release = [&] {
       p.discarded = true;
       if (p.guard == INVALID_HANDLE_VALUE) return;
       if (!c.proven && p.fileCreated) { LARGE_INTEGER start{}; SetFilePointerEx(p.guard, start, nullptr, FILE_BEGIN); SetEndOfFile(p.guard); }
-      const bool closed = CloseHandle(p.guard) != 0 && !(wrote && takeInjected(3));
+      const bool closed = CloseHandle(p.guard) != 0 && !takeInjected(3);
       p.guard = INVALID_HANDLE_VALUE;
       if (!closed) { std::lock_guard<std::mutex> hold(c.lock); c.unreleased = true; }
     };
     bool ready = openFormat(&p, c.device.Get(), c.format, c.coded, c.bitrate, &reason) && openFile(&p, c.path, c.fileId, c.stereo, &reason);
-    if (!ready) { refuse(c, reason); release(false); }
+    if (!ready) { refuse(c, reason); release(); }
     else {
       {
         std::lock_guard<std::mutex> hold(c.lock);
@@ -505,7 +505,7 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
       if (code < 0 || p.packets == 0) p.discarded = true;
       const bool empty = code >= 0 && p.packets == 0;
       if (empty) c.proven = false;
-      release(p.packets > 0);
+      release();
       if (code < 0) refuse(c, writeFailure(code));
       else if (empty) refuse(c, "The encoder took the pictures but made no video.");
       else { std::lock_guard<std::mutex> hold(c.lock); c.finished = !c.failed; }

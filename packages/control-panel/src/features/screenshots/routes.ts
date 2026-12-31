@@ -91,7 +91,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       // The clip is read through one handle checked to be its reserved file, so a file put at its name since is never served.
       const record = await finished(), file = await service.video.store.openClip(record).catch(() => { throw new HttpError(404, 'That video is no longer there'); });
       const closing = () => { void file.close().catch(() => {}); };
-      const onDisk = (await file.stat()).size;
+      const onDisk = await file.stat().then(stat => stat.size, () => { closing(); throw new HttpError(404, 'That video is no longer there'); });
       // A clip ends where its last whole fragment does; a fragment the host was cut off in is never served, and a file shorter than that is no clip.
       const size = record.playableBytes ?? onDisk;
       if (onDisk < size) { closing(); throw new HttpError(404, 'That video is no longer there'); }
@@ -100,7 +100,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };
       if (!range) { closing(); res.writeHead(416, { ...header, 'content-range': `bytes */${size}` }); res.end(); return { handled: true }; }
       res.writeHead(asked ? 206 : 200, { ...header, 'content-length': range.end - range.start + 1, ...(asked ? { 'content-range': `bytes ${range.start}-${range.end}/${size}` } : {}) });
-      await pipeline(file.createReadStream({ start: range.start, end: range.end, autoClose: true }), res).catch(() => {});
+      await pipeline(file.createReadStream({ start: range.start, end: range.end, autoClose: true }), res).catch(() => closing());
       return { handled: true };
     }
     if (key === 'GET video-eye') {
