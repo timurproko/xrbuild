@@ -82,6 +82,13 @@ settingsActions = {
   },
   afterRender: (card) => watchStatusFields(card),
   restartPanel: () => { void restartPanel().catch(report); },
+  // A package makes its data folder on its first start, so before that the panel opens the nearest folder above it.
+  openDomainFolder(folder) {
+    const leaf = (path) => path.split('\\').filter(Boolean).at(-1) ?? path;
+    void api('POST', '/api/packages/open-data-folder', folder).then(({ folder: wanted, opened }) => {
+      if (opened !== wanted) toast({ id: 'domain-folder', title: 'Folder not created yet', message: `${leaf(wanted)} is created when the built app first starts. Opened ${leaf(opened)} instead.` });
+    }).catch(report);
+  },
 };
 
 previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');

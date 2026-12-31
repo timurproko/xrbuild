@@ -68,6 +68,10 @@ test('a long toast message scrolls inside a toast of normal height; title, Retry
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 }); };
     await click('[data-toast-id="long"] button.ds-toast-action');
     assert.deepEqual(await evaluate('window.__retried'), ['long'], 'Retry is clickable');
+    // The toasts stack from the bottom, so the long one leaving moves the short one down when its 180 ms fade ends; the close
+    // button is only aimed at once the stack has settled, or a slow runner clicks where the button used to be.
+    for (let i = 0; i < 40 && await evaluate(`!!document.querySelector('[data-toast-id="long"]')`); i++) await sleep(50);
+    assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="long"]')`), false, 'Retry closed its toast');
     await click('[data-toast-id="short"] .ds-toast-close');
     for (let i = 0; i < 20 && await evaluate(`!!document.querySelector('[data-toast-id="short"]')`); i++) await sleep(50);
     assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="short"]')`), false, 'close is clickable');

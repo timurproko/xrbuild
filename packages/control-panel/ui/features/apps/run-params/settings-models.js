@@ -135,8 +135,9 @@ export function appOwnSections(rp) {
 }
 
 /**
- * The MAIN section's Domain: where a built Windows package keeps its data. It is a Desktop Run value, so a preset saves it and
- * Station, which builds from Desktop's values, shares it. The hint is the folder alone, written as it is.
+ * The Other tab's Domain (section key `main`): where a built Windows package keeps its data. It is a Desktop Run value, so a
+ * preset saves it and Station, which builds from Desktop's values, shares it. The hint is the folder alone, written as it is,
+ * and `folder` is what the Open folder button asks the panel to open.
  */
 export function mainModel(p, rp) {
   if (rp.manifest?.kind !== 'app' || rp.runSettingsPlatform !== 'desktop') return null;
@@ -144,7 +145,7 @@ export function mainModel(p, rp) {
   const id = packaging?.packageId, domain = rp.manifest.domain ?? '';
   const target = id && (domain ? `%LOCALAPPDATA%\\..\\LocalLow\\${domain}\\${id}` : `%LOCALAPPDATA%\\Apps\\${id}`);
   return { kind: 'text', label: 'Domain', name: 'domain', value: domain, hint: target || undefined, hintAsWritten: true, error: state.fieldErrors.domain ?? null, maxLength: 64, url: false,
-    disabled: projectRunning(p), title: projectRunning(p) ? 'Stop the app to change its Domain' : undefined };
+    disabled: projectRunning(p), title: projectRunning(p) ? 'Stop the app to change its Domain' : undefined, folder: id ? { domain, packageId: id } : null };
 }
 
 /**

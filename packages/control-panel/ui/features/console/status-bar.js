@@ -18,9 +18,13 @@ import { watchBackgroundFailures } from './background-failure.js';
 import { panelAwayLabel, watchingRestart } from '../shell/panel-away.js';
 import { rememberUiRevision, swapPage } from '../shell/panel-swap.js';
 
-/** Maintenance actions and idle text. Restart belongs to More; Update belongs to the right end. */
+/**
+ * Maintenance actions and idle text. Restart belongs to More; Update belongs to the right end. An item that `idleRuns`
+ * stays available when nothing asks for it, like Rebuild: a Restart is how a person gets out of a state the panel does
+ * not see as broken.
+ */
 export const STATUS_ITEMS = Object.freeze([
-  Object.freeze({ id: 'restart', label: 'Restart', idle: 'Panel is up to date', idleRuns: false }),
+  Object.freeze({ id: 'restart', label: 'Restart', idle: 'Restart the panel', idleRuns: true }),
   Object.freeze({ id: 'update', label: 'Update', idle: 'Core and workspace are up to date', idleRuns: false }),
 ]);
 /** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
@@ -64,14 +68,15 @@ export const SESSION_RECOVER_MS = 2000;
 /**
  * Why each action cannot run now, from the queued and running job kinds and the run state (the rules the panel's routes
  * refuse with). An available Update does not block Restart; a queued or running one does. Restart also waits for
- * installers, Rebuild, publications and a running app. Rebuild waits for Update, its own run and a running app; Update
- * waits for Rebuild and desktop setup.
+ * installers, Rebuild, publications and an app that has started (`appStarted`), not one still starting or stopping: a
+ * launch that hangs there is what a Restart gets out of. Rebuild waits for Update, its own run and an app in any phase
+ * (`appRunning`); Update waits for Rebuild and desktop setup.
  */
-export function maintenanceBlockers(activeKinds = [], { appRunning = false, restarting = false } = {}) {
+export function maintenanceBlockers(activeKinds = [], { appRunning = false, appStarted = appRunning, restarting = false } = {}) {
   if (restarting) return { restart: 'Panel is restarting', rebuild: 'Panel is restarting', update: 'Panel is restarting' };
   const has = kind => activeKinds.includes(kind);
   return {
-    restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : SETUP_KINDS.some(has) ? 'Install in progress' : has('publication') ? 'Publication in progress' : appRunning ? 'Stop the running app first' : '',
+    restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : SETUP_KINDS.some(has) ? 'Install in progress' : has('publication') ? 'Publication in progress' : appStarted ? 'Stop the running app first' : '',
     rebuild: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : appRunning ? 'Stop the running app first' : '',
     update: has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : '',
   };
@@ -162,7 +167,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const forced = entry.forced ? (entry.forced.disabled ? entry.forced.reason || 'Not available now' : '') : entry.blocked;
     const blocked = entry.inMenu && closed ? 'The panel stopped' : entry.inMenu && restarting() ? 'Panel is restarting' : forced;
     const assetsChanged = item.id === 'restart' && doc.xrbPanelAssetsChanged;
-    const due = !!(needed || assetsChanged), disabled = !!blocked || (entry.inMenu && !due);
+    const due = !!(needed || assetsChanged), disabled = !!blocked || (entry.inMenu && !due && !item.idleRuns);
     entry.view = { ...(entry.view ?? { hidden: true }), id: item.id, label: item.label, inMenu: entry.inMenu,
       needed: due && !blocked, disabled,
       tooltip: blocked || (assetsChanged ? 'Panel files changed' : entry.inMenu && !due ? item.idle : reason) || item.idle,
@@ -227,7 +232,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (restarting()) clearConnectionNotice();
     const shared = doc.xrbConsole;
     const kinds = activeJobKinds(shared?.jobs.values() ?? []);
-    blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: restarting() });
+    blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, appStarted: !!shared?.appStarted, restarting: restarting() });
     activeKinds = kinds;
     for (const [id, entry] of items) entry.blocked = blockers[id] ?? '';
     repaint();

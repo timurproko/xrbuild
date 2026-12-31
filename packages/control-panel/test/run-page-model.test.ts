@@ -7,6 +7,7 @@ import { BASELINE_DISABLED_PROVIDER, BASELINE_FIELDS } from './fixtures/run-mode
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../ui/shared/models/run-page-model.ts';
 import { BUILTIN_RUN_DECLARATIONS, RESERVED_RUN_MARKERS } from '../ui/shared/models/platform-declarations.ts';
+import { runFieldValues } from '../ui/shared/models/run-settings-state.ts';
 import { RESERVED_RUN_MARKERS as SERVER_MARKERS, runRegistryOf } from '../src/run-declarations.ts';
 
 const plugins = { platformRuns: { headset: HEADSET_DECLARATION }, platformRunOwners: { headset: { runPlatform: 'bundled:platform-headset/headset', builds: { target: 'webxr', platform: 'headset' } } } };
@@ -141,6 +142,13 @@ test('field edits write exactly what the Display, Input and Headset fields alway
   const pref = edit(DESKTOP, 'flat', { checked: true })!;
   assert.deepEqual([pref.manifest, pref.preference], [DESKTOP, { name: 'flat', value: true }]);
   assert.equal(edit(DESKTOP, 'missing', { checked: true }), null);
+});
+
+// Reported: choosing "SR Display GB (3D)" in Output saved 'provider:-object-object-', which the panel refused with "Run general
+// display is invalid". The Output edit of a display provider is saved by the provider's name.
+test('a display provider chosen in Output is saved as provider:<name>', () => {
+  const edit = runParameterEdit(view(DESKTOP), 'display', { value: 'sr-display' }, { manifest: DESKTOP })!;
+  assert.deepEqual(runFieldValues({ platform: 'desktop', values: { general: { fullscreen: true } } }, 'display', edit.value), { general: { fullscreen: true, display: 'provider:sr-display' } });
 });
 
 test('what follows an edit: redraws, the live view channel, and how a manifest value saves', () => {

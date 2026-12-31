@@ -23,23 +23,24 @@ export function handsApiRoutes(ports: HandsApiPorts): Route[] {
     if (!await ports.page.pageRoute(method, path, req, res)) throw new HttpError(404, 'not found');
     return { handled: true };
   };
-  // Saving a correction layer reads its own registry and never touches packager or publisher services. A forced plugin scan
-  // before it took 2 to 20 s on a slow disk, so the save waited behind a scan it does not use.
+  // These writes read the plugin catalog from disk themselves and never touch packager or publisher services. A forced
+  // plugin scan before them took 2 to 20 s on a slow disk, so a save waited behind a scan it does not use. Only the
+  // postprocessing setup routes keep 'sync': an install changes plugin files, so the services must be fresh around it.
   const page = (method: string, path: string, discovery: 'wait' | 'sync' | 'independent') => defineRoute(method, path, 'hands', discovery, false, panelRoute);
   return [
     ...[
-      page('DELETE', 'hands/presets/:id', 'sync'), page('GET', 'controllers/mappings', 'independent'),
+      page('DELETE', 'hands/presets/:id', 'independent'), page('GET', 'controllers/mappings', 'independent'),
       page('GET', 'hands', 'wait'), page('GET', 'hands/correction', 'wait'),
       page('GET', 'hands/correction/module/:owner/:module', 'wait'), page('GET', 'hands/postprocessing', 'wait'),
       page('GET', 'hands/presets', 'wait'), page('GET', 'hands/runtime', 'wait'),
-      page('PATCH', 'hands/presets/:id', 'sync'), page('POST', 'hands/apply', 'sync'),
-      page('POST', 'hands/correction/retry', 'independent'), page('POST', 'hands/drawing', 'sync'),
-      page('POST', 'hands/postprocessing/retry', 'sync'), page('POST', 'hands/postprocessing/setup', 'sync'),
+      page('PATCH', 'hands/presets/:id', 'independent'), page('POST', 'hands/apply', 'independent'),
+      page('POST', 'hands/correction/retry', 'independent'), page('POST', 'hands/drawing', 'independent'),
+      page('POST', 'hands/postprocessing/retry', 'independent'), page('POST', 'hands/postprocessing/setup', 'sync'),
       page('POST', 'hands/postprocessing/setup-help', 'sync'), page('POST', 'hands/postprocessing/setup-input', 'sync'),
       page('POST', 'hands/postprocessing/setup-plan', 'sync'), page('POST', 'hands/postprocessing/setup/cancel', 'sync'),
-      page('POST', 'hands/presets', 'sync'), page('POST', 'hands/presets/import', 'sync'),
-      page('PUT', 'hands', 'sync'), page('PUT', 'hands/correction', 'independent'), page('PUT', 'hands/postprocessing', 'sync'),
-      page('PUT', 'hands/presets/:id/values', 'sync'), page('PUT', 'hands/presets/order', 'sync'), page('PUT', 'hands/presets/selected', 'sync'),
+      page('POST', 'hands/presets', 'independent'), page('POST', 'hands/presets/import', 'independent'),
+      page('PUT', 'hands', 'independent'), page('PUT', 'hands/correction', 'independent'), page('PUT', 'hands/postprocessing', 'independent'),
+      page('PUT', 'hands/presets/:id/values', 'independent'), page('PUT', 'hands/presets/order', 'independent'), page('PUT', 'hands/presets/selected', 'independent'),
     ],
     defineRoute('GET', 'hands/session', 'hands', 'independent', false, session),
     defineRoute('POST', 'hands/session', 'hands', 'independent', false, session),

@@ -2136,6 +2136,16 @@ export class Panel {
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
   async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
+    try { return await this.startPreview(p, mode, token, options, prepared); }
+    catch (error) { throw this.loggedLaunchRefusal(p, !!options.connection, error); }
+  }
+  /** A refusal reaches only the page that pressed Play; this line is what a shared panel log can show of it. */
+  private loggedLaunchRefusal(p: Project, headset: boolean, error: unknown): unknown {
+    const reason = (error as { details?: { reason?: unknown } }).details?.reason;
+    log(`[panel] ${headset ? 'Headset' : 'Browser'} launch of ${p.id} refused (${typeof reason === 'string' ? reason : 'error'}): ${(error as Error).message}`);
+    return error;
+  }
+  private async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
     // A headset run is a preview whose page opens in Quest Browser instead of a window on this PC.
     const { connection, timing } = options, settings = await this.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options), launch = { clientPort: options.clientPort, settings, connection, timing };
     if (!prepared && !options.preflightChecked && await headsetStep(timing, 'preview prerequisites', () => this.preparationNeeded({ action: 'browser' })))
@@ -2148,8 +2158,9 @@ export class Panel {
     if (p.readOnly && !prepared) this.refuseIfBusy(p.id);
     this.refuseCaptureConflict();
     this.markWarmActivity('preview-prepare'); this.preparingPreview = true;
-    const warm = connection ? options.warmed ?? this.takeHeadsetWarm(p.id, mode, connection) : (this.clearHeadsetWarm(), undefined);
+    let warm: WarmHeadset | undefined;
     try {
+      warm = connection ? options.warmed ?? this.takeHeadsetWarm(p.id, mode, connection) : (this.clearHeadsetWarm(), undefined);
       const lockAt = performance.now();
       return await withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
         timing?.mark('preview project lock', lockAt);
@@ -3425,7 +3436,7 @@ export class Panel {
               timing.step('synchronize plugin services', () => this.synchronizePluginServices(true, readiness, timing)),
             ]);
           }
-          const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt })), clientPort: req.socket.remotePort ?? 0,
+          const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }).catch(error => { throw this.loggedLaunchRefusal(p, headsetRun, error); })), clientPort: req.socket.remotePort ?? 0,
             ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
           const launch = (ctx?: JobContext) => {
             const lockedAt = performance.now();

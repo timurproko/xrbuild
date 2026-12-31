@@ -133,25 +133,32 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     const state = `[...document.querySelectorAll('[data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
     const shown = async () => (await evaluate(state)).map((item: string[]) => item[1]);
     // With no stale panel code, Update shows; a stale host source asks for nothing, the keeper rebuilds it.
-    assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Panel is up to date'], ['update', 'enabled', 'New commits on core']]);
+    assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Restart the panel'], ['update', 'enabled', 'New commits on core']]);
     const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
     // Only the shown, runnable item can be clicked.
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('[data-status-item]'))b.click();`);
     assert.deepEqual(await evaluate('ran'),['update']);
-    // No inline maintenance is needed. Restart stays disabled in More, and console items keep their place.
+    // No inline maintenance is needed. Restart stays available in More, and console items keep their place.
     await evaluate(`ran.length=0;for(const id of ['restart','update'])document.xrbStatusBar.set(id,{needed:false})`);
-    assert.deepEqual(await shown(), ['disabled', 'hidden']);
+    assert.deepEqual(await shown(), ['enabled', 'hidden']);
     // More stays first on the left; Panels comes before the two maintenance actions.
     assert.equal(await evaluate(`(()=>{const more=document.querySelector('.ds-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild', 'Restart']]);
     assert.deepEqual(await evaluate(`[...document.querySelector('.ds-status-more-menu').children].map(el=>el.matches('[role="group"]')?el.querySelector('.label').textContent:el.tagName==='HR'?'separator':el.textContent)`), ['Panels', 'separator', 'Rebuild', 'Restart']);
     assert.equal(await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip`), 'Rebuild everything from zero');
+    await evaluate(`document.xrbConsole.jobs.set(9991,{id:9991,kind:'publication',state:'running',title:'Fixture job'});document.xrbConsole.jobsChanged()`);
+    await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='true'`);
     await evaluate(`(() => { const restart = document.querySelector('[data-status-item="restart"]'); restart.click(); restart.focus(); })()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [[], false], 'disabled Restart does not run or close More by pointer or key');
-    await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').click()`);
+    // Asked for: Restart "need to be avaliable allways as rebuild". With nothing needed it runs from More and closes it.
+    await evaluate(`document.xrbConsole.jobs.delete(9991);document.xrbConsole.jobsChanged()`);
+    await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='false'`);
+    await evaluate(`document.querySelector('[data-status-item="restart"]').click()`);
+    assert.deepEqual(await evaluate(`[ran.splice(0), document.querySelector('.ds-status-more-menu').hidden]`), [['restart'], true], 'an idle Restart runs and closes More');
+    await evaluate(`document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-more="rebuildAll"]').click()`);
     assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild runs and the menu closes');
     await evaluate(`ran.length=0;document.xrbConsole.jobs.set(9990,{id:9990,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.syncBlocked();document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-more="rebuildAll"]').click()`);
     assert.deepEqual(await evaluate(`[ran,document.querySelector('[data-status-more="rebuildAll"]').getAttribute('aria-disabled'),document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip]`), [[], 'true', 'Update in progress'], 'blocked while another maintenance job runs, with its reason');
@@ -180,7 +187,7 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     await evaluate(`document.xrbConsole.jobs.set(9998,{id:9998,kind:'update',state:'failed',title:'Update'});document.xrbConsole.jobsChanged()`);
     assert.deepEqual(await shown(), ['enabled', 'enabled'], 'a failed Update still leaves Update inline');
     await evaluate(`document.xrbStatusBar.set('restart',{needed:false})`);
-    assert.deepEqual(await shown(), ['disabled', 'enabled'], 'with Restart satisfied, Update can still be retried');
+    assert.deepEqual(await shown(), ['enabled', 'enabled'], 'with Restart satisfied, it stays available and Update can still be retried');
     // A new Restart need is visible but disabled while a retry is active.
     await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'queued',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Update in progress'`);
@@ -335,8 +342,7 @@ test('a Debug test blocks Restart and Rebuild and queues Update as a running app
     const blockers=`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();
       return ['[data-status-item="restart"]','[data-status-more="rebuildAll"]'].map(selector=>{const item=document.querySelector(selector);return item.getAttribute('aria-disabled')==='true'?item.dataset.tooltip:'available';}).join(' / ')})()`;
     const held='Stop the running app first / Stop the running app first';
-    // Idle, Restart is available only when the panel's code changed, and Rebuild always is.
-    const idle=(seen:string)=>/^(?:Panel is up to date|available) \/ available$/.test(seen);
+    const idle=(seen:string)=>seen==='available / available';
     const until=async(test:(seen:string)=>boolean,message:string)=>{let seen='';for(let i=0;i<100;i++){seen=await evaluate(blockers);if(test(seen))return;await sleep(30);}assert.fail(`${message}: ${seen}`);};
     const ready=`!!document.xrbConsole && !!document.querySelector('[data-status-menu="more"]')`;
     await navigate(new URL('/calibration/',panel.url).href,ready,{loading:true});
@@ -362,6 +368,37 @@ test('a Debug test blocks Restart and Rebuild and queues Update as a running app
     await until(seen=>seen===held,'a page loaded during the test shows them blocked');
     release();
     await until(idle,'the end of the test makes them available again');
+  });
+});
+
+// Asked for: "make restart allways avaliable in case user need gray out is not good design since it is more option for edge cases
+// need to be avaliable allways as rebuild". A launch that never gets past starting is such a case: it must not block Restart.
+test('More offers Restart to an up-to-date panel and during a starting launch, and choosing it restarts the panel', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const root=await temporaryDirectory(t,{prefix:'status-bar-idle-restart'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
+  await fs.mkdir(repo);await fs.mkdir(workspace);
+  const port=await freePort(),panel=createServer({repo,workspace,port});
+  await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
+  onTeardown(t,()=>panel.close());
+  let restarts=0;
+  panel.panel.onRestart=()=>{restarts++;};
+  // The run state the panel reports, as fakeRun in app-debug-panel-browser.test.ts sets it: no host is started.
+  const phase=(next:'idle'|'starting'|'running')=>{const run={...panel.panel.runner.state(),projectId:next==='idle'?null:'sample',phase:next};(panel.panel.runner as any).s=run;panel.hub.send('run',run);};
+  await withBrowser(async({navigate,evaluate})=>{
+    const blockers=`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();
+      return ['[data-status-item="restart"]','[data-status-more="rebuildAll"]'].map(selector=>{const item=document.querySelector(selector);return item.getAttribute('aria-disabled')==='true'?item.dataset.tooltip:'available';}).join(' / ')})()`;
+    const until=async(expected:string,message:string)=>{let seen='';for(let i=0;i<100;i++){seen=await evaluate(blockers);if(seen===expected)return;await sleep(30);}assert.fail(`${message}: ${seen}`);};
+    await navigate(new URL('/calibration/',panel.url).href,`!!document.xrbConsole && !!document.querySelector('[data-status-menu="more"]')`,{loading:true});
+    await until('available / available','an up-to-date panel offers Restart as it offers Rebuild');
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').dataset.tooltip`),'Restart the panel');
+    phase('starting');
+    await until('available / Stop the running app first','a launch still starting leaves Restart available');
+    phase('running');
+    await until('Stop the running app first / Stop the running app first','a started app blocks Restart with the reason');
+    phase('idle');
+    await until('available / available','Restart is available again once the app ends');
+    await evaluate(`document.querySelector('[data-status-item="restart"]').click()`);
+    for(let i=0;i<100&&!restarts;i++)await sleep(30);
+    assert.equal(restarts,1,'the panel restarts although nothing asked for it');
   });
 });
 
