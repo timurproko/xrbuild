@@ -9,11 +9,12 @@ import { renderDetail } from '../workflow.js';
 /** The value that makes the dropdown ask the browser to show device names instead of choosing a device. */
 export const SHOW_DEVICE_NAMES = 'show-device-names';
 
-let inputs = { state: 'idle', names: [], named: true };
+export interface AudioInputs { state: 'idle' | 'loading' | 'ready'; names: string[]; named: boolean }
+let inputs: AudioInputs = { state: 'idle', names: [], named: true };
 
 async function read() {
   inputs = { ...inputs, state: 'loading' };
-  queueMicrotask(renderDetail);
+  queueMicrotask(() => renderDetail());
   try {
     const found = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'audioinput' && device.deviceId !== 'default' && device.deviceId !== 'communications');
     const named = found.filter(device => device.label);
@@ -23,7 +24,7 @@ async function read() {
 }
 
 /** The current list; the first call, and every change of the computer's devices, reads it again. */
-export function audioInputs() {
+export function audioInputs(): AudioInputs {
   if (inputs.state === 'idle') {
     inputs = { ...inputs, state: 'loading' };
     navigator.mediaDevices?.addEventListener?.('devicechange', () => { void read(); });

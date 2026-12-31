@@ -14,7 +14,7 @@ import { selectModel, projectRunView, runParameterFields, runDropdownModel, runS
 import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
-import { audioInputs, SHOW_DEVICE_NAMES } from './audio-inputs.js';
+import { audioInputs, SHOW_DEVICE_NAMES } from './audio-inputs.ts';
 import { controllerChoice, controllerDotOn, handDotOn, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_INPUT_LABELS, POINTER_INPUTS, pointerLook } from '../../../shared/models/headset-pointer.ts';
 import { pointerFieldSaving } from './pointer-saves.ts';
 import { dotStylePicture } from '../../../design-system/components/dot-style-picture.ts';

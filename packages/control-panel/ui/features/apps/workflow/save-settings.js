@@ -16,7 +16,7 @@ import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, r
 import { rebasePublicationSettings } from './platform-package.js';
 import { POINTER_FIELDS, POINTER_DOT_SCALE, controllerStored, dotModePatch } from '../../../shared/models/headset-pointer.ts';
 import { withPointerSave } from '../run-params/run-edit.js';
-import { SHOW_DEVICE_NAMES, allowAudioInputNames } from '../run-params/audio-inputs.js';
+import { SHOW_DEVICE_NAMES, allowAudioInputNames } from '../run-params/audio-inputs.ts';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 
 const bundledDebugWrites = revisionedPatches({
