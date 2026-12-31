@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <limits>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -871,6 +872,8 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
     return false;
   }
   if (width % 4 != 0) { *reason = "The video is not a side-by-side pair of whole-pixel eyes."; return false; }
+  // Checked on the unsigned sizes before any is narrowed: the buffers below are sized from them.
+  if (width > static_cast<UINT32>(kMaxWidth) || height > static_cast<UINT32>(kMaxHeight)) { *reason = "The video is larger than this export handles (" + std::to_string(kMaxWidth) + " x " + std::to_string(kMaxHeight) + ")."; return false; }
   ComPtr<IMFMediaType> want;
   MFCreateMediaType(&want);
   want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
@@ -925,7 +928,9 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
         break;
       }
     }
-    const size_t pitchBytes = static_cast<size_t>(pitch < 0 ? -pitch : pitch);
+    // A pitch beyond any padded row of the widest picture is a decoder fault, not a layout to follow.
+    const size_t pitchBytes = pitch == (std::numeric_limits<LONG>::min)() ? SIZE_MAX : static_cast<size_t>(pitch < 0 ? -static_cast<int64_t>(pitch) : pitch);
+    if (pitchBytes > static_cast<size_t>(kMaxWidth) * 4 * 2) { why = "A picture of the video has an unusable row length."; if (locked2D) flat->Unlock2D(); else buffer->Unlock(); break; }
     const bool exact = pitchBytes >= static_cast<size_t>(width) * 4 && (locked2D || length >= pitchBytes * (height - 1) + static_cast<size_t>(width) * 4);
     if (exact) {
       for (int y = 0; y < rows; y++) {
