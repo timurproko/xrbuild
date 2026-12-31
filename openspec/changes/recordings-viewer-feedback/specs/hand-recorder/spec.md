@@ -44,3 +44,15 @@ A photo's full-screen viewer SHALL show the panel's copy icon button just before
 - **WHEN** the browser refuses clipboard access and a person presses Copy image
 - **THEN** Copy failed shows beside the button
 
+
+### Requirement: A one-line viewer header
+
+The full-screen viewer's header SHALL show the recording's name and its platform on one line, with no Photo, Video or Hands word under them. A second line SHALL appear only for a fact the name and platform do not give: Mono with its reason for a one-eye photo, or App scene only for a headset photo of the app's scene alone. The viewer's accessible name and the tile's tooltip SHALL keep saying what the recording is.
+
+#### Scenario: Photo with nothing more to say
+- **WHEN** a person opens a Browser photo or a Hands take
+- **THEN** the header is the name and platform on one line, with no line under it
+
+#### Scenario: Headset photo with one eye
+- **WHEN** a person opens a headset photo taken as the single system photo
+- **THEN** the line under the name says Mono and why, and nothing else

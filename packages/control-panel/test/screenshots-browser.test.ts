@@ -11,6 +11,7 @@ import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { EYE_FALLBACKS } from '../src/headset-eye-capture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
@@ -43,10 +44,10 @@ async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   const store = panel.panel.screenshots;
-  const seed = async (platform: 'station' | 'browser', layout: 'sbs' | 'single', width: number, takenAt: number) => {
+  const seed = async (platform: 'station' | 'browser' | 'headset', layout: 'sbs' | 'single', width: number, takenAt: number, facts: { mono?: string; scene?: 'app' } = {}) => {
     const shot = await store.begin('sample', platform, 'png', new Date(takenAt));
     await fs.writeFile(shot.target, stereoPng(width, 40));
-    return store.commit({ ...shot, app: 'sample', appName: 'Sample', platform, layout, takenAt });
+    return store.commit({ ...shot, app: 'sample', appName: 'Sample', platform, layout, takenAt, ...facts });
   };
   return { panel, seed, workspace, project };
 }
@@ -364,6 +365,45 @@ test('Copy image beside More options copies the eye on screen at full resolution
     await until(`${notice}?.[0] === 'Copy failed'`);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer .ds-copy-pill').classList.contains('err')`), true, 'Copy failed is drawn in the error tone');
     await shot('viewer-copy-failed');
+  });
+});
+
+// Reported in review: "i dont need this Photo description" under the app's name in the viewer, and the same word for
+// Hands. With nothing else to say the header is one line; a real fact (why a photo has one eye, App scene only) stays.
+test('the viewer header is the name and platform on one line, and only a one-eye reason or App scene only goes under it, never Photo or Hands', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, seed } = await fixture(t);
+  const now = Date.now();
+  await seed('browser', 'single', 60, now - 60000);
+  await seed('headset', 'single', 60, now - 50000, { mono: EYE_FALLBACKS['no-session'] });
+  await seed('headset', 'sbs', 80, now - 40000, { scene: 'app' });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const { until, press, shot } = realInput({ evaluate, send });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(now - 30000) });
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile', next = 'dialog.shot-viewer [aria-label="Next recording"]';
+    // The header's lines from the top, and whether the name block is exactly as tall as its first line.
+    const header = `(() => { const title = document.querySelector('dialog.shot-viewer[open] .shot-title'); if (!title) return null;
+      return [[...title.children].map(line => line.textContent), title.getBoundingClientRect().height === title.firstElementChild.getBoundingClientRect().height]; })()`;
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`document.querySelectorAll('${tile}').length === 4`);
+
+    await press(tile);
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-hands')`);
+    assert.deepEqual(await evaluate(header), [['PinchDesktop'], true], 'a Hands take shows its name and platform alone');
+    await press(next);
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-frame[data-layout="sbs"]')`);
+    assert.deepEqual(await evaluate(header), [['SampleHeadset', 'App scene only'], false], 'App scene only is the only words under the name');
+    await press(next);
+    await until(`${header}?.[0][0] === 'SampleHeadset' && !document.querySelector('dialog.shot-viewer[open] .shot-frame[data-layout="sbs"]')`);
+    assert.deepEqual(await evaluate(header), [['SampleHeadset', `Mono · ${EYE_FALLBACKS['no-session']}`], false], 'a one-eye photo says only why');
+    await shot('viewer-header-mono');
+    await press(next);
+    await until(`${header}?.[0][0] === 'SampleBrowser'`);
+    assert.deepEqual(await evaluate(header), [['SampleBrowser'], true], 'a photo with nothing more to say is one line');
+    await shot('viewer-header-photo');
   });
 });
 

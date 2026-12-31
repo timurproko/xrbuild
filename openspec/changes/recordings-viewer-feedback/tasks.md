@@ -19,7 +19,7 @@
 
 ## 5. A one-line viewer header
 
-- [ ] 5.1 Show the name and platform on one line in the viewer's header, drop the Photo, Video and Hands words, keep only a real fact such as a mono reason or App scene only under the name, and cover it with a browser test.
+- [x] 5.1 Show the name and platform on one line in the viewer's header, drop the Photo, Video and Hands words, keep only a real fact such as a mono reason or App scene only under the name, and cover it with a browser test.
 
 ## 6. The Recordings drawer's scrollbar at its right edge
 

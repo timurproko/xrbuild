@@ -7,7 +7,7 @@ import { Badge, Button, Grid, Icon, IconButton, Media, Segmented, SegmentedButto
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, photoFact, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -99,7 +99,7 @@ function ActionMenu({ onSave, saveLabels }: { onSave(eye: Eye): void; saveLabels
 /** Where the open recording sits among those shown; `arrived` is the arrow (-1 or 1) that opened it, so the new viewer keeps focus on that arrow. */
 interface Place { index: number; total: number; arrived: number }
 
-function Viewer({ label, title, platform, controls, actions, onClose, onStep, children, place }: { label: string; title: string; platform: string; controls?: React.ReactNode; actions?: React.ReactNode; onClose(): void; onStep(by: number, arrow?: boolean): void; children: React.ReactNode; place: Place }) {
+function Viewer({ label, fact, title, platform, controls, actions, onClose, onStep, children, place }: { label: string; fact?: string; title: string; platform: string; controls?: React.ReactNode; actions?: React.ReactNode; onClose(): void; onStep(by: number, arrow?: boolean): void; children: React.ReactNode; place: Place }) {
   const arrows = useRef<HTMLDivElement>(null);
   // Each recording opens a viewer of its own, so focus would leave the arrow pressed; at the last or first item that arrow is off and the other takes focus.
   useEffect(() => { if (place.arrived) (arrows.current?.querySelector<HTMLButtonElement>(`[data-step="${place.arrived}"]:not(:disabled)`) ?? arrows.current?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus(); }, []);
@@ -115,7 +115,7 @@ function Viewer({ label, title, platform, controls, actions, onClose, onStep, ch
   return (
     <dialog className="ds-dialog shot-viewer" aria-label={label} ref={element => { if (element && !element.open) element.showModal(); }} onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="shot-bar">
-        <div className="shot-title"><span><strong>{title}</strong><Badge>{PLATFORM_LABELS[platform]}</Badge></span><span className="shot-meta">{label}</span></div>
+        <div className="shot-title"><span><strong>{title}</strong><Badge>{PLATFORM_LABELS[platform]}</Badge></span>{fact ? <span className="shot-meta">{fact}</span> : null}</div>
         <div>{controls}</div>
         <div className="shot-actions">{actions}<IconButton icon="close" label="Close" onClick={onClose} /></div>
       </div>
@@ -143,7 +143,7 @@ function PhotoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item
     catch { showCopyStatus(button, false); }
   };
   return (
-    <Viewer label={photoDetail(photo)} title={item.title} platform={item.platform} place={place} onClose={onClose} onStep={onStep}
+    <Viewer label={photoDetail(photo)} fact={photoFact(photo)} title={item.title} platform={item.platform} place={place} onClose={onClose} onStep={onStep}
       controls={stereo ? <Segmented label="View"><SegmentedButton selected={view === 'left'} onClick={() => setView('left')}>Left</SegmentedButton><SegmentedButton selected={view === 'right'} onClick={() => setView('right')}>Right</SegmentedButton><SegmentedButton selected={view === 'compare'} onClick={() => setView('compare')}>Compare</SegmentedButton></Segmented> : null}
       actions={<><IconButton icon="copy" label="Copy image" onClick={event => void copy(event.currentTarget)} /><ActionMenu onSave={save} saveLabels={stereo ? [{ eye: 'left', label: 'Save left eye' }, { eye: 'right', label: 'Save right eye' }] : [{ eye: 'left', label: 'Save' }]} /></>}>
       {view === 'compare'

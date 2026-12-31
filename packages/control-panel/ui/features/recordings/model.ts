@@ -7,10 +7,15 @@ export const PLATFORM_LABELS: Record<string, string> = { all: 'All platforms', b
 export const FORMAT_LABELS: Record<string, string> = { all: 'All formats', photo: 'Photo', hands: 'Hands', input: 'App input' };
 
 export interface Photo { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; origin: 'user' | 'workspace'; scene?: 'app'; mode?: 'mr' | 'vr'; mono?: string }
-/** What a photo is, for its tile and viewer: the stereo mark is never shown for a mono photo, which says why it is mono. */
+/** The one fact the viewer shows under a photo's name, when there is one: why it has one eye, or that it holds only the app's scene. */
+export function photoFact(photo: Photo): string | undefined {
+  if (photo.mono) return `Mono · ${photo.mono}`;
+  return photo.scene === 'app' ? 'App scene only' : undefined;
+}
+/** What a photo is, for its tile's tooltip and the viewer's accessible name: the stereo mark is never shown for a mono photo, which says why it is mono. */
 export function photoDetail(photo: Photo): string {
-  if (photo.mono) return `Photo · Mono · ${photo.mono}`;
-  return photo.scene === 'app' ? 'Photo · App scene only' : 'Photo';
+  const fact = photoFact(photo);
+  return fact ? `Photo · ${fact}` : 'Photo';
 }
 export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
 export interface PhotoCapture { available: boolean; platform: string | null; busy: boolean }
