@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { HeadsetEyeBroker } from '../src/headset-eye-capture.ts';
 import { ScreenshotService } from '../src/features/screenshots/service.ts';
 
@@ -48,9 +48,9 @@ test('the broker passes on the page\'s own reason for refusing, and ends a reque
   await endedDone;
 });
 
-test('a headset photo is saved as a left-then-right still marked as the app scene only', async () => {
-  const user = await fs.mkdtemp(path.join(os.tmpdir(), 'eyes-user-')), work = await fs.mkdtemp(path.join(os.tmpdir(), 'eyes-work-'));
-  try {
+test('a headset photo is saved as a left-then-right still marked as the app scene only', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'eyes-user' }), work = await temporaryDirectory(t, { prefix: 'eyes-work' });
+  {
     const service = new ScreenshotService({
       workspace: work, userRoot: user,
       run: () => ({ phase: 'running', projectId: 'demo', projectName: 'Demo', platform: 'headset' }),
@@ -63,5 +63,5 @@ test('a headset photo is saved as a left-then-right still marked as the app scen
     assert.deepEqual([record.platform, record.layout, record.scene, record.mode, record.width, record.height, path.extname(record.file)], ['headset', 'sbs', 'app', 'vr', 3360, 1760, '.png']);
     const [listed] = (await service.list()).screenshots;
     assert.deepEqual([listed!.scene, listed!.mode], ['app', 'vr']);
-  } finally { await fs.rm(user, { recursive: true, force: true }); await fs.rm(work, { recursive: true, force: true }); }
+  }
 });

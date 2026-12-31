@@ -113,3 +113,36 @@ export async function sendEyeCapture(href: string, upload: EyeUpload, png: Blob,
   // text/plain keeps the cross-origin POST a simple request: the panel answers no preflight on this route.
   try { return (await send(eyeUploadUrl(endpoint, upload), { method: 'POST', credentials: 'omit', body: new Blob([png], { type: 'text/plain' }), signal: AbortSignal.timeout(15_000) })).ok; } catch { return false; }
 }
+
+export interface EyeRequestInput {
+  renderer: THREE.WebGLRenderer; scene: THREE.Scene; href: string; requestId: string;
+  /** an immersive-ar session: the photo says `mr` */
+  mixed: boolean;
+  /** the room shows behind the app: the scene is drawn over transparency */
+  transparent: boolean;
+  clipping: THREE.Plane[];
+}
+
+/**
+ * Answers the panel's still request from inside the XR frame that was just drawn: the scene through both eyes, or a refusal.
+ * The capture is the app's own scene only, without the passthrough, system hands and menus, controller overlay and post
+ * effects the headset or the page adds around it.
+ */
+export function answerEyeRequest(input: EyeRequestInput): void {
+  const { renderer, scene, href, requestId } = input;
+  const frame = renderer.xr.getFrame() as unknown as { getViewerPose(space: unknown): { views: readonly { eye: 'left' | 'right' | 'none' }[] } | null | undefined } | null, space = renderer.xr.getReferenceSpace();
+  const pose = frame && space ? frame.getViewerPose(space) : null;
+  const views = pose ? eyeViews(renderer.xr.getCamera().cameras as never, pose.views.map(v => v.eye)) : null;
+  if (!views) { void refuseEyeCapture(href, requestId, 'no-views'); return; }
+  if (views.separationMm < MIN_EYE_SEPARATION_MM) { void refuseEyeCapture(href, requestId, 'same-view'); return; }
+  const background = scene.background, clearAlpha = renderer.getClearAlpha(), clipping = renderer.clippingPlanes;
+  let pixels: EyePixels;
+  try {
+    if (input.transparent) { scene.background = null; renderer.setClearAlpha(0); }
+    renderer.clippingPlanes = input.clipping;
+    pixels = drawEyes(renderer, scene, views);
+  } catch { void refuseEyeCapture(href, requestId, 'failed'); return; }
+  finally { scene.background = background; renderer.setClearAlpha(clearAlpha); renderer.clippingPlanes = clipping; }
+  const upload = { requestId, mode: input.mixed ? 'mr' as const : 'vr' as const, separationMm: views.separationMm, width: pixels.width, height: pixels.height };
+  void encodePng(pixels).then(png => sendEyeCapture(href, upload, png)).then(sent => { if (!sent) return refuseEyeCapture(href, requestId, 'failed'); }, () => refuseEyeCapture(href, requestId, 'failed'));
+}

@@ -82,7 +82,7 @@ import { immersivePreview } from './immersive-preview.ts';
 import { XrOpaqueBackground } from './xr-opaque-background.ts';
 import { XrLiveOutput } from './xr-live-output.ts';
 import { XrFrameTimes } from './xr-frame-times.ts';
-import { drawEyes, encodePng, eyeViews, MIN_EYE_SEPARATION_MM, refuseEyeCapture, sendEyeCapture } from './xr-eye-capture.ts';
+import { answerEyeRequest } from './xr-eye-capture.ts';
 import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, HeldControllers, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSide, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
@@ -1826,32 +1826,13 @@ export class Runtime {
     }
   }
 
-  /**
-   * Answers the panel's still request with this frame's scene through both eyes. The capture is the app's own scene only:
-   * over transparency in a passthrough session, and without the passthrough, system hands and menus, controller overlay
-   * and post effects the headset or the page adds around it.
-   */
+  /** Answers the panel's still request with this frame's app scene through both eyes (xr-eye-capture.ts). */
   private takeEyes(scene: THREE.Scene): void {
     const requestId = this.eyeRequest!;
     this.eyeRequest = null; this.eyeAnswered = requestId;
-    const href = typeof location === 'undefined' ? '' : location.href;
-    const frame = this.renderer.xr.getFrame() as unknown as XrFrameLike | null, space = this.renderer.xr.getReferenceSpace();
-    const pose = frame && space ? frame.getViewerPose(space) : null;
-    const views = pose ? eyeViews(this.renderer.xr.getCamera().cameras as never, pose.views.map(v => v.eye)) : null;
-    if (!views) { void refuseEyeCapture(href, requestId, 'no-views'); return; }
-    if (views.separationMm < MIN_EYE_SEPARATION_MM) { void refuseEyeCapture(href, requestId, 'same-view'); return; }
     const opaqueRun = this.xrOutput.switchable && this.xrMode === 'immersive-ar' && this.xrOutput.appearance === 'vr';
-    const passthrough = this.xrMode === 'immersive-ar' && this.xrOptions.passthroughBackground !== false && !opaqueRun;
-    const background = scene.background, clearAlpha = this.renderer.getClearAlpha(), clipping = this.renderer.clippingPlanes;
-    let pixels;
-    try {
-      if (passthrough) { scene.background = null; this.renderer.setClearAlpha(0); }
-      this.renderer.clippingPlanes = panelCropPlanes(this.view.panel, this.display);
-      pixels = drawEyes(this.renderer, scene, views);
-    } catch { void refuseEyeCapture(href, requestId, 'failed'); return; }
-    finally { scene.background = background; this.renderer.setClearAlpha(clearAlpha); this.renderer.clippingPlanes = clipping; }
-    const upload = { requestId, mode: (this.xrMode === 'immersive-ar' ? 'mr' : 'vr') as 'mr' | 'vr', separationMm: views.separationMm, width: pixels.width, height: pixels.height };
-    void encodePng(pixels).then(png => sendEyeCapture(href, upload, png)).then(sent => { if (!sent) return refuseEyeCapture(href, requestId, 'failed'); }, () => refuseEyeCapture(href, requestId, 'failed'));
+    answerEyeRequest({ renderer: this.renderer, scene, href: typeof location === 'undefined' ? '' : location.href, requestId, mixed: this.xrMode === 'immersive-ar',
+      transparent: this.xrMode === 'immersive-ar' && this.xrOptions.passthroughBackground !== false && !opaqueRun, clipping: panelCropPlanes(this.view.panel, this.display) });
   }
 
   /** Reuse the app's lighting and world matrices without reparenting hands, cursor or lights. */
