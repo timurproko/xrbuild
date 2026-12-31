@@ -31,3 +31,16 @@ The full-screen viewer SHALL show Previous and Next arrow buttons beside its n o
 #### Scenario: Last recording
 - **WHEN** a person reaches the last recording
 - **THEN** Next is off and pressing Right keeps the last recording open
+
+### Requirement: Copy image in the viewer
+
+A photo's full-screen viewer SHALL show the panel's copy icon button just before More options. It SHALL copy the eye on screen as a PNG image at full resolution, the left eye in Compare, and SHALL then say Copied beside the button, or Copy failed in the error tone when the clipboard refuses. A Hands take's viewer SHALL show no copy button, and More options SHALL NOT offer Copy again.
+
+#### Scenario: Copy the right eye
+- **WHEN** a person shows a stereo photo's right eye and presses Copy image
+- **THEN** the clipboard holds the right eye as a PNG at its full size and Copied shows beside the button
+
+#### Scenario: The clipboard refuses
+- **WHEN** the browser refuses clipboard access and a person presses Copy image
+- **THEN** Copy failed shows beside the button
+

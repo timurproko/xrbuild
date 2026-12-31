@@ -12,6 +12,8 @@ switch and Compare. Further review items join this change as they are reported.
   Photos already saved as a single picture stay as they are.
 - The viewer shows Previous and Next arrows beside its count; they and the Left and Right keys step across photos and
   Hands takes and turn off at the first and last recording.
+- A photo's viewer has the panel's copy button before More options; it copies the eye on screen as an image at full
+  resolution and says Copied or Copy failed.
 
 ## Impact
 

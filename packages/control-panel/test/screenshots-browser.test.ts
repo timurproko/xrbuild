@@ -51,6 +51,45 @@ async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind
   return { panel, seed, workspace, project };
 }
 
+type Session = { evaluate(expression: string): Promise<any>; send(method: string, params?: object): Promise<any> };
+/** Real presses and keys through the browser's input pipeline, each followed by two painted frames, a wait on a page condition, and a picture of the page into XRB_EVIDENCE_DIR when it is set. */
+function realInput({ evaluate, send }: Session) {
+  const frame = () => evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+  return {
+    frame,
+    until: async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); },
+    press: async (selector: string) => {
+      const { x, y } = await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+      await frame();
+    },
+    key: async (name: 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Escape') => {
+      const code = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Escape: 27 }[name];
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(name === 'Enter' ? { text: '\r' } : {}) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
+      await frame();
+    },
+    shot: async (name: string) => {
+      if (!process.env.XRB_EVIDENCE_DIR) return;
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+    },
+  };
+}
+
+/** A page script standing in for the Recorder's state and skeleton routes: one two-second Hands take named Pinch, taken at `takenAt`. */
+const handsStandIn = (takenAt: number) => `
+  const nativeFetch = window.fetch;
+  const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
+  window.fetch = async (...args) => {
+    const route = new URL(args[0], location.href).pathname;
+    if (route.endsWith('hand-recorder/state')) return json({ entries: [{ id: 'take-1', name: 'Pinch', duration: 2, in: 0, out: 2, revision: 'r1', createdUtc: new Date(${takenAt}).toISOString(), kinds: ['hands'], platform: 'desktop', origin: 'user' }], capture: { busy: false, phase: 'idle', targets: [], take: null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false });
+    if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], frames: [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], [0.05, 0.05, 0]], s: 1 }] }], poster: 0 });
+    return nativeFetch(...args);
+  };`;
+
 test('Screenshots is a panel: tiles show the left eye, the preview switches eyes, and the camera follows the Panels checkbox', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel, seed } = await fixture(t);
   await seed('station', 'sbs', 80, Date.now() - 60000);
@@ -137,26 +176,7 @@ test('More options in the full-screen viewer opens its menu above the viewer at 
   await seed('station', 'sbs', 80, Date.now() - 60000);
   const downloads = await temporaryDirectory(t, { prefix: 'shots-downloads' });
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
-    const centre = (selector: string) => evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as Promise<{ x: number; y: number }>;
-    const press = async (selector: string) => {
-      const { x, y } = await centre(selector);
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-      await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
-    };
-    const key = async (name: 'Enter' | 'Escape') => {
-      const code = name === 'Enter' ? 13 : 27;
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(name === 'Enter' ? { text: '\r' } : {}) });
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
-      await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
-    };
-    const shot = async (name: string) => {
-      if (!process.env.XRB_EVIDENCE_DIR) return;
-      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
-      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
-    };
+    const { until, press, key, shot, frame } = realInput({ evaluate, send });
     const menu = '[role="menu"][aria-label="Viewer actions"]', more = 'dialog.shot-viewer [aria-label="More actions"]';
     const rows = `[...document.querySelectorAll('${menu} [role="menuitem"]')].map(i => i.textContent).join()`;
     // Every row of the open menu is the element drawn at its own centre, and the whole menu is inside the window.
@@ -173,13 +193,13 @@ test('More options in the full-screen viewer opens its menu above the viewer at 
     await until(`!!document.querySelector('${tile}')`);
     for (const [width, height] of [[1280, 760], [520, 720]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-      await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      await frame();
       await press(tile);
       await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
 
       await press(more);
       assert.equal(await evaluate(onTop), true, `at ${width} px the menu opens on the press and is drawn above the viewer`);
-      assert.equal(await evaluate(rows), 'Save left eye,Save right eye,Copy');
+      assert.equal(await evaluate(rows), 'Save left eye,Save right eye');
       await shot(`viewer-menu-${width}`);
       await press(more);
       assert.equal(await evaluate(`document.querySelector('${menu}').hidden`), true, 'a second press on More options closes the menu');
@@ -220,35 +240,8 @@ test('the viewer has previous and next arrows beside the count that step across 
   await seed('station', 'sbs', 80, now - 60000);
   await seed('browser', 'single', 60, now - 30000);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
-    const frame = 'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))';
-    const press = async (selector: string) => {
-      const { x, y } = await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-      await evaluate(frame);
-    };
-    const key = async (name: 'ArrowLeft' | 'ArrowRight' | 'Enter') => {
-      const code = { ArrowLeft: 37, ArrowRight: 39, Enter: 13 }[name];
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(name === 'Enter' ? { text: '\r' } : {}) });
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
-      await evaluate(frame);
-    };
-    const shot = async (name: string) => {
-      if (!process.env.XRB_EVIDENCE_DIR) return;
-      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
-      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
-    };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-      const nativeFetch = window.fetch;
-      const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
-      window.fetch = async (...args) => {
-        const route = new URL(args[0], location.href).pathname;
-        if (route.endsWith('hand-recorder/state')) return json({ entries: [{ id: 'take-1', name: 'Pinch', duration: 2, in: 0, out: 2, revision: 'r1', createdUtc: new Date(${now - 45000}).toISOString(), kinds: ['hands'], platform: 'desktop', origin: 'user' }], capture: { busy: false, phase: 'idle', targets: [], take: null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false });
-        if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], frames: [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], [0.05, 0.05, 0]], s: 1 }] }], poster: 0 });
-        return nativeFetch(...args);
-      };` });
+    const { until, press, key, shot, frame } = realInput({ evaluate, send });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(now - 45000) });
     const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile';
     const previous = 'dialog.shot-viewer [aria-label="Previous recording"]', next = 'dialog.shot-viewer [aria-label="Next recording"]';
     // The count, whether Previous and Next are on, the open recording's platform or Hands, and the focused control.
@@ -301,12 +294,76 @@ test('the viewer has previous and next arrows beside the count that step across 
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer[open] .shot-count').textContent`), '1 of 3', 'the Previous arrow is off at the first recording');
 
     await send('Emulation.setDeviceMetricsOverride', { width: 520, height: 720, deviceScaleFactor: 1, mobile: false });
-    await evaluate(frame);
+    await frame();
     assert.equal(await evaluate(clear), true, 'at 520 px the arrows stay on screen and below the picture');
     await press(next);
     await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-hands')`);
     assert.equal(await evaluate(clear), true, 'at 520 px the arrows stay below the Hands transport');
     await shot('viewer-arrows-hands-520');
+  });
+});
+
+// Reported: "also i need button to copy image in clipboard similar to this", pointing at a code block's copy button and
+// its Copied notice. The picture read back from the clipboard is the eye on screen at full resolution: the fixture's eyes
+// are 40 x 40, the left pure red and the right pure blue, and Compare copies the left eye.
+test('Copy image beside More options copies the eye on screen at full resolution and says Copied, says Copy failed when the clipboard refuses, and a Hands take has no copy button', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, seed } = await fixture(t);
+  const now = Date.now();
+  await seed('station', 'sbs', 80, now - 60000);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const { until, press, shot, frame } = realInput({ evaluate, send });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(now - 30000) });
+    const origin = new URL(panel.url).origin;
+    await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin });
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile', copy = 'dialog.shot-viewer [aria-label="Copy image"]';
+    const pasted = `(async () => { const [item] = await navigator.clipboard.read(); const image = await createImageBitmap(await item.getType('image/png'));
+      const c = new OffscreenCanvas(image.width, image.height).getContext('2d'); c.drawImage(image, 0, 0);
+      return [image.width, image.height, ...c.getImageData(image.width / 2, image.height / 2, 1, 1).data.slice(0, 3)]; })()`;
+    // The shown notice's words, and whether it sits just left of the button on its centre line and inside the window.
+    const notice = `(() => { const p = document.querySelector('dialog.shot-viewer .ds-copy-pill.is-shown'); if (!p) return null;
+      const r = p.getBoundingClientRect(), b = document.querySelector('${copy}').getBoundingClientRect();
+      return [p.textContent, r.left >= 0 && r.right <= b.left && b.left - r.right <= 12 && Math.abs(r.top + r.height / 2 - (b.top + b.height / 2)) <= 2]; })()`;
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`document.querySelectorAll('${tile}').length === 2`);
+
+    await press(tile);
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-hands')`);
+    assert.equal(await evaluate(`!!document.querySelector('${copy}')`), false, 'a Hands take has no copy button');
+    await press('dialog.shot-viewer [aria-label="Next recording"]');
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .shot-frame[data-eye]')`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-actions button[aria-label]')].map(b => b.getAttribute('aria-label'))`), ['Copy image', 'More actions', 'Close'], 'Copy image sits just before More options');
+
+    await press('dialog.shot-viewer .ds-segmented button:nth-child(2)');
+    await press(copy);
+    await until(`${notice}?.[0] === 'Copied'`);
+    assert.deepEqual(await evaluate(notice), ['Copied', true], 'Copied shows just before the button');
+    assert.deepEqual(await evaluate(pasted), [40, 40, 0, 0, 255], 'the right eye on screen is copied whole');
+    await shot('viewer-copy-1280');
+    await press('dialog.shot-viewer .ds-segmented button:nth-child(3)');
+    await until(`!!document.querySelector('dialog.shot-viewer .cp-wipe-line')`);
+    await press(copy);
+    await until(`(${pasted}).then(p => p[2] === 255)`);
+    assert.deepEqual(await evaluate(pasted), [40, 40, 255, 0, 0], 'Compare copies the left eye');
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 520, height: 720, deviceScaleFactor: 1, mobile: false });
+    await frame();
+    await press(copy);
+    await until(`${notice}?.[0] === 'Copied'`);
+    assert.deepEqual(await evaluate(notice), ['Copied', true], 'at 520 px Copied stays inside the window, before the button');
+    await shot('viewer-copy-520');
+
+    await send('Browser.setPermission', { permission: { name: 'clipboard-read' }, setting: 'denied', origin });
+    await send('Browser.setPermission', { permission: { name: 'clipboard-write' }, setting: 'denied', origin });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await frame();
+    await press(copy);
+    await until(`${notice}?.[0] === 'Copy failed'`);
+    assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer .ds-copy-pill').classList.contains('err')`), true, 'Copy failed is drawn in the error tone');
+    await shot('viewer-copy-failed');
   });
 });
 

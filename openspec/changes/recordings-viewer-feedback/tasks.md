@@ -11,3 +11,8 @@
 ## 3. Previous and next arrows in the viewer
 
 - [x] 3.1 Put Previous and Next icon buttons beside the viewer's count, off at the first and last recording, and cover them with a browser test that presses them and the arrow keys across photos and a Hands take at a wide and a narrow window.
+
+## 4. Copy image in the viewer
+
+- [x] 4.1 Put the panel's copy icon button before More options in a photo's viewer, copy the eye on screen at full resolution with the shared Copied and Copy failed notice, take Copy out of More options, and cover it with a browser test that reads the picture back from the clipboard.
+

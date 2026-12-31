@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { Badge, Button, Grid, Icon, IconButton, Media, Segmented, SegmentedButton, Select, Slider } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
+import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
 import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
@@ -89,12 +90,9 @@ function Tile({ item, ctx, onOpen, onMenu }: { item: Item; ctx: Context; onOpen(
 }
 
 /** The viewer's three-dot menu is the shared Popover: a ContextMenu opened by a left click is closed again by the Apps page's document-wide click handler. */
-function ActionMenu({ onSave, onCopy, saveLabels }: { onSave(eye: Eye): void; onCopy?(): void; saveLabels: { eye: Eye; label: string }[] }) {
+function ActionMenu({ onSave, saveLabels }: { onSave(eye: Eye): void; saveLabels: { eye: Eye; label: string }[] }) {
   return <Popover icon="more-vertical" label="More actions" menuLabel="Viewer actions">
-    {close => <>
-      {saveLabels.map(save => <MenuItem key={save.eye} onClick={() => { close(); onSave(save.eye); }}>{save.label}</MenuItem>)}
-      {onCopy ? <MenuItem onClick={() => { close(); onCopy(); }}>Copy</MenuItem> : null}
-    </>}
+    {close => saveLabels.map(save => <MenuItem key={save.eye} onClick={() => { close(); onSave(save.eye); }}>{save.label}</MenuItem>)}
   </Popover>;
 }
 
@@ -139,14 +137,15 @@ function PhotoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item
   const eye: Eye = view === 'compare' ? 'left' : view;
   const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
   const save = async (which: Eye) => { try { download(await eyeBlob(photo, src, which), `${item.title}-${stereo ? which : 'photo'}.png`); } catch (error) { fail((error as Error).message); } };
-  const copy = async () => {
-    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': eyeBlob(photo, src, eye) })]); ctx.photos.ui.notify({ id: 'recordings-copied', title: 'Image copied', tone: 'ok', timeoutMs: 2500 }); }
-    catch (error) { fail((error as Error).message || 'Could not copy the image'); }
+  // Compare copies the left eye: it is the picture under the divider and the eye every tile shows.
+  const copy = async (button: HTMLButtonElement) => {
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': eyeBlob(photo, src, eye) })]); showCopyStatus(button, true); }
+    catch { showCopyStatus(button, false); }
   };
   return (
     <Viewer label={photoDetail(photo)} title={item.title} platform={item.platform} place={place} onClose={onClose} onStep={onStep}
       controls={stereo ? <Segmented label="View"><SegmentedButton selected={view === 'left'} onClick={() => setView('left')}>Left</SegmentedButton><SegmentedButton selected={view === 'right'} onClick={() => setView('right')}>Right</SegmentedButton><SegmentedButton selected={view === 'compare'} onClick={() => setView('compare')}>Compare</SegmentedButton></Segmented> : null}
-      actions={<ActionMenu onSave={save} onCopy={() => void copy()} saveLabels={stereo ? [{ eye: 'left', label: 'Save left eye' }, { eye: 'right', label: 'Save right eye' }] : [{ eye: 'left', label: 'Save' }]} />}>
+      actions={<><IconButton icon="copy" label="Copy image" onClick={event => void copy(event.currentTarget)} /><ActionMenu onSave={save} saveLabels={stereo ? [{ eye: 'left', label: 'Save left eye' }, { eye: 'right', label: 'Save right eye' }] : [{ eye: 'left', label: 'Save' }]} /></>}>
       {view === 'compare'
         ? <div className="cp-wipe" style={{ ['--wipe' as string]: `${wipe}%`, aspectRatio: ratio(photo) }}>
           <Frame photo={photo} src={src} eye="left" />
