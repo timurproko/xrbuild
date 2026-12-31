@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { withBrowser, sleep } from './browser-fixture.ts';
+import { withBrowser, sleep, EVENTS_OPEN } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { fixture as updateFixture } from './helpers/update-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -121,6 +121,43 @@ test('background input churn has no notice; real failures only offer Open logs a
     await evaluate(`${notice}.querySelector('[aria-label="Dismiss"]').click()`);
     await until(`!${notice}`, 'X closes the notice');
     assert.equal(await evaluate(`${state(distinct.id)}`), 'failed');
+  });
+});
+
+// Suspected defect: a tool page opens its event stream without waiting for its jobs read, and a stream that opens first
+// gets every job from the panel, finished ones included. A page reloaded after a background failure must not announce it
+// again. The reloaded page holds its jobs read until the stream's catch-up has arrived, so the replay wins.
+test('a tool page reloaded after a background failure does not announce it again when its stream replays the jobs first', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await pendingPanel(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expression: string, message: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
+    const notice = `document.querySelector('[data-toast-id^="background-failed-"]')`;
+    const page = new URL('/calibration/', server.url).href;
+    await navigate(page, `${EVENTS_OPEN} && !!document.xrbConsole.jobsRevision`);
+    const failed = server.panel.jobs.start('host-rebuild', null, 'Background: application components', async ctx => {
+      ctx.line('src/scene.ts: error TS1005: Missing semicolon'); throw new Error('Compiler exited with status 1');
+    }, null, null, null, { background: true });
+    await server.panel.jobs.wait(failed);
+    await until(`!!document.querySelector('[data-toast-id="background-failed-${failed.id}"]')`, 'the page that watches the failure announces it');
+    // The events route writes a connecting page's catch-up before the Debug test hold (server.ts).
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const request = window.fetch, Source = window.EventSource;
+      let caughtUp; const replayed = new Promise(resolve => { caughtUp = resolve; });
+      window.replayedJobs = [];
+      window.EventSource = class extends Source {
+        constructor(url, init) {
+          super(url, init);
+          const listening = new AbortController();
+          this.addEventListener('job', event => { window.replayedJobs.push(JSON.parse(event.data)); }, { signal: listening.signal });
+          this.addEventListener('debug-test-hold', () => { listening.abort(); caughtUp(); }, { once: true });
+        }
+      };
+      window.fetch = (url, init) => new URL(url, location.href).pathname === '/api/jobs' ? replayed.then(() => request(url, init)) : request(url, init);
+    }` });
+    await navigate(page, `!!document.xrbConsole?.jobsRevision`);
+    assert.deepEqual(await evaluate(`window.replayedJobs.filter(job => job.background).map(job => [job.id, job.state])`),
+      [[failed.id, 'failed']], 'the stream replays the failure before the jobs read answers');
+    assert.equal(await evaluate(`!!${notice}`), false, 'the reloaded page does not announce the failure again');
   });
 });
 

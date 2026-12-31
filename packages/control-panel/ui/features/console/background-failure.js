@@ -18,7 +18,9 @@ export function backgroundFailureReporter(announce) {
       else for (const key of failures.keys()) if (key.startsWith(`${scopeOf(job)}\0`)) failures.delete(key);
       return;
     }
-    if (!job.background || job.state !== 'failed' || job.cancelled || job.superseded || job.failureCode === 'inputs-changed' || previous?.state === 'failed') return;
+    // A failed job with no earlier state on this page came in the catch-up a stream gets for every job when it opens before
+    // the jobs read answers (console.ts connect): it ended before this page saw it, and stays in Jobs.
+    if (!job.background || job.state !== 'failed' || job.cancelled || job.superseded || job.failureCode === 'inputs-changed' || !previous || previous.state === 'failed') return;
     const piece = pieceOf(job), error = fingerprint(job), seen = failures.get(piece) ?? new Set();
     if (seen.has(error)) return;
     seen.add(error);
