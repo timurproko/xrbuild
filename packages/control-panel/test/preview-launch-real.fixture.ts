@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import fs from 'node:fs/promises';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { listMonitors } from '../src/monitors.ts';
 import { launchPreviewBrowser, previewPageCapture, previewWindowPlace } from '../src/preview-browser.ts';
 import { identifiedMonitors, type MonitorPlacement } from '../src/run-local-bindings.ts';
@@ -36,8 +35,8 @@ function recording(wrap?: (exe: string, args: string[], options: any) => ChildPr
  * Runs `body` as the browser that asked for the preview: a real Chrome holds a connection to this server, which is the
  * connection the launch looks up to learn which browser to start.
  */
-async function asRequestingBrowser<T>(body: (clientPort: number, appUrl: string) => Promise<T>): Promise<T> {
-  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-launch-real-'));
+async function asRequestingBrowser<T>(t: TestContext, body: (clientPort: number, appUrl: string) => Promise<T>): Promise<T> {
+  const folder = await temporaryDirectory(t, { prefix: 'launch-real' });
   let outcome!: { value: T } | { error: unknown }; let finish!: () => void; const done = new Promise<void>(resolve => { finish = resolve; });
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url!, 'http://127.0.0.1');
@@ -49,7 +48,7 @@ async function asRequestingBrowser<T>(body: (clientPort: number, appUrl: string)
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const asker = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${path.join(folder, 'asker')}`, `http://127.0.0.1:${(server.address() as { port: number }).port}/`], { stdio: 'ignore' });
-  try { await done; } finally { await kill(asker); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await fs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {}); }
+  try { await done; } finally { await kill(asker); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
   if ('error' in outcome) throw outcome.error;
   return outcome.value;
 }
@@ -69,7 +68,7 @@ test('the runner\'s token elevation type is printed first', options, async t => 
   assert.ok(['default', 'full', 'limited'].includes(type), type);
   if (type !== 'full') return;
   // Only a full token makes Chrome relaunch itself without administrator rights, which loses the debugging pipe.
-  await asRequestingBrowser(async (clientPort, appUrl) => {
+  await asRequestingBrowser(t, async (clientPort, appUrl) => {
     const without = recording((exe, args, opts) => spawn(exe, args.filter(arg => arg !== '--do-not-de-elevate'), opts));
     await assert.rejects(launchPreviewBrowser(appUrl, clientPort, { kind: 'primary' }, false, { started() {}, monitors: listMonitors, start: without.start }), { details: { reason: 'preview-window-closed' } });
     const kept = recording();
@@ -79,8 +78,8 @@ test('the runner\'s token elevation type is printed first', options, async t => 
 });
 
 for (const [name, which] of [['the primary monitor', 'primary'], ['the runner\'s own monitor', 'own']] as const) {
-  test(`a healthy launch on ${name} returns a browser with its own window, and Screenshots capture works`, options, async () => {
-    await asRequestingBrowser(async (clientPort, appUrl) => {
+  test(`a healthy launch on ${name} returns a browser with its own window, and Screenshots capture works`, options, async t => {
+    await asRequestingBrowser(t, async (clientPort, appUrl) => {
       const { placement: where, label } = await placement(which);
       const lab = recording();
       const child = await launchPreviewBrowser(appUrl, clientPort, where, false, { started() {}, monitors: listMonitors, label, start: lab.start });
@@ -93,8 +92,8 @@ for (const [name, which] of [['the primary monitor', 'primary'], ['the runner\'s
     });
   });
 
-  test(`a browser that exits at once on ${name} is refused within 3 seconds and nothing is left running`, options, async () => {
-    await asRequestingBrowser(async (clientPort, appUrl) => {
+  test(`a browser that exits at once on ${name} is refused within 3 seconds and nothing is left running`, options, async t => {
+    await asRequestingBrowser(t, async (clientPort, appUrl) => {
       const { placement: where, label } = await placement(which);
       // The same Chrome without the debugging pipe handles: what a relaunched copy gets, and it ends at once.
       const lab = recording((exe, args, opts) => spawn(exe, args, { ...opts, stdio: 'ignore' }));
@@ -108,8 +107,8 @@ for (const [name, which] of [['the primary monitor', 'primary'], ['the runner\'s
     });
   });
 
-  test(`a launch stopped before its browser starts leaves no browser on ${name}`, options, async () => {
-    await asRequestingBrowser(async (clientPort, appUrl) => {
+  test(`a launch stopped before its browser starts leaves no browser on ${name}`, options, async t => {
+    await asRequestingBrowser(t, async (clientPort, appUrl) => {
       const { placement: where, label } = await placement(which);
       const none = recording();
       await assert.rejects(launchPreviewBrowser(appUrl, clientPort, where, false, { started() { assert.fail('nothing was started'); }, current: () => false, monitors: listMonitors, label, start: none.start }), /The preview was stopped/);
