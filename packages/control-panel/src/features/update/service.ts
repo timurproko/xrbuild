@@ -215,6 +215,12 @@ export class UpdateFeature implements UpdateRoutePort {
     return moved;
   }
 
+  /** A held review is reading: passive discovery waits, as its list read fetches the ref that review fetches. */
+  get readingHeld(): boolean { return this.heldReviewReads.size > 0; }
+
+  /** Resolves once no list read runs. A dialog's read is waited for, not stopped: its dialog is still showing it. */
+  async listReadEnded(): Promise<void> { await this.incomingRead?.work.catch(() => {}); }
+
   trackHeldRead(reading: Promise<unknown>): void {
     this.heldReviewReads.add(reading);
     void reading.finally(() => this.heldReviewReads.delete(reading)).catch(() => {});

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
 import { freePort } from '../src/host-runner.ts';
@@ -166,6 +167,38 @@ test('an Update that fails before it moves either checkout keeps the list read b
   assert.deepEqual({ core: f.core.head(), workspace: f.workspace.head() }, before, 'the Update moved neither checkout');
   assert.deepEqual([server.panel.remoteUpdates.status.available, server.panel.updateFeature.incoming()?.ready], [true, true],
     'Update stays offered and still opens the list read before it');
+});
+
+// Source: a defect this change brought and fixed. The background list read and a held review's replan both fetch the
+// workspace's tracking ref, and Git refuses the second fetch while the first runs: the conflict review then showed "Could not
+// safely replan Update".
+test('a held review stops the background list read and waits for its Git before reading', async t => {
+  const f = await fixture(t);
+  await f.workspace.publish('shared.txt', 'two\n', 'chore(gitignore): drop rules for recordings kept outside the repo (#139)');
+  // The list read gives each Git command its stop signal; the review's commands carry none.
+  let listing = 0;
+  const overlapped: string[] = [];
+  const runner: GitRunner = async (args, cwd, opts) => {
+    if (!opts?.signal) {
+      if (listing) overlapped.push(args.join(' '));
+      return f.runner(args, cwd, opts);
+    }
+    listing++;
+    try {
+      // Origin is slow: the list read's fetch of origin's default branch ends only when its read is stopped.
+      if (args[0] === 'fetch') await new Promise(resolve => opts.signal!.addEventListener('abort', resolve, { once: true }));
+      return await f.runner(args, cwd, opts);
+    } finally { listing--; }
+  };
+  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  onTeardown(t, () => server.close());
+  server.panel.updateDeps = { git: runner, outputsReady: async () => true };
+  // Listening starts the check XR Build runs at start, which reads the list before it offers the change.
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  for (const end = Date.now() + 20_000; !listing; await sleep(50)) if (Date.now() > end) assert.fail('the list read fetches');
+  const response = await fetch(new URL('/api/update/conflict/replan', server.url), { method: 'POST', headers: { origin: new URL(server.url).origin }, signal: AbortSignal.timeout(20_000) });
+  assert.equal(response.status, 200, 'the review reads');
+  assert.deepEqual(overlapped, [], 'none of its Git ran while the list read fetched');
 });
 
 test('Update lands exactly the reviewed commit and leaves a later one for the next Update', async t => {

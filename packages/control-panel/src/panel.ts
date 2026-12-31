@@ -725,7 +725,7 @@ export class Panel {
       runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
       meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
       designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
-    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
+    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending || this.updateFeature.readingHeld,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
       repo, workspace, deps: () => this.updateDeps,
@@ -1264,7 +1264,9 @@ export class Panel {
 
   private async readUpdateReview<T>(read: () => Promise<T>): Promise<T> {
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'Wait for Update to finish before reviewing conflicts');
-    const reading = read();
+    // A held review fetches the workspace's tracking ref as the list read does, and Git refuses a second fetch of one ref while
+    // the first runs: passive discovery stops first, its list read with it, and waits while the review reads (its busy check).
+    const reading = (async () => { await this.remoteUpdates.pause(); await this.updateFeature.listReadEnded(); return read(); })();
     this.updateFeature.trackHeldRead(reading);
     return reading;
   }
