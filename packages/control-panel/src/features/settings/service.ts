@@ -3,6 +3,7 @@ import {
   selectRendering, isUpscalerType, isEyeWidthReport, isFoveationReport, UPSCALE_APPLIED, resolveCursorStyle,
   type RenderingChoice, type AppSettingValues,
 } from '@app/runtime';
+import { OutputChoiceLog } from './output-choice-log.ts';
 import path from 'node:path';
 import { patchRenderIntent, renderForRuntime, renderIntent, withRenderIntent, type RenderBaseline, type RenderEdit, type RenderIntent } from '../../../ui/shared/models/render-settings.ts';
 import { CONTROLLER_MODES, buildTargetOf, ManifestConflictError, pointerErrors, projectManifest, readProject, saveManifest, type ControllerModelsMode, type Manifest, type Project } from '../../projects.ts';
@@ -37,6 +38,7 @@ export interface SettingsServicePorts {
   prepareProject(project: Project): Promise<Project>;
   writableRoot(project: Project): string;
   projectSettingsChanged(projectId: string): void;
+  log(line: string): void;
 }
 
 export interface AppCursor { cursor?: string; cursorScale?: number }
@@ -52,16 +54,18 @@ export function renderEdit(body: unknown): RenderEdit {
 
 export class SettingsService {
   private readonly ports: SettingsServicePorts;
+  readonly outputLog: OutputChoiceLog;
   private readonly runtime: RuntimeSettingsStore;
 
   constructor(ports: SettingsServicePorts) {
+    this.outputLog = new OutputChoiceLog(line => ports.log(line));
     this.ports = ports;
     this.runtime = new RuntimeSettingsStore({ run: () => ports.run(), running: () => ports.run().busy });
   }
 
   runtimeSettings(projectId: string): RuntimeSettings | null { return this.runtime.read(projectId); }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.runtime.write(projectId, values); }
-  clear(): void { this.runtime.clear(); }
+  clear(): void { this.runtime.clear(); this.outputLog.clear(); }
 
   async saveRunSettings(project: Project, overrides: unknown, revision: unknown): Promise<ProjectRunSettings> {
     this.ports.assertRunSettingsWritable(project);
@@ -167,6 +171,12 @@ export class SettingsService {
     return buildTargetOf(manifest) === 'webxr' ? resolveAppControllerMapping(this.ports.core, this.ports.workspace, manifest) : null;
   }
 
+  private refuseMode(headset: Record<string, unknown>, reason: string): HttpError {
+    const mode = (headset.mode as { mode?: unknown } | undefined)?.mode;
+    if (mode === 'mr' || mode === 'vr') this.outputLog.refused(mode, reason);
+    return new HttpError(409, reason);
+  }
+
   async setRunSettings(project: Project, runId: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown; headset?: unknown }): Promise<RuntimeSettings> {
     const state = this.ports.run();
     if (!state.busy || state.projectId !== project.id || state.startedMs === null || runId !== state.startedMs)
@@ -198,16 +208,18 @@ export class SettingsService {
       if (request !== undefined) {
         const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
         if (!request || typeof request !== 'object' || Array.isArray(request) || Object.keys(request).some(key => !['mode', 'requestId', 'document', 'generation', 'supersedes'].includes(key)) || typeof request.requestId !== 'string' || !uuid.test(request.requestId) || typeof request.document !== 'string' || !uuid.test(request.document) || (headset.mode !== undefined ? !['mr', 'vr'].includes(request.mode as string) || typeof request.generation !== 'string' || !uuid.test(request.generation) || request.supersedes !== undefined : request.mode !== undefined || request.generation !== undefined || (request.supersedes !== undefined && (typeof request.supersedes !== 'string' || !uuid.test(request.supersedes))))) throw new HttpError(400, 'Invalid Mode request');
-        if (state.phase !== 'running' || state.frameDocument !== request.document) throw new HttpError(409, 'The headset document or run changed; Mode was not applied');
+        if (state.phase !== 'running' || state.frameDocument !== request.document) throw this.refuseMode(headset, 'The headset document or run changed; Mode was not applied');
       }
       const held = { ...current.headset };
       const pending = held.mode && held.mode.document === state.frameDocument && held.mode.requestId !== held.confirmedMode?.requestId ? held.mode : undefined;
       if (headset.mode !== undefined) {
-        if ((headset.mode as { generation: string }).generation !== held.modeGeneration || (pending && pending.requestId !== (headset.mode as { requestId: string }).requestId)) throw new HttpError(409, 'Mode must be reconciled before changing it');
+        if ((headset.mode as { generation: string }).generation !== held.modeGeneration || (pending && pending.requestId !== (headset.mode as { requestId: string }).requestId)) throw this.refuseMode(headset, 'Mode must be reconciled before changing it');
         delete held.modeProbe;
+        this.outputLog.chosen((headset.mode as { mode: 'mr' | 'vr' }).mode, (headset.mode as { requestId: string }).requestId, (headset.mode as { document: string }).document);
       }
       if (headset.modeProbe !== undefined) {
-        if (pending && pending.requestId !== (headset.modeProbe as { supersedes?: string }).supersedes) throw new HttpError(409, 'A Mode change is already in progress');
+        if (pending && pending.requestId !== (headset.modeProbe as { supersedes?: string }).supersedes) throw this.refuseMode(headset, 'A Mode change is already in progress');
+        this.outputLog.replaced((headset.modeProbe as { supersedes?: string }).supersedes);
         delete held.mode;
         held.modeGeneration = (headset.modeProbe as { requestId: string }).requestId;
       }

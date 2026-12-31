@@ -30,12 +30,17 @@ function validChoice(value: unknown): value is HeadsetPointerChoice {
  * Serial bounded polling, as for the app cursor: each change made in the panel reaches `apply` within about a second. It
  * stops when the panel says the run is over (404) or the returned function is called.
  */
-export function watchHeadsetPointer(options: { href: string; apply(choice: HeadsetPointerChoice): void; fetch?: typeof fetch; intervalMs?: number }): (() => void) | null {
+export function watchHeadsetPointer(options: { href: string; apply(choice: HeadsetPointerChoice): void; status?(): { frameAgeMs: number | null; hidden: boolean }; fetch?: typeof fetch; intervalMs?: number }): (() => void) | null {
   const endpoint = headsetPointerEndpoint(options.href), request = options.fetch ?? globalThis.fetch;
   if (!endpoint || typeof request !== 'function') return null;
   let stopped = false, last = '', timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined;
   const read = async () => {
     controller = new AbortController();
+    const status = options.status?.();
+    if (status) {
+      if (status.frameAgeMs !== null) endpoint.searchParams.set('frameAge', String(Math.round(status.frameAgeMs))); else endpoint.searchParams.delete('frameAge');
+      endpoint.searchParams.set('hidden', status.hidden ? '1' : '0');
+    }
     const timeout = setTimeout(() => controller?.abort(), 2000);
     try {
       const response = await request(endpoint, { signal: controller.signal, cache: 'no-store' });
