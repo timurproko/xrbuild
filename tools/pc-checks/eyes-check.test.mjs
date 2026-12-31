@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { eyeResults, eyesCheck, mediaSyncLine, mediaSyncSummary, photoLines } from './eyes-check.mjs';
 import { partsFor } from './parts.mjs';
 
@@ -106,8 +106,8 @@ test('the log puts a Media sync line under each mono or MR photo only, never und
 });
 
 // A stand-in run: the lane answers with the photos' readings, the panel's re-read answers `late`.
-async function runCheck(readings, late, answers) {
-  const headsetSource = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'eyes-')), 'index.html');
+async function runCheck(t, readings, late, answers) {
+  const headsetSource = path.join(await temporaryDirectory(t, { prefix: 'eyes-check' }), 'index.html');
   fs.writeFileSync(headsetSource, '<html></html>');
   const reads = [], questions = [];
   const phases = readings.map((reading, at) => ({ name: `Photo ${at}`, mode: 'mr', reading }));
@@ -118,9 +118,9 @@ async function runCheck(readings, late, answers) {
   return { text: result.results.join('\n'), reads, questions };
 }
 
-test('the end re-reads each photo window and asks the gallery question once, only after an upload was logged', async () => {
+test('the end re-reads each photo window and asks the gallery question once, only after an upload was logged', async t => {
   const first = roomShot({ mediaSync: sync('on', [], { since: '1782000000.500' }) }), second = roomShot({ mediaSync: sync('on', [], { since: '1782000030.500' }) });
-  const { text, reads, questions } = await runCheck([first, second], [sync('on', [uploaded(3, 'after')]), sync('on')], 'No');
+  const { text, reads, questions } = await runCheck(t, [first, second], [sync('on', [uploaded(3, 'after')]), sync('on')], 'No');
   assert.equal(reads.length, 2);
   assert.match(reads[0], /^\/api\/screenshots\/media-sync\?since=1782000000\.500&removedAfter=1\.6&until=1782000030\.500$/);
   assert.match(reads[1], /^\/api\/screenshots\/media-sync\?since=1782000030\.500&removedAfter=1\.6$/);
@@ -130,8 +130,8 @@ test('the end re-reads each photo window and asks the gallery question once, onl
   assert.match(text, /Gallery: No$/m);
 });
 
-test('with sync off nothing is uploaded and the gallery question is never asked', async () => {
-  const { text, questions } = await runCheck([roomShot({ mediaSync: sync('off') })], [sync('off')], 'Yes');
+test('with sync off nothing is uploaded and the gallery question is never asked', async t => {
+  const { text, questions } = await runCheck(t, [roomShot({ mediaSync: sync('off') })], [sync('off')], 'Yes');
   assert.deepEqual(questions, []);
   assert.match(text, /said media sync is off; not uploaded/);
   assert.doesNotMatch(text, /Gallery:/);
