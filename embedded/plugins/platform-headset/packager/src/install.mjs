@@ -358,15 +358,15 @@ export async function installGradle(context, {log, fetchImpl = globalThis.fetch,
 }
 
 /**
- * The packaging library: Google's Bubblewrap core 1.27.0 (Apache-2.0), the newest release at least two weeks old.
+ * The packaging library: Google's Bubblewrap core 1.28.1 (Apache-2.0), the newest release at least two weeks old.
  * Installed with `npm ci` from the lockfile shipped beside this plugin, install scripts disabled, so every dependency
  * is the reviewed exact version. The tarball checksum is the one npm publishes (sha512) recomputed as SHA-256.
  */
 export const LIBRARY = Object.freeze({
   name: '@bubblewrap/core',
-  version: '1.27.0',
-  url: 'https://registry.npmjs.org/@bubblewrap/core/-/core-1.27.0.tgz',
-  sha256: '450063e3e44d0fe6fb7348e5d4be499ab5a770c942e25b64973767a40059be76',
+  version: '1.28.1',
+  url: 'https://registry.npmjs.org/@bubblewrap/core/-/core-1.28.1.tgz',
+  sha256: '570461f1b1b76155628915f064fef32b8688e2ae638ddfc0cbf022f8676d5a04',
   license: 'https://www.apache.org/licenses/LICENSE-2.0',
   module: 'node_modules/@bubblewrap/core/dist/index.js',
   notice: 'node_modules/@bubblewrap/core/LICENSE',
@@ -471,6 +471,8 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
   const npmEnv = {...process.env, npm_config_cache: path.join(tools, 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false'};
   await npm([npmCli, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=warn'], {cwd: root, env: npmEnv, log, signal});
   if (signal?.aborted) throw cancelled();
+  // The 1.28.1 package ships no LICENSE file, so the Apache-2.0 text 1.27.0 shipped (kept beside the lockfile) is its notice.
+  if (await exists(path.dirname(path.join(root, LIBRARY.notice)))) await fs.copyFile(path.join(lockFolder(), 'LICENSE.bubblewrap'), path.join(root, LIBRARY.notice));
   if (!await exists(path.join(root, LIBRARY.module)) || !await exists(path.join(root, LIBRARY.notice))) throw Error('The packaging library is incomplete after npm ci');
   const libraryModule = await import(pathToFileURL(path.join(root, LIBRARY.module)).href);
   const library = libraryModule.default ?? libraryModule;
