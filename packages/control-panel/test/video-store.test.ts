@@ -39,7 +39,7 @@ test('a record write never reuses a planted temporary and leaves none behind', a
   assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.tmp')), [`${record.id}.json.tmp`]);
 });
 
-test('a clip another panel is already recovering is left to it, and one whose claimant is gone is recovered', async t => {
+test('a clip with a recovery claim is left alone whoever holds it, and is recovered once the claim is removed', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
   await fs.copyFile(FIXTURE, store.filePath(record));
@@ -49,6 +49,9 @@ test('a clip another panel is already recovering is left to it, and one whose cl
   assert.deepEqual(await store.list(), []);
   assert.equal(JSON.parse(await fs.readFile(path.join(store.videoRoot, 'cube', `${record.id}.json`), 'utf8')).state, 'recording');
   await fs.writeFile(claim, String(2 ** 22));
+  await store.recover();
+  assert.deepEqual(await store.list(), [], 'a claim of a gone panel is not taken over');
+  await fs.rm(claim);
   await store.recover();
   const [kept] = await store.list();
   assert.equal(kept?.state, 'partial');
@@ -82,4 +85,16 @@ test('the export sweep removes a stale staged export and leaves a file it did no
   await fs.utimes(foreign, old, old);
   await store.sweepExports();
   assert.deepEqual(await fs.readdir(store.exportRoot), ['notes.txt']);
+});
+
+// Intent: review finding recover-only-abandoned-clips: two panels recovering one clip at once finish it once.
+test('two recoveries racing for one closed clip leave one partial record and no claim', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), first = new VideoStore(user), second = new VideoStore(user);
+  const record = await first.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, first.filePath(record));
+  await Promise.all([first.recover(), second.recover()]);
+  const listed = await first.list();
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].state, 'partial');
+  assert.deepEqual((await fs.readdir(path.join(first.videoRoot, 'cube'))).filter(name => name.includes('.recovering')), []);
 });

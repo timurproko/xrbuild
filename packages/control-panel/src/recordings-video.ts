@@ -216,36 +216,19 @@ export class VideoStore {
   }
 
   /**
-   * One recovery of a clip at a time across panels. The claim file is created whole, holder included, by linking a finished
-   * file into place, so no one ever sees it empty. A claim whose holder is gone is moved aside and checked to be the one that was
-   * read before it is dropped; one that turns out to be a live holder's replacement is put back.
+   * One recovery of a clip at a time across panels. The claim is created whole by linking a finished file into place, so no one
+   * ever sees it empty. An existing claim is never taken over, whoever held it: a stale observation cannot evict a replacement
+   * holder, and a claim a crashed panel left stays until it is removed by hand. Only the acquisition that made it releases it.
    */
   private async claim(record: Pick<VideoRecord, 'app' | 'id'>): Promise<(() => Promise<void>) | null> {
     const file = path.join(this.appDir(record.app), `${record.id}.recovering`);
     const token = `${process.pid}:${randomUUID()}`;
     const mine = `${file}.${randomUUID()}.tmp`;
     await fs.writeFile(mine, token, { flag: 'wx' });
-    const pidOf = (text: string) => Number(text.split(':')[0]);
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          await fs.link(mine, file);
-          // Only this acquisition is released: a claim another panel took over since is not ours to remove.
-          return async () => { if (await fs.readFile(file, 'utf8').catch(() => '') === token) await fs.rm(file, { force: true }); };
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null;
-          const read = await fs.readFile(file, 'utf8').catch(() => '');
-          const holder = pidOf(read);
-          if (!holder || alive(holder)) return null;
-          const aside = `${file}.${randomUUID()}.old`;
-          if (!await fs.rename(file, aside).then(() => true, () => false)) continue;
-          const moved = await fs.readFile(aside, 'utf8').catch(() => '');
-          if (moved !== read) { await fs.link(aside, file).catch(() => {}); await fs.rm(aside, { force: true }); return null; }
-          await fs.rm(aside, { force: true });
-        }
-      }
-      return null;
-    } finally { await fs.rm(mine, { force: true }); }
+      await fs.link(mine, file);
+      return async () => { if (await fs.readFile(file, 'utf8').catch(() => '') === token) await fs.rm(file, { force: true }); };
+    } catch { return null; } finally { await fs.rm(mine, { force: true }); }
   }
 
   /** Every finished clip, newest first. Reading changes nothing: a clip still marked `recording` is not listed until it has been finished or recovered. */
