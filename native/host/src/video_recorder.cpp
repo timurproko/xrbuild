@@ -387,7 +387,7 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
       MFT_REGISTER_TYPE_INFO outType{MFMediaType_Video, MFVideoFormat_H264};
       IMFActivate** activates = nullptr;
       UINT32 count = 0;
-      MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTMODE, nullptr, &outType, &activates, &count);
+      MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER, nullptr, &outType, &activates, &count);
       for (UINT32 i = 0; i < count; i++) activates[i]->Release();
       CoTaskMemFree(activates);
       ComPtr<IMFDXGIDeviceManager> manager;
