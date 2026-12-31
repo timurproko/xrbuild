@@ -31,6 +31,8 @@ test('Update checks in the small dialog, lists only what is new and starts, pinn
   await panel.remoteUpdates.check();
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    // The easing is skipped under reduced motion, which hosted Windows runners report; the test asks for motion itself.
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     // The page holds the check while the test reads the checking state, records each size easing of the Update dialog, and
     // records what Copy writes.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
