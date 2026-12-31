@@ -23,7 +23,8 @@ test('a file cut inside its last fragment keeps the fragments before it, and one
   const kept = await recoverFragments(cut);
   assert.ok(kept);
   assert.equal(kept.fragments, 3);
-  assert.equal((await fs.stat(cut)).size, kept.keepBytes);
+  // The kept prefix ends where the last fragment's moof box begins, read from the bytes, not from the parser under test.
+  assert.equal((await fs.stat(cut)).size, whole.lastIndexOf(Buffer.from('moof')) - 4);
   assert.equal((await inspectFragments(cut))?.fragments, 3, 'the trimmed file reads cleanly');
   const headerOnly = path.join(dir, 'header.mp4');
   await fs.writeFile(headerOnly, whole.subarray(0, whole.indexOf(Buffer.from('moof')) - 4));
@@ -41,7 +42,8 @@ test('a gap before the last fragment stays in the duration, so a page that held 
   await fs.writeFile(gap, whole);
   const after = await inspectFragments(gap);
   assert.ok(after);
-  assert.ok(Math.abs(after.durationMs - (before.durationMs + 3000)) <= 1, `duration ${after.durationMs} against ${before.durationMs} + 3000`);
+  // The fixture is 2 s long (ffmpeg, 10 fps); moving its last fragment 3 s later makes the clip 5 s long, whatever the parser reads.
+  assert.ok(Math.abs(after.durationMs - 5000) <= 100, `duration ${after.durationMs} against 5000`);
 });
 
 test('bytes that cannot be read or understood are reported, never taken for an empty clip', async t => {
