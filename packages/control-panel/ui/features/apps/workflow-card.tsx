@@ -235,9 +235,12 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
 function WorkflowCollapsible({ name, label, headingId, listId, className, hidden, heading, count, countId, actions, children }:
   { name: keyof typeof COLLAPSED; label: string; headingId: string; listId: string; className: string; hidden?: boolean; heading: ReactNode; count: ReactNode; countId?: string; actions: WorkflowActions; children: (collapsed: boolean) => ReactNode }) {
   const [collapsed, setCollapsed] = useStoredFlag(COLLAPSED[name]);
+  // The app card itself eases and the cards below follow its edge, as on a Runtime or App fold; easing only the column
+  // around it would leave the card snapping inside.
+  const card = () => document.getElementById(headingId)?.closest<HTMLElement>('.card') ?? undefined;
   return (
     <Collapsible name={name} label={label} headingId={headingId} bodyId={listId} className={className} hidden={hidden} collapsed={collapsed}
-      onToggle={() => actions.animateHeights(() => flushSync(() => setCollapsed(!collapsed)))} heading={heading} count={count} countId={countId}>
+      onToggle={() => actions.animateHeights(() => flushSync(() => setCollapsed(!collapsed)), card())} heading={heading} count={count} countId={countId}>
       {children(collapsed)}
     </Collapsible>
   );

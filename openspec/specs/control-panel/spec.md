@@ -797,7 +797,7 @@ Text, activity, compact, icon and legacy tabs, not secondary tabs, SHALL use one
 
 ### Requirement: Shared tab-block motion and bright selection
 
-Selected tab text/icons and sidebar choices SHALL use the theme foreground, white in dark mode. Pointer and keyboard tab changes, and folding or unfolding the Runtime or App card, SHALL reuse the shared 220ms height transition on that card or sidebar. Rapid switches SHALL retarget; reduced motion SHALL skip interpolation. Cleanup SHALL restore natural sizing and scrolling without transient scrollbar flashes or clipped underlines.
+Selected tab text/icons and sidebar choices SHALL use the theme foreground, white in dark mode. Pointer and keyboard tab changes, and folding or unfolding the Runtime or App card or the app card's Builds or Live list, SHALL reuse the shared 220ms height transition on that card or sidebar. Rapid switches SHALL retarget; reduced motion SHALL skip interpolation. Cleanup SHALL restore natural sizing and scrolling without transient scrollbar flashes or clipped underlines.
 
 #### Scenario: Compact sidebar tab change
 - **WHEN** the person switches Hands, Debug or another tabbed block between different content heights
@@ -814,6 +814,10 @@ Selected tab text/icons and sidebar choices SHALL use the theme foreground, whit
 #### Scenario: Runtime or App card fold
 - **WHEN** the person folds or unfolds the Runtime or App card with its chevron
 - **THEN** that card eases to its new height with the same transition as a tab switch, what is below it follows its edge on every frame, and it ends at its natural height
+
+#### Scenario: Builds or Live list fold
+- **WHEN** the person folds or unfolds the Builds list on Build or the Live list on Publish with its chevron
+- **THEN** the app card eases to its new height with the same transition as its tab switch, the Runtime card below follows its edge on every frame, and with reduced motion the card takes its new height at once
 
 ### Requirement: Immediate shared preset menus
 
@@ -4657,11 +4661,11 @@ The active Record button SHALL have no right-hand dividing line beside its Recor
 
 ### Requirement: Build Embedded aligns with Run Dev server
 
-When Build offers Embedded, its toggle SHALL align to the right edge of the Platform row, like Run’s Dev server, without changing how the toggle works.
+When Build offers Embedded, its package mode dropdown (Embedded or Published) SHALL align to the right edge of the Platform row, like Run’s Dev server, without changing how the dropdown works.
 
 #### Scenario: An app offers Embedded on Build
 - **WHEN** a person opens Build and there is room on the Platform row
-- **THEN** the platform choices stay on the left and Embedded sits on the right, at the same edge as Dev server on Run.
+- **THEN** the platform choices stay on the left and the package mode dropdown sits on the right, at the same edge as Dev server on Run.
 
 ### Requirement: Settings tab cursor reflects interaction
 
