@@ -11,6 +11,7 @@ test('the library declares the settings with their approved defaults, under four
   const { parameters } = componentLibrary;
   assert.deepEqual(Object.entries(parameters).map(([name, p]) => [name, p.type, p.label, p.default]), [
     ['voice', 'toggle', 'Voice', 'on'],
+    ['microphone', 'device', 'Microphone', 'default'],
     ['listening', 'choice', 'Listening', 'continuous'],
     ['feedback', 'toggle', 'Action feedback', 'on'],
     ['captions', 'choice', 'Captions', 'live'],
@@ -44,16 +45,16 @@ test('the app manifest declares the push to talk controller action', () => {
 
 test('the scene props carry every setting the code reads, as the panel stores them', () => {
   const props = componentSceneProps(manifest, { 'bundled:voice-assistant': {
-    voice: 'off', listening: 'push', feedback: 'off', captions: 'final', languages: 'ru|pl', spoken: 'pl', accuracy: 'best',
+    voice: 'off', microphone: 'device:Desk USB', listening: 'push', feedback: 'off', captions: 'final', languages: 'ru|pl', spoken: 'pl', accuracy: 'best',
     unsure: 'show', multi: 'off', device: 'either', load: 'first-use', developer: 'on', keepText: 'on' } });
   assert.deepEqual(readVoiceSettings(props), {
-    voice: false, listening: 'push', feedback: false, captions: 'final', languages: ['ru', 'pl'], spoken: 'pl', accuracy: 'best',
+    voice: false, microphone: 'device:Desk USB', listening: 'push', feedback: false, captions: 'final', languages: ['ru', 'pl'], spoken: 'pl', accuracy: 'best',
     unsure: 'show', multi: false, device: 'either', load: 'first-use', developer: true, keepText: true });
 });
 
 test('an app that was given no settings gets the approved defaults, and an unknown value falls back to its default', () => {
   assert.deepEqual(readVoiceSettings(componentSceneProps(manifest, {})), {
-    voice: true, listening: 'continuous', feedback: true, captions: 'live', languages: ALL, spoken: 'auto', accuracy: 'standard',
+    voice: true, microphone: 'default', listening: 'continuous', feedback: true, captions: 'live', languages: ALL, spoken: 'auto', accuracy: 'standard',
     unsure: 'ask', multi: true, device: 'gpu', load: 'start', developer: false, keepText: false });
   assert.equal(readVoiceSettings({ unsure: 'guess', device: 'tpu' }).unsure, 'ask');
   assert.equal(readVoiceSettings({ unsure: 'guess', device: 'tpu' }).device, 'gpu');

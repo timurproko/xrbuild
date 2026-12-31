@@ -23,8 +23,10 @@ export interface SpeechEngine extends AsrPort, LidPort {
   dispose?(): void;
 }
 export interface Microphone {
-  start(onChunk: (pcm: Float32Array) => void): Promise<void>;
+  start(onChunk: (pcm: Float32Array) => void, device?: string): Promise<void>;
   stop(): void;
+  /** True when the chosen microphone was missing and the system default was opened. */
+  readonly fellBack?: boolean;
 }
 
 export type SpeechState = 'off' | 'loading' | 'listening' | 'hearing' | 'working' | 'waiting' | 'blocked';
@@ -49,6 +51,8 @@ export interface Turn { text: string; language: SpeechLanguage; languageSource: 
 export interface SpeechSnapshot {
   state: SpeechState;
   mic: 'closed' | 'open' | MicrophoneFailure;
+  /** The chosen microphone is not connected and the system default is in use. */
+  micFallback: boolean;
   models: { state: 'idle' | 'loading' | 'ready' | 'failed'; loaded?: number; total?: number; message?: string };
   language: SpeechLanguage | null;
   languageSource: 'detected' | 'fixed' | 'kept' | null;
@@ -97,7 +101,8 @@ export class SpeechController {
   private last: SpeechLanguage;
   private holding = false;
   private running = false;
-  private snap: SpeechSnapshot = { state: 'off', mic: 'closed', models: { state: 'idle' }, language: null, languageSource: null, partial: '', final: '', result: null, timing: null };
+  private device = 'default';
+  private snap: SpeechSnapshot = { state: 'off', mic: 'closed', micFallback: false, models: { state: 'idle' }, language: null, languageSource: null, partial: '', final: '', result: null, timing: null };
   private readonly languages: SpeechLanguage[];
   private readonly stopListening: () => void;
   private loaded: Promise<void> | null = null;
@@ -143,13 +148,14 @@ export class SpeechController {
     if (!this.running) return;
     const { microphone } = this.options;
     if (microphone) {
-      try { await microphone.start(pcm => { void this.feed(pcm); }); } catch (error) {
+      this.device = this.settings.microphone;
+      try { await microphone.start(pcm => { void this.feed(pcm); }, this.device); } catch (error) {
         this.running = false;
         const reason = (error as { reason?: MicrophoneFailure }).reason ?? 'failed';
         this.set({ state: 'blocked', mic: reason });
         return;
       }
-      this.set({ mic: 'open' });
+      this.set({ mic: 'open', micFallback: microphone.fellBack ?? false });
     }
     await this.enqueue(async () => {
       if (this.running && this.settings.listening === 'continuous') await this.openTurn();
@@ -185,10 +191,25 @@ export class SpeechController {
     if (!this.settings.voice) { if (this.running) await this.disable(); this.set({ state: 'off' }); return; }
     // Voice on again in Continuous starts listening, as at the start of the app; a microphone that was refused is not asked again until a press.
     if (!this.running) { if (this.settings.listening === 'continuous' && this.snap.state === 'off') await this.enable(); return; }
+    if (this.options.microphone && this.settings.microphone !== this.device && this.snap.mic === 'open') await this.reopenMicrophone();
     await this.enqueue(async () => {
       this.holding = false;
       if (this.settings.listening === 'continuous') { if (!this.turn) await this.openTurn(); this.set({ state: 'listening' }); } else { this.turn = null; this.set({ state: 'waiting', partial: '' }); }
     });
+  }
+
+  /** Switches to the microphone chosen in the settings without restarting the app; a sentence in progress is dropped. */
+  private async reopenMicrophone(): Promise<void> {
+    const { microphone } = this.options;
+    if (!microphone) return;
+    microphone.stop();
+    this.device = this.settings.microphone;
+    try { await microphone.start(pcm => { void this.feed(pcm); }, this.device); } catch (error) {
+      this.running = false;
+      this.set({ state: 'blocked', mic: (error as { reason?: MicrophoneFailure }).reason ?? 'failed' });
+      return;
+    }
+    this.set({ mic: 'open', micFallback: microphone.fellBack ?? false });
   }
 
   dispose(): void { this.stopListening(); this.running = false; this.options.microphone?.stop(); this.options.engine.dispose?.(); this.listeners.clear(); }

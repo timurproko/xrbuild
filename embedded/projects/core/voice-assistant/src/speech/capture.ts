@@ -58,13 +58,20 @@ registerProcessor('voice-capture', Capture);
 `;
 
 export interface MicrophoneOptions {
-  mediaDevices?: Pick<MediaDevices, 'getUserMedia'> | undefined;
+  mediaDevices?: Pick<MediaDevices, 'getUserMedia'> & Partial<Pick<MediaDevices, 'enumerateDevices'>> | undefined;
   /** A test can pass its own context factory; the default asks the browser for one at 16 kHz. */
   createContext?: () => AudioContext;
 }
 
+/** The id of the audio input whose label is `name`, or null when it is not connected or the labels are hidden. */
+async function findInputId(devices: MicrophoneOptions['mediaDevices'], name: string): Promise<string | null> {
+  const list = await devices?.enumerateDevices?.().catch(() => []) ?? [];
+  return list.find(entry => entry.kind === 'audioinput' && entry.label === name)?.deviceId ?? null;
+}
+
 /** Opens the microphone on `start` and closes it on `stop`. The browser's own permission prompt is the user's consent. */
 export function createMicrophone(options: MicrophoneOptions = {}) {
+  let fellBack = false;
   let stream: MediaStream | null = null, context: AudioContext | null = null, node: AudioWorkletNode | null = null;
   const stop = () => {
     node?.port.close(); node?.disconnect();
@@ -74,14 +81,27 @@ export function createMicrophone(options: MicrophoneOptions = {}) {
   };
   return {
     get active() { return node !== null; },
-    async start(onChunk: (pcm: Float32Array) => void): Promise<void> {
+    /** True when the chosen microphone was not found and the system default was opened instead. */
+    get fellBack() { return fellBack; },
+    /** `device` is `default` or `device:<name>`: the name is matched against the labels the browser lists. */
+    async start(onChunk: (pcm: Float32Array) => void, device = 'default'): Promise<void> {
       if (node) return;
       if (typeof isSecureContext === 'boolean' && !isSecureContext) throw new MicrophoneError('insecure');
       const devices = options.mediaDevices ?? (typeof navigator === 'undefined' ? undefined : navigator.mediaDevices);
       if (!devices?.getUserMedia) throw new MicrophoneError('unsupported');
+      const processing = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      fellBack = false;
       try {
         // Echo cancellation and noise suppression help a person talking to a headset's or laptop's microphone.
-        stream = await devices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        stream = await devices.getUserMedia({ audio: processing });
+        if (device.startsWith('device:')) {
+          // Labels are listed only once the page has permission, so the chosen name is looked up after the first stream opened.
+          const id = await findInputId(devices, device.slice('device:'.length));
+          if (id && id !== stream.getAudioTracks()[0]?.getSettings().deviceId) {
+            stream.getTracks().forEach(track => track.stop());
+            stream = await devices.getUserMedia({ audio: { ...processing, deviceId: { exact: id } } });
+          } else fellBack = !id;
+        }
       } catch (error) { throw new MicrophoneError(microphoneFailure(error), (error as { message?: string })?.message); }
       if (typeof AudioWorkletNode === 'undefined') { stop(); throw new MicrophoneError('unsupported'); }
       try {

@@ -28,7 +28,7 @@ loads and checked against the SHA-256 digests in `src/model/runtime.ts`; no npm 
 `src/speech` captures the microphone at 16 kHz (an AudioWorklet), recognises it with TinyASR and finds the language with
 TinyLID, each in its own Web Worker. The WebAssembly runtime and models are fetched from their public hosts when listening
 first starts and each file is checked against a pinned SHA-256; the models are never committed. Only a finished sentence
-reaches the assistant. Settings: Voice, Listening (Continuous starts with the app; Push to talk listens while the microphone
+reaches the assistant. Settings: Voice, Microphone (System default, or one of the microphones of the computer showing Settings, chosen by name and applied without a restart; one that is not connected falls back to the system default and the status line says so; the name is never logged or packaged), Listening (Continuous starts with the app; Push to talk listens while the microphone
 button, the V key or the `push-to-talk` controller action is held), Captions, Action feedback, Languages, Spoken language and
 Speech accuracy. With a text control focused, sentences fill it and "done" returns to commands. Debug topics: Voice and
 Voice timing (words only with Keep transcripts in logs on). `npx tsx test/speech/measure.mjs` prints word error and latency

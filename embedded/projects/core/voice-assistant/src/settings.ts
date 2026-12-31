@@ -9,6 +9,7 @@ export const componentLibrary = {
   label: 'Voice',
   parameters: {
     voice: { type: 'toggle', label: 'Voice', default: 'on' },
+    microphone: { type: 'device', label: 'Microphone', source: 'audio-input', default: 'default' },
     listening: { type: 'choice', label: 'Listening', default: 'continuous',
       options: [{ value: 'continuous', label: 'Continuous' }, { value: 'push', label: 'Push to talk' }] },
     feedback: { type: 'toggle', label: 'Action feedback', default: 'on' },
@@ -44,6 +45,7 @@ export function readVoiceSettings(props: Record<string, string | undefined>): Vo
   const chosen = (props.languages ?? '').split('|').filter((code): code is SpeechLanguage => SPEECH_LANGUAGES.includes(code as SpeechLanguage));
   return {
     voice: toggle(props.voice, DEFAULT_SETTINGS.voice),
+    microphone: props.microphone && /^(default|device:.{1,160})$/.test(props.microphone) ? props.microphone : DEFAULT_SETTINGS.microphone,
     listening: pick(props.listening, ['continuous', 'push'], DEFAULT_SETTINGS.listening),
     feedback: toggle(props.feedback, DEFAULT_SETTINGS.feedback),
     captions: pick(props.captions, ['live', 'final', 'off'], DEFAULT_SETTINGS.captions),

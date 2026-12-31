@@ -124,6 +124,8 @@ export const SPEECH_LANGUAGE_NAMES: Record<SpeechLanguage, string> = { en: 'Engl
 export interface VoiceSettings {
   /** Master switch: off means nothing listens and the microphone is never opened. */
   voice: boolean;
+  /** `default` for the system's microphone, or `device:<name>` for the one chosen in the panel. The name stays on this device. */
+  microphone: string;
   /** Continuous keeps the microphone open and ends a turn at a pause; Push to talk listens only while a button is held. */
   listening: 'continuous' | 'push';
   /** What the caption shows while someone speaks: each word as it comes, the finished sentence only, or nothing. */
@@ -149,7 +151,7 @@ export interface VoiceSettings {
 }
 
 export const DEFAULT_SETTINGS: VoiceSettings = Object.freeze({
-  voice: true, listening: 'continuous', captions: 'live', feedback: true, languages: [...SPEECH_LANGUAGES], spoken: 'auto', accuracy: 'standard',
+  voice: true, microphone: 'default', listening: 'continuous', captions: 'live', feedback: true, languages: [...SPEECH_LANGUAGES], spoken: 'auto', accuracy: 'standard',
   unsure: 'ask', multi: true, device: 'gpu', load: 'start', developer: false, keepText: false,
 });
 

@@ -51,3 +51,15 @@ The app SHALL publish the topics Voice and Voice timing through `runtime.debug`.
 #### Scenario: Words hidden
 - **WHEN** Keep transcripts in logs is off
 - **THEN** the Voice topic carries no words
+
+### Requirement: The microphone is chosen in Settings
+
+Voice Assistant SHALL declare a Microphone setting, System default unless another is chosen, and SHALL switch to a newly chosen microphone without restarting the app. A chosen microphone that is not connected SHALL make the app use the system default and say so in its status line. The microphone's name SHALL NOT appear in Debug topics, logs or the compiled app package.
+
+#### Scenario: Another microphone is chosen while listening
+- **WHEN** the Microphone setting changes during a run
+- **THEN** listening continues on the new microphone
+
+#### Scenario: The chosen microphone is missing
+- **WHEN** the chosen microphone is not found when listening starts
+- **THEN** the system default is used and the status line says the chosen one is not connected

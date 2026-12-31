@@ -17,12 +17,12 @@ export function wordErrors(said, heard) {
 }
 
 /** Plays every clip of each language into its own pipeline, in order, as a person would speak them one after another. */
-export async function measure({ languages = ['en', 'ru', 'uk', 'pl', 'de'], accuracy = 'standard' } = {}) {
+export async function measure({ languages = ['en', 'ru', 'uk', 'pl', 'de'], accuracy = 'standard', perLanguage = Infinity } = {}) {
   const files = await speechFiles();
   const rows = [];
   for (const language of languages) {
     const rig = await speechRig({ files, settings: { accuracy, spoken: 'auto' } });
-    for (const entry of CLIPS.filter(c => c.language === language)) {
+    for (const entry of CLIPS.filter(c => c.language === language).slice(0, perLanguage)) {
       const before = rig.turns.length;
       await speak(rig.controller, clip(entry.file));
       const heard = rig.turns.slice(before).map(e => e.turn?.text ?? e.text).join(' ');

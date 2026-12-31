@@ -14,7 +14,7 @@ export function statusLine(speech: SpeechSnapshot, listening: 'continuous' | 'pu
   switch (speech.state) {
     case 'off': return 'Voice is off. Press the microphone to start.';
     case 'loading': return speech.models.total ? `Loading speech models, ${Math.round(100 * (speech.models.loaded ?? 0) / speech.models.total)}%` : 'Loading speech models';
-    case 'listening': return 'Listening';
+    case 'listening': return speech.micFallback ? 'Listening · chosen microphone not connected, using the system default' : 'Listening';
     case 'hearing': return 'Hearing you';
     case 'working': return 'Working on it';
     case 'waiting': return listening === 'push' ? 'Hold the microphone, or the V key, and speak' : 'Listening';

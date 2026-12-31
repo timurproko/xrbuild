@@ -9,6 +9,12 @@
         "label": "Voice",
         "default": "on"
       },
+      "microphone": {
+        "type": "device",
+        "label": "Microphone",
+        "source": "audio-input",
+        "default": "default"
+      },
       "listening": {
         "type": "choice",
         "label": "Listening",
@@ -218,6 +224,7 @@
     "bundled:voice-assistant": {
       "props": {
         "voice": "voice",
+        "microphone": "microphone",
         "listening": "listening",
         "feedback": "feedback",
         "captions": "captions",
@@ -233,6 +240,7 @@
       },
       "defaults": {
         "voice": "on",
+        "microphone": "default",
         "listening": "continuous",
         "feedback": "on",
         "captions": "live",

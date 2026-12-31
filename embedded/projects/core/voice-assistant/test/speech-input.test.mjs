@@ -106,3 +106,47 @@ test('a microphone that is refused, missing or taken says so, and listening does
   }
   assert.equal(microphoneFailure(new Error('anything else')), 'failed');
 });
+
+/** Microphone lists as a browser gives them: labels only after permission, ids that are not names. */
+function fakeDevices(listed) {
+  const asked = [];
+  return { asked, getUserMedia: async constraints => { asked.push(constraints.audio.deviceId?.exact ?? 'default'); return { getAudioTracks: () => [{ getSettings: () => ({ deviceId: constraints.audio.deviceId?.exact ?? 'id-default' }) }], getTracks: () => [{ stop() {} }] }; },
+    enumerateDevices: async () => listed.map(([label, deviceId]) => ({ kind: 'audioinput', label, deviceId })) };
+}
+
+test('the chosen microphone is opened by its name, and one that is not connected falls back to the system default (intent: choose the microphone)', async () => {
+  const listed = [['Room microphone', 'id-room'], ['Desk USB', 'id-desk']];
+  const chosen = fakeDevices(listed);
+  await assert.rejects(createMicrophone({ mediaDevices: chosen }).start(() => {}, 'device:Desk USB'), { reason: 'unsupported' });
+  assert.deepEqual(chosen.asked, ['default', 'id-desk']);
+  const missing = fakeDevices(listed), microphone = createMicrophone({ mediaDevices: missing });
+  await assert.rejects(microphone.start(() => {}, 'device:Unplugged'), { reason: 'unsupported' });
+  assert.deepEqual(missing.asked, ['default']);
+  assert.equal(microphone.fellBack, true);
+  const plain = fakeDevices(listed);
+  await assert.rejects(createMicrophone({ mediaDevices: plain }).start(() => {}, 'default'), { reason: 'unsupported' });
+  assert.deepEqual(plain.asked, ['default']);
+});
+
+test('changing the microphone setting while listening reopens the microphone on the new one and says when it is missing (intent: choose the microphone)', async () => {
+  const opened = [];
+  let fellBack = false;
+  const microphone = { start: async (_onChunk, device) => { opened.push(device); fellBack = device === 'device:Unplugged'; }, stop() { opened.push('stop'); }, get fellBack() { return fellBack; } };
+  const { assistant, controller } = await rig({ microphone });
+  assistant.settings = { ...assistant.settings, microphone: 'device:Unplugged' };
+  await controller.sync();
+  assert.deepEqual(opened, ['default', 'stop', 'device:Unplugged']);
+  assert.equal(controller.snapshot.micFallback, true);
+  assert.equal(controller.snapshot.state, 'listening');
+});
+
+test('recognition stays within the accuracy bar in every language, one turn per sentence (intent: measured word error)', async () => {
+  // The bars sit above the full 50-clip table quoted in the README (word error 0 to 7.5%, language right 70 to 100%) so a
+  // regression in the models, the language rules or the end of a turn fails, and clip-to-clip noise does not.
+  const { measure, summarize } = await import('./speech/measure.mjs');
+  for (const row of summarize(await measure({ perLanguage: 5 }))) {
+    assert.ok(row.wer <= 0.15, `${row.language}: word error ${(row.wer * 100).toFixed(1)}% over 15%`);
+    assert.ok(row.languageRight >= 0.6, `${row.language}: language right ${(row.languageRight * 100).toFixed(0)}% under 60%`);
+    assert.equal(row.oneTurn, 1, `${row.language}: a sentence was split or merged`);
+  }
+});
