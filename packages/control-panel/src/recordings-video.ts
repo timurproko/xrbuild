@@ -381,12 +381,15 @@ export class VideoStore {
     let ours = false, unchecked: unknown = null;
     try {
       const handle = await this.openClip({ ...record, file: path.basename(grave) });
-      try { ours = !emptyOnly || (await handle.stat()).size === 0; } finally { await handle.close(); }
+      let empty = false;
+      try { empty = !emptyOnly || (await handle.stat()).size === 0; } finally { await handle.close(); }
+      ours = empty;  // only after the close succeeded: a handle that did not close is not a checked file
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'NOTCLIP') unchecked = error; }
     if (ours) { await fs.rm(grave, { force: true }); return; }
     try { await fs.link(grave, name); } catch { throw Object.assign(new Error(`The file could not be put back and is kept as ${path.basename(grave)}.`), { code: 'KEPT' }); }
     await fs.rm(grave, { force: true });
-    if (unchecked) throw unchecked;
+    // Not the original's absence (ENOENT before the move, which remove() accepts): after the move every failure is uncertainty.
+    if (unchecked) throw Object.assign(new Error(`The file could not be checked, so it was kept: ${(unchecked as Error).message}`), { code: 'UNCHECKED', cause: unchecked });
   }
 
   /** Removes the reserved file while it is still empty; anything else is left alone. */

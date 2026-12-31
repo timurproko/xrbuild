@@ -311,6 +311,21 @@ test('a delete that cannot check the moved media, or cannot put it back, keeps t
   assert.deepEqual((await fs.readdir(folder)).sort(), before, 'the media is back under its name and both records remain');
   (store as any).handleId = handleId;
   assert.equal((await store.list()).length, 1, 'and the clip is still listed');
+  // Nothing after the move is the original's absence: a file that vanished from under the check and a handle that fails to close both keep the clip.
+  const bytes = await fs.readFile(store.filePath(done!));
+  (store as any).handleId = async () => { throw Object.assign(new Error('gone'), { code: 'ENOENT' }); };
+  await assert.rejects(store.remove(done!), /could not be checked/);
+  (store as any).handleId = handleId;
+  const openClip = store.openClip.bind(store);
+  (store as any).openClip = async (...args: Parameters<VideoStore['openClip']>) => {
+    const handle = await openClip(...args), close = handle.close.bind(handle);
+    handle.close = async () => { await close(); throw Object.assign(new Error('close failed'), { code: 'EIO' }); };
+    return handle;
+  };
+  await assert.rejects(store.remove(done!), /close failed/);
+  (store as any).openClip = openClip;
+  assert.deepEqual((await fs.readdir(folder)).sort(), before, 'both records and the media remain after either failure');
+  assert.deepEqual(await fs.readFile(store.filePath(done!)), bytes, 'the media is byte for byte what it was');
   (store as any).handleId = async () => { throw Object.assign(new Error('sharing violation'), { code: 'EBUSY' }); };
   const link = fs.link;
   fs.link = async () => { throw new Error('no link'); };

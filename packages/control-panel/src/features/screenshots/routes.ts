@@ -53,7 +53,12 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return record;
     };
     // Delete and Show in folder act on the kind the caller selects: a photo and a video can share one id, so the id alone never picks the file.
-    const selected = async () => { const body = await bodyOf(); return body.kind === 'video' ? 'video' : 'photo'; };
+    // An omitted kind is the legacy Photo call; a supplied one that is neither is refused rather than guessed.
+    const selected = async () => {
+      const { kind } = await bodyOf();
+      if (kind !== undefined && kind !== 'video' && kind !== 'photo') throw new HttpError(400, 'Unknown capture kind');
+      return kind === 'video' ? 'video' : 'photo';
+    };
     if (key === 'POST delete') {
       if (await selected() === 'photo') {
         const record = await named();

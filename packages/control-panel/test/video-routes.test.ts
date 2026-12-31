@@ -136,6 +136,9 @@ test('deleting or revealing a capture affects only the selected kind when a phot
   assert.equal((await post('open-folder', 'video')).status, 200);
   assert.equal((await post('open-folder', 'photo')).status, 200);
   assert.deepEqual(opened, [`video:${id}`, `photo:${id}`]);
+  // Intent: XR2-1065 finding reject-unknown-capture-kind: a mistyped kind is refused, never read as the photo that shares the id.
+  for (const route of ['delete', 'open-folder']) assert.equal((await post(route, 'vidoe')).status, 400, route);
+  assert.deepEqual([opened.length, (await service.video.list()).length, (await service.store.list()).length], [2, 1, 1], 'nothing was opened or deleted');
   assert.equal((await post('delete', 'video')).status, 200);
   assert.deepEqual([(await service.video.list()).length, (await service.store.list()).length], [0, 1], 'the video went and the photo stayed');
   assert.equal((await post('delete', 'video')).status, 404, 'a stale video selection never falls through to the photo');

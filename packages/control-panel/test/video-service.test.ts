@@ -64,7 +64,8 @@ test('Stop keeps a complete stereo clip of the run in the user folder, listed ne
   const record = await service.start();
   assert.deepEqual(state.formats, ['h264'], 'the Recorder\'s format setting is what the host is asked for');
   // Intent (own-output-from-first-open): the host is told the identity of the very file the panel reserved, which Windows adopts by that identity.
-  assert.deepEqual(state.fileIds, [(await fs.stat(file())).dev + ':' + (await fs.stat(file())).ino]);
+  const reserved = await fs.stat(file(), { bigint: true });  // the 64-bit file number is exact only as a bigint
+  assert.deepEqual(state.fileIds, [`${reserved.dev}:${reserved.ino}`]);
   assert.equal(service.status().phase, 'recording');
   const done = await service.stop();
   assert.deepEqual([done.state, done.layout, done.platform, done.width, done.height, done.durationMs], ['complete', 'sbs', 'station', 320, 120, 2000]);
