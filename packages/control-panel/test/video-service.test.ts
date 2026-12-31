@@ -5,6 +5,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { VideoService, type HostClip, type HostVideoStop, type VideoHostPort } from '../src/features/screenshots/video-service.ts';
@@ -168,13 +169,12 @@ test('a clip the panel never finished is kept up to its last whole fragment on t
   await fs.writeFile(store.filePath(cut), whole.subarray(0, whole.lastIndexOf(Buffer.from('mdat')) + 20));
   const empty = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T11:00:00Z'), owner: 2 ** 22 });
   await fs.writeFile(store.filePath(empty), '');
-  // A header cut short may still hold footage this panel cannot read, so it is kept and says so, never deleted as empty.
+  // A header cut short may still hold footage this panel cannot read: its bytes stay and no tile is made, so nothing unreadable is listed.
   const unclear = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T12:00:00Z'), owner: 2 ** 22 });
   await fs.writeFile(store.filePath(unclear), whole.subarray(0, 100));
   const listed = await service.list();
-  assert.deepEqual(listed.map(r => [r.id, r.state]), [[unclear.id, 'partial'], [cut.id, 'partial']]);
-  assert.match(listed[0].reason ?? '', /could not be checked/);
-  assert.equal(listed[1].reason, 'The recording was interrupted before it finished.');
+  assert.deepEqual(listed.map(r => [r.id, r.state]), [[cut.id, 'partial']]);
+  assert.equal(listed[0].reason, 'The recording was interrupted before it finished.');
   await assert.rejects(fs.access(store.filePath(empty)));
   assert.equal((await fs.stat(store.filePath(unclear))).size, 100);
 });
@@ -286,7 +286,7 @@ test('a refusal for an occupied output leaves the other file as it was and lists
   state.openRefused = 'A video with that name already exists.';
   const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
   const start = host.start.bind(host);
-  host.start = (target, format, owner) => { void fs.writeFile(target, 'not this clip'); return start(target, format, owner); };
+  host.start = (target, format, owner) => { writeFileSync(target, 'not this clip'); return start(target, format, owner); };
   await assert.rejects(service.start(), /already exists/);
   const folder = path.join(userRoot, 'recordings', 'video', 'bundled-cube');
   assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.mp4')).length, 1);

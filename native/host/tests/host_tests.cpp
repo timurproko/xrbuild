@@ -1827,6 +1827,7 @@ static int g_liveNotProven = 0;
 static videorec::Result recordPage(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, int w, int h, bool stereo, const std::string& format, const std::wstring& path, int frames, double holdMs) {
   videorec::Recorder rec;
   videorec::Result none;
+  { std::ofstream reserved(path, std::ios::binary); }  // the panel reserves the clip's name by creating it empty
   if (!rec.start(path, device, w, h, stereo, format, &none.reason)) return none;
   std::string reason;
   const auto began = std::chrono::steady_clock::now();
@@ -1908,13 +1909,14 @@ static void testVideoRecorder() {
       { std::ofstream(taken, std::ios::binary) << "not a video"; }
       videorec::Recorder occupied;
       std::string occupiedWhy;
-      EXPECT(!occupied.start(taken, device.Get(), w, h, false, format, &occupiedWhy) || occupied.stop(0, 5000).reason.find("already exists") != std::string::npos);
+      EXPECT(!occupied.start(taken, device.Get(), w, h, false, format, &occupiedWhy) || occupied.stop(0, 5000).reason.find("left as it is") != std::string::npos);
       std::ifstream kept(taken, std::ios::binary);
       EXPECT(std::string(std::istreambuf_iterator<char>(kept), {}) == "not a video");
 
       const std::wstring quiet = dir + L"\\quiet.mp4";
       videorec::Recorder rec;
       std::string reason;
+      { std::ofstream reserved(quiet, std::ios::binary); }
       EXPECT(rec.start(quiet, device.Get(), w, h, false, format, &reason));
       double at = 1000.0;
       for (const auto began = std::chrono::steady_clock::now(); !rec.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
@@ -1928,15 +1930,22 @@ static void testVideoRecorder() {
       double lastShown = 0;
       for (size_t pos = shown.find("pts_time="); pos != std::string::npos; pos = shown.find("pts_time=", pos + 1)) lastShown = (std::max)(lastShown, std::atof(shown.c_str() + pos + 9));
       EXPECT(lastShown > 3.0);  // the clip on disk already runs into the quiet time
+      // The writer holds the file it adopted: a file put at its name meanwhile is never written to, and the clip is not lost.
+      const std::wstring moved = dir + L"\\quiet-moved.mp4";
+      EXPECT(MoveFileW(quiet.c_str(), moved.c_str()));
+      { std::ofstream(quiet, std::ios::binary) << "foreign"; }
       const videorec::Result closed = rec.stop(at + 4500.0);
       EXPECT(closed.ok && closed.recorded);
+      std::ifstream foreign(quiet, std::ios::binary);
+      EXPECT(std::string(std::istreambuf_iterator<char>(foreign), {}) == "foreign");
       std::array<int, 3> quietPixel{};
-      EXPECT(pixelAt(quiet, 3.0, w, h, w / 4, h / 4, &quietPixel) && closeTo(quietPixel, 255, 0, 0));  // a seek inside the hold lands on the page
+      EXPECT(pixelAt(moved, 3.0, w, h, w / 4, h / 4, &quietPixel) && closeTo(quietPixel, 255, 0, 0));  // a seek inside the hold lands on the page
 
       const uint8_t bgrRed[3] = {0, 0, 255}, bgrGreen[3] = {0, 255, 0};
       auto red = makeTestPage(device.Get(), context.Get(), w, h, bgrRed), green = makeTestPage(device.Get(), context.Get(), w, h, bgrGreen);
       const std::wstring flipping = dir + L"\\flipping.mp4";
       videorec::Recorder flip;
+      { std::ofstream reserved(flipping, std::ios::binary); }
       EXPECT(flip.start(flipping, device.Get(), w, h, false, format, &reason) && red && green);
       double when = 1000.0;
       for (const auto began = std::chrono::steady_clock::now(); !flip.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
@@ -1960,7 +1969,7 @@ static void testVideoRecorder() {
     if (page) {
       const std::wstring none = dir + L"\\none.mp4";
       const videorec::Result refused = recordPage(device.Get(), context.Get(), page.Get(), w, h, false, "vp9", none, 1, 0.0);
-      EXPECT(!refused.ok && !refused.recorded && refused.reason.find("vp9") != std::string::npos && !std::filesystem::exists(none));
+      EXPECT(!refused.ok && !refused.recorded && refused.reason.find("vp9") != std::string::npos && std::filesystem::file_size(none) == 0);
     }
   }
   std::filesystem::remove_all(dir);

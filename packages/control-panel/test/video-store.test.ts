@@ -108,13 +108,47 @@ test('a link at the library base is refused before anything is created through i
   assert.deepEqual(await fs.readdir(outside), []);
 });
 
-test('removing a reservation leaves a file at its destination that the clip did not create', async t => {
-  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
-  const record = await store.begin(entry);
-  await fs.writeFile(store.filePath(record), 'someone else');
-  await store.removeReservation(record);
-  assert.equal(await fs.readFile(store.filePath(record), 'utf8'), 'someone else');
-  await assert.rejects(fs.stat(path.join(store.videoRoot, 'cube', `${record.id}.json`)));
+// Intent: XR2-979 review finding own-output-from-first-open. The panel creates the clip's empty file itself, so removing a
+// reservation removes that empty file and the owner token, and never a file that has bytes.
+test('removing a reservation removes the empty file it created and leaves one that holds bytes', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  const empty = await store.begin(entry), held = await store.begin(entry);
+  assert.equal((await fs.stat(store.filePath(empty))).size, 0);
+  await fs.writeFile(store.filePath(held), 'someone else');
+  await store.removeReservation(empty);
+  await store.removeReservation(held);
+  assert.deepEqual(await fs.readdir(folder), [`${held.id}.mp4`]);
+  assert.equal(await fs.readFile(store.filePath(held), 'utf8'), 'someone else');
+});
+
+// Intent: XR2-979 review findings own-output-from-first-open and recover-only-abandoned-clips: one owner rule, the reservation
+// sidecar. Interleavings of create, crash, recover, finish and delete each end with the reservation and its outcome gone together or
+// the clip whole, never a lone outcome that revives a deleted clip.
+test('create, crash, recover, finish and delete interleave without a stale finisher reviving a clip', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), other = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  // crash after create: a dead host left no media bytes, so recovery removes the reservation and its empty file.
+  const crashed = await store.begin({ ...entry, owner: 2 ** 22 });
+  await store.recover();
+  assert.deepEqual(await fs.readdir(folder), [], 'an empty reserved file of a dead writer is removed');
+  // crash with media missing altogether (file removed by hand): the reservation is cleaned, not kept forever.
+  const gone = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.rm(store.filePath(gone));
+  await store.recover();
+  assert.deepEqual(await fs.readdir(folder), []);
+  // delete first, then a stale finisher: it must publish nothing.
+  const doomed = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(doomed));
+  await store.remove(doomed);
+  assert.equal(await other.finish(doomed, {}), null);
+  assert.deepEqual(await fs.readdir(folder), []);
+  // finish first, then delete: nothing of the clip stays, outcome included.
+  const done = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(done));
+  assert.equal((await other.finish(done, {}))?.state, 'complete');
+  await store.remove(done);
+  assert.deepEqual(await fs.readdir(folder), []);
+  assert.deepEqual(await store.list(), []);
+  void crashed;
 });
 
 // Intent: review finding contain-video-storage. A staged export lives in a private folder reserved before anything is written,

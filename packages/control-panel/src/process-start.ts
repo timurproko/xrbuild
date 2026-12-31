@@ -9,8 +9,8 @@ export async function readProcessStart(pid: number): Promise<number | null> {
   if (process.platform === 'win32') {
     return new Promise(resolve => {
       execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`], { windowsHide: true, timeout: 10_000 }, (error, stdout) => {
-        const ticks = Number(stdout.trim());
-        resolve(error || !Number.isFinite(ticks) ? null : Math.round(ticks / 10) - 62_135_596_800_000_000);
+        // The 100 ns count is past 2^53, so it is converted as a whole number, never through a double.
+        resolve(error || !/^\d+$/.test(stdout.trim()) ? null : Number(BigInt(stdout.trim()) / 10n - 62_135_596_800_000_000n));
       });
     });
   }

@@ -102,10 +102,10 @@ struct Pipeline {
   bool headerWritten = false, fileCreated = false;
   int packets = 0;   // written to the file: what makes a clip real
   int accepted = 0;  // pictures the encoder took in; a busy encoder (EAGAIN) took none
-  HANDLE guard = INVALID_HANDLE_VALUE;  // the file as created exclusively, held until it is closed so nothing else can take the name
+  HANDLE guard = INVALID_HANDLE_VALUE;  // the empty file the panel reserved, adopted by handle: every write and a delete go through it, never through its name again
   ~Pipeline() {
     avcodec_free_context(&codec);
-    if (out) { if (out->pb) avio_closep(&out->pb); avformat_free_context(out); }
+    if (out) { if (out->pb) { avio_flush(out->pb); av_freep(&out->pb->buffer); avio_context_free(&out->pb); } avformat_free_context(out); }
     av_buffer_unref(&qsvFrames);
     av_buffer_unref(&qsv);
     av_buffer_unref(&frames);
@@ -194,11 +194,37 @@ bool openFormat(Pipeline* p, ID3D11Device* device, const std::string& format, Si
   return false;
 }
 
+int writeHandle(void* opaque, const uint8_t* data, int size) {
+  for (int done = 0; done < size;) {
+    DWORD wrote = 0;
+    if (!WriteFile(static_cast<HANDLE>(opaque), data + done, DWORD(size - done), &wrote, nullptr) || wrote == 0) return AVERROR(EIO);
+    done += int(wrote);
+  }
+  return size;
+}
+
+int64_t seekHandle(void* opaque, int64_t offset, int whence) {
+  const HANDLE file = static_cast<HANDLE>(opaque);
+  LARGE_INTEGER at{}, now{};
+  whence &= ~AVSEEK_FORCE;  // a hint that a seek may be costly, not a different origin
+  if (whence == AVSEEK_SIZE) return GetFileSizeEx(file, &now) ? now.QuadPart : AVERROR(EIO);
+  at.QuadPart = offset;
+  return SetFilePointerEx(file, at, &now, whence == SEEK_SET ? FILE_BEGIN : whence == SEEK_CUR ? FILE_CURRENT : FILE_END) ? now.QuadPart : AVERROR(EIO);
+}
+
 bool openFile(Pipeline* p, const std::wstring& path, bool stereo, std::string* why) {
   const std::string name = utf8(path);
-  // The name is taken atomically, so a file that appears between a check and the open is never overwritten or claimed.
-  p->guard = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (p->guard == INVALID_HANDLE_VALUE) { *why = GetLastError() == ERROR_FILE_EXISTS ? "A video with that name already exists." : "The video file could not be created."; return false; }
+  // The panel reserved this name by creating an empty file; it is adopted once, and everything after goes through this handle. A file
+  // that already holds bytes, or one that is not there, is not the reservation and is left exactly as it is.
+  const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  LARGE_INTEGER size{};
+  BY_HANDLE_FILE_INFORMATION info{};
+  if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &size) || !GetFileInformationByHandle(file, &info) || size.QuadPart != 0 || info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    *why = "The video file is not the empty one reserved for this recording, so it was left as it is.";
+    return false;
+  }
+  p->guard = file;
   p->fileCreated = true;
   if (avformat_alloc_output_context2(&p->out, nullptr, "mp4", name.c_str()) < 0) { *why = "The MP4 writer could not start."; return false; }
   p->stream = avformat_new_stream(p->out, nullptr);
@@ -209,12 +235,14 @@ bool openFile(Pipeline* p, const std::wstring& path, bool stereo, std::string* w
   // The header says the eyes are side by side, so a player or the panel can tell without being told. The MP4 muxer does not write
   // a stereo 3D box for this FFmpeg build, so the layout is a metadata key of the file.
   if (stereo) av_dict_set(&p->out->metadata, "xrb_eyes", "side-by-side", 0);
-  int code = avio_open(&p->out->pb, name.c_str(), AVIO_FLAG_WRITE);
-  if (code < 0) { *why = "The video file could not be created: " + avText(code) + "."; return false; }
+  uint8_t* buffer = static_cast<uint8_t*>(av_malloc(1 << 16));
+  p->out->pb = buffer ? avio_alloc_context(buffer, 1 << 16, 1, p->guard, nullptr, writeHandle, seekHandle) : nullptr;
+  if (!p->out->pb) { av_free(buffer); *why = "The video file could not be opened for writing."; return false; }
+  p->out->flags |= AVFMT_FLAG_CUSTOM_IO;
   AVDictionary* options = nullptr;
   av_dict_set(&options, "movflags", "frag_keyframe+empty_moov+default_base_moof+use_metadata_tags", 0);
   av_dict_set(&options, "frag_duration", "1000000", 0);
-  code = avformat_write_header(p->out, &options);
+  const int code = avformat_write_header(p->out, &options);
   av_dict_free(&options);
   if (code < 0) { *why = writeFailure(code); return false; }
   p->headerWritten = true;
@@ -443,15 +471,17 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
         c.frames = nullptr;
       }
       int code = c.failed ? 0 : encode(&p, nullptr);
-      if (code >= 0 && p.headerWritten) code = av_write_trailer(p.out);
+
+      // A buffered write that failed later is still a failed clip: the last bytes are flushed and the file's own flush is checked before it is called finished.
+      if (code >= 0 && p.headerWritten) { code = av_write_trailer(p.out); if (code >= 0) avio_flush(p.out->pb); if (code >= 0) code = p.out->pb->error < 0 ? p.out->pb->error : FlushFileBuffers(p.guard) ? 0 : AVERROR(EIO); }
       if (code < 0) refuse(c, writeFailure(code));
       else if (p.packets == 0) { c.proven = false; refuse(c, "The encoder took the pictures but made no video."); }
       else { std::lock_guard<std::mutex> hold(c.lock); c.finished = !c.failed; }
     }
-    const bool created = p.fileCreated;
-    owned.reset();  // release the file before it may be deleted
-    // A clip whose encoder never took a real frame is not a recording: nothing of it stays behind.
-    if (!c.proven && created) DeleteFileW(c.path.c_str());
+    // A clip whose encoder never took a real frame is not a recording: the file this recorder adopted is emptied by its handle, which a
+    // delete-sharing open would be needed to remove; the panel that reserved it removes an empty file.
+    if (!c.proven && p.fileCreated) { LARGE_INTEGER start{}; SetFilePointerEx(p.guard, start, nullptr, FILE_BEGIN); SetEndOfFile(p.guard); }
+    owned.reset();
     std::deque<Recorder::Core::Job> unused;
     { std::lock_guard<std::mutex> hold(c.lock); unused.swap(c.queue); }
     for (auto& job : unused) av_frame_free(&job.frame);
