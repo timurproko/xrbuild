@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, type VoiceSettings } from './types.ts';
  * Languages, Spoken language, Speech accuracy, Captions and Action feedback arrive with the builds that read them.
  */
 export const componentLibrary = {
+  label: 'Voice',
   parameters: {
     understandingHeading: { type: 'heading', label: 'Understanding' },
     unsure: { type: 'choice', label: 'When unsure', default: 'ask',

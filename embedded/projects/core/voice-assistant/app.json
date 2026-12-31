@@ -2,6 +2,7 @@
   "name": "Voice Assistant",
   "kind": "app",
   "componentLibrary": {
+    "label": "Voice",
     "parameters": {
       "understandingHeading": {
         "type": "heading",

@@ -655,6 +655,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }}),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: () => panel.acquireTestCapture(),
+    outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
       // The Recorder keeps its last take after saving it; only a take still arming or recording needs stopping.
@@ -1174,6 +1175,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
       // Only a page that can answer a still says so; the photo path reads that to fall back to the system photo at once.
       if (url.searchParams.get('eyes') === '1') panel.headsetEyes.seen();
+      panel.headsetPageStatus(url.searchParams.get('frameAge'), url.searchParams.get('hidden'));
       const choice = panel.headsetPointer(await findProject(url.searchParams.get('project')!));
       if (!choice || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
       res.setHeader('cache-control', 'no-store');

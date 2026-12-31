@@ -170,7 +170,9 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
         await send('Fetch.enable', { patterns: [{ urlPattern: inventory, requestStage: 'Request' }] });
         checkpoint = 'Update and the inventory refresh';
         await f.start();
-        await until(() => paused, 'Update job-end event triggered a real GET /api/projects refresh');
+        // Update's own end no longer announces a change (the restart ends the old view); another change still can.
+        f.original.hub.send('projects-changed', {});
+        await until(() => paused, 'a project change triggered a real GET /api/projects refresh');
         assert.ok(paused);
         assert.equal(paused.request.method, 'GET');
         assert.equal(paused.request.url, inventory);

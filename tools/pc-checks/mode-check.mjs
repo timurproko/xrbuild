@@ -8,7 +8,7 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document) throw new Error('The headset run or document changed during the Output comparison.');
     return state.headset;
   };
-  const waitFor = async (read, description, interval = 500) => {
+  const waitFor = async (read, description, interval = 500, explain = null) => {
     const deadline = performance.now() + 20000;
     while (performance.now() < deadline) {
       if (next?.moved()) return null;
@@ -18,7 +18,7 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
       if (next) await next.pause(Math.min(interval, Math.max(0, deadline - performance.now())));
       else await sleep(Math.min(interval, Math.max(0, deadline - performance.now())));
     }
-    throw new Error(`Could not confirm ${description} in the running headset.`);
+    throw new Error(`Could not confirm ${description} in the running headset.${explain ? ` ${await explain().catch(() => '')}` : ''}`);
   };
   for (const target of [mode === 'vr' ? 'mr' : 'vr', mode]) {
     if (next?.moved()) break;
@@ -26,7 +26,11 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     const generation = await waitFor(async () => {
       const headset = (await api(run.port, 'GET', settingsUrl))?.headset;
       return headset?.confirmedMode?.document === document && headset.modeGeneration && (!headset.mode || headset.mode.requestId === headset.confirmedMode.requestId) ? headset.modeGeneration : null;
-    }, 'the current Output before switching');
+    }, 'the current Output before switching', 500, async () => {
+      // Says which side stayed silent: the panel never asked, or the page never answered.
+      const held = (await api(run.port, 'GET', settingsUrl))?.headset;
+      return `The panel had ${held?.modeProbe ? 'a check waiting for the page' : held?.modeGeneration ? 'asked once and heard no answer' : 'not asked the page yet'}; ${held?.confirmedMode ? `the last answer was for ${held.confirmedMode.document === document ? 'this' : 'an earlier'} page` : 'no answer was recorded'}.`;
+    });
     if (!generation || next?.moved()) break;
     const requestId = randomUUID();
     const started = Date.now();

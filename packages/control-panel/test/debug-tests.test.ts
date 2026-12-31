@@ -110,6 +110,19 @@ test('Debug Test points to an existing owner workspace but finalizes an interrup
   await assert.rejects(fs.stat(path.join(archive.folder(run.id),'copy.json')),{code:'ENOENT'});
 });
 
+// Intent (XR2-1115): a failed headset run keeps its reason and the panel's Output lines in the report the captain sends back.
+test('Debug Test report carries the failure reason and the Output lines',async t=>{
+  const root=await temporaryDirectory(t,{prefix:'debug-test-notes'}), archive=new TestArchive(root), run=admission();
+  const lease=await archive.lock();
+  try {
+    await archive.begin(run); run.status='Done';run.outcome='failed';
+    await archive.finish(run,[],[],{reason:'Could not confirm the current Output before switching in the running headset.',output:[{at:1798738477000,line:'[Headset] Output VR replaced by a check after 5.0 s; headset read the choice 4.2 s ago, last tracked frame 5.3 s ago'}]});
+  } finally {await lease.release();}
+  const report=JSON.parse(await fs.readFile(path.join(archive.publicRoot,run.id,'report.json'),'utf8'));
+  assert.equal(report.reason,'Could not confirm the current Output before switching in the running headset.');
+  assert.equal(report.output.length,1); assert.match(report.output[0].line,/^\[Headset\] Output VR replaced by a check after 5\.0 s/);
+});
+
 test('Debug Test retention expires the published report and private capture together',async t=>{
   const root=await temporaryDirectory(t,{prefix:'debug-test-expiry'}), archive=new TestArchive(root), run=admission();
   const lease=await archive.lock();

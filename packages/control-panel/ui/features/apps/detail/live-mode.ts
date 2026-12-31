@@ -7,7 +7,7 @@ type ModeReport = { mode: Mode; requestId: string; document: string };
 type LiveRun = { projectId: string; startedMs: number; phase: string; platform: string; headset?: { frameReady?: boolean; frameDocument?: string; modeAvailable?: boolean; modeUnavailableReason?: 'no-ar' | 'opt-out' | 'recovery'; vrRecovery?: boolean; mrFallback?: boolean; mode?: ModeReport } };
 type RuntimeSettings = { headset?: { confirmedMode?: ModeReport; mode?: ModeReport; modeGeneration?: string } };
 type Pending = { kind: 'reading' | 'probe' | 'observe' | 'request'; requestId?: string; mode?: Mode };
-type Entry = { projectId: string; startedMs: number; document: string | null; confirmed: Mode | null; pending: Pending | null; warning: string | null; timer?: ReturnType<typeof setTimeout>; generation?: string; restoreMode?: Mode | null; confirmedRequest?: string; lastDocument?: string; announcement?: string; readingRequest?: string | null };
+type Entry = { projectId: string; startedMs: number; document: string | null; confirmed: Mode | null; pending: Pending | null; warning: string | null; timer?: ReturnType<typeof setTimeout>; generation?: string; restoreMode?: Mode | null; wanted?: Mode | null; confirmedRequest?: string; lastDocument?: string; announcement?: string; readingRequest?: string | null };
 
 const CONFIRM_MS = 5000;
 let current: Entry | null = null;
@@ -93,7 +93,7 @@ export function observeLiveMode(run: LiveRun | null) {
   }
   if (headset.modeAvailable !== true) return;
   if (entry.document !== headset.frameDocument) {
-    entry.restoreMode = entry.lastDocument && entry.lastDocument !== headset.frameDocument ? entry.confirmed : null;
+    entry.restoreMode = entry.wanted ?? (entry.lastDocument && entry.lastDocument !== headset.frameDocument ? entry.confirmed : null);
     entry.lastDocument = headset.frameDocument;
     entry.document = headset.frameDocument;
     reconcileDocument(entry);
@@ -104,7 +104,8 @@ export function observeLiveMode(run: LiveRun | null) {
     const kind = entry.pending.kind, actual = headset.mode.mode, restore = entry.restoreMode;
     entry.pending = null;
     entry.restoreMode = null;
-    if (kind === 'probe' && restore && restore !== actual) {
+    entry.warning = null;
+    if (restore && restore !== actual) {
       entry.confirmed = restore;
       void changeLiveMode({ id: entry.projectId }, restore, entry.startedMs, entry.document, true);
       return;
@@ -134,24 +135,38 @@ export function liveModeView(p: { id: string }) {
   return { confirmed: current.confirmed, disabled: !available || !!current.pending, refreshing: !!current.pending || !headset?.frameReady, announcement: current.announcement, warning: headset?.modeUnavailableReason === 'no-ar' && headset.mrFallback ? null : reason ?? current.warning, document: current.document, startedMs: current.startedMs };
 }
 
-export async function changeLiveMode(p: { id: string }, mode: Mode, startedMs: number, document: string, restore = false) {
+/**
+ * The chosen Output is the run's target, not a one-time request: the panel keeps it until the headset shows it, a newer
+ * choice replaces it, or Stop clears it. Returns why the choice cannot reach the headset now, or null when it was sent.
+ */
+export async function changeLiveMode(p: { id: string }, mode: Mode, startedMs: number, document: string | null, restore = false): Promise<string | null> {
   const entry = current, run = liveRun();
-  if (!entry || !active(entry) || entry.startedMs !== startedMs || entry.document !== document || entry.pending || run?.headset?.modeAvailable !== true || !run.headset.frameReady || run.headset.frameDocument !== document || !['mr', 'vr'].includes(mode)) return;
-  if (!restore && entry.confirmed === mode) return;
+  if (!entry || !active(entry) || entry.startedMs !== startedMs || !['mr', 'vr'].includes(mode)) return 'Output cannot be changed: the app is not running on the headset.';
+  if (!restore) entry.wanted = mode;
+  if (!document || entry.document !== document || run?.headset?.modeAvailable !== true || !run.headset.frameReady || run.headset.frameDocument !== document) {
+    entry.warning = 'Output changes when the headset draws again'; redraw();
+    return entry.warning;
+  }
+  if (entry.pending) { entry.restoreMode = mode; return null; }
+  if (!restore && entry.confirmed === mode) return null;
   const requestId = crypto.randomUUID();
   entry.pending = { requestId, kind: 'request', mode };
   entry.warning = null;
   entry.announcement = '';
   redraw();
   entry.timer = setTimeout(() => {
-    if (active(entry) && entry.pending?.requestId === requestId) sendProbe(entry, 'Could not confirm Output', requestId);
+    if (!active(entry) || entry.pending?.requestId !== requestId) return;
+    entry.restoreMode = mode;
+    sendProbe(entry, 'Could not confirm Output', requestId);
   }, CONFIRM_MS);
   try {
     await api('PUT', `${projectUrl(p.id)}/runtime-settings`, { run: startedMs, headset: { mode: { mode, requestId, document, generation: entry.generation } } });
   } catch (error) {
     if (active(entry) && entry.pending?.requestId === requestId) {
       entry.warning = (error as { status?: number }).status === 409 ? 'Output could not be changed because the headset or another window changed. Try again.' : 'Output could not be changed. Check the connection and try again.';
+      entry.restoreMode = mode;
       reconcileDocument(entry);
     }
   }
+  return null;
 }
