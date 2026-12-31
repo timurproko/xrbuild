@@ -70,7 +70,8 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
           // An added open attribute has no old value; the dialog may already be closed again when this runs.
           const opened = record.type === 'attributes' ? (record.oldValue === null ? [record.target] : [])
             : [...record.addedNodes].filter(node => node.nodeType === 1).flatMap(node => [node, ...node.querySelectorAll('dialog[open]')]).filter(node => node.hasAttribute('open'));
-          for (const node of opened) if (node.localName === 'dialog') window.updatePressDialogs.push(node.className);
+          // The Update dialog is known by its data attribute: its classes change with its size while it checks.
+          for (const node of opened) if (node.localName === 'dialog') window.updatePressDialogs.push(node.hasAttribute('data-ds-rebuild-dialog') ? 'Update' : node.className);
         }
       }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'], attributeOldValue: true });
       ${update}.click();
@@ -78,7 +79,7 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
     // The review comes first and closes itself when the person's Update is queued behind the running app.
     await evaluate(PRESS_REVIEW_UPDATE);
     await until(`${working} === 'Update waiting'`, 'the status bar says Update waits');
-    const pressShown = `({ dialogs: window.updatePressDialogs.filter(name => !/rebuild-dialog/.test(name)), open: document.querySelectorAll('dialog[open]').length, notice: /could not start/i.test(document.body.textContent) })`;
+    const pressShown = `({ dialogs: window.updatePressDialogs.filter(name => name !== 'Update'), open: document.querySelectorAll('dialog[open]').length, notice: /could not start/i.test(document.body.textContent) })`;
     assert.deepEqual(await evaluate(pressShown), { dialogs: [], open: 0, notice: false }, 'no other dialog, none left open and no could-not-start notice');
     if (process.env.XRB_PROOF_DIR) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });

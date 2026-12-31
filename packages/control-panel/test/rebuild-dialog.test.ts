@@ -266,7 +266,9 @@ test('Autoclose on finish is one setting; a value only the old Rebuild key holds
   stop();writeAutoclose(fresh,true);assert.equal(heard,1,'a dialog that unmounted no longer listens');
 });
 
-// Source: the XR2-1012 plan the captain approved: Update opens on what will come, and one primary Update starts it.
+// Source: the XR2-1012 plan the captain approved: Update opens on what will come, and one primary Update starts it. The
+// captain's later ask: a check looks like the small Loading dialog, a checkout with nothing new is not listed, and the line
+// under the title drops the counts ("Checked origin just now.").
 const NOW=Date.parse('2026-12-30T14:30:00+01:00');
 const change=(sha:string,name:string,pull:number|null,at:string,body='')=>({sha,name,body,pull,at});
 const core={role:'core',roles:['core'],state:'ok',error:null,defaultBranch:'main',tip:'a'.repeat(40),changes:[
@@ -277,22 +279,27 @@ const read={checkedMs:NOW-60_000,repositories:[core,workspace]};
 
 test('the review lists Core then Workspace with one primary Update and no Cancel',()=>{
   const view=reviewPresentation({phase:'result',read},NOW);
-  assert.equal(view.state,'idle');assert.equal(view.title,'3 new changes');assert.equal(view.message,'Core 2, Workspace 1. Checked origin just now.');
+  assert.equal(view.state,'idle');assert.equal(view.title,'3 new changes');assert.equal(view.message,'Checked origin just now.');
   assert.deepEqual(view.groups.map(group=>[group.label,group.changes.map(item=>[item.pull,item.ago])]),[['Core',[[688,'11 min ago'],[690,'12 min ago']]],['Workspace',[[null,'13 days ago']]]]);
   assert.deepEqual([view.update,view.retry,view.close],['ready',null,false],'Update is the one button: no Retry and no Close, and Cancel is not part of a review');
-  assert.equal(reviewPresentation({phase:'result',read:{...read,repositories:[{...core,changes:[core.changes[0]]},{...workspace,changes:[]}]}},NOW).title,'1 new change');
 });
 
-test('while checking, the last list stays and Update is off',()=>{
+test('a checkout with nothing new is left out, heading included',()=>{
+  const view=reviewPresentation({phase:'result',read:{...read,repositories:[{...core,changes:[core.changes[0]!]},{...workspace,changes:[]}]}},NOW);
+  assert.deepEqual([view.title,view.message],['1 new change','Checked origin just now.']);
+  assert.deepEqual(view.groups.map(group=>group.label),['Core'],'Workspace has no row and no heading');
+});
+
+test('while checking, only the header shows: no list and no buttons',()=>{
   const view=reviewPresentation({phase:'checking',cached:read},NOW);
-  assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['running','Checking for updates','Refreshing from origin…','disabled',null,false]);
-  assert.equal(view.groups.reduce((sum,group)=>sum+group.changes.length,0),3,'the last list is drawn, not a placeholder');
-  assert.deepEqual(reviewPresentation({phase:'checking'},NOW).groups,[],'the first check has no list to keep');
+  assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['running','Checking for updates','Refreshing from origin…',null,null,false]);
+  assert.deepEqual(view.groups,[],'the last list is not drawn while it checks');
 });
 
 test('nothing new offers only Close',()=>{
   const view=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[{...core,changes:[]},{...workspace,changes:[]}]}},NOW);
   assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['done','Already up to date','Core and Workspace match origin/main, checked just now.',null,null,true]);
+  assert.deepEqual(view.groups,[],'the header says it; no checkout is listed with "No new changes."');
   const one=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[{...core,roles:['core','workspace'],changes:[]}]}},NOW);
   assert.equal(one.message,'Core/Workspace match origin/main, checked just now.','a workspace that is the core checkout is one entry');
 });
@@ -302,6 +309,8 @@ test('a failed read shows the last list under a warning with only a primary Retr
   const view=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[failed(core),failed(workspace)]},cached:{...read,checkedMs:NOW-2*3600_000}},NOW);
   assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['failed','Could not check for updates','Origin did not answer. The list shows the last check, 2 h ago.',null,'primary',false]);
   assert.deepEqual(view.groups.map(group=>[group.label,group.warning,group.changes.length]),[['Core','Not refreshed: origin did not answer.',2],['Workspace','Not refreshed: origin did not answer.',1]]);
+  const lastHadOne=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[failed(core),failed(workspace)]},cached:{...read,repositories:[core,{...workspace,changes:[]}]}},NOW);
+  assert.deepEqual(lastHadOne.groups.map(group=>group.label),['Core'],'a checkout the last check found nothing new in is left out');
   assert.equal(reviewPresentation({phase:'result',error:'The check failed (409)'},NOW).message,'The check failed (409)');
 });
 
@@ -310,7 +319,8 @@ test('one unreadable checkout keeps Update and adds Retry, and it is left out of
   const partial={checkedMs:NOW,repositories:[core,unread]};
   const view=reviewPresentation({phase:'result',read:partial},NOW);
   assert.deepEqual([view.title,view.message,view.update,view.retry],['2 new changes','Checked Core just now. Workspace could not be read.','ready','plain']);
-  assert.equal(view.groups[1]!.warning,'Could not read Workspace: Origin did not answer. Update still tries it and reports what happens.');
+  assert.deepEqual(view.groups.map(group=>[group.label,group.warning]),[['Core',undefined],['Workspace','Could not read Workspace: Origin did not answer. Update still tries it and reports what happens.']],
+    'the unread checkout stays listed, with nothing to show but why it could not be read');
   assert.deepEqual(reviewedCommits(partial),{core:'a'.repeat(40)});
   assert.deepEqual(reviewedCommits(read),{core:'a'.repeat(40),workspace:'c'.repeat(40)},"the pin is each checkout's listed tip");
 });

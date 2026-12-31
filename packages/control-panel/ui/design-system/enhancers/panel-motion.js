@@ -27,3 +27,25 @@ export function transitionPanelHeight(root,render,{selector=':scope > .card',dur
   frame=requestAnimationFrame(()=>{element.style.transition=`height ${duration}ms ${tokenValue('--ds-ease-emphasized')||'ease'}`;element.style.height=`${target}px`;timer=setTimeout(finish,duration);});
  });return animated?duration:0;
 }
+
+const dialogSizeAnimations=new WeakMap();
+/**
+ * Eases an open dialog from the size it has now to the size the next change gives it, so a dialog that turns from a small
+ * one into a full one (or back) grows from its centre instead of jumping. Call it before the change and call what it
+ * returns once the change is drawn. A closed dialog, or a person who asks for reduced motion, gets no motion.
+ */
+export function easeDialogSize(dialog,{duration=tokenMs('--ds-duration-medium')}={}){
+ if(!dialog.open||matchMedia('(prefers-reduced-motion: reduce)').matches)return()=>0;
+ // Measured while an earlier easing still runs, this is where that one is now, so a second change continues from it.
+ const from=dialog.getBoundingClientRect();
+ return()=>{
+  dialogSizeAnimations.get(dialog)?.cancel();
+  if(!dialog.open)return 0;
+  const to=dialog.getBoundingClientRect();
+  if(Math.abs(from.width-to.width)<1&&Math.abs(from.height-to.height)<1)return 0;
+  const animation=dialog.animate([{width:`${from.width}px`,height:`${from.height}px`,overflow:'hidden'},{width:`${to.width}px`,height:`${to.height}px`,overflow:'hidden'}],{duration,easing:tokenValue('--ds-ease-emphasized')||'ease'});
+  dialogSizeAnimations.set(dialog,animation);
+  void animation.finished.catch(()=>{}).then(()=>{if(dialogSizeAnimations.get(dialog)===animation)dialogSizeAnimations.delete(dialog);});
+  return duration;
+ };
+}

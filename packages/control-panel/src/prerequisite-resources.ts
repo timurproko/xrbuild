@@ -259,7 +259,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // setup view opens no floating dialog. 320 bytes added; no visible text, import, URL or marker (still none).
   // Re-pinned (video-camera, filled-hand and stereo glyphs): three icon paths are added to the shared icon table that setup
   // bundles. No identifiers, imports, URLs or visible text change; the marker inventory stays empty.
-  'setup.mjs': ['90717fb5c955aecfacdab24a6c154fcca7fd553059a09096b0a79b59b2c02815', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Update review size easing): panel-motion.js adds a dialog size easing that setup never calls, so it is
+  // tree-shaken and the minifier only swaps two local names (T and B, 19 places). Same 33,799-byte length; no marker,
+  // visible text, import or URL changes.
+  'setup.mjs': ['47bd265b5a785234fb29376e0089e846b5e82643056277aced120a282ebb6464', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -365,7 +368,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (rows on scaled screens): segmented tabs in a labeled field take their height from the text line, padding
   // and border, as inputs do, instead of the field height token. Setup draws no segmented field. Only that rule changes:
   // no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['dab1e47de67936fba40dd24d15277e86d0ad43f10e407722c19b12848c7bab01', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Update review fits its list): the .ds-update-changes list drops its fixed height and the unused note rule
+  // goes. Setup draws no Update review. Only those rules change: no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['e077c991450694b0db6983198fb28120f94056c69618303b814872b19c638c34', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

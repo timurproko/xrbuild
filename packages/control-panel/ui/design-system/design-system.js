@@ -15,7 +15,7 @@ export { iconSvg, installIcons } from './enhancers/icons.js';
 export { raiseFloating, positionFloating, openFloating, resumeAnimations, floatingHost, ownsFloatingScroll } from './enhancers/floating.js';
 export { installTooltips } from './enhancers/tooltips.js';
 export { setTabDot, installTabs } from './enhancers/tabs.js';
-export { setRevealed, stabilizePanelHeight, transitionPanelHeight } from './enhancers/panel-motion.js';
+export { easeDialogSize, setRevealed, stabilizePanelHeight, transitionPanelHeight } from './enhancers/panel-motion.js';
 export { emojiFavicon, setPageIdentity, updateRebuildChip, updateRestartChip } from './enhancers/identity-chips.js';
 export { renderField, switchWithSides, progressLabel, stepProgress, setProgressTitle, sentenceText, enhanceHelpText, setFieldError, fieldFocusSelector, busyAfter } from './enhancers/field-text.js';
 export { enhanceNumberInput, installNumberSteppers } from './enhancers/number-steppers.js';

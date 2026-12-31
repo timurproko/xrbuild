@@ -1,5 +1,5 @@
 // One framework-neutral host rebuild dialog for Control Panel, Plugins Manager and registered tools.
-import {sentenceText, setProgressTitle, stepProgress} from '../../design-system/design-system.js';
+import {easeDialogSize, sentenceText, setProgressTitle, stepProgress} from '../../design-system/design-system.js';
 import {requireConsoleViews} from './console-views.js';
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {showErrorDialog} from '../../design-system/enhancers/error-dialog.js';
@@ -63,32 +63,32 @@ const checkoutLabel = (repo: CheckoutRepo) => (repo.roles ?? [repo.role]).map(ro
 const joinNames = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 
 /**
- * What the Update dialog shows before Update runs. `phase` is `checking` (the last list stays, Update is off) or `result`
- * (a read just ended, or failed with `error`). Pure: the controller draws it, tests read it.
+ * What the Update dialog shows before Update runs. `phase` is `checking` (only the header, as the small Loading dialog) or
+ * `result` (a read just ended, or failed with `error`). A result lists only the checkouts with something to show: changes, or
+ * a warning that they could not be read. Pure: the controller draws it, tests read it.
  */
 export function reviewPresentation({ phase, read = null, cached = null, error = '' }: {phase: 'checking' | 'result'; read?: IncomingReadRecord | null; cached?: IncomingReadRecord | null; error?: string}, now = Date.now()): ReviewView {
   const group = (repo: IncomingRepoRecord, extra: {warning?: string} = {}) => ({ key: repo.role, label: checkoutLabel(repo), changes: (repo.changes ?? []).map(change => ({ sha: change.sha, name: change.name, body: change.body, pull: change.pull, ago: agoText(Date.parse(change.at), now) })), ...extra });
   const none = { update: null, retry: null, close: false };
-  if (phase === 'checking') return { state: 'running', title: 'Checking for updates', message: 'Refreshing from origin…', groups: (cached?.repositories ?? []).map(repo => group(repo)),
-    ...none, update: 'disabled', updateTip: 'Available once the list is refreshed' };
+  if (phase === 'checking') return { state: 'running', title: 'Checking for updates', message: 'Refreshing from origin…', groups: [], ...none };
   const repos = read?.repositories ?? [];
   const unread = repos.filter(repo => repo.state === 'failed');
   if (!read || unread.length === repos.length) {
     const last = cached?.checkedMs ? `The list shows the last check, ${agoText(cached.checkedMs, now)}.` : '';
     return { state: 'failed', title: 'Could not check for updates', message: [error || 'Origin did not answer.', last].filter(Boolean).join(' '),
-      groups: (cached?.repositories ?? []).map(repo => group(repo, { warning: 'Not refreshed: origin did not answer.' })), ...none, retry: 'primary' };
+      groups: (cached?.repositories ?? []).filter(repo => repo.changes?.length).map(repo => group(repo, { warning: 'Not refreshed: origin did not answer.' })), ...none, retry: 'primary' };
   }
   const total = repos.reduce((sum, repo) => sum + repo.changes.length, 0);
-  const groups = repos.map(repo => group(repo, repo.state === 'failed' ? { warning: `Could not read ${checkoutLabel(repo)}: ${repo.error || 'origin did not answer.'} Update still tries it and reports what happens.` } : {}));
+  const groups = repos.filter(repo => repo.changes.length || repo.state === 'failed')
+    .map(repo => group(repo, repo.state === 'failed' ? { warning: `Could not read ${checkoutLabel(repo)}: ${repo.error || 'origin did not answer.'} Update still tries it and reports what happens.` } : {}));
   const unfinished = repos.filter(repo => repo.unfinished);
   if (!total && !unread.length && unfinished.length) return { state: 'idle', title: 'Finish the last update',
     message: `The last update did not finish its setup and rebuild for ${joinNames(unfinished.map(checkoutLabel))}. Update finishes it.`,
     groups, ...none, update: 'ready', updateTip: 'Finish the setup and rebuild' };
   if (!total && !unread.length) return { state: 'done', title: 'Already up to date',
     message: `${joinNames(repos.map(checkoutLabel))} match origin/${repos[0].defaultBranch ?? 'main'}, checked just now.`, groups, ...none, close: true };
-  const counts = repos.filter(repo => repo.changes.length).map(repo => `${checkoutLabel(repo)} ${repo.changes.length}`).join(', ');
   return { state: 'idle', title: total ? `${total} new change${total === 1 ? '' : 's'}` : 'No new changes',
-    message: unread.length ? `Checked ${joinNames(repos.filter(repo => repo.state === 'ok').map(checkoutLabel))} just now. ${joinNames(unread.map(checkoutLabel))} could not be read.` : `${counts}. Checked origin just now.`,
+    message: unread.length ? `Checked ${joinNames(repos.filter(repo => repo.state === 'ok').map(checkoutLabel))} just now. ${joinNames(unread.map(checkoutLabel))} could not be read.` : 'Checked origin just now.',
     groups, ...none, retry: unread.length ? 'plain' : null, update: 'ready', updateTip: 'Apply exactly these changes, then rebuild' };
 }
 
@@ -360,6 +360,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     if (!review) return;
     review = null;
     changes.hidden = updateButton.hidden = true;
+    actions.hidden = false;
+    dialog.classList.add('ds-rebuild-dialog');
     retry.classList.remove('primary');
   };
   updateButton.addEventListener('click', () => { void review?.handlers.update?.(); });
@@ -418,25 +420,34 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     setRecovery(callbacks: RebuildRecovery) { recovery = callbacks; },
     /** Adds or replaces some callbacks, keeping the others (a Retry already set stays). */
     addRecovery(callbacks: RebuildRecovery) { recovery = { ...recovery, ...callbacks }; },
-    /** Update's review in this dialog: the list, then Update. Closing it (the corner X, Escape, Close) calls `handlers.dismiss`. */
+    /**
+     * Update's review in this dialog: the list, then Update. With no list (while it checks, or with nothing to list) it is the
+     * small progress dialog, a list makes it the full Update dialog, and each change of size eases. Closing it (the corner X,
+     * Escape, Close) calls `handlers.dismiss`.
+     */
     showReview(view: ReviewView, handlers: ReviewHandlers) {
       review = { handlers };
       currentJob = null; cancelPending = false; cancelError = '';
+      const eased = easeDialogSize(dialog);
       status.dataset.state = view.state;
       setProgressTitle(title, view.title, null);
       message.textContent = view.message; message.style.whiteSpace = ''; message.title = view.message;
       copyBlock.hidden = true;
-      changes.hidden = false; changesView.render(view.groups);
+      dialog.classList.toggle('ds-rebuild-dialog', view.groups.length > 0);
+      changes.hidden = !view.groups.length; changesView.render(view.groups);
       actions.classList.remove('is-building');
+      actions.hidden = !view.update && !view.retry && !view.close;
       autoclose.closest('label')!.hidden = true;
       cancel.hidden = restart.hidden = true;
       close.hidden = !view.close; close.classList.add('primary');
       retry.hidden = !view.retry; retry.classList.toggle('primary', view.retry === 'primary');
-      updateButton.hidden = !view.update; updateButton.disabled = view.update === 'disabled';
+      updateButton.hidden = !view.update;
       if (view.updateTip) updateButton.dataset.tooltip = view.updateTip; else delete updateButton.dataset.tooltip;
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) dialog.showModal(); else eased();
     },
     render(job: RebuildJob | null, error = '', showFailure = false): RebuildPresentation {
+      // The review's list gives way to the job's log, which has its own height.
+      const eased = review ? easeDialogSize(dialog) : null;
       leaveReview();
       const sameJob = !!job?.id && currentJob?.id === job.id;
       if (currentJob?.id !== job?.id) { cancelPending = false; cancelError = ''; }
@@ -488,6 +499,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       // A Rebuild that needs a restart restarts by itself (never forcing; see followStartedJobInPlace), so autoclose does
       // not close it into the forcing close-time restart.
       if ((presentation.cancelled || presentation.succeeded && !restartOnClose && autoclose.checked && job?.kind !== 'update') && dialog.open) dialog.close();
+      eased?.();
       return presentation;
     },
     show(job: RebuildJob | null = null, error = '') {

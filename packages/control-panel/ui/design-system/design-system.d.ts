@@ -7,6 +7,7 @@ export function raiseFloating<T extends HTMLElement>(element:T):T;
 export function positionFloating<T extends HTMLElement>(element:T,options?:{x?:number;y?:number;anchor?:HTMLElement|null;gap?:number;align?:'start'|'end'}):T;
 export function openFloating<T extends HTMLElement>(element:T,options?:{x?:number;y?:number;anchor?:HTMLElement|null;gap?:number;align?:'start'|'end';focus?:boolean}):T;
 export function transitionPanelHeight(root:HTMLElement,render:()=>void,options?:{selector?:string;duration?:number;beforeHeight?:number|null;onFinish?:(element:HTMLElement)=>void}):number;
+export function easeDialogSize(dialog:HTMLDialogElement,options?:{duration?:number}):()=>number;
 export function resumeAnimations(root?:Document|Element):Element[];
 export function installIcons(root?:Document|Element):()=>void;
 export function installTooltips(root?:Document|Element):()=>void;
