@@ -107,7 +107,7 @@ export class VideoService {
       // A host that was replaced, or that answers its stop with the writer still held, keeps the file for recovery.
       let live = current.opened === true && this.ports.host.owner() !== owner;
       if (current.opened && !live) live = await this.ports.host.stop(owner).then(answer => answer.writerMayBeLive === true, (stopError: { writerMayBeLive?: boolean }) => stopError.writerMayBeLive === true);
-      if (!live) await this.store.remove(record).catch(() => {});
+      if (!live) await (current.opened ? this.store.remove(record) : this.store.removeReservation(record)).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }
     current.phase = 'recording';

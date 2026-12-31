@@ -47,27 +47,14 @@ export class VideoStore {
   }
   /** Where one eye export is staged: beside the library, in the user's own folder, never in the shared temp folder. */
   get exportRoot(): string { return path.join(path.dirname(this.videoRoot), '.export'); }
-  private readonly staged = new Set<string>();
   async exportPath(): Promise<string> {
     await this.ensureDirectory(this.exportRoot, this.libraryBase);
     const file = path.join(this.exportRoot, `${randomUUID()}.mp4`);
-    this.staged.add(file);
     return file;
   }
   /** Removes a staged export once its writer has ended; the caller has waited for that. */
   async releaseExport(file: string): Promise<void> {
-    this.staged.delete(file);
     if (file) await fs.rm(file, { force: true });
-  }
-  /** Removes staged exports an earlier panel left behind. One this panel is writing is never touched, whatever its age. */
-  async sweepExports(olderThanMs = 3_600_000): Promise<void> {
-    try { await this.realDirectory(path.dirname(this.videoRoot)); await this.realDirectory(this.exportRoot); } catch { return; }
-    for (const name of await fs.readdir(this.exportRoot).catch(() => [] as string[])) {
-      const file = path.join(this.exportRoot, name);
-      if (this.staged.has(file) || !/^[0-9a-f-]{36}\.mp4$/.test(name)) continue;  // only names this store gave out
-      const stat = await fs.lstat(file).catch(() => null);
-      if (stat?.isFile() && Date.now() - stat.mtimeMs > olderThanMs) await fs.rm(file, { force: true });
-    }
   }
   filePath(record: Pick<VideoRecord, 'app' | 'file'>): string { return path.join(this.appDir(record.app), record.file); }
   private sidecar(app: string, id: string): string { return path.join(this.appDir(app), `${id}.json`); }
@@ -80,6 +67,7 @@ export class VideoStore {
   /** Makes `directory` one level at a time, checking each level before it is entered, so a link planted at any ancestor is refused before anything is created through it. */
   private async ensureDirectory(directory: string, below: string): Promise<void> {
     await fs.mkdir(below, { recursive: true });
+    await this.realDirectory(below);
     let current = below;
     for (const part of path.relative(below, directory).split(path.sep).filter(Boolean)) {
       current = path.join(current, part);
@@ -96,6 +84,7 @@ export class VideoStore {
   }
   /** The library's own folders, from the recordings folder down: each is checked before anything inside is read, written or removed. */
   private async realRoot(): Promise<void> {
+    await this.realDirectory(this.libraryBase);
     await this.realDirectory(path.dirname(this.videoRoot));
     await this.realDirectory(this.videoRoot);
   }
@@ -246,6 +235,14 @@ export class VideoStore {
     if (!record) { this.where.delete(id); return null; }
     if (record.state === 'recording') return record.id === active ? record : null;
     return record;
+  }
+
+  /** Removes only the sidecar of a clip whose file this process never acquired: a start refusal must not delete a file it did not create. */
+  async removeReservation(record: Pick<VideoRecord, 'app' | 'id'>): Promise<void> {
+    this.where.delete(record.id);
+    try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
+    const file = this.sidecar(record.app, record.id), stats = await fs.lstat(file).catch(() => null);
+    if (stats?.isFile()) await fs.rm(file, { force: true });
   }
 
   async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file'>): Promise<void> {

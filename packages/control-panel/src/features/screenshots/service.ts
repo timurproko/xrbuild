@@ -40,7 +40,6 @@ export class ScreenshotService implements ScreenshotRoutePort {
       host: ports.videoHost ?? { owner: () => null, writerPid: () => null, availability: () => 'This build cannot record video.', start: () => Promise.reject(new Error('This build cannot record video.')), stop: () => Promise.reject(new Error('No video is being recorded')), onStopped: () => () => {}, onRunEnded: () => () => {} },
       freeBytes: ports.videoFreeBytes ?? freeBytesOf,
     });
-    void this.video.store.sweepExports().catch(() => {});
   }
 
   async capture(): Promise<ScreenshotRecord> {

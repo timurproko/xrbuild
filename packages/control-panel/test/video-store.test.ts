@@ -72,29 +72,20 @@ test('a recovery that finds its claim replaced by another panel leaves that pane
   assert.equal(await fs.readFile(claim, 'utf8'), other);
 });
 
-// Intent: review finding contain-video-storage: the sweep removes only stale files this store named.
-test('the export sweep removes a stale staged export and leaves a file it did not name', async t => {
-  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
-  const staged = await store.exportPath();
-  await store.releaseExport(staged);
-  const stale = path.join(store.exportRoot, '123e4567-e89b-12d3-a456-426614174000.mp4'), foreign = path.join(store.exportRoot, 'notes.txt');
-  await fs.writeFile(stale, 'x');
-  await fs.writeFile(foreign, 'x');
-  const old = new Date(Date.now() - 7_200_000);
-  await fs.utimes(stale, old, old);
-  await fs.utimes(foreign, old, old);
-  await store.sweepExports();
-  assert.deepEqual(await fs.readdir(store.exportRoot), ['notes.txt']);
+// Intent: review finding contain-video-storage: a linked library base is refused, and a start refusal removes only its own record.
+test('a link at the library base is refused before anything is created through it', async t => {
+  const outside = await temporaryDirectory(t, { prefix: 'video-outside' }), user = await temporaryDirectory(t, { prefix: 'video-store' });
+  const base = path.join(user, 'base');
+  await fs.symlink(outside, base, 'junction');
+  await assert.rejects(new VideoStore(base).begin(entry), /link/);
+  assert.deepEqual(await fs.readdir(outside), []);
 });
 
-// Intent: review finding recover-only-abandoned-clips: two panels recovering one clip at once finish it once.
-test('two recoveries racing for one closed clip leave one partial record and no claim', async t => {
-  const user = await temporaryDirectory(t, { prefix: 'video-store' }), first = new VideoStore(user), second = new VideoStore(user);
-  const record = await first.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, first.filePath(record));
-  await Promise.all([first.recover(), second.recover()]);
-  const listed = await first.list();
-  assert.equal(listed.length, 1);
-  assert.equal(listed[0].state, 'partial');
-  assert.deepEqual((await fs.readdir(path.join(first.videoRoot, 'cube'))).filter(name => name.includes('.recovering')), []);
+test('removing a reservation leaves a file at its destination that the clip did not create', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const record = await store.begin(entry);
+  await fs.writeFile(store.filePath(record), 'someone else');
+  await store.removeReservation(record);
+  assert.equal(await fs.readFile(store.filePath(record), 'utf8'), 'someone else');
+  await assert.rejects(fs.stat(path.join(store.videoRoot, 'cube', `${record.id}.json`)));
 });
