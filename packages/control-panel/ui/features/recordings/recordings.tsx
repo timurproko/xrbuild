@@ -431,9 +431,9 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
   const remove = async (target: Item) => {
     if (!await host(target).ui.confirm({ title: `Delete ${FORMAT_LABELS[target.type].toLowerCase()}`, message: target.title, ok: 'Delete', danger: true })) return;
-    try { await host(target).request('delete', { method: 'POST', body: { id: target.photo?.id ?? target.video?.id ?? target.take!.id } }); if (open === target.key) setOpen(null); } catch (error) { fail((error as Error).message); }
+    try { await host(target).request('delete', { method: 'POST', body: { id: target.photo?.id ?? target.video?.id ?? target.take!.id, kind: target.video ? 'video' : 'photo' } }); if (open === target.key) setOpen(null); } catch (error) { fail((error as Error).message); }
   };
-  const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: { id: target.photo?.id ?? target.video?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
+  const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: { id: target.photo?.id ?? target.video?.id ?? '', kind: target.video ? 'video' : 'photo' } }); } catch (error) { fail((error as Error).message); } };
   const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
   const step = (by: number, arrow = false) => show(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key, arrow ? by : 0);
   const place: Place = { index, total: shown.length, arrived };

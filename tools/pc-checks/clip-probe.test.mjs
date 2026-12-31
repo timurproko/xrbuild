@@ -81,3 +81,15 @@ test('eyes that fit the photo either way round, and a stored clip whose halves a
   assert.match(flat, /left file: h264, half the width, 160x120; colour NOT PROVEN/);
   assert.doesNotMatch(flat, /its colour is the/);
 });
+
+// Intent: XR2-1065 finding make-station-log-prove-the-cases at aa34e26: a saved eye within tolerance of two distinct source halves is NOT PROVEN, and one near only its own half is named.
+test('a saved eye that fits both distinct halves of the stored clip is not named as one of them', () => {
+  const eye = first => ({ codec: 'h264', width: 160, height: 120, pictures: 60, first });
+  const source = { codec: 'h264', width: 320, height: 120, pictures: 60, first: [100, 0, 0], second: [120, 0, 0] };
+  const between = describeSource('v', { format: 'h264', dropped: 0 }, source, { left: eye([110, 0, 0]), right: eye([110, 0, 0]) }).join(' ');
+  assert.equal((between.match(/colour NOT PROVEN, it is within tolerance of both halves/g) ?? []).length, 2);
+  assert.doesNotMatch(between, /its colour is the/);
+  const apart = describeSource('v', { format: 'h264', dropped: 0 }, { ...source, second: [200, 0, 0] }, { left: eye([100, 0, 0]), right: eye([200, 0, 0]) }).join(' ');
+  assert.match(apart, /left file: .*its colour is the left half of the stored clip/);
+  assert.match(apart, /right file: .*its colour is the right half of the stored clip/);
+});

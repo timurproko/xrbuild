@@ -121,9 +121,32 @@ test('the active clip is not played or exported and a stopped one is', async t =
   assert.equal((await fetch(`${base}/video?id=${id}`)).status, 200);
 });
 
+const ONE_PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+
+// Intent: XR2-1065 finding bind-shared-actions-to-capture-type at aa34e26: a photo and a video can share one id, so Delete and Show in folder act on the kind the caller selected.
+test('deleting or revealing a capture affects only the selected kind when a photo and a video share an id', async t => {
+  const { base, id, service } = await serve(t);
+  const opened: (string | undefined)[] = [];
+  Object.defineProperty(service, 'openFolder', { value: async (record: { id: string } | null) => { opened.push(`photo:${record?.id}`); } });
+  Object.defineProperty(service, 'openVideoFolder', { value: async (record: { id: string }) => { opened.push(`video:${record.id}`); } });
+  const target = path.join(path.dirname((await service.store.begin('Cube', 'station', 'png')).target), `${id}.png`);
+  await fs.writeFile(target, ONE_PIXEL_PNG);
+  await service.store.commit({ id, target, app: 'Cube', appName: 'Cube', platform: 'station', layout: 'single', takenAt: 1 });
+  const post = (route: string, kind?: string) => fetch(`${base}/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, ...(kind ? { kind } : {}) }) });
+  assert.equal((await post('open-folder', 'video')).status, 200);
+  assert.equal((await post('open-folder', 'photo')).status, 200);
+  assert.deepEqual(opened, [`video:${id}`, `photo:${id}`]);
+  assert.equal((await post('delete', 'video')).status, 200);
+  assert.deepEqual([(await service.video.list()).length, (await service.store.list()).length], [0, 1], 'the video went and the photo stayed');
+  assert.equal((await post('delete', 'video')).status, 404, 'a stale video selection never falls through to the photo');
+  assert.equal((await service.store.list()).length, 1);
+  assert.equal((await post('delete', 'photo')).status, 200);
+  assert.deepEqual(await service.store.list(), []);
+});
+
 test('deleting a video removes its file and record', async t => {
   const { base, id, service } = await serve(t);
-  const response = await fetch(`${base}/delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
+  const response = await fetch(`${base}/delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, kind: 'video' }) });
   assert.equal(response.status, 200);
   assert.deepEqual(await service.video.list(), []);
 });
@@ -151,4 +174,22 @@ test('a playback request whose file cannot be read closes the handle it opened',
   assert.equal((await fetch(`${base}/video?id=${id}`)).status, 404);
   assert.ok(opened > 0);
   assert.equal(closed, opened, 'every handle the request opened is closed');
+});
+
+// Intent: XR2-1065 finding serve-and-export-one-playable-clip at aa34e26: the handle is released also when the stream cannot even be set up.
+test('a playback request whose stream cannot be set up closes the handle it opened', async t => {
+  const { base, id, service } = await serve(t);
+  const open = service.video.store.openClip.bind(service.video.store);
+  let opened = 0, closed = 0;
+  service.video.store.openClip = async record => {
+    const handle = await open(record), close = handle.close.bind(handle);
+    opened++;
+    handle.createReadStream = (() => { throw new Error('no stream'); }) as typeof handle.createReadStream;
+    handle.close = async () => { closed++; await close(); };
+    return handle;
+  };
+  // The answer's headers have gone by the time the stream fails, so the request ends broken: its outcome is the handle, not a status.
+  await fetch(`${base}/video?id=${id}`).then(response => response.arrayBuffer()).catch(() => null);
+  assert.ok(opened > 0);
+  assert.equal(closed, opened, 'the handle is closed');
 });

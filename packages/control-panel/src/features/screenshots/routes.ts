@@ -26,9 +26,11 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
   const handle: Route['handle'] = async ({ method, path, req, res }) => {
     const rest = path.split('/').slice(1);
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    // The request's body is read once: a photo and a video are found by the same id.
-    let given: Promise<unknown> | undefined;
-    const idOf = () => given ??= method === 'GET' ? Promise.resolve(url.searchParams.get('id')) : readJson<{ id?: unknown }>(req).then(body => body.id);
+    // The request's body is read once.
+    type Body = { id?: unknown; kind?: unknown };
+    let given: Promise<Body> | undefined;
+    const bodyOf = () => given ??= method === 'GET' ? Promise.resolve<Body>({ id: url.searchParams.get('id') }) : readJson<{ id?: unknown; kind?: unknown }>(req);
+    const idOf = async () => (await bodyOf()).id;
     const named = async () => {
       const id = await idOf();
       const record = typeof id === 'string' ? await service.store.find(id) : null;
@@ -50,10 +52,10 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       if (!record) throw new HttpError(404, 'That video is no longer there');
       return record;
     };
-    // Delete and Show in folder take a photo's or a video's id alike; a video is found only when no photo has the id.
-    const isPhoto = async () => { const id = await idOf(); return typeof id === 'string' && !!(await service.store.find(id)); };
+    // Delete and Show in folder act on the kind the caller selects: a photo and a video can share one id, so the id alone never picks the file.
+    const selected = async () => { const body = await bodyOf(); return body.kind === 'video' ? 'video' : 'photo'; };
     if (key === 'POST delete') {
-      if (await isPhoto()) {
+      if (await selected() === 'photo') {
         const record = await named();
         await service.store.remove(record.id);
         sendJson(res, 200, { deleted: record.id });
@@ -66,9 +68,8 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return { handled: true };
     }
     if (key === 'POST open-folder') {
-      const id = await idOf();
-      if (typeof id === 'string' && !(await isPhoto())) await service.openVideoFolder(await clip());
-      else await service.openFolder(typeof id === 'string' ? await service.store.find(id) : null);
+      if (await selected() === 'video') await service.openVideoFolder(await clip());
+      else { const id = (await bodyOf()).id; await service.openFolder(typeof id === 'string' ? await service.store.find(id) : null); }
       sendJson(res, 200, { opened: true });
       return { handled: true };
     }
@@ -89,17 +90,19 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     if (key === 'GET video') {
       // The clip is read through one handle checked to be its reserved file, so a file put at its name since is never served.
       const record = await finished(), file = await service.video.store.openClip(record).catch(() => { throw new HttpError(404, 'That video is no longer there'); });
-      const closing = () => { void file.close().catch(() => {}); };
-      const onDisk = await file.stat().then(stat => stat.size, () => { closing(); throw new HttpError(404, 'That video is no longer there'); });
-      // A clip ends where its last whole fragment does; a fragment the host was cut off in is never served, and a file shorter than that is no clip.
-      const size = record.playableBytes ?? onDisk;
-      if (onDisk < size) { closing(); throw new HttpError(404, 'That video is no longer there'); }
-      const header = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' };
-      const asked = req.headers.range;
-      const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };
-      if (!range) { closing(); res.writeHead(416, { ...header, 'content-range': `bytes */${size}` }); res.end(); return { handled: true }; }
-      res.writeHead(asked ? 206 : 200, { ...header, 'content-length': range.end - range.start + 1, ...(asked ? { 'content-range': `bytes ${range.start}-${range.end}/${size}` } : {}) });
-      await pipeline(file.createReadStream({ start: range.start, end: range.end, autoClose: true }), res).catch(() => closing());
+      // The handle is released here once, whatever ends the request: a refusal, a throw while the answer is set up, or the stream.
+      try {
+        const onDisk = (await file.stat().catch(() => { throw new HttpError(404, 'That video is no longer there'); })).size;
+        // A clip ends where its last whole fragment does; a fragment the host was cut off in is never served, and a file shorter than that is no clip.
+        const size = record.playableBytes ?? onDisk;
+        if (onDisk < size) throw new HttpError(404, 'That video is no longer there');
+        const header = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' };
+        const asked = req.headers.range;
+        const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };
+        if (!range) { res.writeHead(416, { ...header, 'content-range': `bytes */${size}` }); res.end(); return { handled: true }; }
+        res.writeHead(asked ? 206 : 200, { ...header, 'content-length': range.end - range.start + 1, ...(asked ? { 'content-range': `bytes ${range.start}-${range.end}/${size}` } : {}) });
+        await pipeline(file.createReadStream({ start: range.start, end: range.end, autoClose: false }), res).catch(() => {});
+      } finally { await file.close().catch(() => {}); }
       return { handled: true };
     }
     if (key === 'GET video-eye') {

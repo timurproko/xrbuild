@@ -287,6 +287,7 @@ test('a display host process that dies after a Start timeout leaves its one whol
   await idle(service);
   const [clip] = await service.list();
   assert.deepEqual([clip.state, clip.layout], ['partial', 'sbs']);
+  assert.equal(clip.playableBytes, firstFragmentEnd, 'the clip ends where its one whole fragment does, not after the torn tail');
   assert.match(clip.reason ?? '', /did not start the video in time/);
 });
 

@@ -343,7 +343,7 @@ export class VideoStore {
     }
   }
 
-  /** Every finished clip, newest first. Reading changes nothing: a clip still marked `recording` is not listed until it has been finished or recovered. */
+  /** Every finished clip, newest first. A clip still marked `recording` is not listed until it has been finished or recovered. Reading deletes only an outcome whose reservation is already gone. */
   async list(): Promise<VideoRecord[]> {
     const records = (await this.scan()).filter(record => record.state !== 'recording');
     return records.sort((a, b) => b.takenAt - a.takenAt || (a.id < b.id ? 1 : -1));
@@ -369,20 +369,24 @@ export class VideoStore {
 
   /**
    * Removes the reserved file, and only that file. The name is moved to one of its own first, since a name cannot be unlinked through a
-   * handle: what was moved is then checked to be the reserved file (and, for `emptyOnly`, to be empty) before it is deleted. Anything else
-   * is kept under its new name when it cannot be put back, never deleted. A host still writing the file makes the move fail, and nothing has changed.
+   * handle: what was moved is then checked to be the reserved file (and, for `emptyOnly`, to be empty) before it is deleted. A file
+   * confirmed not to be the reserved one is put back under its name, and so is one that could not be checked, which then fails the
+   * call: an unreadable file is not a deleted clip. When it cannot be put back it is kept under its new name and the call fails too.
+   * A host still writing the file makes the move fail, and nothing has changed.
    */
   private async takeFile(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>, emptyOnly: boolean): Promise<void> {
     const name = this.filePath(record), grave = `${name}.${randomUUID()}.del`;
     if (!(await fs.lstat(name)).isFile()) throw Object.assign(new Error('That is not a regular file.'), { code: 'NOTCLIP' });
     await fs.rename(name, grave);
-    let ours = false;
+    let ours = false, unchecked: unknown = null;
     try {
       const handle = await this.openClip({ ...record, file: path.basename(grave) });
       try { ours = !emptyOnly || (await handle.stat()).size === 0; } finally { await handle.close(); }
-    } catch { ours = false; }
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'NOTCLIP') unchecked = error; }
     if (ours) { await fs.rm(grave, { force: true }); return; }
-    await fs.link(grave, name).then(() => fs.rm(grave, { force: true }), () => {});
+    try { await fs.link(grave, name); } catch { throw Object.assign(new Error(`The file could not be put back and is kept as ${path.basename(grave)}.`), { code: 'KEPT' }); }
+    await fs.rm(grave, { force: true });
+    if (unchecked) throw unchecked;
   }
 
   /** Removes the reserved file while it is still empty; anything else is left alone. */

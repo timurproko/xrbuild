@@ -85,7 +85,7 @@ export function describeSource(tag, expected, source, eyes) {
   if (!eyes) return lines;
   for (const [name, eye] of [['left', eyes.left], ['right', eyes.right]]) {
     const indistinct = near(source.first, source.second, 12);
-    lines.push(`${tag} ${name} file: ${eye.codec === source.codec ? eye.codec : `${eye.codec}, not the stored clip's ${source.codec}`}, ${eye.width === source.width / 2 && eye.height === source.height ? `half the width, ${eye.width}x${eye.height}` : `${eye.width}x${eye.height}, not half of ${source.width}x${source.height}`}; ${indistinct ? `colour NOT PROVEN, the stored clip's two halves are one colour, so this file's colour cannot say which half it is` : near(eye.first, source[name === 'left' ? 'first' : 'second'], 12) ? `its colour is the ${name} half of the stored clip` : `its colour is not the ${name} half of the stored clip`}.`);
+    lines.push(`${tag} ${name} file: ${eye.codec === source.codec ? eye.codec : `${eye.codec}, not the stored clip's ${source.codec}`}, ${eye.width === source.width / 2 && eye.height === source.height ? `half the width, ${eye.width}x${eye.height}` : `${eye.width}x${eye.height}, not half of ${source.width}x${source.height}`}; ${indistinct ? `colour NOT PROVEN, the stored clip's two halves are one colour, so this file's colour cannot say which half it is` : near(eye.first, source.first, 12) && near(eye.first, source.second, 12) ? `colour NOT PROVEN, it is within tolerance of both halves of the stored clip, so it cannot say which half it is` : near(eye.first, source[name === 'left' ? 'first' : 'second'], 12) ? `its colour is the ${name} half of the stored clip` : `its colour is not the ${name} half of the stored clip`}.`);
   }
   return lines;
 }

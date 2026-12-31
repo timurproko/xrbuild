@@ -298,6 +298,27 @@ test('a delete that cannot tell or open the media changes nothing, and one that 
   assert.equal(await fs.readFile(store.filePath(record), 'utf8'), 'someone else');
 });
 
+// Intent: XR2-1065 finding recover-only-abandoned-clips at aa34e26: a failure after the media was moved aside is uncertainty, so the clip and both its records stay and Delete does not succeed.
+test('a delete that cannot check the moved media, or cannot put it back, keeps the clip, its records and the media', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  const done = await store.finish(record, {});
+  assert.equal(done?.state, 'complete');
+  const before = (await fs.readdir(folder)).sort(), handleId = (store as any).handleId;
+  (store as any).handleId = async () => { throw Object.assign(new Error('sharing violation'), { code: 'EBUSY' }); };
+  await assert.rejects(store.remove(done!), /sharing violation/);
+  assert.deepEqual((await fs.readdir(folder)).sort(), before, 'the media is back under its name and both records remain');
+  (store as any).handleId = handleId;
+  assert.equal((await store.list()).length, 1, 'and the clip is still listed');
+  (store as any).handleId = async () => { throw Object.assign(new Error('sharing violation'), { code: 'EBUSY' }); };
+  const link = fs.link;
+  fs.link = async () => { throw new Error('no link'); };
+  try { await assert.rejects(store.remove(done!), /could not be put back/); } finally { fs.link = link; }
+  assert.equal((await fs.readdir(folder)).filter(name => name.endsWith('.json')).length, 2, 'both records remain when the media could not be put back');
+  assert.equal((await fs.readdir(folder)).some(name => name.endsWith('.del')), true, 'the media is kept under its new name');
+});
+
 test('an outcome left without its reservation by a finisher that died after linking is cleared, and a finisher of a replaced id ends nothing', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
