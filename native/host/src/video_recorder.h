@@ -124,6 +124,14 @@ class BgraWriter {
 // Re-encodes one eye of a recorded side-by-side clip as a mono clip at `output`, so the file holds no coded pixels of the
 // other eye. Decoding and encoding are on the CPU: the no-readback rule covers live capture, not a finished file. False with
 // a reason in words for the person after `timeoutMs`, or when a picture cannot be read exactly; a partial output is deleted.
+// Tests only: the next `count` first-frame conversions (before any frame was accepted) fail as a broken converter would, so the
+// step to the next size can be exercised on hardware that would never fail by itself.
+void failNextFirstFrames(int count);
+
+// True when `rows` rows of `rowBytes` bytes, the first at `first` and each `pitch` bytes after the one before (a negative pitch
+// walks up memory), all lie inside the `span` bytes that start at `base`: the buffer a decoder says is readable.
+bool rowsFit(const unsigned char* base, size_t span, const unsigned char* first, ptrdiff_t pitch, int rows, size_t rowBytes);
+
 bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs = 240000);
 
 }  // namespace videorec

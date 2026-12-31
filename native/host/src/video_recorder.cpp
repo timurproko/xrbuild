@@ -35,6 +35,8 @@ using Microsoft::WRL::ComPtr;
 
 namespace videorec {
 
+namespace { std::atomic<int> g_injectedFirstFrameFailures{0}; }
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -698,7 +700,10 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
   const int slot = pool->take();
   if (slot < 0) { c.dropped++; return true; }
   std::string why;
-  if (!gpu_->prepare(tap, c.source, coded, page.Format, pool->textures.size(), &why) || !gpu_->blit(tap, c.source, !(coded == c.source), pool->textures[slot].Get(), static_cast<size_t>(slot), &why)) {
+  bool injected = false;
+  if (!c.proven) for (int n = g_injectedFirstFrameFailures.load(); n > 0 && !injected;) injected = g_injectedFirstFrameFailures.compare_exchange_weak(n, n - 1);
+  if (injected) why = "A first-frame failure was injected by a test.";
+  if (injected || !gpu_->prepare(tap, c.source, coded, page.Format, pool->textures.size(), &why) || !gpu_->blit(tap, c.source, !(coded == c.source), pool->textures[slot].Get(), static_cast<size_t>(slot), &why)) {
     pool->drop(slot);
     std::lock_guard<std::mutex> hold(c.lock);
     // Before any frame was accepted the next size gets its chance; the frame is skipped, not failed.
@@ -835,6 +840,15 @@ bool BgraWriter::finish(std::string* reason) {
   return true;
 }
 
+void failNextFirstFrames(int count) { g_injectedFirstFrameFailures = count; }
+
+bool rowsFit(const unsigned char* base, size_t span, const unsigned char* first, ptrdiff_t pitch, int rows, size_t rowBytes) {
+  if (!base || !first || rows <= 0 || rowBytes == 0 || rowBytes > span) return false;
+  const int64_t start = first - base, step = pitch, last = start + step * (rows - 1);
+  const int64_t low = (std::min)(start, last), high = (std::max)(start, last) + static_cast<int64_t>(rowBytes);
+  return low >= 0 && high <= static_cast<int64_t>(span);
+}
+
 bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs) {
   ComScope com;
   if (!com.usable()) { *reason = "COM could not start (" + hex(com.hr) + ")."; return false; }
@@ -901,12 +915,20 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
     ComPtr<IMFMediaBuffer> buffer;
     if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) { why = "A picture of the video could not be read."; break; }
     ComPtr<IMF2DBuffer> flat;
+    ComPtr<IMF2DBuffer2> flat2;
     BYTE* first = nullptr;
+    BYTE* base = nullptr;  // with `span`: the bytes the decoder says are readable, which every row read must stay inside
+    DWORD span = 0;
     LONG pitch = stride;
     DWORD length = 0;
     bool locked2D = false;
-    if (SUCCEEDED(buffer.As(&flat)) && SUCCEEDED(flat->Lock2D(&first, &pitch))) {
+    if (SUCCEEDED(buffer.As(&flat2)) && SUCCEEDED(flat2->Lock2DSize(MF2DBuffer_LockFlags_Read, &first, &pitch, &base, &span))) {
       locked2D = true;  // scanline 0 is the top row; a negative pitch walks up memory
+      flat = flat2;
+    } else if (SUCCEEDED(buffer.As(&flat)) && SUCCEEDED(flat->Lock2D(&first, &pitch))) {
+      locked2D = true;
+      // Without a reported span only a downward layout can be bounded, by the buffer's contiguous length from scanline 0.
+      if (pitch > 0 && SUCCEEDED(flat->GetContiguousLength(&span))) base = first;
     } else {
       pitch = stride;  // a failed Lock2D may have written its own
       if (FAILED(buffer->Lock(&first, nullptr, &length))) {
@@ -917,7 +939,9 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
     // A pitch beyond any padded row of the widest picture is a decoder fault, not a layout to follow.
     const size_t pitchBytes = pitch == (std::numeric_limits<LONG>::min)() ? SIZE_MAX : static_cast<size_t>(pitch < 0 ? -static_cast<int64_t>(pitch) : pitch);
     if (pitchBytes > static_cast<size_t>(kMaxWidth) * 4 * 2) { why = "A picture of the video has an unusable row length."; if (locked2D) flat->Unlock2D(); else buffer->Unlock(); break; }
-    const bool exact = pitchBytes >= static_cast<size_t>(width) * 4 && (locked2D || length >= pitchBytes * (decodedHeight - 1) + static_cast<size_t>(width) * 4);
+    const bool exact = pitchBytes >= static_cast<size_t>(width) * 4 &&
+        (locked2D ? rowsFit(base, span, first, pitch, rows, static_cast<size_t>(width) * 4)
+                  : length >= pitchBytes * (decodedHeight - 1) + static_cast<size_t>(width) * 4);
     if (exact) {
       for (int y = 0; y < rows; y++) {
         const BYTE* row = locked2D ? first + static_cast<ptrdiff_t>(y) * pitch : first + static_cast<size_t>(pitch < 0 ? decodedHeight - 1 - y : y) * pitchBytes;

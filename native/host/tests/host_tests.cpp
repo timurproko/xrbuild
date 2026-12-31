@@ -1817,13 +1817,18 @@ static bool decodeAll(const std::wstring& path, bool rightQuarter, Decoded* out,
     Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
     if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return false;
     Microsoft::WRL::ComPtr<IMF2DBuffer> flat;
+    Microsoft::WRL::ComPtr<IMF2DBuffer2> flat2;
     BYTE* first = nullptr;
+    BYTE* base = nullptr;
+    DWORD span = 0;
     LONG pitch = stride;
     DWORD length = 0;
-    const bool twoD = SUCCEEDED(buffer.As(&flat)) && SUCCEEDED(flat->Lock2D(&first, &pitch));
+    bool twoD = false;
+    if (SUCCEEDED(buffer.As(&flat2)) && SUCCEEDED(flat2->Lock2DSize(MF2DBuffer_LockFlags_Read, &first, &pitch, &base, &span))) { twoD = true; flat = flat2; }
+    else if (SUCCEEDED(buffer.As(&flat)) && SUCCEEDED(flat->Lock2D(&first, &pitch))) { twoD = true; if (pitch > 0 && SUCCEEDED(flat->GetContiguousLength(&span))) base = first; }
     if (!twoD && FAILED(buffer->Lock(&first, nullptr, &length))) return false;
     const size_t step = static_cast<size_t>(pitch < 0 ? -static_cast<int64_t>(pitch) : pitch);
-    const bool whole = step >= size_t(out->w) * 4 && (twoD || length >= step * (codedH - 1) + size_t(out->w) * 4);
+    const bool whole = step >= size_t(out->w) * 4 && (twoD ? videorec::rowsFit(base, span, first, pitch, static_cast<int>(out->h), size_t(out->w) * 4) : length >= step * (codedH - 1) + size_t(out->w) * 4);
     if (whole) {
       // Row 0 is the top of the picture: a 2D lock already walks the right way, a flat bottom-up buffer starts at its last row.
       const auto at = [&](size_t row, size_t x) { return twoD ? first + static_cast<ptrdiff_t>(row) * pitch + x * 4 : first + (pitch < 0 ? codedH - 1 - row : row) * step + x * 4; };
@@ -1842,6 +1847,79 @@ static bool decodeAll(const std::wstring& path, bool rightQuarter, Decoded* out,
 }
 
 static bool isColour(const std::array<uint8_t, 4>& px, int b, int g, int r) { return std::abs(px[0] - b) < 70 && std::abs(px[1] - g) < 70 && std::abs(px[2] - r) < 70; }
+
+// The first picture a player shows after seeking to `positionMs`, read through the same source reader: its time and the pixel a
+// quarter of the way down and across (`rightQuarter`: three quarters across). False when the seek or the read fails.
+static bool seekDecoded(const std::wstring& path, LONGLONG positionMs, bool rightQuarter, LONGLONG* stampOut, std::array<uint8_t, 4>* pixel) {
+  Microsoft::WRL::ComPtr<IMFAttributes> attributes;
+  MFCreateAttributes(&attributes, 1);
+  attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+  Microsoft::WRL::ComPtr<IMFSourceReader> reader;
+  if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), attributes.Get(), &reader))) return false;
+  const DWORD video = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+  Microsoft::WRL::ComPtr<IMFMediaType> want;
+  MFCreateMediaType(&want);
+  want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+  want->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+  if (FAILED(reader->SetCurrentMediaType(video, nullptr, want.Get()))) return false;
+  Microsoft::WRL::ComPtr<IMFMediaType> got;
+  UINT32 w = 0, h = 0;
+  if (FAILED(reader->GetCurrentMediaType(video, &got)) || FAILED(MFGetAttributeSize(got.Get(), MF_MT_FRAME_SIZE, &w, &h))) return false;
+  const LONG stride = static_cast<LONG>(static_cast<INT32>(MFGetAttributeUINT32(got.Get(), MF_MT_DEFAULT_STRIDE, w * 4)));
+  PROPVARIANT position;
+  PropVariantInit(&position);
+  position.vt = VT_I8;
+  position.hVal.QuadPart = positionMs * 10000;
+  if (FAILED(reader->SetCurrentPosition(GUID_NULL, position))) return false;
+  for (int reads = 0; reads < 400; reads++) {
+    DWORD flags = 0;
+    LONGLONG stamp = 0;
+    Microsoft::WRL::ComPtr<IMFSample> sample;
+    if (FAILED(reader->ReadSample(video, 0, nullptr, &flags, &stamp, &sample)) || (flags & MF_SOURCE_READERF_ENDOFSTREAM)) return false;
+    if (!sample) continue;
+    Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
+    if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return false;
+    Microsoft::WRL::ComPtr<IMF2DBuffer> flat;
+    BYTE* first = nullptr;
+    LONG pitch = stride;
+    DWORD length = 0;
+    const bool twoD = SUCCEEDED(buffer.As(&flat)) && SUCCEEDED(flat->Lock2D(&first, &pitch));
+    if (!twoD && FAILED(buffer->Lock(&first, nullptr, &length))) return false;
+    const size_t step = static_cast<size_t>(pitch < 0 ? -static_cast<int64_t>(pitch) : pitch), row = h / 4, x = rightQuarter ? w * 3 / 4 : w / 4;
+    const BYTE* at = twoD ? first + static_cast<ptrdiff_t>(row) * pitch + x * 4 : first + (pitch < 0 ? h - 1 - row : row) * step + x * 4;
+    memcpy(pixel->data(), at, 4);
+    if (twoD) flat->Unlock2D(); else buffer->Unlock();
+    *stampOut = stamp;
+    return true;
+  }
+  return false;
+}
+
+// The presentation duration the container itself reports, which a player's seek bar uses.
+static double containerDurationMs(const std::wstring& path) {
+  Microsoft::WRL::ComPtr<IMFSourceReader> reader;
+  if (FAILED(MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader))) return -1;
+  PROPVARIANT value;
+  PropVariantInit(&value);
+  const HRESULT hr = reader->GetPresentationAttribute(static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE), MF_PD_DURATION, &value);
+  const double ms = SUCCEEDED(hr) && value.vt == VT_UI8 ? static_cast<double>(value.uhVal.QuadPart) / 10000.0 : -1;
+  PropVariantClear(&value);
+  return ms;
+}
+
+// Intent: review finding decode-export-with-negotiated-layout. A row read is bounded by the span the decoder says is readable,
+// for a downward and an upward pitch, with padded rows, and a buffer that is shorter than the picture is refused.
+static void testRowsFit() {
+  std::vector<unsigned char> buffer(4096);
+  const unsigned char* b = buffer.data();
+  EXPECT(videorec::rowsFit(b, 4096, b, 64, 64, 64));            // exactly 64 rows of 64 bytes
+  EXPECT(videorec::rowsFit(b, 4096, b, 80, 50, 64));            // padded rows: 49 * 80 + 64 = 3984
+  EXPECT(!videorec::rowsFit(b, 4096, b, 80, 52, 64));           // 51 * 80 + 64 = 4144 runs past the buffer
+  EXPECT(videorec::rowsFit(b, 4096, b + 4032, -64, 64, 64));    // bottom-up: scanline 0 is the last row in memory
+  EXPECT(!videorec::rowsFit(b, 4096, b + 4032, -64, 65, 64));   // one row too many walks off the start
+  EXPECT(!videorec::rowsFit(b, 4096, b + 4064, 64, 1, 64));     // the first row itself is cut short
+  EXPECT(!videorec::rowsFit(b, 4096, b, 64, 0, 64) && !videorec::rowsFit(nullptr, 4096, b, 64, 1, 64) && !videorec::rowsFit(b, 32, b, 64, 1, 64));
+}
 
 // A side-by-side clip made on the CPU: 60 pictures, a one second gap, then 60 more. The left eye is blue over green and the
 // right eye red over yellow; from picture 90 the top of the left eye is cyan and of the right eye magenta, so a picture's time
@@ -1869,7 +1947,65 @@ static bool writeSbsClip(const std::wstring& path, int w, int h, std::vector<LON
   return writer.finish(&why);
 }
 
+// What the live GPU recording could not prove on this machine, counted so the run never reports green for a recording it did not make.
+static int g_liveNotProven = 0;
+
+static Microsoft::WRL::ComPtr<ID3D11Texture2D> makeTestPage(ID3D11Device* device, ID3D11DeviceContext* context, int w, int h) {
+  std::vector<uint8_t> pixels(size_t(w) * h * 4);
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) {
+      uint8_t* p = &pixels[(size_t(y) * w + x) * 4];
+      const bool left = x < w / 2, top = y < h / 2;
+      p[0] = left && top ? 255 : 0;
+      p[1] = top ? 0 : 255;
+      p[2] = left ? 0 : 255;
+      p[3] = 255;
+    }
+  D3D11_TEXTURE2D_DESC desc{};
+  desc.Width = w;
+  desc.Height = h;
+  desc.MipLevels = desc.ArraySize = 1;
+  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.SampleDesc = {1, 0};
+  desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> page;
+  if (FAILED(device->CreateTexture2D(&desc, nullptr, &page))) return nullptr;
+  context->UpdateSubresource(page.Get(), 0, nullptr, pixels.data(), UINT(w) * 4, 0);
+  return page;
+}
+
+struct StillOutcome {
+  bool started = false, proven = false, ended = false;
+  videorec::Result result;
+  videorec::Mode mode;
+};
+
+// Records a page that never repaints: it is submitted once, and again only when the recorder asks for it (after each size that
+// opens). `injected` first-frame conversions fail on purpose; the clip is stopped `holdMs` after its first picture.
+static StillOutcome recordStill(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, int w, int h, bool stereo, const std::wstring& path, int injected, double holdMs) {
+  StillOutcome o;
+  videorec::Recorder rec;
+  std::string reason;
+  videorec::failNextFirstFrames(injected);
+  o.started = rec.start(path, device, w, h, stereo, &reason);
+  if (!o.started) { videorec::failNextFirstFrames(0); return o; }
+  const double first = 1000.0;
+  for (const auto began = std::chrono::steady_clock::now(); !o.proven && !o.ended && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
+    const bool wrote = !rec.takeFrameRequest() || rec.write({device, context, page, first}, &reason);
+    o.proven = rec.proven();
+    // A refused write is the app's cue to end the clip, as the host's own loop does.
+    if (!wrote && !o.proven) { o.result = rec.stop(first); o.ended = true; break; }
+    o.ended = !o.proven && rec.poll(&o.result);
+    if (!o.proven && !o.ended) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  videorec::failNextFirstFrames(0);
+  if (o.proven) { o.mode = rec.mode(); o.result = rec.stop(first + holdMs); }
+  else if (!o.ended) rec.cancel();
+  return o;
+}
+
 static void testVideoRecorder() {
+  testRowsFit();
   EXPECT(videorec::fitSize(1923, 1081, false).width == 1922 && videorec::fitSize(1923, 1081, false).height == 1080);
   EXPECT(videorec::fitSize(3843, 1081, true).width == 3840);
   EXPECT(videorec::admit(3840, 1080, true).empty());
@@ -1948,6 +2084,7 @@ static void testVideoRecorder() {
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
   if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context))) {
     std::printf("NOT PROVEN: no hardware D3D11 device here, so the live GPU recording was not run\n");
+    g_liveNotProven++;
   } else {
     struct Case { const char* name; bool stereo, paired; int w, h; };
     for (const Case mode : {Case{"mono", false, false, 1280, 360}, Case{"side by side", true, false, 1280, 360}, Case{"paired step-down", true, true, 7680, 2160}}) {
@@ -1993,7 +2130,7 @@ static void testVideoRecorder() {
             ended = !proven && rec.poll(&refused);
             if (!proven && !ended) std::this_thread::sleep_for(std::chrono::milliseconds(10));
           }
-          if (!proven) { std::printf("NOT PROVEN (%s): no size took a first frame: %s\n", mode.name, refused.reason.c_str()); break; }
+          if (!proven) { std::printf("NOT PROVEN (%s): no size took a first frame: %s\n", mode.name, refused.reason.c_str()); g_liveNotProven++; break; }
           EXPECT(rec.mode().paired == paired && rec.mode().size.height == (paired ? 720 : 360));
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
@@ -2014,6 +2151,55 @@ static void testVideoRecorder() {
       EXPECT(decoded && left.w == UINT32(paired ? 2560 : 1280) && left.stamps.size() == result.frames);
       EXPECT(result.width == (paired ? 2560 : 1280));
       if (decoded) EXPECT(isColour(left.top.front(), 255, 0, 0) && isColour(left.bottom.front(), 0, 255, 0) && isColour(right.top.front(), 0, 0, 255));
+      if (decoded) {
+        // Cadence and drops, read from the decoded clip: a 30 fps page lands about a frame apart, and what the writer saw is what it reports.
+        EXPECT(result.frames + result.dropped >= 120);
+        LONGLONG widest = 0;
+        for (size_t i = 1; i < left.stamps.size(); i++) widest = (std::max)(widest, left.stamps[i] - left.stamps[i - 1]);
+        EXPECT(widest > 0 && widest <= 4 * (10000000LL / 30));
+        // A viewer's timed seek: 3 s in shows a picture from just before it, with the page's own colours.
+        LONGLONG shown = 0;
+        std::array<uint8_t, 4> pixel{};
+        const LONGLONG target = left.stamps.front() + 30000000LL;
+        EXPECT(seekDecoded(path, target / 10000, false, &shown, &pixel) && shown <= target + 3 * (10000000LL / 30) && shown >= target - 15000000LL && isColour(pixel, 255, 0, 0));
+      }
+    }
+
+    // Intent: review findings bound-native-encoding and capture-static-page-and-timeline. A first-frame failure at the page's own
+    // size moves one still page to the paired size, which is accepted and recorded from that same page; a failure at the last
+    // size ends the clip with no file; and a clip stopped at its first picture is complete. All of it is read from the decoded file.
+    if (g_liveNotProven == 0) {
+      auto page = makeTestPage(device.Get(), context.Get(), 3840, 1080);
+      EXPECT(page != nullptr);
+      if (page) {
+        const std::wstring stepped = dir + L"\\stepped.mp4";
+        const StillOutcome one = recordStill(device.Get(), context.Get(), page.Get(), 3840, 1080, true, stepped, 1, 3000.0);
+        EXPECT(one.started && one.proven && one.mode.paired && one.mode.size.width == 2560 && one.mode.size.height == 720);
+        EXPECT(one.result.ok && one.result.recorded && one.result.frames >= 1);
+        EXPECT(std::fabs(one.result.durationMs - (3000.0 + 1000.0 / 30)) < 1.0);
+        Decoded still;
+        EXPECT(decodeAll(stepped, false, &still) && still.w == 2560 && !still.stamps.empty() && isColour(still.top.front(), 255, 0, 0));
+        // The picture is held across the 3 s the page never repainted: the first picture is seekable and the container reports the held length.
+        std::array<uint8_t, 4> pixel{};
+        LONGLONG shownAt = 0;
+        EXPECT(seekDecoded(stepped, 20, false, &shownAt, &pixel) && isColour(pixel, 255, 0, 0));
+        EXPECT(std::fabs(containerDurationMs(stepped) - (3000.0 + 1000.0 / 30)) < 2.0);  // the held picture is in the container's own timeline
+
+        const std::wstring failed = dir + L"\\failed.mp4";
+        const StillOutcome two = recordStill(device.Get(), context.Get(), page.Get(), 3840, 1080, true, failed, 2, 1000.0);
+        EXPECT(two.started && !two.proven && two.ended && !two.result.recorded && !two.result.ok && !two.result.reason.empty());
+        EXPECT(!std::filesystem::exists(failed));  // no size took a first frame: nothing is left behind
+
+        auto small = makeTestPage(device.Get(), context.Get(), 1280, 360);
+        EXPECT(small != nullptr);
+        if (small) {
+          const std::wstring quick = dir + L"\\quick.mp4";
+          const StillOutcome q = recordStill(device.Get(), context.Get(), small.Get(), 1280, 360, false, quick, 0, 0.0);
+          EXPECT(q.proven && q.result.ok && q.result.recorded && q.result.frames == 1);
+          Decoded quickDecoded;
+          EXPECT(decodeAll(quick, false, &quickDecoded) && quickDecoded.w == 1280 && quickDecoded.stamps.size() >= 1 && isColour(quickDecoded.top.front(), 255, 0, 0));
+        }
+      }
     }
   }
   MFShutdown();
@@ -2075,6 +2261,13 @@ int main(int argc, char** argv) {
   testFrameGovernorSwitch();
   testFaviconPixels();
   testResolveAppPath();
-  std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "all host tests passed", g_failures);
-  return g_failures ? 1 : 0;
+  // Offline acceptance and the live GPU recording are reported apart: a machine that could not make the live recording is
+  // never reported as having passed it. Only a lane that has no GPU by design (--offline-only) may end 0 without it.
+  const bool offlineOnly = [&] { for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--offline-only") return true; return false; }();
+  std::printf("offline acceptance: %s (%d failures)\n", g_failures ? "FAILED" : "passed", g_failures);
+  std::printf("live GPU recording: %s\n", g_liveNotProven ? "NOT PROVEN on this machine" : "proven");
+  if (g_failures) return 1;
+  if (g_liveNotProven && !offlineOnly) { std::printf("not green: the live recording was not proven here (pass --offline-only on a lane without a GPU)\n"); return 3; }
+  std::printf("all host tests passed\n");
+  return 0;
 }
