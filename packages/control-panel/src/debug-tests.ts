@@ -145,7 +145,7 @@ export class DebugTests {
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.connection?.stopped) incomplete = true;
-        if (evidence.movedOn) incomplete = true;
+        if (evidence.movedOn || evidence.skipped) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
         observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
       },

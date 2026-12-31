@@ -472,7 +472,8 @@ export class Runtime {
       apply: ({ cursor, cursorScale }) => { if (!this.disposed) { this.setCursorStyle(cursor); this.setCursorScale(cursorScale); } } });
     // Controller models, Hand ray and the pointer's look follow the panel's Pointer settings while the app runs from it.
     if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice) });
-    this.xrOptions = options.xr ?? {};
+    // The Headset VR and MR test adds this marker to its disposable copy to measure a native VR session beside the switchable one.
+    this.xrOptions = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-native-vr]') ? { ...options.xr, passthroughBackground: false } : options.xr ?? {};
     this.xrPanel = new VirtualPanel(this.xrOptions.panel);
     this.xrRig.matrixAutoUpdate = false;
     this.xrRig.add(this.xrCamera);

@@ -433,6 +433,8 @@ export class Panel {
     if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
     return this.diagnosticScope.run(this.diagnosticOwner, operation);
   }
+  /** A Debug test asked this headset Run to skip XR Build Dev so it can measure the manual Meta Browser lane. Every headset Run request sets it, so it never outlives the test that held it. */
+  private metaBrowserOnly = false;
   private testLaunchOwner(): object | undefined {
     const owner = this.diagnosticScope.getStore();
     return owner && owner === this.diagnosticOwner ? owner : undefined;
@@ -2829,7 +2831,7 @@ export class Panel {
       // Meta Browser in Dev loads from the Dev server, so that port is carried with the panel's before the run holds the Quest.
       let carried: number[];
       for (;;) {
-        carried = dev && !(reach.runtime?.identity && reach.runtime.remote) ? ports : ports.slice(0, 1);
+        carried = dev && !(!this.metaBrowserOnly && reach.runtime?.identity && reach.runtime.remote) ? ports : ports.slice(0, 1);
         try { await headsetStep(timing, 'panel reverse mapping', () => reach.link.reverse(reach.serial, carried)); break; }
         catch (error) {
           if (connection !== 'wifi' || !headsetUnreachable(error) || !current()) throw error;
@@ -2839,7 +2841,7 @@ export class Panel {
           reserved = undefined;
         }
       }
-      const { link, serial, browser, runtime } = reach, mapped = carried;
+      const { link, serial, browser } = reach, runtime = this.metaBrowserOnly ? undefined : reach.runtime, mapped = carried;
       this.headsetShot = { link, serial };
       mappings.push(until => link.unreverse(serial, mapped, until));
       firstAwake ??= wake.untilAwake(reach.power);
@@ -3353,7 +3355,8 @@ export class Panel {
     switch (rest[0]) {
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
-        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[] }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps'] : ['mode', 'token']);
+        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps, lane } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane'] : ['mode', 'token']);
+        if (headsetRun) this.metaBrowserOnly = lane === 'meta-browser' && this.debugTestHeld;
         if (headsetRun && !isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
         if (mode !== 'dev' && mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
         const runMode: RunMode = mode;
