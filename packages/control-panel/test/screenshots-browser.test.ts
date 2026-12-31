@@ -85,6 +85,11 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[1].click()`);
     await until(`document.querySelector('dialog.shot-viewer .shot-frame').dataset.eye === 'right'`);
     await shot('preview-right');
+    // Compare lays both eyes over each other behind one divider, each with its label.
+    await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[2].click()`);
+    await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe .shot-frame').length === 2`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer .cp-wipe-tag')].map(t => t.textContent)`), ['Left eye', 'Right eye']);
+    await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[1].click()`);
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
     await until(`!document.querySelector('dialog.shot-viewer')`);
     await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);

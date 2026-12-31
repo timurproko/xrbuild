@@ -3,7 +3,7 @@
 // Recorder's own route, each through an extension host.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Badge, Grid, Icon, IconButton, Media, Segmented, SegmentedButton, Select, Slider } from '../../design-system/components/index.ts';
+import { Badge, Button, Grid, Icon, IconButton, Media, Segmented, SegmentedButton, Select, Slider } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
@@ -24,8 +24,8 @@ const TILE_RATIO = '16 / 9';
 const typeIcon = { photo: 'camera', hands: 'hand', input: 'video-camera' } as const;
 
 /** The viewer's own image for one eye; a stereo capture holds both side by side and one half shows through the frame. */
-function Frame({ photo, src, eye, tile, ...rest }: { photo: Photo; src: string; eye: Eye; tile?: boolean } & Record<string, unknown>) {
-  return <Media className="shot-frame" data-layout={photo.layout} data-eye={eye} style={{ aspectRatio: tile ? TILE_RATIO : ratio(photo) }} {...rest}><img src={src} alt="" draggable={false} /></Media>;
+function Frame({ photo, src, eye, tile, className, ...rest }: { photo: Photo; src: string; eye: Eye; tile?: boolean; className?: string } & Record<string, unknown>) {
+  return <Media className={className ? `shot-frame ${className}` : 'shot-frame'} data-layout={photo.layout} data-eye={eye} style={{ aspectRatio: tile ? TILE_RATIO : ratio(photo) }} {...rest}><img src={src} alt="" draggable={false} /></Media>;
 }
 
 async function eyeBlob(photo: Photo, src: string, eye: Eye): Promise<Blob> {
@@ -76,7 +76,6 @@ function Tile({ item, ctx, onOpen, onMenu }: { item: Item; ctx: Context; onOpen(
         : <Media className="shot-frame rec-poster" style={{ aspectRatio: '16 / 9' }}>{skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null}</Media>}
       <span className="rec-badge" data-corner="top-right"><Icon name={typeIcon[item.type]} /></span>
       {item.stereo ? <span className="rec-badge" data-corner="bottom-left" aria-label="Stereo"><Icon name="stereo" /></span> : null}
-      {item.take ? <span className="rec-duration">{clock(item.take.out - item.take.in)}</span> : null}
       <span className="shot-line"><span className="shot-name">{item.title}</span><Badge>{PLATFORM_LABELS[item.platform]}</Badge></span>
     </button>
   );
@@ -106,7 +105,7 @@ function Viewer({ label, title, platform, controls, actions, onClose, onStep, ch
   return (
     <dialog className="ds-dialog shot-viewer" aria-label={label} ref={element => { if (element && !element.open) element.showModal(); }} onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="shot-bar">
-        <div className="shot-title"><span><strong>{title}</strong><Badge>{PLATFORM_LABELS[platform]}</Badge></span></div>
+        <div className="shot-title"><span><strong>{title}</strong><Badge>{PLATFORM_LABELS[platform]}</Badge></span><span className="shot-meta">{label}</span></div>
         <div>{controls}</div>
         <div className="shot-actions">{actions}<IconButton icon="close" label="Close" onClick={onClose} /></div>
       </div>
@@ -135,6 +134,7 @@ function PhotoViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
         ? <div className="cp-wipe" style={{ ['--wipe' as string]: `${wipe}%`, aspectRatio: ratio(photo) }}>
           <Frame photo={photo} src={src} eye="left" />
           <Frame photo={photo} src={src} eye="right" className="cp-wipe-over" />
+          <span className="cp-wipe-tag" data-side="left">Left eye</span><span className="cp-wipe-tag" data-side="right">Right eye</span>
           <span className="cp-wipe-line" aria-hidden="true" />
           <Slider className="cp-wipe-slider" min={0} max={100} step={1} value={wipe} aria-label="Compare divider" onChange={event => setWipe(Number(event.target.value))} />
         </div>
@@ -176,7 +176,7 @@ function HandsViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
         <Media className="shot-frame rec-poster rec-stage" style={{ aspectRatio: '16 / 9' }}>{skeleton ? <Pose skeleton={skeleton} index={index} /> : null}</Media>
         {skeleton === null ? <span className="rec-note">This take's skeleton could not be read.</span> : null}
         <div className="rec-transport">
-          <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} disabled={!frames.length} onClick={() => setPlaying(p => !p)} />
+          <Button className="rec-play" disabled={!frames.length} onClick={() => setPlaying(p => !p)}><Icon name={playing ? 'pause' : 'play'} size="sm" />{playing ? 'Pause' : 'Play'}</Button>
           {live
             ? <Slider min={span[0] * 1000} max={span[1] * 1000} step={50} value={Math.min(span[1] * 1000, Math.max(span[0] * 1000, t))} aria-label="Position" onChange={event => seek(Number(event.target.value))} />
             : <Slider min={0} max={Math.max(0, frames.length - 1)} step={1} value={index} aria-label="Position" disabled={!frames.length} onChange={event => { setPlaying(false); setIndex(Number(event.target.value)); }} />}
@@ -245,7 +245,12 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false);
   const capture = state.handsCapture, recording = !!capture?.take, saving = capture?.phase === 'saving';
   const target = capture?.targets.find(t => t.eligible);
-  useEffect(() => { setStatus?.(recording ? { text: saving ? 'Saving' : 'Recording', tone: 'recording' } : taking ? { text: 'Saving' } : null); }, [recording, saving, taking]);
+  // The poll reports elapsed time every 2 s; between polls the clock runs from the last reading so the status counts each second.
+  const reading = useRef({ at: Date.now(), ms: 0 }), [, tick] = useState(0);
+  useEffect(() => { reading.current = { at: Date.now(), ms: capture?.take?.elapsedMs ?? 0 }; }, [capture?.take?.id, capture?.take?.elapsedMs]);
+  useEffect(() => { if (!recording) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [recording]);
+  const elapsed = clock(reading.current.ms + (recording ? Date.now() - reading.current.at : 0));
+  useEffect(() => { setStatus?.(recording ? { text: saving ? 'Saving' : `Recording ${elapsed}`, tone: 'recording' } : taking ? { text: 'Saving' } : null); }, [recording, saving, taking, elapsed]);
   const disabled = taking || saving || (mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !recording && !target);
   const fail = (error: unknown) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not capture', tone: 'warn' });
   const press = async () => {
@@ -268,7 +273,7 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
       onPointerUp={() => { if (hold.current) clearTimeout(hold.current); }} onPointerCancel={() => { if (hold.current) clearTimeout(hold.current); }}>
       <Icon name={recording || mode === 'hands' ? 'hand-filled' : 'camera'} />
     </button>
-    <ContextMenu label="Capture" at={menu} onClose={() => setMenu(null)}>
+    <ContextMenu label="Capture" className="rec-capture-menu" at={menu} onClose={() => setMenu(null)}>
       <MenuItem checked={mode === 'photo'} onClick={() => { setMenu(null); setMode('photo'); }}>Photo</MenuItem>
       <MenuItem checked={mode === 'hands'} disabled={!target} onClick={() => { setMenu(null); setMode('hands'); }}>Hands</MenuItem>
     </ContextMenu>

@@ -136,6 +136,10 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     await drag('In', 0.5);
     for (let n = 0; n < 100 && (await state()).inMs <= inMs; n++) await sleep(30);
     assert.ok((await state()).inMs > inMs && (await state()).outMs === outMs, 'In moved alone');
+    const movedIn = (await state()).inMs;
+    await drag('Out', 19);
+    for (let n = 0; n < 100 && (await state()).outMs >= outMs; n++) await sleep(30);
+    assert.ok((await state()).outMs < outMs && (await state()).inMs === movedIn, 'Out moved alone');
     await evaluate(`${stop}.click()`);
     for (let n = 0; n < 180 && (await state()).busy; n++) await sleep(30);
     assert.equal((await state()).busy, false); assert.equal(await evaluate('page.view.replaying'), false);

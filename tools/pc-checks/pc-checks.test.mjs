@@ -579,6 +579,59 @@ test('the present check starts the app with the option off, then on, and prints 
   assert.doesNotMatch(text, /\bHz\b/);
 });
 
+// Intent (XR2-968): a Debug Tests check takes a photo and, where the running app offers it, a Hands recording, and says what was stored and whether each opens again.
+for (const offered of [true, false]) test(`the recordings check stores a photo and ${offered ? 'a Hands recording' : 'says the app offers no Hands recording'}, and reads each back`, async t => {
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-recordings' });
+  const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
+  fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
+  const calls = [];
+  let phase = 'idle', recording = null;
+  const photo = { id: 'photo-1', width: 1920, height: 1080, layout: 'single', platform: 'desktop' };
+  const take = { id: 'take-1', duration: 5, platform: 'desktop' };
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      const url = new URL(req.url, 'http://127.0.0.1');
+      calls.push(`${req.method} ${url.pathname}`);
+      const status = { stereo: false, eyeW: 1920, eyeH: 1080, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
+      if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
+      if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
+      if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status });
+      if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
+      if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') { phase = 'running'; return send({}); }
+      if (url.pathname === '/api/run/stop') { phase = 'idle'; return send({}); }
+      if (url.pathname === '/api/run') return send({ log: [] });
+      if (url.pathname === '/api/screenshots/capture') return send(photo);
+      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [photo], capture: { available: true, platform: 'desktop', busy: false } });
+      if (url.pathname === '/api/screenshots/image') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(Buffer.alloc(2048, 1)); }
+      if (url.pathname.endsWith('hand-recorder/state')) return send({ entries: recording ? [take] : [], capture: { busy: !!recording?.active, phase: 'idle', take: recording?.active ? { id: take.id } : null, targets: [{ headerId: 'h', targetEpoch: 1, eligible: offered, reason: 'This app does not read hands' }] } });
+      if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({}); }
+      if (url.pathname.endsWith('/capture-stop')) { recording = { active: false }; return send({}); }
+      if (url.pathname.endsWith('/skeleton')) return send({ id: take.id, durationMs: 5000, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 });
+      send({ error: `no ${url.pathname}` }, 404);
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const saved = { local: process.env.LOCALAPPDATA, unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
+  process.env.LOCALAPPDATA = local;
+  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
+  t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+  // The options Debug Tests passes: the console does not offer this test.
+  const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false });
+  const text = fs.readFileSync(files[0], 'utf8');
+  assert.match(text, /Photo: 1920x1080 single desktop; opened again, 2048 bytes\./);
+  if (offered) {
+    assert.match(text, /Hands: stored 5 s on desktop; opened again with 48 frames over 5\.0 s\./);
+    assert.ok(calls.includes('POST /api/panel-extensions/bundled%3Ahand-recorder/capture-stop'));
+  } else {
+    assert.match(text, /Hands: not offered by this app \(This app does not read hands\)\./);
+    assert.ok(!calls.some(call => call.endsWith('/capture-start')));
+  }
+});
+
 // The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to
 // the tracker wrist of the hand seen most and each draw's sample and display time (packages/sdk/test/data/trim-timelines.mjs).
 // XR2-660's lab scripts (bins.ts, ahead.ts) read the same timelines: the hand tracker's wrist jitter rose from 0.5 mm still to 3.7 mm
