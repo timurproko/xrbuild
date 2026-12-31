@@ -2861,7 +2861,8 @@ export class Panel {
           devMapped = true;
         }
         // Opening on a sleeping headset was observed to crash Meta's browser. The no-answer timeouts below start only after it opened.
-        // Only before the app has opened: a reload or a fallback after it needs no new wake, and the sensor is already back.
+        // Only before the app has opened: a reload or a fallback after it needs no new wake, and the sensor is either back or
+        // still held for XR Build Dev's own entry into XR.
         if (!opened) {
           const first = firstAwake; firstAwake = undefined;
           if (!await (first ?? wake.untilAwake()) || !live()) throw stopped();
@@ -2880,8 +2881,11 @@ export class Panel {
         let item: Attempt | undefined, sessionLogged = false;
         const startup = new ManualHeadsetStartup(launchAddress.href, readiness => {
           if (!item || active !== item || !live()) return;
-          // The app opened once its page is admitted, not when Android acknowledges the launch.
-          if (readiness.pageLoaded && !opened) { opened = true; clearTimeout(noPage); void wake.release(); }
+          // The app opened once its page is admitted, not when Android acknowledges the launch. Meta Browser's page then waits
+          // for the wearer's Enter, so the sensor goes back now. XR Build Dev's page asks for XR by itself at once: on a real
+          // Quest, handing the sensor back at that moment with nobody wearing the woken headset left the request unanswered
+          // until the fallback, so that lane keeps the put-on until its first immersive frame or the fallback.
+          if (readiness.pageLoaded && !opened) { opened = true; clearTimeout(noPage); if (!automatic) void wake.release(); }
           this.runner.headsetReadiness(child, automatic ? { ...readiness, automatic: true } : readiness);
           if (!automatic && readiness.pageLoaded && !item.tidying) {
             timing?.mark('manual page ready');
@@ -2898,6 +2902,7 @@ export class Panel {
             timing?.mark('first immersive frame');
             timing?.finish?.('first frame');
             note(progress ? `Headset app drew its first immersive frame (XR Build Dev: ${progress.describe()})` : 'Headset app drew its first immersive frame');
+            void wake.release();
           }
           if (readiness.stage === 'enter' || readiness.stage === 'opening') item.drew = false;
         }, message => {
@@ -2954,6 +2959,9 @@ export class Panel {
         const reason = error instanceof HeadsetError || error instanceof HeadsetRuntimeTimeout ? error.message : 'could not prepare the local launcher or gateway';
         const lastStage = item?.progress?.describe() ?? `${preparation} after ${((performance.now() - preparingAt) / 1000).toFixed(1)}s`;
         note(`XR Build Dev fallback: ${reason}; last stage: ${lastStage}`);
+        // A hold kept for an XR Build Dev page that loaded ends here: Meta Browser waits for the wearer. Before any page loaded,
+        // the hold carries on to Meta Browser's own page, as it would have for XR Build Dev's.
+        if (opened) void wake.release();
         if (item) await finish(item, Date.now() + 3_000, error instanceof RuntimeLaunchCrash);
         await releaseRuntime();
         if (!live()) throw stopped();
