@@ -58,10 +58,19 @@ test('the capture button takes a photo, offers Video, records with the same glyp
 
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 300; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(message); };
-    const shoot = async (name: string) => {
+    const shoot = async (name: string, alsoNarrow = false) => {
       if (!process.env.XRB_EVIDENCE_DIR) return;
-      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
-      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+      const take = async (suffix: string) => {
+        const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+        await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR!, `${name}${suffix}.png`), Buffer.from(data, 'base64'));
+      };
+      await take('');
+      if (!alsoNarrow) return;
+      await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
+      await sleep(400);
+      await take('-narrow');
+      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+      await sleep(400);
     };
     const menuItems = `[...document.querySelectorAll('[role=menu]:not([hidden]) [role^=menuitem]')]`;
     const label = () => evaluate(`document.querySelector('${CAMERA}').getAttribute('aria-label')`);
@@ -79,7 +88,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/hands/', panel.url).href, `!!document.querySelector('${CAMERA}')`);
     await ready('Take photo');
-    await shoot('slot-ready-photo');
+    await shoot('slot-ready-photo', true);
 
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     for (let i = 0; i < 100 && (await service.store.list()).length < 1; i++) await sleep(40);
@@ -94,7 +103,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await choose('Video');
     await ready('Record video');
     const idle = await glyph();
-    await shoot('slot-ready-video');
+    await shoot('slot-ready-video', true);
 
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'true'`);
@@ -110,7 +119,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await post('video-start'), 409, 'a repeated Start while recording is refused');
     assert.equal(await post('capture'), 200, 'a photo may be taken while a clip records');
     assert.equal(starts, 1, 'the refused repeat started nothing');
-    await shoot('slot-pressed-video');
+    await shoot('slot-pressed-video', true);
 
     // The run ends under the recording: the host's one outcome saves exactly one clip and the button is ready again.
     runner.set({ projectId: null, phase: 'idle' });
