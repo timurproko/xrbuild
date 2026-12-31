@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { collectAppearance, collectInputs, inputSteps } from './observations.mjs';
 import { collectLive, liveResults } from './live.mjs';
-import { headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
+import { headsetWaitProgress, headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
 import { runHeadsetLane as runLane } from './mode-lane.mjs';
@@ -321,7 +321,7 @@ export class AppRun {
 
   note(text) { this.log.say(`[${clock()}] ${text}`); }
   // A launch shows as many wait stages as the panel's run state passes through, so a wait is said without a step number and the steps keep to the check's total.
-  waiting(text) { context().instruction?.(text); this.note(text); }
+  waiting(text, progress) { context().instruction?.(text, undefined, progress?.display, progress?.stage); this.note(text); }
   state() { return api(this.port, 'GET', '/api/run/state'); }
 
   async stopAny() {
@@ -455,7 +455,11 @@ export class AppRun {
             const queued = !!jobId && state.phase === 'idle', text = headsetWaitText(state, this, queued);
             timer?.see(state, this, queued);
             const manual = state.projectId === this.project.id && state.phase !== 'idle' && state.headset?.stage === 'enter' && !state.headset.automatic;
-            if ((previousDocument === null || manual) && text !== shown) { shown = text; context().instruction?.(text); }
+            if ((previousDocument === null || manual) && text !== shown) {
+              shown = text;
+              const { display, stage } = headsetWaitProgress(state, this, queued);
+              context().instruction?.(text, undefined, display, stage);
+            }
             if (manual && !prompted) { prompted = true; this.note('Press Enter in Meta Browser on the headset to continue the check.'); }
             if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
               if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
@@ -622,7 +626,7 @@ export class AppRun {
         const { state } = await api(this.port, 'GET', '/api/run');
         if (state.projectId !== this.project.id) continue;
         if (state.phase === 'running' && state.headset?.frameReady) drawn = state.headset;
-        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; this.waiting('Press Enter in Meta Browser on the headset to continue.'); }
+        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; this.waiting('Press Enter in Meta Browser on the headset to continue.', headsetWaitProgress(state, this)); }
       }
       if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
       const seen = [];

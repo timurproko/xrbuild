@@ -9,16 +9,14 @@ const errorCopy: [RegExp, string][] = [
 ];
 
 const cueCopy: [RegExp, string][] = [
-  [/Press Enter in Meta Browser/i, 'Press Enter in Meta Browser'],
-  [/not drawn an immersive frame|immersive session started/i, 'Put on the headset'],
-  [/The panel queued this launch/i, 'Waiting for the current job'],
+  [/^App open$/i, 'App open'],
   [/take the headset off again/i, 'Take off the headset and leave the app open'],
   [/take the headset off and let it fall asleep/i, 'Take off the headset and wait for a dark screen'],
   [/headset off your head with its screen dark/i, 'Is the headset off and its screen dark?'],
   [/keep both controllers near you/i, 'Wear the headset and keep both controllers nearby'],
   [/look at edges, then at the whole view/i, 'Look at the edges, then the whole view'],
-  [/variant.*headset|Waking the headset|starting .* on the Quest/i, 'Put on the headset'],
-  [/starting the Dev server|Dev dependencies|disposable Dev server app/i, 'Preparing the app'],
+  [/variant.*headset|starting .* on the Quest/i, 'Put on the headset'],
+  [/disposable Dev server app/i, 'Preparing the app'],
   [/Plug the Quest into this PC by USB, put it on/i, 'Connect USB and open the headset home view'],
   [/leave the cable in.*take the headset off/i, 'Leave USB connected. Take off the headset until the screen goes dark'],
   [/leave the cable in for this whole step/i, 'Put on the headset and leave USB connected'],
