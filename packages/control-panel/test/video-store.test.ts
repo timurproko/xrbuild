@@ -134,6 +134,16 @@ test('a staging folder with no lease of this store is neither read nor removed, 
   await assert.rejects(store.stagedFile(mine));
 });
 
+// Intent: review finding build-approved-station-comparison. The frames the host left out are kept on the clip's record, so the
+// Debug Tests comparison reads a real count.
+test('a finished clip keeps the frames the host dropped', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const record = await store.begin(entry);
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  assert.equal((await store.finish(record, { durationMs: 2000, dropped: 3 }))?.dropped, 3);
+  assert.equal((await store.list())[0]?.dropped, 3);
+});
+
 test('a clip found through the cache is refused once its folder became a link', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin(entry);

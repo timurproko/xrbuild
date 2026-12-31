@@ -441,8 +441,6 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
     min-width: 0; gap: var(--ds-space-4); padding-inline: var(--ds-space-8);
   }
   .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) .ds-run-control { position: static; transform: none; }
-  /* The run control is as wide as its status ("Recording 0:03"): in a bar too narrow to centre it, it wraps under the name instead of covering it. */
-  .ds-app-bar--wrap .ds-run-control { position: static; transform: none; }
 }
 .ds-product-menu, .panel-menu-button { display: inline-flex; align-items: center; gap: var(--ds-space-6); margin: 0; padding: var(--ds-space-2) var(--ds-space-4); border: 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-weight: var(--ds-font-weight-medium); }
 .ds-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }

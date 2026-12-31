@@ -372,7 +372,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // the page on the render thread, main.cpp gains the one-shot --export-eye command that runs before the app host starts and never
 // reaches prerequisite admission, and host_tests.cpp covers both. Setup resources, prerequisite admission, dependency pins and the host build recipe are unchanged.
 // Reviewed again for PC video: the recorder reports its start only after a real frame is accepted and main.cpp answers a cancelled opening with the writer still pending; prerequisite admission, resources and the build recipe are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'ab956190c5d392d6a76e5132282595b06955b054d75089a9e1e11f3f3eb9f9e4';
+export const REVIEWED_PREREQUISITE_PRODUCER = 'ec2821758b90f61caf122197c3f3ef943dd9f142153284b21e569c280ef96ada';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
