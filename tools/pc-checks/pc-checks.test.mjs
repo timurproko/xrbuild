@@ -1930,7 +1930,7 @@ test('Next in Mode after the first frame skips the hold but still reads the sess
   const [file] = await panel.run({ instruction: pressOn(press, /has not drawn an immersive frame yet/), advance: holdOf(press), reading: row => readings.push(row) });
   assert.ok(Date.now() - started < 10000, 'the 15 s Mode hold was cut short');
   assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'vr', document: 'document-1', modeAvailable: false, link: 'cable', server: 'dev', movedOn: true }]);
-  assert.match(fs.readFileSync(file, 'utf8'), /Cable · XR Build Dev · Dev server: moved on by the person, so this is not a measured result\.\r?\n\s+Cable · XR Build Dev · Dev server: XR Build Dev/);
+  assert.match(fs.readFileSync(file, 'utf8'), /Cable · XR Build Dev · Dev server \(starts in VR\): moved on by the person, so this is not a measured result\.\r?\n\s+Cable · XR Build Dev · Dev server \(starts in VR\): XR Build Dev/);
 });
 
 // XR2-963: a lane the Quest cannot run is skipped and named in the log, never counted as a pass, and no app is started for it.

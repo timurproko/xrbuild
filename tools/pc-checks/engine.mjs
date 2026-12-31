@@ -592,8 +592,8 @@ export class AppRun {
 
 
   /** One lane of the Headset VR and MR matrix (mode-lane.mjs); `native` holds a page that keeps VR native instead of switching. */
-  async runHeadsetLane(lane, seconds, step, native = false) {
-    return runLane(this, lane, seconds, step, { api, launchHeadset, sleep, movable, context, native });
+  async runHeadsetLane(lane, seconds, step, { native = false, start = 'vr' } = {}) {
+    return runLane(this, lane, seconds, step, { api, launchHeadset, sleep, movable, context, native, start });
   }
 
   /**
@@ -1365,27 +1365,36 @@ const RUNNERS = {
   // Each lane starts the app again, so a refusal or fallback in one never reaches the next. A lane this Quest cannot run is skipped and named.
   async mode(run, options, step) {
     const seconds = secondsOf('mode', options), rows = [], phases = [];
-    const keep = row => { rows.push(row); phases.push({ name: row.name, samples: (row.phases ?? []).flatMap(p => p.samples) }); };
-    for (const lane of MODE_LANES) {
-      if (!begin(options, lane.id)) continue;
-      step(`${lane.name}: starting ${run.label} on the Quest. Put on the headset${lane.entry === 'manual' ? ' and press Enter in Meta Browser when the dialog asks' : ''}.`);
-      const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step));
-      if (row.skipped) { context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server }); run.log.record(`${lane.name}: skipped, ${row.skipped}`); }
+    // A lane that starts in both Modes is one step, so its two runs share one phase of the saved measurements.
+    const keep = row => {
+      const samples = (row.phases ?? []).flatMap(p => p.samples), phase = phases.find(p => p.lane === row.id);
+      if (phase) phase.samples.push(...samples); else phases.push({ lane: row.id, name: row.lane ? row.name.replace(/ \(starts in \w+\)$/, '') : row.name, samples });
+      rows.push(row);
+    };
+    // Test-only page marker: the runtime counts the time between its XR frames in a fixed histogram and sends it with its reports.
+    const original = fs.readFileSync(run.headsetSource, 'utf8');
+    fs.appendFileSync(run.headsetSource, '<meta name="app-xr-frame-times" content="on">');
+    let native = null;
+    try {
+    for (const lane of MODE_LANES) for (const start of lane.starts) {
+      if (!begin(options, lane.id)) break;
+      step(`${lane.name}: starting ${run.label} on the Quest${lane.starts.length > 1 ? ` in saved ${start.toUpperCase()}` : ''}. Put on the headset${lane.entry === 'manual' ? ' and press Enter in Meta Browser when the dialog asks' : ''}.`);
+      const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { start }));
+      if (row.skipped) { context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server }); run.log.record(`${lane.name}: skipped, ${row.skipped}`); keep(row); break; }
       else if (row.drawn && !row.movedOn && context().answer) await ask(`${lane.name}: was the room visible in MR and the app's own background in VR?`, ['Yes, both', 'The room was missing in MR', "The app's background was missing in VR", 'Could not tell']);
       keep(row);
+      if (row.movedOn) break;
     }
-    let native = null;
     if (begin(options, NATIVE_STEP.id)) {
       const device = await api(run.port, 'GET', '/api/headset/device?connection=cable'), installed = device.runtime?.installed === true;
       const lane = { id: NATIVE_STEP.id, name: `${NATIVE_STEP.name} (Cable · ${installed ? 'XR Build Dev' : 'Meta Browser (manual)'} · Dev server)`, connection: 'cable', server: 'dev', entry: installed ? 'runtime' : 'manual', lane: installed ? 'XR Build Dev' : 'Meta Browser' };
       step(`${lane.name}: starting ${run.label} with its page keeping VR native.`);
       // A test-only page marker: the runtime reads it as the app opting out of passthrough switching, so its VR session is immersive-vr.
-      const original = fs.readFileSync(run.headsetSource, 'utf8');
       fs.appendFileSync(run.headsetSource, '<meta name="app-xr-native-vr" content="on">');
-      try { native = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, true)); }
-      finally { fs.writeFileSync(run.headsetSource, original); }
+      native = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { native: true }));
       phases.push({ name: native.name, samples: (native.phases ?? []).flatMap(p => p.samples) });
     }
+    } finally { fs.writeFileSync(run.headsetSource, original); }
     // The native reference compares lanes begun in this log; one run in another log is not carried over.
     return { phases, results: matrixResults(rows, native) };
   },

@@ -80,6 +80,7 @@ export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerT
 import { immersivePreview } from './immersive-preview.ts';
 import { XrOpaqueBackground } from './xr-opaque-background.ts';
 import { XrLiveOutput } from './xr-live-output.ts';
+import { XrFrameTimes } from './xr-frame-times.ts';
 import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, HeldControllers, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSide, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
@@ -275,6 +276,8 @@ export class Runtime {
   private readonly handToDisplay = new HandToDisplay();
   private readonly handDrops = new HandDrops(DEFAULT_HAND_INPUT.graceMs);
   private readonly frameIntervals: number[] = [];
+  /** Per-frame XR frame times for the headset VR and MR test; null in every other page. */
+  private xrFrameTimes: XrFrameTimes | null = null;
   /** the `core.frame` debug topic; samples only while some client watches it (null without a host) */
   private readonly frameTopic: FrameTopic | null;
   private rendererTopic: RendererTopic | null = null;
@@ -473,6 +476,7 @@ export class Runtime {
     // Controller models, Hand ray and the pointer's look follow the panel's Pointer settings while the app runs from it.
     if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice) });
     // The Headset VR and MR test adds this marker to its disposable copy to measure a native VR session beside the switchable one.
+    this.xrFrameTimes = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-frame-times]') ? new XrFrameTimes() : null;
     this.xrOptions = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-native-vr]') ? { ...options.xr, passthroughBackground: false } : options.xr ?? {};
     this.xrPanel = new VirtualPanel(this.xrOptions.panel);
     this.xrRig.matrixAutoUpdate = false;
@@ -1454,6 +1458,10 @@ export class Runtime {
     this.rendererTopic?.frame(now);
     this.revealResumeCover();
 
+    if (xr && trackedXrFrame && this.xrFrameTimes) {
+      const report = this.xrFrameTimes.frame(now, this.renderer.xr.getSession()?.frameRate);
+      if (report) this.immersiveRun?.report(report as `frames:${string}`);
+    } else if (!xr) this.xrFrameTimes?.gap();
     if (this.lastFrameAt > 0) {
       this.frameIntervals.push(now - this.lastFrameAt);
       if (this.frameIntervals.length > 120) this.frameIntervals.shift();
