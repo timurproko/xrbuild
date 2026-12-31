@@ -264,6 +264,9 @@ function jobPreparation(kind: string, all = false): PanelPreparationRequest | nu
 /** The Quest a Wi-Fi Play reached or is waiting for: its adb address and, once read, its private fingerprint. */
 type HeadsetBinding = { serial: string; device?: string };
 
+/** What the Quest precheck of a headset Run found; the launch core hands it back unread to openOnHeadset. */
+type HeadsetPrecheck = Awaited<ReturnType<Panel['checkHeadsetForRun']>>;
+
 export class Panel {
   readonly handSessions: HandSessions;
   readonly jobs = new JobRunner();
@@ -550,7 +553,7 @@ export class Panel {
   /** The run's live hands and what ends with the run; tests install live hands through it. */
   readonly runHandsDelivery: RunHandsDelivery;
   /** Starts previews and native Runs; a test that stubs a launch stage replaces it here. */
-  readonly runLaunch: RunLaunch;
+  readonly runLaunch: RunLaunch<HeadsetPrecheck>;
   private readonly settingsFeature: SettingsService;
   private readonly projectRefreshFeature: ProjectWorkingCopyRefresh;
 
@@ -579,7 +582,7 @@ export class Panel {
       }),
     });
     const panel = this;
-    this.runLaunch = new RunLaunch({
+    this.runLaunch = new RunLaunch<HeadsetPrecheck>({
       get repo() { return panel.repo; },
       get workspace() { return panel.workspace; },
       get projects() { return panel.projects; },
@@ -628,7 +631,7 @@ export class Panel {
       appEnv: (...args) => panel.appEnv(...args),
       markWarmActivity: (...args) => panel.markWarmActivity(...args),
       missingPlugins: (...args) => panel.missingPlugins(...args),
-      openOnHeadset: (connection, address, ports, started, current, timing, checked, warm) => panel.openOnHeadset(connection, address, ports, started, current, timing, checked as ReturnType<Panel['checkHeadsetForRun']> | undefined, warm),
+      openOnHeadset: (...args) => panel.openOnHeadset(...args),
       preparationNeeded: (...args) => panel.preparationNeeded(...args),
       prepareCatalogIcons: (...args) => panel.prepareCatalogIcons(...args),
       prepareProject: (...args) => panel.prepareProject(...args),
@@ -2099,8 +2102,8 @@ export class Panel {
   }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
-  preview(...args: Parameters<RunLaunch['preview']>) { return this.runLaunch.preview(...args); }
-  private loggedLaunchRefusal(...args: Parameters<RunLaunch['loggedLaunchRefusal']>) { return this.runLaunch.loggedLaunchRefusal(...args); }
+  preview(...args: Parameters<RunLaunch<HeadsetPrecheck>['preview']>) { return this.runLaunch.preview(...args); }
+  private loggedLaunchRefusal(...args: Parameters<RunLaunch<HeadsetPrecheck>['loggedLaunchRefusal']>) { return this.runLaunch.loggedLaunchRefusal(...args); }
   /** The settings a launch uses, taken once. While plugins are exchanged nothing can be judged, so that is waited for or refused first. */
   private admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
     return runAdmitLaunch(settings, {
@@ -2963,7 +2966,7 @@ export class Panel {
   }
 
   /** flat: Orthographic managed camera; non-desktop displays also start mono and may switch live. */
-  run(...args: Parameters<RunLaunch['run']>) { return this.runLaunch.run(...args); }
+  run(...args: Parameters<RunLaunch<HeadsetPrecheck>['run']>) { return this.runLaunch.run(...args); }
 
 
   /**

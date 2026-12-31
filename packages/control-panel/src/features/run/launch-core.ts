@@ -52,7 +52,7 @@ import type { PreviewBuiltDocument, PreviewScope, RunAdmission, RunOptions, Warm
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 
 /** What the launch core reads and drives on the Panel. Values are read when used, so a test that replaces a Panel member is still seen. */
-export interface RunLaunchPorts {
+export interface RunLaunchPorts<Precheck = unknown> {
   readonly repo: string;
   readonly workspace: string;
   readonly projects: string;
@@ -86,7 +86,7 @@ export interface RunLaunchPorts {
   admitLaunch: (p: Project, operation: RunOperation, input: RunAdmission) => Promise<AdmittedRunSettings>;
   applyMeshChoice: (state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry) => boolean;
   cancellableLaunch: <T>(ctx: JobContext, launch: () => Promise<T>) => Promise<T>;
-  checkHeadsetForRun: (connection: HeadsetConnection, current: () => boolean, timing?: HeadsetRunTiming, warm?: WarmHeadset, allowConnect?: boolean) => Promise<unknown>;
+  checkHeadsetForRun: (connection: HeadsetConnection, current: () => boolean, timing?: HeadsetRunTiming, warm?: WarmHeadset, allowConnect?: boolean) => Promise<Precheck>;
   clearHeadsetWarm: () => void;
   admittedSelection: (settings: AdmittedRunSettings) => PackagingDeliveryInputs['selection'];
   deliverySelection: (m: Manifest, settings: AdmittedRunSettings) => PackagingDeliveryInputs['selection'];
@@ -101,7 +101,7 @@ export interface RunLaunchPorts {
   appEnv: () => Record<string, string>;
   markWarmActivity: (kind: string) => void;
   missingPlugins: (names: string[]) => Promise<string[]>;
-  openOnHeadset: (connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void, current: () => boolean, timing?: HeadsetRunTiming, checked?: Promise<unknown>, warm?: WarmHeadset) => Promise<ChildProcess>;
+  openOnHeadset: (connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void, current: () => boolean, timing?: HeadsetRunTiming, checked?: Promise<Precheck>, warm?: WarmHeadset) => Promise<ChildProcess>;
   preparationNeeded: (request: PreparationRequest<DeliveryNeeds>) => Promise<boolean>;
   prepareCatalogIcons: (p: Project, ctx?: JobContext) => Promise<void>;
   prepareProject: (p: Project) => Promise<Project>;
@@ -123,9 +123,9 @@ export interface RunLaunchPorts {
 }
 
 /** Starts a browser preview, a headset run and a native Run: their admission, preparation and host start. */
-export class RunLaunch {
-  private readonly ports: RunLaunchPorts;
-  constructor(ports: RunLaunchPorts) { this.ports = ports; }
+export class RunLaunch<Precheck = unknown> {
+  private readonly ports: RunLaunchPorts<Precheck>;
+  constructor(ports: RunLaunchPorts<Precheck>) { this.ports = ports; }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
   async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
@@ -207,7 +207,7 @@ export class RunLaunch {
     h.runHandsDelivery.setLiveHands(previewHands, selection.handPostprocessing,
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
-    let checked: ReturnType<RunLaunchPorts['checkHeadsetForRun']> | undefined;
+    let checked: ReturnType<RunLaunchPorts<Precheck>['checkHeadsetForRun']> | undefined;
     try {
       const open = async (address: string, started: (child: ChildProcess) => void) => {
         const monitors = () => h.monitors();
