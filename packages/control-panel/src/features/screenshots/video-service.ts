@@ -94,7 +94,7 @@ export class VideoService {
     try {
       sameRun();
       const started = await this.ports.host.start(this.store.filePath(record), owner);
-      current.record = { ...record, width: started.width, height: started.height, layout: started.stereo && platform === 'station' ? 'sbs' : 'single' };
+      current.record = { ...record, width: started.width, height: started.height, layout: started.stereo ? 'sbs' : 'single' };
       current.stereo = current.record.layout === 'sbs';
       current.opened = true;
       await this.store.write(current.record);

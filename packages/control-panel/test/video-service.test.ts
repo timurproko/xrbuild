@@ -14,14 +14,14 @@ import type { ScreenshotPlatform } from '../src/screenshots.ts';
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
 
 function setup(t: TestContext, platform: ScreenshotPlatform = 'station') {
-  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, noFile: false, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, slowFree: null as null | (() => Promise<void>) };
+  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, noFile: false, displayStereo: null as boolean | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, slowFree: null as null | (() => Promise<void>) };
   const listeners = { stopped: new Set<(a: HostVideoStop) => void>(), ended: new Set<() => void>() };
   let file = '';
   const host: VideoHostPort = {
     availability: () => state.hostUnavailable,
     owner: () => state.owner,
     writerPid: () => null,
-    start: async (target, owner) => { if (owner !== state.owner) throw new Error('The run this video was started in has ended'); file = target; if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: platform === 'station', bitrate: 2_000_000 }; },
+    start: async (target, owner) => { if (owner !== state.owner) throw new Error('The run this video was started in has ended'); file = target; if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: state.displayStereo ?? platform === 'station', bitrate: 2_000_000 }; },
     stop: async owner => { if (owner !== state.owner) throw new Error('The run this video was started in has ended'); state.stops++; return state.stopAnswer; },
     onStopped: listener => { listeners.stopped.add(listener); return () => listeners.stopped.delete(listener); },
     onRunEnded: (listener, _owner) => { listeners.ended.add(listener); return () => listeners.ended.delete(listener); },
@@ -44,10 +44,14 @@ test('Stop keeps a complete stereo clip of the run in the user folder, listed ne
   assert.equal(service.status().phase, 'idle');
 });
 
-test('Desktop video is one view, not a stereo pair', async t => {
-  const { service } = await setup(t, 'desktop');
-  await service.start();
-  assert.equal((await service.stop()).layout, 'single');
+test('a Desktop clip is one view or a stereo pair as its display says, as on Station', async t => {
+  // XR2-1081: a Desktop run in 3D reports stereo, so its clip keeps both eyes; a 2D Desktop run stays one view.
+  for (const [stereo, layout] of [[false, 'single'], [true, 'sbs']] as const) {
+    const { service, state } = await setup(t, 'desktop');
+    state.displayStereo = stereo;
+    await service.start();
+    assert.equal((await service.stop()).layout, layout);
+  }
 });
 
 test('Browser and Headset video stay off with their reason, and nothing is written', async t => {
