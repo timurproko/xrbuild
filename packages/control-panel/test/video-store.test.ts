@@ -1,0 +1,54 @@
+// Intent: XR2-979 review findings contain-video-storage and recover-only-abandoned-clips. The video library never writes
+// through a link planted at `recordings` or the video folder, never leaves a stray temporary behind, and a clip whose writer
+// is gone is recovered by one panel only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { VideoStore } from '../src/recordings-video.ts';
+
+const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
+const entry = { app: 'cube', appName: 'Cube', platform: 'desktop' as const, layout: 'single' as const, width: 320, height: 120 };
+
+test('a link at the recordings folder is refused before anything is created through it', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), outside = await temporaryDirectory(t, { prefix: 'video-outside' });
+  await fs.symlink(outside, path.join(user, 'recordings'), 'junction');
+  await assert.rejects(new VideoStore(user).begin(entry), /link/);
+  assert.deepEqual(await fs.readdir(outside), []);
+});
+
+test('a link at the video folder is refused too, and the export folder follows the same rule', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), outside = await temporaryDirectory(t, { prefix: 'video-outside' });
+  await fs.mkdir(path.join(user, 'recordings'));
+  await fs.symlink(outside, path.join(user, 'recordings', 'video'), 'junction');
+  await assert.rejects(new VideoStore(user).begin(entry), /link/);
+  assert.deepEqual(await fs.readdir(outside), []);
+  await fs.rm(path.join(user, 'recordings', 'video'), { recursive: true });
+  await fs.symlink(outside, path.join(user, 'recordings', '.export'), 'junction');
+  await assert.rejects(new VideoStore(user).exportPath(), /link/);
+});
+
+test('a record write never reuses a planted temporary and leaves none behind', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const record = await store.begin(entry);
+  const folder = path.join(store.videoRoot, 'cube');
+  await fs.writeFile(path.join(folder, `${record.id}.json.tmp`), 'planted');
+  await store.write({ ...record, state: 'partial', reason: 'x' });
+  assert.equal(await fs.readFile(path.join(folder, `${record.id}.json.tmp`), 'utf8'), 'planted');
+  assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.tmp')), [`${record.id}.json.tmp`]);
+});
+
+test('a clip another panel is already recovering is left to it, and one whose claimant is gone is recovered', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  const claim = path.join(store.videoRoot, 'cube', `${record.id}.recovering`);
+  await fs.writeFile(claim, String(process.ppid));
+  assert.deepEqual(await store.list(), []);
+  assert.equal(JSON.parse(await fs.readFile(path.join(store.videoRoot, 'cube', `${record.id}.json`), 'utf8')).state, 'recording');
+  await fs.writeFile(claim, String(2 ** 22));
+  const [kept] = await store.list();
+  assert.equal(kept?.state, 'partial');
+  await assert.rejects(fs.stat(claim));
+});

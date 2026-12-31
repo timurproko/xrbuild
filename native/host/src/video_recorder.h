@@ -41,6 +41,8 @@ class Recorder {
   // One BGRA (or, with `bgra` false, RGBA) page frame at `timeMs` on the host clock. Frames closer than one frame period to
   // the last written one are dropped. False with a reason when the page changed size or the writer failed: stop() next.
   bool write(const uint8_t* pixels, int pitch, int width, int height, bool bgra, double timeMs, std::string* reason);
+  // Keeps every frame written, however close to the last: an export re-encodes a recorded clip and must not thin it.
+  void keepEveryFrame();
   // Waits until every queued frame reached the encoder. For tests that must not drop frames; a recording never waits.
   void drain();
   // Repeats the newest frame at `timeMs` so a still page records as long as it was watched, then closes the file.
@@ -53,5 +55,9 @@ class Recorder {
  private:
   std::unique_ptr<State> s_;
 };
+
+// Re-encodes one eye of a recorded side-by-side clip as a mono clip at `output`, so the file holds no coded pixels of the
+// other eye. False with a reason in words for the person; a partial output file is deleted.
+bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason);
 
 }  // namespace videorec

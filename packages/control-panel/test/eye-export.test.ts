@@ -1,0 +1,53 @@
+// Intent: XR2-968 pc-capture. Saving one eye re-encodes it in the display host, so the file holds no pixels of the other
+// eye. The panel runs the host as a one-shot program and trusts only its answer line; a script stands in for the host here,
+// speaking the same `--export-eye` arguments and `@video` answer the native host-tests cover with real frames.
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { EyeExportError, exportEye } from '../src/eye-export.ts';
+
+async function standIn(t: TestContext, body: string) {
+  const dir = await temporaryDirectory(t, { prefix: 'eye-export' });
+  const script = path.join(dir, 'host.mjs');
+  await fs.writeFile(script, `const flag = name => process.argv.find(a => a.startsWith('--' + name + '='))?.slice(name.length + 3);\n${body}`);
+  return { dir, request: { exe: process.execPath, prefix: [script], input: path.join(dir, 'in.mp4'), output: path.join(dir, 'out.mp4') } };
+}
+
+test('the host is asked for one eye of one input and one output, and its ok answer completes the export', async t => {
+  const { request } = await standIn(t, `
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(flag('export-out'), flag('export-eye') + ':' + flag('export-in'));
+    console.log('@video ' + JSON.stringify({ event: 'exported', ok: true, reason: '' }));`);
+  await exportEye({ ...request, eye: 'right' });
+  assert.equal(await fs.readFile(request.output, 'utf8'), `right:${request.input}`);
+});
+
+test('the reason the host gives is the reason the person reads, and an unreadable answer is a failure', async t => {
+  const refused = await standIn(t, `console.log('@video ' + JSON.stringify({ event: 'exported', ok: false, reason: 'No H.264 encoder is available on this PC.' })); process.exit(1);`);
+  await assert.rejects(exportEye({ ...refused.request, eye: 'left' }), (error: unknown) => error instanceof EyeExportError && error.message === 'No H.264 encoder is available on this PC.');
+  const silent = await standIn(t, `process.exit(0);`);
+  await assert.rejects(exportEye({ ...silent.request, eye: 'left' }), (error: unknown) => error instanceof EyeExportError && error.message === 'The export did not finish');
+  const noProgram = await standIn(t, ``);
+  await assert.rejects(exportEye({ ...noProgram.request, exe: path.join(noProgram.dir, 'missing.exe'), eye: 'left' }), /could not start/);
+});
+
+test('an aborted export stops the host and a host that never answers is stopped at the time limit', async t => {
+  const { dir, request } = await standIn(t, `
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(flag('export-out') + '.pid', String(process.pid));
+    setInterval(() => {}, 1000);`);
+  const cancel = new AbortController();
+  const running = exportEye({ ...request, eye: 'left', signal: cancel.signal });
+  const pidFile = request.output + '.pid';
+  for (let waited = 0; waited < 5000; waited += 20) { if (await fs.stat(pidFile).catch(() => null)) break; await new Promise(resolve => setTimeout(resolve, 20)); }
+  const pid = Number(await fs.readFile(pidFile, 'utf8'));
+  cancel.abort();
+  await assert.rejects(running, /cancelled/);
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let waited = 0; alive() && waited < 5000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(alive(), false, 'the host process is gone');
+  await assert.rejects(exportEye({ ...request, eye: 'left', timeoutMs: 300 }), /took too long/);
+  await fs.rm(dir, { recursive: true, force: true });
+});

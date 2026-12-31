@@ -1,5 +1,5 @@
 // Intent: XR2-968 pc-capture. The viewer seeks by byte range and saves one eye of a stereo clip; the routes serve exactly
-// the stored bytes, refuse ranges outside the file, export the eye that was asked for and name no file outside the store.
+// the stored bytes, refuse ranges outside the file, stage and stream the eye that was asked for and name no file outside the store.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { HttpError, sendJson } from '../src/http.ts';
 import { parseRange, screenshotRoutes } from '../src/features/screenshots/routes.ts';
 import { ScreenshotService } from '../src/features/screenshots/service.ts';
-import { inspectFragments } from '../src/mp4.ts';
+import { EyeExportError, type Eye } from '../src/eye-export.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
 
@@ -22,9 +22,11 @@ test('a range header is read as bytes of the file, or refused', () => {
   for (const bad of ['bytes=1000-', 'bytes=50-10', 'bytes=-', 'items=0-1', 'bytes=0-1,5-6']) assert.equal(parseRange(bad, 1000), null, bad);
 });
 
-async function serve(t: TestContext) {
+type ExportStandIn = (input: string, output: string, eye: Eye, signal: AbortSignal) => Promise<void>;
+
+async function serve(t: TestContext, exportEye?: ExportStandIn) {
   const userRoot = await temporaryDirectory(t, { prefix: 'video-routes' }), workspace = await temporaryDirectory(t, { prefix: 'ws' });
-  const service = new ScreenshotService({ workspace, userRoot, run: () => ({ phase: 'idle', projectId: null }), capturePreviewPage: async () => new Uint8Array(), captureHostPage: async () => ({ stereo: false }), captureHeadset: async () => {}, openFolder: async () => {} });
+  const service = new ScreenshotService({ workspace, userRoot, run: () => ({ phase: 'idle', projectId: null }), capturePreviewPage: async () => new Uint8Array(), captureHostPage: async () => ({ stereo: false }), captureHeadset: async () => {}, openFolder: async () => {}, exportEye });
   const routes = screenshotRoutes(service);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1'), route = routes.find(r => r.method === req.method && `/api/${r.path}` === url.pathname);
@@ -61,19 +63,47 @@ test('a video id outside the store is not found', async t => {
   for (const id of ['20261230-100000-station-zzzz', '../../secret', '']) assert.equal((await fetch(`${base}/video?id=${encodeURIComponent(id)}`)).status, 404, id);
 });
 
-test('saving an eye returns a half-width MP4 of the recorded clip; a mono clip has none to choose', async t => {
-  const { base, id, service } = await serve(t);
+test('saving an eye stages the export in the user folder, streams it and removes it; a mono clip has none to choose', async t => {
+  const calls: { input: string; eye: Eye; stagedIn: string }[] = [];
+  const { base, id, service, file } = await serve(t, async (input, output, eye) => {
+    calls.push({ input, eye, stagedIn: path.dirname(output) });
+    await fs.writeFile(output, Buffer.from(`only the ${eye} eye`));
+  });
   const left = await fetch(`${base}/video-eye?id=${id}&eye=left`);
   assert.equal(left.status, 200);
   assert.match(left.headers.get('content-disposition') ?? '', new RegExp(`${id}-left\\.mp4`));
-  const file = path.join(await temporaryDirectory(t, { prefix: 'eye' }), 'left.mp4');
-  await fs.writeFile(file, Buffer.from(await left.arrayBuffer()));
-  assert.deepEqual([(await inspectFragments(file))?.width, (await inspectFragments(file))?.fragments], [160, 4]);
+  assert.equal(await left.text(), 'only the left eye');
+  assert.deepEqual(calls.map(call => [call.input, call.eye]), [[file, 'left']]);
+  assert.equal(calls[0].stagedIn, service.video.store.exportRoot, 'staged beside the library, not in the shared temp folder');
+  assert.deepEqual(await fs.readdir(service.video.store.exportRoot), [], 'the staged export is removed once sent');
   assert.equal((await fetch(`${base}/video-eye?id=${id}&eye=middle`)).status, 400);
   const mono = await service.video.store.begin({ app: 'Cube', appName: 'Cube', platform: 'desktop', layout: 'single', width: 320, height: 120 });
   await fs.copyFile(FIXTURE, service.video.store.filePath(mono));
   await service.video.store.finish(mono, { durationMs: 2000 });
   assert.equal((await fetch(`${base}/video-eye?id=${mono.id}&eye=left`)).status, 409);
+  assert.equal(calls.length, 1, 'a mono clip never reaches the encoder');
+});
+
+test('a failed export answers with its reason and leaves nothing staged; a closed download stops the export', async t => {
+  let aborted = false;
+  const { base, id, service } = await serve(t, async (_input, output, eye, signal) => {
+    await fs.writeFile(output, Buffer.from('partial'));
+    if (eye === 'right') throw new EyeExportError('No H.264 encoder is available on this PC.');
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => { aborted = true; resolve(); }, { once: true }));
+    throw new EyeExportError('The export was cancelled');
+  });
+  const refused = await fetch(`${base}/video-eye?id=${id}&eye=right`);
+  assert.deepEqual([refused.status, (await refused.json() as { error: string }).error], [409, 'No H.264 encoder is available on this PC.']);
+  assert.deepEqual(await fs.readdir(service.video.store.exportRoot), []);
+  const closed = new AbortController();
+  const pending = fetch(`${base}/video-eye?id=${id}&eye=left`, { signal: closed.signal }).catch(() => null);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  closed.abort();
+  await pending;
+  for (let waited = 0; !aborted && waited < 2000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(aborted, 'the export hears that the download closed');
+  for (let waited = 0; waited < 2000 && (await fs.readdir(service.video.store.exportRoot)).length; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(await fs.readdir(service.video.store.exportRoot), []);
 });
 
 test('deleting a video removes its file and record', async t => {

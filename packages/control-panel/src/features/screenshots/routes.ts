@@ -1,10 +1,8 @@
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
-import os from 'node:os';
 import nodePath from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
-import { exportEye, EyeExportError } from '../../mp4-eye.ts';
+import { EyeExportError } from '../../eye-export.ts';
 import type { Route } from '../../platform/routes.ts';
 import { defineRoute } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
@@ -87,9 +85,11 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       const record = await clip(), eye = url.searchParams.get('eye');
       if (eye !== 'left' && eye !== 'right') throw new HttpError(400, 'Choose the left or the right eye');
       if (record.layout !== 'sbs') throw new HttpError(409, 'This video has one view, not two eyes');
-      const out = nodePath.join(os.tmpdir(), `xrb-eye-${randomUUID()}.mp4`);
+      const input = await service.video.store.readablePath(record), out = await service.video.store.exportPath();
+      const cancel = new AbortController();
+      res.once('close', () => { if (!res.writableFinished) cancel.abort(); });
       try {
-        await exportEye(await service.video.store.readablePath(record), out, eye);
+        await service.exportEye(input, out, eye, cancel.signal);
         const size = (await fs.stat(out)).size;
         res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         await pipeline(createReadStream(out), res).catch(() => {});

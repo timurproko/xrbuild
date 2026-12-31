@@ -14,18 +14,19 @@ import type { ScreenshotPlatform } from '../src/screenshots.ts';
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
 
 function setup(t: TestContext, platform: ScreenshotPlatform = 'station') {
-  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, noFile: false, hostUnavailable: null as string | null };
+  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, noFile: false, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, slowFree: null as null | (() => Promise<void>) };
   const listeners = { stopped: new Set<(a: HostVideoStop) => void>(), ended: new Set<() => void>() };
   let file = '';
   const host: VideoHostPort = {
     availability: () => state.hostUnavailable,
-    start: async target => { file = target; if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: platform === 'station', bitrate: 2_000_000 }; },
-    stop: async () => state.stopAnswer,
+    owner: () => state.owner,
+    start: async (target, owner) => { if (owner !== state.owner) throw new Error('The run this video was started in has ended'); file = target; if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: platform === 'station', bitrate: 2_000_000 }; },
+    stop: async owner => { if (owner !== state.owner) throw new Error('The run this video was started in has ended'); state.stops++; return state.stopAnswer; },
     onStopped: listener => { listeners.stopped.add(listener); return () => listeners.stopped.delete(listener); },
-    onRunEnded: listener => { listeners.ended.add(listener); return () => listeners.ended.delete(listener); },
+    onRunEnded: (listener, _owner) => { listeners.ended.add(listener); return () => listeners.ended.delete(listener); },
   };
   return temporaryDirectory(t, { prefix: 'video-svc' }).then(userRoot => {
-    const service = new VideoService({ userRoot, run: () => state.run, host, freeBytes: async () => state.free, pollMs: 20, endGraceMs: 10 });
+    const service = new VideoService({ userRoot, run: () => state.run, host, freeBytes: async () => { await state.slowFree?.(); return state.free; }, pollMs: 20, endGraceMs: 10 });
     t.after(() => { for (const listener of listeners.ended) listener(); });
     return { service, state, listeners, userRoot, file: () => file };
   });
@@ -141,4 +142,30 @@ test('a clip the panel never finished is kept up to its last whole fragment on t
   const listed = await service.list();
   assert.deepEqual(listed.map(r => [r.id, r.state, r.reason]), [[cut.id, 'partial', 'The recording was interrupted before it finished.']]);
   await assert.rejects(fs.access(store.filePath(empty)));
+});
+
+test('a run replaced while the disk is checked never gets the clip, and the new run is not touched', async t => {
+  const { service, state, userRoot } = await setup(t);
+  state.slowFree = async () => { state.owner = {}; };
+  await assert.rejects(service.start(), /run ended before the recording started/);
+  assert.equal(state.stops, 0);
+  assert.equal(service.status().phase, 'idle');
+  assert.deepEqual(await service.list(), []);
+  assert.deepEqual(await fs.readdir(path.join(userRoot, 'recordings', 'video')).catch(() => []), []);
+});
+
+test('a disk poll that answers after the run was replaced stops nothing of the new run', async t => {
+  const { service, state } = await setup(t);
+  await service.start();
+  const first = state.owner;
+  let release = () => {};
+  state.slowFree = () => new Promise<void>(resolve => { release = resolve; });
+  state.free = 0;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  state.owner = {};
+  const stopsBefore = state.stops;
+  release();
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.notEqual(first, state.owner);
+  assert.equal(state.stops, stopsBefore);
 });

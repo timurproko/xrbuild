@@ -66,6 +66,7 @@ import { setPanelNotifier } from './plugin-service.ts';
 import { closeServices, pluginReloadMode, within, type LoadedService } from './plugin-reload.ts';
 import { openSetupHelp } from './setup-help.ts';
 import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
+import { EyeExportError, exportEye as exportVideoEye } from './eye-export.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
@@ -3404,14 +3405,20 @@ export class Panel {
       captureHostPage: target => this.runner.captureHostPage(target),
       videoHost: {
         availability: () => this.runner.videoAvailability(),
-        start: file => this.runner.startHostVideo(file),
-        stop: () => this.runner.stopHostVideo(),
+        owner: () => this.runner.videoOwner(),
+        start: (file, owner) => this.runner.startHostVideo(file, owner),
+        stop: owner => this.runner.stopHostVideo(owner),
         onStopped: listener => { this.runner.on('video-stopped', listener); return () => { this.runner.off('video-stopped', listener); }; },
-        onRunEnded: listener => {
-          const ended = () => { if (this.runner.state().phase !== 'running') listener(); };
-          this.runner.on('state', ended);
-          return () => { this.runner.off('state', ended); };
+        onRunEnded: (listener, owner) => {
+          const ended = () => { if (this.runner.videoOwner() !== owner) listener(); };
+          this.runner.on('state', ended); this.runner.on('exit', ended);
+          return () => { this.runner.off('state', ended); this.runner.off('exit', ended); };
         },
+      },
+      exportEye: async (input, output, eye, signal) => {
+        const host = await resolvedHostFreshness(this.repo, this.workspace);
+        if (!host.exists) throw new EyeExportError(host.hostProblem ?? 'The host is not built, so an eye cannot be exported');
+        await exportVideoEye({ exe: host.exe, input, output, eye, signal });
       },
       captureHeadset: async target => {
         const quest = this.headsetShot;

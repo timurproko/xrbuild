@@ -5,6 +5,7 @@
 // for a partial, the reason. Reading never changes a file: only `finish` and the recovery of a clip whose writer is gone do.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { isScreenshotPlatform, screenshotId, userProfileRoot, type ScreenshotLayout, type ScreenshotPlatform } from './screenshots.ts';
 import { recoverFragments } from './mp4.ts';
 
@@ -44,6 +45,20 @@ export class VideoStore {
     if (!APP.test(app)) throw new Error(`not an app folder name: ${app}`);
     return path.join(this.videoRoot, app);
   }
+  /** Where one eye export is staged: beside the library, in the user's own folder, never in the shared temp folder. */
+  get exportRoot(): string { return path.join(path.dirname(this.videoRoot), '.export'); }
+  async exportPath(): Promise<string> {
+    await this.ensureDirectory(this.exportRoot, this.libraryBase);
+    return path.join(this.exportRoot, `${randomUUID()}.mp4`);
+  }
+  /** Removes staged exports an earlier panel left behind; one an hour old cannot belong to a download still running. */
+  async sweepExports(olderThanMs = 3_600_000): Promise<void> {
+    for (const name of await fs.readdir(this.exportRoot).catch(() => [] as string[])) {
+      const file = path.join(this.exportRoot, name);
+      const stat = await fs.lstat(file).catch(() => null);
+      if (stat?.isFile() && Date.now() - stat.mtimeMs > olderThanMs) await fs.rm(file, { force: true });
+    }
+  }
   filePath(record: Pick<VideoRecord, 'app' | 'file'>): string { return path.join(this.appDir(record.app), record.file); }
   private sidecar(app: string, id: string): string { return path.join(this.appDir(app), `${id}.json`); }
 
@@ -52,11 +67,20 @@ export class VideoStore {
     const stats = await fs.lstat(directory);
     if (!stats.isDirectory()) throw new Error('The video library holds a link where a folder belongs.');
   }
+  /** Makes `directory` one level at a time, checking each level before it is entered, so a link planted at any ancestor is refused before anything is created through it. */
+  private async ensureDirectory(directory: string, below: string): Promise<void> {
+    let current = below;
+    for (const part of path.relative(below, directory).split(path.sep).filter(Boolean)) {
+      current = path.join(current, part);
+      const stats = await fs.lstat(current).catch(() => null);
+      if (!stats) await fs.mkdir(current).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
+      await this.realDirectory(current);
+    }
+  }
+  private get libraryBase(): string { return path.dirname(path.dirname(this.videoRoot)); }
   private async library(app: string): Promise<string> {
     const directory = this.appDir(app);
-    await fs.mkdir(directory, { recursive: true });
-    await this.realDirectory(this.videoRoot);
-    await this.realDirectory(directory);
+    await this.ensureDirectory(directory, this.libraryBase);
     return directory;
   }
   private async regularFile(file: string): Promise<string> {
@@ -70,11 +94,6 @@ export class VideoStore {
     await this.realDirectory(this.appDir(record.app));
     return this.regularFile(this.filePath(record));
   }
-  async folderOf(record: Pick<VideoRecord, 'app'>): Promise<string> {
-    await this.realDirectory(this.videoRoot);
-    await this.realDirectory(this.appDir(record.app));
-    return this.appDir(record.app);
-  }
 
   /** Reserves a clip: its record is written at once, so a clip the panel never finished is found and kept next time. */
   async begin(entry: { app: string; appName: string; platform: ScreenshotPlatform; layout: ScreenshotLayout; width: number; height: number; takenAt?: number; owner?: number }): Promise<VideoRecord> {
@@ -87,9 +106,14 @@ export class VideoStore {
 
   async write(record: VideoRecord): Promise<void> {
     await this.library(record.app);
-    const temporary = `${this.sidecar(record.app, record.id)}.tmp`;
-    await fs.writeFile(temporary, JSON.stringify(record, null, 2));
-    await fs.rename(temporary, this.sidecar(record.app, record.id));
+    // Created exclusively under a name of its own: a leftover or planted file is never written through or reused.
+    const temporary = `${this.sidecar(record.app, record.id)}.${randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(temporary, JSON.stringify(record, null, 2), { flag: 'wx' });
+      const target = this.sidecar(record.app, record.id), existing = await fs.lstat(target).catch(() => null);
+      if (existing && !existing.isFile()) throw new Error('That video record is not a regular file.');
+      await fs.rename(temporary, target);
+    } catch (error) { await fs.rm(temporary, { force: true }); throw error; }
     this.where.set(record.id, record.app);
   }
 
@@ -154,8 +178,31 @@ export class VideoStore {
     for (const record of await this.scan()) {
       if (record.state !== 'recording' || record.id === active) continue;
       if (record.owner !== undefined && record.owner !== process.pid && alive(record.owner)) continue;
-      await this.finish(record, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
+      const release = await this.claim(record);
+      if (!release) continue;
+      try {
+        // Re-read under the claim: another panel may have finished this clip between the scan and the claim.
+        const current = await this.readRecord(record.app, record.id);
+        if (current?.state === 'recording') await this.finish(current, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
+      } finally { await release(); }
     }
+  }
+
+  /** One recovery of a clip at a time across panels: an exclusive claim file names its holder, and a holder that is gone loses it. */
+  private async claim(record: Pick<VideoRecord, 'app' | 'id'>): Promise<(() => Promise<void>) | null> {
+    const file = path.join(this.appDir(record.app), `${record.id}.recovering`);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await fs.writeFile(file, String(process.pid), { flag: 'wx' });
+        return () => fs.rm(file, { force: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null;
+        const holder = Number(await fs.readFile(file, 'utf8').catch(() => '0'));
+        if (holder && alive(holder)) return null;
+        await fs.rm(file, { force: true });
+      }
+    }
+    return null;
   }
 
   /** Every finished clip, newest first. Clips still being written by another process are not listed until they finish. */
@@ -178,7 +225,7 @@ export class VideoStore {
 
   async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file'>): Promise<void> {
     this.where.delete(record.id);
-    try { await this.realDirectory(this.appDir(record.app)); } catch { return; }
+    try { await this.realDirectory(this.videoRoot); await this.realDirectory(this.appDir(record.app)); } catch { return; }
     for (const file of [this.filePath(record), this.sidecar(record.app, record.id)]) {
       const stats = await fs.lstat(file).catch(() => null);
       if (stats && !stats.isDirectory()) await fs.rm(file, { force: true });

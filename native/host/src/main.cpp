@@ -15,6 +15,7 @@
 // D3D11 texture -> Presenter copies it and draws it on the display's monitor -> on a 3D display its
 // runtime turns that window into the 3D image.
 #include <windows.h>
+#include <objbase.h>
 #include <mmsystem.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -130,6 +131,22 @@ int main() {
   CefRefPtr<HostApp> cefApp(new HostApp(gpu));
   if (int code = CefExecuteProcess(cefArgs, cefApp, nullptr); code >= 0) return code;
   // Only the browser process gets here: plugins are never loaded into CEF's sub-processes.
+
+  // --export-eye=left|right --export-in=<mp4> --export-out=<mp4>: re-encodes one eye of a recorded clip and exits. The control
+  // panel runs it as its own process, so a saved clip can be exported with no app running.
+  if (std::wstring eyeFlag, inFlag, outFlag; rawFlag(argc, argv, L"export-eye", &eyeFlag)) {
+    rawFlag(argc, argv, L"export-in", &inFlag);
+    rawFlag(argc, argv, L"export-out", &outFlag);
+    std::string why;
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool ok = (eyeFlag == L"left" || eyeFlag == L"right") && !inFlag.empty() && !outFlag.empty() && videorec::exportEye(inFlag, outFlag, eyeFlag == L"right", &why);
+    if (SUCCEEDED(com)) CoUninitialize();
+    const std::string reason = ok ? std::string() : why.empty() ? std::string("The export needs an eye, an input and an output.") : why;
+    printf("@video %s\n", nlohmann::json{{"event", "exported"}, {"ok", ok}, {"reason", reason}}.dump().c_str());
+    fflush(stdout);
+    LocalFree(argv);
+    return ok ? 0 : 1;
+  }
 
   // --list-plugins: a query for tools (the control panel); it runs beside a running host.
   if (const HostArgs early = parseArgs(argc, argv); early.listPlugins) {

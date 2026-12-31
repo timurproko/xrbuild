@@ -1,6 +1,7 @@
 #include "video_recorder.h"
 
 #include <windows.h>
+#include <objbase.h>
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -49,7 +50,7 @@ int bitrateFor(int width, int height) {
 struct Recorder::State {
   ComPtr<IMFSinkWriter> writer;
   DWORD stream = 0;
-  bool started = false, mf = false, stereo = false;
+  bool started = false, mf = false, stereo = false, every = false;
   Size size;
   int bitrate = 0;
   double firstMs = -1, lastMs = -1, queuedMs = -1;
@@ -62,9 +63,11 @@ struct Recorder::State {
   std::mutex lock;
   std::condition_variable wake;
   std::deque<Job> queue;
-  bool closing = false;
+  bool closing = false, busy = false;
+  double stopMs = -1;  // set by stop(): the host-clock time the clip is held to
   std::atomic<bool> failed{false};
   std::string failure;
+  HRESULT finalizeHr = E_FAIL;
 };
 
 constexpr size_t kQueueDepth = 4;
@@ -84,6 +87,8 @@ Recorder::~Recorder() {
   }
   if (s.mf) MFShutdown();
 }
+
+void Recorder::keepEveryFrame() { s_->every = true; }
 
 bool Recorder::active() const { return s_->started && !s_->failed; }
 Size Recorder::size() const { return s_->size; }
@@ -187,24 +192,35 @@ static bool encodeFrame(Recorder::State& s, const uint8_t* bgra, double timeMs, 
   return true;
 }
 
+// The writer is finalized on this thread too, so one thread owns it from the first sample to the last.
 static void encodeLoop(Recorder::State& s) {
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   for (;;) {
     Recorder::State::Job job;
     {
       std::unique_lock<std::mutex> hold(s.lock);
       s.wake.wait(hold, [&] { return s.closing || !s.queue.empty(); });
-      if (s.queue.empty()) return;
+      if (s.queue.empty()) break;
       job = std::move(s.queue.front());
       s.queue.pop_front();
+      s.busy = true;
     }
-    if (s.failed) continue;
     std::string reason;
-    if (!encodeFrame(s, job.bgra.data(), job.timeMs, &reason)) {
+    if (!s.failed && !encodeFrame(s, job.bgra.data(), job.timeMs, &reason)) {
       std::lock_guard<std::mutex> hold(s.lock);
       s.failure = reason;
       s.failed = true;
     }
+    { std::lock_guard<std::mutex> hold(s.lock); s.busy = false; }
   }
+  // A page that did not change since its last frame is held to the stop, so the clip lasts as long as it was watched.
+  if (!s.failed && !s.last.empty() && s.stopMs - s.lastMs > 1000.0 / kFps * 1.5) {
+    std::string reason;
+    if (!encodeFrame(s, s.last.data(), s.stopMs, &reason)) { std::lock_guard<std::mutex> hold(s.lock); s.failure = reason; s.failed = true; }
+  }
+  s.finalizeHr = s.writer ? s.writer->Finalize() : E_FAIL;
+  s.writer.Reset();
+  if (SUCCEEDED(com)) CoUninitialize();
 }
 
 bool Recorder::write(const uint8_t* pixels, int pitch, int width, int height, bool bgra, double timeMs, std::string* reason) {
@@ -216,7 +232,8 @@ bool Recorder::write(const uint8_t* pixels, int pitch, int width, int height, bo
     *reason = "The app's size changed while recording.";
     return false;
   }
-  if (s.queuedMs >= 0 && timeMs - s.queuedMs < 1000.0 / kFps * 0.9) return true;
+  if (!s.every && s.queuedMs >= 0 && timeMs - s.queuedMs < 1000.0 / kFps * 0.9) return true;
+  { std::lock_guard<std::mutex> hold(s.lock); if (s.queue.size() >= kQueueDepth) { s.dropped++; return true; } }  // a full queue costs no copy
   State::Job job;
   job.timeMs = timeMs;
   job.bgra.resize(static_cast<size_t>(s.size.width) * 4 * s.size.height);
@@ -239,8 +256,9 @@ bool Recorder::write(const uint8_t* pixels, int pitch, int width, int height, bo
 
 void Recorder::drain() {
   State& s = *s_;
-  for (;;) {
-    { std::lock_guard<std::mutex> hold(s.lock); if (s.queue.empty() || s.failed) return; }
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (std::chrono::steady_clock::now() < deadline) {
+    { std::lock_guard<std::mutex> hold(s.lock); if ((s.queue.empty() && !s.busy) || s.failed) return; }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 }
@@ -252,24 +270,85 @@ Result Recorder::stop(double timeMs) {
   result.height = s.size.height;
   if (!s.started) { result.reason = "The recording was not started."; return result; }
   if (s.worker.joinable()) {
-    { std::lock_guard<std::mutex> hold(s.lock); s.closing = true; }
+    { std::lock_guard<std::mutex> hold(s.lock); s.closing = true; s.stopMs = timeMs; }
     s.wake.notify_all();
     s.worker.join();
   }
-  // A page that did not change since its last frame is held to the stop, so the clip lasts as long as it was watched.
-  if (!s.failed && !s.last.empty() && timeMs - s.lastMs > 1000.0 / kFps * 1.5) {
-    std::string ignored;
-    encodeFrame(s, s.last.data(), timeMs, &ignored);
-  }
-  const HRESULT hr = s.writer ? s.writer->Finalize() : E_FAIL;
-  s.writer.Reset();
   s.started = false;
   result.frames = s.frames;
   result.durationMs = s.lastMs >= 0 ? s.lastMs - s.firstMs + 1000.0 / kFps : 0;
-  result.ok = SUCCEEDED(hr) && s.frames > 0;
-  if (!result.ok) result.reason = s.failed ? s.failure : s.frames == 0 ? "No frame arrived before the recording stopped." : "The video file could not be finished (" + hexResult(hr) + ").";
+  result.ok = SUCCEEDED(s.finalizeHr) && s.frames > 0 && !s.failed;
+  if (!result.ok) result.reason = s.failed ? s.failure : s.frames == 0 ? "No frame arrived before the recording stopped." : "The video file could not be finished (" + hexResult(s.finalizeHr) + ").";
   if (s.mf) { MFShutdown(); s.mf = false; }
   return result;
+}
+
+
+bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason) {
+  if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) { *reason = "Media Foundation could not start."; return false; }
+  struct Shutdown { ~Shutdown() { MFShutdown(); } } shutdown;
+  ComPtr<IMFAttributes> attributes;
+  MFCreateAttributes(&attributes, 1);
+  attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+  ComPtr<IMFSourceReader> reader;
+  if (FAILED(MFCreateSourceReaderFromURL(input.c_str(), attributes.Get(), &reader))) { *reason = "The video could not be opened."; return false; }
+  const DWORD video = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+  reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
+  reader->SetStreamSelection(video, TRUE);
+  ComPtr<IMFMediaType> native;
+  UINT32 width = 0, height = 0;
+  if (FAILED(reader->GetNativeMediaType(video, 0, &native)) || FAILED(MFGetAttributeSize(native.Get(), MF_MT_FRAME_SIZE, &width, &height)) || width < 32 || height < 16) {
+    *reason = "The video has no picture to export.";
+    return false;
+  }
+  if (width % 4 != 0) { *reason = "The video is not a side-by-side pair of whole-pixel eyes."; return false; }
+  ComPtr<IMFMediaType> want;
+  MFCreateMediaType(&want);
+  want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+  want->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+  // A positive stride asks for top-down rows, the order the recorder writes.
+  want->SetUINT32(MF_MT_DEFAULT_STRIDE, width * 4);
+  if (FAILED(reader->SetCurrentMediaType(video, nullptr, want.Get()))) { *reason = "The video could not be decoded to pictures."; return false; }
+  ComPtr<IMFMediaType> got;
+  reader->GetCurrentMediaType(video, &got);
+  const LONG stride = static_cast<LONG>(MFGetAttributeUINT32(got.Get(), MF_MT_DEFAULT_STRIDE, width * 4));
+  const size_t pitch = static_cast<size_t>(stride < 0 ? -stride : stride);
+  const int eye = static_cast<int>(width / 2);
+  Recorder rec;
+  std::string why;
+  if (!rec.start(output, eye, static_cast<int>(height), false, &why)) { *reason = why; return false; }
+  rec.keepEveryFrame();
+  const Size fitted = rec.size();
+  std::vector<uint8_t> crop(static_cast<size_t>(fitted.width) * 4 * fitted.height);
+  double lastMs = 0;
+  uint64_t frames = 0;
+  for (;;) {
+    DWORD flags = 0;
+    LONGLONG stamp = 0;
+    ComPtr<IMFSample> sample;
+    const HRESULT hr = reader->ReadSample(video, 0, nullptr, &flags, &stamp, &sample);
+    if (FAILED(hr)) { why = "The video could not be read (" + hexResult(hr) + ")."; break; }
+    if (flags & MF_SOURCE_READERF_ENDOFSTREAM) break;
+    if (!sample) continue;
+    ComPtr<IMFMediaBuffer> buffer;
+    BYTE* data = nullptr;
+    DWORD length = 0;
+    if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&data, nullptr, &length))) { why = "A picture of the video could not be read."; break; }
+    if (length < pitch * height) { buffer->Unlock(); why = "A picture of the video is shorter than its size."; break; }
+    for (int y = 0; y < fitted.height; y++) {
+      const size_t source = stride < 0 ? static_cast<size_t>(height - 1 - y) : static_cast<size_t>(y);
+      memcpy(crop.data() + static_cast<size_t>(y) * fitted.width * 4, data + source * pitch + (rightEye ? static_cast<size_t>(eye) * 4 : 0), static_cast<size_t>(fitted.width) * 4);
+    }
+    buffer->Unlock();
+    lastMs = stamp / 10000.0;
+    if (!rec.write(crop.data(), fitted.width * 4, fitted.width, fitted.height, true, lastMs, &why)) break;
+    rec.drain();
+    frames++;
+  }
+  const Result done = rec.stop(lastMs);
+  if (why.empty() && (!done.ok || frames == 0)) why = done.reason.empty() ? "The video has no picture to export." : done.reason;
+  if (!why.empty()) { DeleteFileW(output.c_str()); *reason = why; return false; }
+  return true;
 }
 
 }  // namespace videorec
