@@ -40,7 +40,7 @@ test('Debug Tests saves an Other answer from the dialog in the displayed and zip
     await evaluate(`document.querySelector('[data-run="${id}"] summary').click()`);
     await wait(evaluate,`!!document.querySelector('[data-run="${id}"] pre.log')`);
     const shown=JSON.parse(await evaluate(`document.querySelector('[data-run="${id}"] pre.log').textContent`));
-    assert.equal(shown.observations[0].answer,answer);
+    assert.deepEqual(shown.observations,[{part:'open',attempt:1,question,answer}]);
   });
   const archive=new TestArchive(diagnosticsDir), zip=await archive.file(id,'archive',false,true), entries=new Map<string,string>();
   await inspectZip(zip.full,async(name,stream)=>{const chunks:Buffer[]=[];for await(const chunk of stream)chunks.push(Buffer.from(chunk));entries.set(name,Buffer.concat(chunks).toString('utf8'));});
