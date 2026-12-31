@@ -7,12 +7,12 @@ import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from '../../han
 import { LiveHands, observeHandProfile, sendHandProfile } from '../../hands-live.ts';
 import type { RunState } from '../../host-runner.ts';
 
-/** A host's profile observer: the run's live hands, the host channel it watches, and how to stop watching. */
 export interface NativeHandObserver { live: LiveHands; url: string; close: () => void }
 
 /**
- * The run's live hands and what ends with the run. Panel owns the fields; each is read and written when used, so a test
- * that assigns a Panel member (nativeHandPolicy, nativeHandSocket) or replaces the runner is still seen.
+ * The run's live hands and what ends with the run. Panel owns the fields. The live hands, observer, native hand policy,
+ * socket and preset ids are read when used, so a test that assigns those Panel members is seen. The runner
+ * and correction artifacts are captured when Panel is built: a test stubs methods on them, never replaces the object.
  */
 export interface RunHandsDeliveryPorts {
   runner: { readonly busy: boolean; state(): Pick<RunState, 'phase' | 'channelUrl'> };

@@ -568,7 +568,8 @@ export class Panel {
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
   private readonly launchDescription: LaunchDescription;
-  private readonly runHandsDelivery: RunHandsDelivery;
+  /** The run's live hands and what ends with the run; tests install live hands through it. */
+  readonly runHandsDelivery: RunHandsDelivery;
   private readonly settingsFeature: SettingsService;
   private readonly projectRefreshFeature: ProjectWorkingCopyRefresh;
 
@@ -844,7 +845,6 @@ export class Panel {
   }
 
   private meshRunForPreset(id: string): HandMeshRun | null { return this.handsFeature.meshRunForPreset(id); }
-  private setLiveHands(live: LiveHands | null, postprocessing?: unknown, context?: HandsRunContext, correction?: unknown): void { this.runHandsDelivery.setLiveHands(live, postprocessing, context, correction); }
   private controllerAssets: { route: string; folder: string } | null = null;
   private controllerAssetsPreparing: Promise<string> | null = null;
   private controllerAssetsCleanup: Promise<void> = Promise.resolve();
@@ -2161,7 +2161,7 @@ export class Panel {
     this.activeHandPresetId = selection.handPresetId;
     const previewHands = new LiveHands(selection.handProfile!, selection.handRevision, session);
     previewHands.envelope.correction = selection.handPolicy === 'off' ? null : await this.correctionArtifacts.prepare(this.repo, this.workspace, selection.handCorrection, session, selection.handSource ? handProviderKey(selection.handSource) : 'webxr', new URL(this.panelUrl!).origin);
-    this.setLiveHands(previewHands, selection.handPostprocessing,
+    this.runHandsDelivery.setLiveHands(previewHands, selection.handPostprocessing,
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
     let checked: ReturnType<Panel['checkHeadsetForRun']> | undefined;
@@ -3128,7 +3128,7 @@ export class Panel {
     this.activeHandPresetId = selection.handPresetId;
     const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
     nativeHands.envelope.correction = selection.handPolicy === 'off' ? null : await this.correctionArtifacts.prepare(this.repo, this.workspace, selection.handCorrection, nativeHands.envelope.runId, selection.handSource ? handProviderKey(selection.handSource) : 'native', new URL(this.panelUrl!).origin);
-    this.setLiveHands(nativeHands, selection.handPostprocessing,
+    this.runHandsDelivery.setLiveHands(nativeHands, selection.handPostprocessing,
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     selection.handProfileRun = nativeHands.envelope;
     this.meshStatus = 'None';
@@ -3577,7 +3577,7 @@ export class Panel {
     const extensions = this.extensions.close(), recorded = this.recordedInputs.close();
     this.captureTargets.close(); this.webxrHands.close(); this.rawHandPublications.close(); this.deliveredAppInputs.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
-    this.setLiveHands(null);
+    this.runHandsDelivery.setLiveHands(null);
     this.stopPackageWatch();
     const previewModels = this.previewModels; this.previewModels = null;
     const retryTab = this.runner.busy ? null : this.retryHeadsetTab;

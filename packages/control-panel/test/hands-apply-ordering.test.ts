@@ -89,7 +89,7 @@ for (const ordering of ['before', 'after'] as const) for (const delivery of ['fa
       f.panel.activeHandSource = f.state.provider;
       f.panel.nativeHandPolicy = 'native';
       f.panel.nativeHandSocket = delivery === 'old-native-bundle' ? NoAckSocket : AckSocket;
-      f.panel.setLiveHands(live, undefined, { projectId: 'example', projectName: 'Example app', presetId: 'default', presetName: 'Default' });
+      f.panel.runHandsDelivery.setLiveHands(live, undefined, { projectId: 'example', projectName: 'Example app', presetId: 'default', presetName: 'Default' });
       Object.assign(f.panel.runner.s, { phase: 'running', projectId: 'example', handPresetId: 'default', channelUrl: delivery === 'failed' ? null : 'ws://fixture/' });
       const { presetId } = await fetch(f.base + '/api/hands/runtime').then(r => r.json());
       assert.equal(presetId, `run:${live.envelope.runId}`, 'the editor targets the managed run, not the idle profile');
@@ -147,8 +147,8 @@ test('browser delivery without a consumer times out, matches late ACK and retire
     await f.panel.runner.stop(); assert.equal(f.panel.liveHands, null);
     assert.equal((await f.get()).deliveryState, 'saved'); assert.equal((await fetch(ack)).status, 404);
     await sleep(3300); assert.equal(old.deliveryState, 'pending');
-    const replaced = new LiveHands(handProfile(), applied.revision); f.panel.setLiveHands(replaced);
-    f.panel.setLiveHands(new LiveHands(handProfile(), applied.revision));
+    const replaced = new LiveHands(handProfile(), applied.revision); f.panel.runHandsDelivery.setLiveHands(replaced);
+    f.panel.runHandsDelivery.setLiveHands(new LiveHands(handProfile(), applied.revision));
     await sleep(3300); assert.equal(replaced.deliveryState, 'pending');
   } finally { await f.close(); }
 });
@@ -180,7 +180,7 @@ test('foreign edits during delayed responses refresh clean controls but an older
 
 test('old browser bundle exposes unchanged retry and late acknowledgement recovers quietly', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 20000 }, async t => {
   const f = await fixture(t), session = 'browser-session-12345678', token = 'browser-token-1234567890';
-  f.panel.setLiveHands(new LiveHands(handProfile(), f.state.revision, session)); f.panel.nativeHandPolicy = null; f.panel.runner.s.phase = 'running';
+  f.panel.runHandsDelivery.setLiveHands(new LiveHands(handProfile(), f.state.revision, session)); f.panel.nativeHandPolicy = null; f.panel.runner.s.phase = 'running';
   f.panel.previewProjection = { token, session, route: '/preview/fake/', projectId: 'fake', handPolicy: 'webxr' };
   try {
     await withBrowser(async ({ navigate, evaluate }) => {

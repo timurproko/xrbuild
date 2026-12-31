@@ -1,5 +1,3 @@
-// Intent: moving the run's hands-delivery members into the run feature changes no behavior: a run's end retires its
-// live hands, host observer, native hand policy, controller assets and run scope together.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';

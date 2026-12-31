@@ -38,7 +38,7 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
   panel.nativeHandSocket = Socket;
   panel.activeHandSource = { owner: 'core', id: 'simulated' }; panel.nativeHandPolicy = 'native';
   const selected = { owner: 'workspace:example', id: 'surface' }, choice = { version: 1, selected, enabled: true, settings: { 'workspace:example/surface': { version: 1, values: { quality: 2 } } } };
-  panel.setLiveHands(new LiveHands(handProfile({ sizeFactor: .8, offsetMm: { x: 11 }, appearance: { opacity: .4 } }), 'a'.repeat(64)), choice,
+  panel.runHandsDelivery.setLiveHands(new LiveHands(handProfile({ sizeFactor: .8, offsetMm: { x: 11 }, appearance: { opacity: .4 } }), 'a'.repeat(64)), choice,
     { projectId: 'fixture', projectName: 'Example app', presetId, presetName });
   let meshRevision = 'a'.repeat(64), generation = 1;
   panel.meshRun = { status: 'Ready', bindRevision: (revision: string) => { meshRevision = revision; }, configure: (_plugin: any, _values: any, revision: string) => { meshRevision = revision; generation++; }, stop: async () => {},
@@ -114,7 +114,7 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
     await until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.dirty==='false' && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
     assert.equal((await readHandsState(core, workspace)).profile.offsetMm.y, 5, 'idle autosave is unchanged');
     panel.nativeHandPolicy = 'native';
-    panel.setLiveHands(new LiveHands(handProfile({ sizeFactor: .8 }), 'a'.repeat(64)), choice,
+    panel.runHandsDelivery.setLiveHands(new LiveHands(handProfile({ sizeFactor: .8 }), 'a'.repeat(64)), choice,
       { projectId: 'fixture', projectName: 'Example app', presetId, presetName });
     panel.runner.s.phase = 'running'; panel.runner.emit('state', panel.runner.state());
     await until(evaluate, `document.body.hasAttribute('data-hands-runtime') && document.querySelector('[data-presets-button]').disabled`);
