@@ -1,5 +1,8 @@
 import { pathToFileURL } from 'node:url';
-import { RecordingLibrary, LibraryError } from './library.mjs';
+import os from 'node:os';
+import path from 'node:path';
+import { LibraryError, handsPlace } from './library.mjs';
+import { RecordingLibraries } from './library-set.mjs';
 import { clipLimit } from './format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
@@ -8,8 +11,10 @@ export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
   if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Recorder needs panel extension version 1');
   let playback = null, readerModule = null, closed = false, maxDurationSeconds = 120;
-  const capture = createRecorderCapture({ ...context, settings: () => ({ maxDurationSeconds }) });
-  const library = new RecordingLibrary(context.workspace, { active: () => capture.activeId ?? playback?.activeId ?? null });
+  // New takes always go to the person's own user folder, also when the open workspace has a `.xrbuild` of its own.
+  const userHome = context.userHome ?? path.join(process.env.USERPROFILE || os.homedir(), '.xrbuild');
+  const capture = createRecorderCapture({ ...context, workspace: handsPlace(userHome), settings: () => ({ maxDurationSeconds }) });
+  const library = new RecordingLibraries({ workspace: context.workspace, userHome }, { active: () => capture.activeId ?? playback?.activeId ?? null });
   const capability = context.capabilities?.recordedInputV1;
   const currentTarget = () => {
     const targets = capability?.targets().targets.filter(t => t.running && (t.kind === 'hands' || t.kind === 'managed-app')) ?? [];

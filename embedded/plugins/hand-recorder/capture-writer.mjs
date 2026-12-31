@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { libraryRoot } from './library.mjs';
 import { UUID, rawJSON, clipLimit } from './format.mjs';
 import { INPUT_LIMITS, demand, owned, progress, validateTrack, validateEvent, validateInputHeader, integer, label } from './input-format.mjs';
 import { boundedJSONSize } from './input-bounds.mjs';
@@ -16,7 +17,7 @@ export async function createCaptureWriter(home,options) {
   demand(Number.isFinite(latenessMs)&&latenessMs>=0&&latenessMs<=1000);
   tracks.forEach(validateTrack); demand(new Set(tracks.map(t=>t.trackId)).size===tracks.length);
   const cap={...INPUT_LIMITS}; for(const [key,value]of Object.entries(limits)){ demand(['bytes','events','queueBytes','queueRecords'].includes(key)&&integer(value)&&value>0&&value<=cap[key]); cap[key]=value; }
-  const root=await ordinaryDirectory(path.join(path.resolve(home),'recordings'),true),dir=path.join(root,'.partial-'+id);
+  const root=await ordinaryDirectory(libraryRoot(home),true),dir=path.join(root,'.partial-'+id);
   await fs.mkdir(dir); const generation=randomUUID();
   const manifest={version:1,id,generation,owner:{pid:process.pid,startedAt:new Date(performance.timeOrigin).toISOString(),host:os.hostname()},released:false,createdUtc,maxDurationSeconds,latenessMs,tracks:tracks.map(owned),checkpoint:{durationMs:0,clipSequence:0,sizes:tracks.map(()=>0)},final:null};
   const initialBytes=Buffer.byteLength(rawJSON(manifest))+8192; demand(initialBytes<cap.bytes,'Descriptors exceed take byte budget');

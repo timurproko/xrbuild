@@ -40,9 +40,13 @@ function checked(value, id) {
   if(value.kinds!==undefined&&(!Array.isArray(value.kinds)||!value.kinds.length||value.kinds.length>16||new Set(value.kinds).size!==value.kinds.length||value.kinds.some(k=>!['hands','mouse','keyboard'].includes(k))))throw new LibraryError('Invalid recording kind summary');
   return value;
 }
+/** Where new Hands takes are kept, under the person's own user folder: `<home>/recordings/hands`. */
+export const handsPlace = home => ({ home, folder: path.join('recordings', 'hands') });
+/** A plain home keeps the older flat `<home>/recordings`; a place from `handsPlace` names its own folder. */
+export const libraryRoot = place => typeof place === 'string' ? path.join(path.resolve(place), 'recordings') : path.join(path.resolve(place.home), place.folder);
 export class RecordingLibrary {
   #sidecarOperations = new Map();
-  constructor(home, { active = () => null } = {}) { this.root = path.join(path.resolve(home), 'recordings'); this.active = active; }
+  constructor(home, { active = () => null } = {}) { this.root = libraryRoot(home); this.active = active; }
   #withSidecar(file, operation) {
     // Windows refuses replacement while our inventory has the destination open. Queue only I/O for that sidecar.
     const work = (this.#sidecarOperations.get(file) ?? Promise.resolve()).then(operation, operation);
