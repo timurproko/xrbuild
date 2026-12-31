@@ -383,7 +383,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (opaque floating dialog backdrop): the floating dialog's backdrop also ends above the status bar or open drawer
   // and is painted in the page surface token instead of the scrim. Setup draws no floating dialog. Only that rule changes:
   // no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['ae08cb305cad6d32432666c767eff48c04a88eb83336ffe8e355b272bef0c36a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Debug test step dots): design-system.css adds the ds-step-dots rules, lets a floating dialog's header wrap
+  // its corner buttons under a title block with a status line, and widens the gap between large corner buttons. Setup
+  // draws neither. Only those rules change: no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['caab8a05705a4b1e84145474bdd1bc7c9c9006f8eb86058adba066e19d582b3c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

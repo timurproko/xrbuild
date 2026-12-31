@@ -26,6 +26,7 @@ export { Segmented, SegmentedButton, type SegmentedButtonProps, type SegmentedPr
 export { Separator } from './separator.tsx';
 export { BusyMark, Spinner, type SpinnerProps } from './spinner.tsx';
 export { Stat, StatDock, type StatProps } from './stat.tsx';
+export { StepDots, type StepDotsProps } from './step-dots.tsx';
 export { Swatch, type SwatchProps } from './swatch.tsx';
 export { Toggle, type ToggleProps } from './toggle.tsx';
 export { Switch, type SwitchProps, type SwitchSides } from './switch.tsx';
