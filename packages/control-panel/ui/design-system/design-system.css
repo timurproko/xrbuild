@@ -1150,10 +1150,8 @@ dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); bo
 dialog::backdrop { background: var(--ds-surface-scrim); }
 dialog.ds-dialog-small { width: min(420px, calc(100vw - 32px)); }
 /* A floating dialog (use-floating-dialog.ts) sits in the top layer, above the page's drawn scrollbars, sticky headings and
-   fades, placed by the top and left it sets. Its backdrop hides the page in the page's own opaque surface, so nothing of it
-   shows through, from the header's bottom edge down to the top of the status bar or the open drawer, which the hook sets
-   as --ds-dialog-floating-top and --ds-dialog-floating-bottom (the distance from the window's bottom edge), so the
-   header, the status bar and its drawer stay bright and usable. */
+   fades, placed by the top and left it sets. Its opaque backdrop covers the page only between the header and the status
+   bar or open drawer, so those stay usable: the hook sets those edges as --ds-dialog-floating-top and -bottom. */
 dialog.ds-dialog-floating { position: fixed; inset: auto; margin: 0; }
 dialog.ds-dialog-floating::backdrop { inset: var(--ds-dialog-floating-top, 0px) 0 var(--ds-dialog-floating-bottom, 0px); background: var(--ds-surface-page); }
 dialog.ds-dialog-floating > .ds-dialog-frame { gap: var(--ds-space-section); }
