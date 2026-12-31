@@ -153,9 +153,9 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
   f.server.panel.desktopSetup = { isBusy: async () => {
     if (first) { first = false; checked.release(); await check.wait; } return false;
   } } as never;
-  const panel = f.server.panel as unknown as { runNative: () => Promise<void>; preparePreview: () => Promise<string> };
-  panel.runNative = async () => { launchEntered.release(); await launch.wait; };
-  panel.preparePreview = async () => { launchEntered.release(); await launch.wait; return 'http://127.0.0.1/'; };
+  const { runLaunch } = f.server.panel;
+  runLaunch.runNative = async () => { launchEntered.release(); await launch.wait; };
+  runLaunch.preparePreview = async () => { launchEntered.release(); await launch.wait; return 'http://127.0.0.1/'; };
   const update = f.request('POST'); await checked.wait;
   if (kind === 'hands') {
     const busy = t.mock.getter(f.server.panel.handSessions, 'busy', () => true);
