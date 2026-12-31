@@ -373,12 +373,11 @@ button.ds-sidebar-list-item--details {
 .ds-sidebar-list-item--details .name { font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); display: flex; gap: var(--ds-space-6); align-items: center; }
 .ds-sidebar-list-item--details .meta { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.ds-sidebar-list-item:hover:not(:disabled), button.ds-media-card:hover:not(:disabled) { border-color: var(--ds-hover-line); }
-button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
+button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]), button.ds-media-card[aria-current="true"] {
   border-color: color-mix(in srgb, var(--ds-interactive) 70%, var(--ds-border-default)); background: var(--ds-interactive-subtle); box-shadow: none;
 }
-/* A media card is the list card with its picture edge to edge under the border and its name and one fact below. Focus is
-   the app's button ring outside the card. Selected is a 2 px edge whole on every side, the border plus a 1 px line on a
-   layer over the picture and its marks, so it reads over a bright picture and a dark one alike. */
+/* A media card is the list card with its picture edge to edge under the border and its name and one fact below. Fill,
+   radius, hover and selected are the sidebar row's (above); focus is the app's button ring outside the card. */
 button.ds-media-card { display: flex; flex-direction: column; align-self: start; min-width: 0; padding: 0; color: var(--ds-text-primary); }
 .ds-media-card > .ds-media-card-picture { display: block; border: 0; border-radius: 0; }
 .ds-media-card-picture > img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -389,8 +388,6 @@ button.ds-media-card { display: flex; flex-direction: column; align-self: start;
 .ds-media-card-line { display: flex; align-items: center; gap: var(--ds-space-8); min-width: 0; padding: var(--ds-space-8) var(--ds-space-12); line-height: var(--ds-line-height-normal); }
 .ds-media-card-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); }
 .ds-media-card-meta { flex: none; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); color: var(--ds-text-secondary); }
-button.ds-media-card[aria-current="true"], button.ds-media-card[aria-current="true"]:hover:not(:disabled) { border-color: var(--ds-interactive); background: var(--ds-interactive-subtle); }
-button.ds-media-card[aria-current="true"]::after { content: ""; position: absolute; inset: 0; z-index: var(--ds-z-sticky); border-radius: calc(var(--ds-radius-lg) - 1px); box-shadow: var(--ds-shadow-selected); pointer-events: none; }
 /* Compact rows: a long list of names as plain one-line rows, the selected one filled, instead of a card per row. */
 .ds-sidebar-list--compact { --ds-sidebar-list-gap: var(--ds-space-4); scroll-padding-block: calc(var(--ds-space-16) * 2); }
 .ds-sidebar-list--compact .ds-sidebar-list-section > .ds-sidebar-list-label { background: var(--ds-surface-raised); }
@@ -484,6 +481,9 @@ button.ds-icon-button, a.ds-icon-button, button.app-debug-widget-settings-button
 .ds-inline-icons > .ds-icon-button { margin-left: 0; }
 button.ds-icon-button:hover:not(:disabled), a.ds-icon-button:hover, button.app-debug-widget-settings-button:hover:not(:disabled) { background: var(--ds-surface-subtle); border-color: transparent; color: var(--ds-text-primary); }
 .ds-icon-button:focus-visible, .app-debug-widget-settings-button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+/* A toggle that is on (IconButton pressed) takes the segmented control's chosen fill and ink. */
+button.ds-icon-button[aria-pressed="true"] { background: var(--ds-interactive-subtle); color: var(--ds-interactive); }
+button.ds-icon-button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--ds-interactive) 12%, var(--ds-surface-subtle)); color: var(--ds-interactive); }
 .ds-icon-button.ds-icon-button-danger:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) { color: var(--ds-error); background: var(--ds-error-subtle); }
 .ds-icon-button svg, .app-debug-widget-settings-button svg { display: block; }
 .ds-tooltip { position: fixed; inset: auto; margin: 0; z-index: var(--ds-z-tooltip); width: max-content; white-space: pre-line; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 16px)); padding: var(--ds-space-6) var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-sm); background: var(--ds-surface-subtle); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-popover); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-tight); pointer-events: none; }
@@ -1150,10 +1150,10 @@ dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); bo
 dialog::backdrop { background: var(--ds-surface-scrim); }
 dialog.ds-dialog-small { width: min(420px, calc(100vw - 32px)); }
 /* A floating dialog (use-floating-dialog.ts) sits in the top layer, above the page's drawn scrollbars, sticky headings and
-   fades, placed by the top and left it sets. Its scrim dims the page from the header's bottom edge down, which the hook
-   sets as --ds-dialog-floating-top, so the header's own controls stay bright and usable. */
+   fades, placed by the top and left it sets. Its opaque backdrop covers the page only between the header and the status
+   bar or open drawer, so those stay usable: the hook sets those edges as --ds-dialog-floating-top and -bottom. */
 dialog.ds-dialog-floating { position: fixed; inset: auto; margin: 0; }
-dialog.ds-dialog-floating::backdrop { inset: var(--ds-dialog-floating-top, 0px) 0 0; }
+dialog.ds-dialog-floating::backdrop { inset: var(--ds-dialog-floating-top, 0px) 0 var(--ds-dialog-floating-bottom, 0px); background: var(--ds-surface-page); }
 dialog.ds-dialog-floating > .ds-dialog-frame { gap: var(--ds-space-section); }
 /* Its header is the band it moves by: the page's darker surface across the dialog's full width, divided from the body by
    the line a card's tab row has, with the drag handle on its top edge above the title and buttons. It stays in view

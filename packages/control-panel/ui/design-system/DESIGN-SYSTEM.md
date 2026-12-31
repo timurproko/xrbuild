@@ -127,7 +127,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | Primitive | Variants and sizes | States |
 | --- | --- | --- |
 | `Button` | `variant` default, primary, danger, ghost; `size` md, sm, lg (large answer targets) | hover, active, focus, disabled, `loading` (spinner, `aria-busy`) |
-| `IconButton`, `Icon` | `size` md, sm; one icon set (`iconSvg`) | `pressed` (`aria-pressed`), disabled, `loading` (spinning icon unless reduced motion); `label` is the accessible name. `createRefreshFeedback` keeps a manually triggered refresh icon busy for at least 600 ms without holding back results. |
+| `IconButton`, `Icon` | `size` md, sm; one icon set (`iconSvg`) | `pressed` (`aria-pressed`, drawn in the segmented control's chosen fill and ink), disabled, `loading` (spinning icon unless reduced motion); `label` is the accessible name. `createRefreshFeedback` keeps a manually triggered refresh icon busy for at least 600 ms without holding back results. |
 | `Input` | `size` md, sm | `invalid`, disabled; controlled (`value`, `onChange`) or uncontrolled (`defaultValue`) |
 | `Select`, `SelectField` | `compact`, `pill`, `fitOptions`, `alignEnd`, `multiple`, `swatch` (a round item showing only the chosen icon, styled by `components/select-swatch.css`, which a page drawing one links; `dotStylePicture` draws a pointer dot style for one) | `disabled`, `busy`, `busyLabel`, `error` |
 | `Checkbox`, `Radio` | | checked, unchecked, disabled; the whole row is the target |
@@ -151,7 +151,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `CodeBlock` | `variant` code or log; `area` fixes a short height beside `copy` | `copy` adds the copy action in the corner |
 | `Log`, `LogEntry` | `level` warn or err tints the line | `count` from 2 shows `×n`; `badge` names the source |
 | `Media` | | `empty` shows the no-feed words over the stage |
-| `MediaCard` | `ratio` shared by every card in a grid; `marks` top right, `corner` bottom right, `meta` after the name | `current` draws the 2 px selected edge; `empty` names a picture that cannot be drawn |
+| `MediaCard` | `ratio` shared by every card in a grid; `marks` top right, `corner` bottom right, `meta` after the name | `current` draws the sidebar row's selected look, and hover is the sidebar row's too; `empty` names a picture that cannot be drawn |
 | `Text`, `Help` | `variant` body, label, help, mono; `tone` default, muted, error | |
 
 `Field` and `Glyph` sit beside them. Each has its own library page (Button, Icon button, Field, Input, Select, Checkbox, Switch, Slider, Tabs, Badge, Stack and the rest) showing every variant, size and state above.

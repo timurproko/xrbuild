@@ -269,11 +269,15 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // No imports, URLs or visible text change; the marker inventory stays empty.
   // Re-pinned (both of the above together): the bundle holds the size easing and the two chevron paths, 34,247 bytes; no
   // marker, visible text, import or URL changes.
+  // Re-pinned (Repeat glyph): one icon path is added to the shared icon table the setup view carries; no marker, visible text,
+  // import or URL changes.
   // Re-pinned (circled down arrow): the shared icon table that setup bundles gains the arrow-down-circle entry, 34,573
   // bytes; it is the only difference from the earlier bundle. Setup draws no such icon. No markers (still none), visible
   // text, imports or URLs change. Together with the Output list click above, the bundle's inputs differ from each side's
   // only by the other's file (icons.js, dropdown.js); the rest of the bytes are same-length minified local names.
-  'setup.mjs': ['1e5f795dcc091d4255ce5f6d4f03360cf5b2ae3464de8310e0175840ebac39f3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Both together (Repeat glyph and circled down arrow): the bundle's inputs differ from main's only by the arrow-down-circle
+  // entry in icons.js and from the branch's only by the repeat entry, 34,864 bytes; no markers, visible text, imports or URLs.
+  'setup.mjs': ['ebfa43b6c5762b6169289e7987131482ee1345826f95d4c96b7fdb588c738f48', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -393,8 +397,14 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // drops its right padding. Setup draws neither list. No markers (still none), visible text, imports or URLs.
   // Re-pinned (lone dropdown keeps one column): design-system.css drops the rule that spanned a lone dropdown across its
   // field-grid row. Setup draws no field grid. Only that rule goes: no markers (still none), visible text, imports or URLs.
-  // Both together: the stylesheet differs from each side's only by the other side's rules.
-  'design-system.css': ['5a9ae58240035673a093179426fc099d92115b9b98366ec1c1f39d7c03eb6a76', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (opaque floating dialog backdrop): the floating dialog's backdrop also ends above the status bar or open drawer
+  // and is painted in the page surface token instead of the scrim. Setup draws no floating dialog. Only that rule changes:
+  // no markers (still none), visible text, imports or URLs.
+  // Re-pinned (recording cards and toggled icon buttons): the media card takes the sidebar row's selected rule and a pressed
+  // icon button gets the chosen fill. Setup draws neither; no markers (still none), visible text, imports or URLs change.
+  // Both together (with the backdrop, media card and pressed icon button rules): the stylesheet differs from each side's only
+  // by the other side's rules; no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['abf92222c1b365b2f559741f19a410bc52151ff6ed170b252edc99a9a60c8a7c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

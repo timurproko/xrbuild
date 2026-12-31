@@ -5879,7 +5879,7 @@ The panel SHALL close a file it serves when the page that asked for it goes away
 
 ### Requirement: The app card keeps its last known values while plugin services reload
 
-While the panel reloads its plugin services, or a problem leaves them empty, the Apps page SHALL keep each app's last complete packaging and publication facts, including after the page reloads, and SHALL change them only when a complete answer differs. Only Build and Publish SHALL wait, disabled and saying Refreshing, until the services return.
+While the panel reloads its plugin services, or a problem leaves them empty, the Apps page SHALL keep its last complete platforms and each app's last complete packaging and publication facts, including after the page reloads and while a Rebuild is pending, and SHALL change them only when a complete answer differs. Only Build and Publish SHALL wait, disabled and saying Refreshing, until the services return.
 
 #### Scenario: Plugin services reload
 - **GIVEN** a Station app shows Build with Station, Desktop and Headset, Embedded, its package title and version, and two builds
@@ -5890,6 +5890,11 @@ While the panel reloads its plugin services, or a problem leaves them empty, the
 - **GIVEN** the page has shown the app's card once
 - **WHEN** the page is reopened while the plugin services are still absent
 - **THEN** it shows the same tabs, platforms, title, version and builds as before
+
+#### Scenario: Update restart while a Rebuild is pending
+- **GIVEN** a Station app shows its Build tab while the workspace has a Rebuild pending
+- **WHEN** an Update restarts the panel, keeping the page's document or reloading it, and the new panel is still loading its plugin services
+- **THEN** the page shows the Run, Publish and Build tabs, Desktop and Station with Station chosen, Embedded, the package title and version and Build in the same places as before the Update
 
 ### Requirement: A library page holds its blocks in one card of tabs
 
