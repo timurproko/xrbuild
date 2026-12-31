@@ -14,7 +14,7 @@ export async function nextReading(read, sleep, moved = () => false) {
 }
 
 // Controllers alone are asked about once per Controller Style, each style on its own launch.
-const stylesOf = variant => variant.controllers && !variant.hands ? ['realistic','simple','off'] : [undefined];
+export const stylesOf = variant => variant.controllers && !variant.hands ? ['realistic','simple','off'] : [undefined];
 /** The steps collectInputs numbers for one Input choice: on each launch, a measuring step after each answer, then its Stop. */
 export const inputSteps = variant => stylesOf(variant).length * ((variant.controllers && variant.hands ? 2 : 1) + 1);
 

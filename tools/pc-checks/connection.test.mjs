@@ -11,6 +11,7 @@ import { classifyMiss, connectionVerdicts, describeInventory, readInventory, rea
 import { connectionCheck } from './connection.mjs';
 import { catalog } from './engine.mjs';
 import { parseCommand } from './pc-checks.mjs';
+import { watchSubsteps } from './fixtures/substeps-watch.mjs';
 
 const SERIAL = '2G0YC1ZF8K03EY', ADDRESS = '192.168.1.42:5555';
 const usbRow = state => `${SERIAL}         ${state} usb:1-1 product:eureka model:Quest_3 device:eureka transport_id:1`;
@@ -68,9 +69,9 @@ test('the answers name a drop while plugged in, Asleep while worn, a refused Pla
 });
 
 // A panel and adb that behave as the reported miss did: the Wi-Fi Play's tcpip leaves the USB transport offline until
-// the Disconnected press reconnects it.
-function standIn() {
-  const quest = { usb: 'device', wifi: false }, log = [], requests = [], readings = [], questions = [];
+// the Disconnected press reconnects it. `wifi`: this PC already reaches the Quest over Wi-Fi.
+function standIn({ wifi = false } = {}) {
+  const quest = { usb: 'device', wifi }, log = [], requests = [], readings = [], questions = [];
   let state = { phase: 'idle', projectId: 'pc-headset-1', startedMs: 1 }, runLog = [];
   const cable = () => quest.usb === 'device' ? { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false }
     : { tools: true, quest: null, reason: quest.usb ? `The Quest cable connection is ${quest.usb}. Check the cable and try again.` : 'Plug in the Quest with a USB cable and turn on Developer Mode', problem: !!quest.usb };
@@ -128,6 +129,32 @@ test('Next in a Quest connection step cuts its waits short, still asks its quest
   assert.ok(Date.now() - started < 20000, 'the 600 s waits were cut short');
   assert.ok(results.includes('Recovery moved on by the person: its readings are partial, not a measured pass.'), results.join('\n'));
   assert.deepEqual(readings.at(-1), { label: 'Quest connection', step: 'recovery', movedOn: true });
+});
+
+// The Debug dialog's substep dots (substeps.mjs): each chosen step goes through its real sequence with the stand-in panel and
+// adb, and its questions and instructions must follow its list. The Wi-Fi Play itself runs in the Headset Play lane, which
+// stands in here as a lane that asks before it starts and once the app draws.
+async function substepRun(chosen, standing) {
+  const { run, readers, io } = standing;
+  run.runOnHeadset = async (connection, seconds, source, drawn, { beforeStart }) => { await beforeStart(); await drawn(); return { lane: 'XR Build Dev' }; };
+  const watch = watchSubsteps('connection', { platform: 'headset' }, { answer: async (_question, choices) => choices[0] });
+  const panel = watch.direct();
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
+  await connectionCheck(run, { ...io, step: panel.say, instruction: panel.say, ask: panel.ask, begin: part => chosen.includes(part) && (panel.begin(part), true) }, { readers, times });
+  return watch.verify();
+}
+
+test('Quest connection reaches each step\'s substeps in order: the five Cable questions, then Wi-Fi\'s setup, sleep and draw questions', { timeout: 30000 }, async () => {
+  assert.deepEqual(await substepRun(['cable', 'wifi'], standIn()), [{ part: 'cable', count: 5, reached: 5 }, { part: 'wifi', count: 4, reached: 4 }]);
+});
+
+test('Quest connection\'s Wi-Fi step without the setup question counts its substeps from the sleep question', { timeout: 30000 }, async () => {
+  assert.deepEqual(await substepRun(['wifi'], standIn({ wifi: true })), [{ part: 'wifi', count: 3, reached: 3 }]);
+});
+
+test('Quest connection\'s Recovery reaches its first round\'s substeps in order and keeps the second round\'s to come', { timeout: 30000 }, async () => {
+  // The Disconnected press brings Cable back, so no replug question follows, and the Wi-Fi Play restarted ADB, so no second round.
+  assert.deepEqual(await substepRun(['recovery'], standIn()), [{ part: 'recovery', count: 6, reached: 2 }]);
 });
 
 test('Debug Tests offers the Quest connection check with its three steps, and the console script does not', () => {
