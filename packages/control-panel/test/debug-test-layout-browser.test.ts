@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -9,15 +8,8 @@ import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-// A workspace app whose name is wider than a 390 px window, so the App list must stop at the window's edge and cut it there.
-const LONG_APP = 'Warehouse Picking and Packing Trainer for Meta Quest 3 and Quest Pro';
-
 async function panel(t: any) {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-workspace' });
-  const dir = path.join(workspace, 'projects/unsorted/picking-trainer');
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: LONG_APP, kind: 'app', entry: '.' }));
-  await fs.writeFile(path.join(dir, 'index.html'), '<html><body>fixture</body></html>');
   const server = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve)); t.after(() => server.close());
   return server;
@@ -91,7 +83,6 @@ test('Cases reveals the selected first and lower tests on entry without followin
   });
 });
 
-// The Tests dividers use the Prerequisites row rhythm without cutting through a selected or hovered choice.
 test('Tests shares Prerequisites row height and gaps and clears dividers beside highlights', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await panel(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
