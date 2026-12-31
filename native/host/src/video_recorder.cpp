@@ -102,7 +102,7 @@ struct Pipeline {
   bool headerWritten = false, fileCreated = false, discarded = false;
   int packets = 0;   // written to the file: what makes a clip real
   int accepted = 0;  // pictures the encoder took in; a busy encoder (EAGAIN) took none
-  HANDLE guard = INVALID_HANDLE_VALUE;  // the empty file the panel reserved, adopted by handle: every write and a delete go through it, never through its name again
+  HANDLE guard = INVALID_HANDLE_VALUE;  // the empty file the panel reserved, adopted by handle: every write goes through it, never through its name again
   ~Pipeline() {
     avcodec_free_context(&codec);
     if (out) { if (out->pb) { if (!discarded) avio_flush(out->pb); av_freep(&out->pb->buffer); avio_context_free(&out->pb); } avformat_free_context(out); }
@@ -414,8 +414,19 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
     auto owned = std::make_unique<Pipeline>();
     Pipeline& p = *owned;
     AVFrame* held = nullptr;  // the newest picture, held to the stop for a page that stopped changing
+    // The one terminal path for every ending, whether the encoder started or not: nothing more reaches the file, a clip that never took a
+    // real picture is emptied by its handle, and the handle is closed here once. A close that failed does not show the file let go: the
+    // clip is then never announced, and only the host process ending settles it.
+    auto release = [&](bool wrote) {
+      p.discarded = true;
+      if (p.guard == INVALID_HANDLE_VALUE) return;
+      if (!c.proven && p.fileCreated) { LARGE_INTEGER start{}; SetFilePointerEx(p.guard, start, nullptr, FILE_BEGIN); SetEndOfFile(p.guard); }
+      const bool closed = CloseHandle(p.guard) != 0 && !(wrote && takeInjected(3));
+      p.guard = INVALID_HANDLE_VALUE;
+      if (!closed) { std::lock_guard<std::mutex> hold(c.lock); c.unreleased = true; }
+    };
     bool ready = openFormat(&p, c.device.Get(), c.format, c.coded, c.bitrate, &reason) && openFile(&p, c.path, c.fileId, c.stereo, &reason);
-    if (!ready) refuse(c, reason);
+    if (!ready) { refuse(c, reason); release(false); }
     else {
       {
         std::lock_guard<std::mutex> hold(c.lock);
@@ -486,31 +497,19 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
         c.open = false;
         c.frames = nullptr;
       }
-      int code = c.failed ? 0 : encode(&p, nullptr);
+      int code = c.failed ? AVERROR(EIO) : encode(&p, nullptr);  // a failed output is not written to again, not even a trailer
 
       // A buffered write that failed later is still a failed clip: the last bytes are flushed and the file's own flush is checked before it is called finished.
       if (code >= 0 && p.headerWritten) { code = av_write_trailer(p.out); if (code >= 0) avio_flush(p.out->pb); if (code >= 0) code = p.out->pb->error < 0 ? p.out->pb->error : FlushFileBuffers(p.guard) ? 0 : AVERROR(EIO);
       }
-      // One terminal path for every ending: after a failure or with no picture written nothing more may reach the file, a clip that
-      // never took a real picture is emptied by its handle, and the handle is closed here once, its result joining the first failure,
-      // before the clip is announced as finished or refused.
       if (code < 0 || p.packets == 0) p.discarded = true;
       const bool empty = code >= 0 && p.packets == 0;
       if (empty) c.proven = false;
-      if (!c.proven && p.fileCreated && p.guard != INVALID_HANDLE_VALUE) { LARGE_INTEGER start{}; SetFilePointerEx(p.guard, start, nullptr, FILE_BEGIN); SetEndOfFile(p.guard); }
-      if (p.guard != INVALID_HANDLE_VALUE) {
-        const bool closed = CloseHandle(p.guard) != 0 && !(p.packets > 0 && takeInjected(3));
-        p.guard = INVALID_HANDLE_VALUE;
-        // A close that failed does not show the file let go: the clip is then never announced, and only the host process ending settles it.
-        if (!closed) { std::lock_guard<std::mutex> hold(c.lock); c.unreleased = true; }
-      }
+      release(p.packets > 0);
       if (code < 0) refuse(c, writeFailure(code));
       else if (empty) refuse(c, "The encoder took the pictures but made no video.");
       else { std::lock_guard<std::mutex> hold(c.lock); c.finished = !c.failed; }
     }
-    // A clip whose encoder never took a real frame is not a recording: the file this recorder adopted is emptied by its handle, which a
-    // delete-sharing open would be needed to remove; the panel that reserved it removes an empty file.
-    if (!c.proven && p.fileCreated && p.guard != INVALID_HANDLE_VALUE) { p.discarded = true; LARGE_INTEGER start{}; SetFilePointerEx(p.guard, start, nullptr, FILE_BEGIN); SetEndOfFile(p.guard); }
     owned.reset();
     std::deque<Recorder::Core::Job> unused;
     { std::lock_guard<std::mutex> hold(c.lock); unused.swap(c.queue); }

@@ -277,3 +277,34 @@ test('a record without a file identity or token is kept and hidden, and no path 
   assert.deepEqual((await fs.readdir(folder)).sort(), [`${record.id}.json`, `${record.id}.mp4`]);
   assert.equal((await fs.stat(store.filePath(record))).size, (await fs.stat(FIXTURE)).size);
 });
+
+// Intent: XR2-1065 findings own-output-from-first-open and recover-only-abandoned-clips at 740ce6c.
+test('a reservation that cannot be written leaves no pin and no file, and a clip whose media moved before its outcome stands is not announced', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  const write = (store as any).write;
+  (store as any).write = async () => { throw new Error('disk full'); };
+  await assert.rejects(store.begin(entry), /disk full/);
+  assert.equal((store as any).pins.size, 0, 'the pin is released');
+  assert.deepEqual(await fs.readdir(folder), [], 'and the empty file it made is removed');
+  (store as any).write = write;
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  const done = { ...record, state: 'complete' as const, durationMs: 1000, width: 320, height: 120 };
+  await fs.rename(store.filePath(record), path.join(folder, 'moved.mp4'));
+  assert.equal(await (store as any).publish(done), null, 'the media is no longer the reserved file');
+  assert.equal((await fs.readdir(folder)).includes(`${record.id}.final.json`), false, 'so its outcome is taken back');
+});
+
+test('a delete that cannot tell or open the media changes nothing, and one that finds another file removes only the metadata', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.rm(store.filePath(record));
+  await fs.mkdir(store.filePath(record));
+  await assert.rejects(store.remove(record));
+  assert.deepEqual((await fs.readdir(folder)).sort(), [`${record.id}.json`, `${record.id}.mp4`], 'an unreadable media leaves the media and the reservation');
+  await fs.rmdir(store.filePath(record));
+  await fs.writeFile(store.filePath(record), 'someone else');
+  await store.remove(record);
+  assert.deepEqual(await fs.readdir(folder), [`${record.id}.mp4`], 'another file at the name is left alone');
+  assert.equal(await fs.readFile(store.filePath(record), 'utf8'), 'someone else');
+});

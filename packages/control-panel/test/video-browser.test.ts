@@ -255,7 +255,12 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await until(`window.saved.length === ${refused + 1} && window.saved[${refused}].aborted`);
     assert.deepEqual(await evaluate(`[window.saved[${refused}].closed, window.saved[${refused}].chunks.length]`), [0, 0], 'nothing is written and the file is not closed as complete');
     // Without the dialog every row is the browser's own download of the address: no clip is fetched into memory, and a refused original is shown, not downloaded.
-    await evaluate(`window.showSaveFilePicker = undefined; window.links = []; HTMLAnchorElement.prototype.click = function () { window.links.push([this.getAttribute('href'), this.download]); }; window.fetched = []`);
+    await evaluate(`window.showSaveFilePicker = undefined; window.links = []; HTMLAnchorElement.prototype.click = function () { window.links.push([this.getAttribute('href'), this.download]); }; window.fetched = []; { const before = window.fetch; window.refuseOriginal = true; window.fetch = (...args) => window.refuseOriginal && String(args[0]).includes('/video?') ? Promise.resolve(new Response(JSON.stringify({ error: 'That video is no longer there' }), { status: 404 })) : before(...args); }`);
+    // A refused original is shown and starts no download.
+    await choose('Save…');
+    await until(`document.body.textContent.includes('That video is no longer there')`);
+    assert.equal(await evaluate(`window.links.length`), 0, 'a refused original starts no download');
+    await evaluate(`window.refuseOriginal = false; window.fetched = []`);
     await choose('Save…');
     await until(`window.links.length === 1`);
     assert.deepEqual(await evaluate(`[window.links[0][1], window.links[0][0].startsWith('blob:'), window.fetched.filter(url => url.includes('/video?') || url.includes('/video-eye?')).length]`), ['Sample-video.mp4', false, 1], 'the original is one probe and a plain link');

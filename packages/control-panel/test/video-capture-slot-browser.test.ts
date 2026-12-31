@@ -128,6 +128,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     const later = await seconds();
     assert.ok(later > first, `the elapsed time moves (${first} then ${later})`);
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), false, 'the pressed button stays usable as Stop while recording');
+    // Under the pointer the button is still red: the run button's shared hover must not win over the pressed state.
+    const centre = await evaluate(`(() => { const r = document.querySelector('${CAMERA}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: centre.x, y: centre.y });
+    await until(`document.querySelector('${CAMERA}').matches(':hover')`);
+    assert.deepEqual(await evaluate(`(() => { const probe = document.createElement('i'); probe.style.color = 'var(--err)'; document.body.append(probe); const red = getComputedStyle(probe).color; probe.remove(); const s = getComputedStyle(document.querySelector('${CAMERA}')); return [s.color === red, s.borderTopColor === red]; })()`), [true, true], 'the hovered recording button is red, not the shared hover fill');
     assert.equal(await post('capture'), 200, 'a photo may be taken while a clip records');
     assert.equal(starts, 1, 'the refused repeat started nothing');
     await shoot('slot-pressed-video', true);

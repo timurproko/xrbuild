@@ -166,18 +166,19 @@ export class VideoStore {
       const media = path.join(directory, record.file);
       let created: FileHandle;
       try { created = await fs.open(media, 'wx'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue; throw error; }
-      // The host opens the file without sharing write access, so the creating handle goes and a read-only one stays, checked to be the same file.
+      // The host opens the file without sharing write access, so the creating handle goes and a read-only one stays. The pin is opened while
+      // the creating handle is still held and must be the same file; a file that fails that check is not ours, and is never removed.
       let pin: FileHandle | undefined;
       try {
         record.fileId = await this.handleId(created);
-        await created.close();
         pin = await fs.open(media, 'r');
         if (await this.handleId(pin) !== record.fileId) throw new Error('The reserved video file was replaced.');
-      } catch (error) { await created.close().catch(() => {}); await pin?.close().catch(() => {}); await fs.rm(media, { force: true }); throw error; }
+      } catch (error) { await created.close().catch(() => {}); await pin?.close().catch(() => {}); throw error; }
+      await created.close();
       this.pins.set(record.id, pin);
-      if (await this.write(record)) return record;
-      await this.unpin(record.id);
-      await fs.rm(media, { force: true });
+      let stored = false;
+      try { stored = await this.write(record); } finally { if (!stored) await this.removeEmpty(record); }
+      if (stored) return record;
     }
     throw new Error('A free video name could not be found.');
   }
@@ -276,7 +277,7 @@ export class VideoStore {
     try {
       await fs.writeFile(temporary, JSON.stringify(record, null, 2), { flag: 'wx' });
       try { await fs.link(temporary, this.ended(record.app, record.id)); } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return this.readRecord(record.app, record.id);
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') { const standing = await this.readRecord(record.app, record.id); return standing?.token === record.token ? standing : null; }
         throw error;
       }
     } finally { await fs.rm(temporary, { force: true }); }
@@ -284,7 +285,13 @@ export class VideoStore {
     // was deleted meanwhile, and only this outcome is taken back; one that cannot be read decides nothing, and nothing is announced.
     const reservation = await this.reservation(record.app, record.id);
     if (reservation === 'missing' || (reservation !== 'unreadable' && reservation.token !== record.token)) { await fs.rm(this.ended(record.app, record.id), { force: true }); return null; }
-    return reservation === 'unreadable' ? null : record;
+    if (reservation === 'unreadable') return null;
+    // The media is checked once more beside the reservation: success is announced only for a file that is still the reserved one.
+    try { await (await this.openClip(record)).close(); return record; } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'NOTCLIP') await fs.rm(this.ended(record.app, record.id), { force: true });
+      return null;
+    }
   }
 
   /** The clip's reservation: the owner token every outcome, deletion and recovery is checked against. */
@@ -361,11 +368,15 @@ export class VideoStore {
     await fs.rm(this.sidecar(record.app, record.id), { force: true });
   }
 
-  /** Ends a clip that was never written: its reservation goes, and the reserved file with it while it is still empty. */
-  async removeReservation(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
+  /** Removes the reserved file while it is still empty, and only after its handle has been checked to be the reserved one; anything else is left alone. */
+  private async removeEmpty(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
     await this.unpin(record.id);
-    const media = await this.openClip(record).then(async handle => { const { size } = await handle.stat(); await handle.close(); return size === 0; }, () => false);
-    if (media) await fs.rm(this.filePath(record), { force: true });
+    const empty = await this.openClip(record).then(async handle => { const { size } = await handle.stat(); await handle.close(); return size === 0; }, () => false);
+    if (empty) await fs.rm(this.filePath(record), { force: true });
+  }
+  /** Ends a clip that was never written: the reserved file goes while it is still empty, and its reservation with it. */
+  async removeReservation(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
+    await this.removeEmpty(record);
     await this.dropReservation(record);
   }
 
@@ -374,10 +385,17 @@ export class VideoStore {
    * and then nothing has changed. The reservation goes next, since it is the token every finisher checks, and the outcome last.
    */
   async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
+    try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
+    // A file this panel cannot open or tell apart, or that the system will not delete, leaves everything as it was: no metadata goes first.
+    try {
+      await (await this.openClip(record)).close();
+      await fs.rm(this.filePath(record), { force: true });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'NOTCLIP') throw error;
+    }
     await this.unpin(record.id);
     this.where.delete(record.id);
-    try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
-    if (await this.openClip(record).then(async handle => { await handle.close(); return true; }, () => false)) await fs.rm(this.filePath(record), { force: true });
     for (const file of [this.sidecar(record.app, record.id), this.ended(record.app, record.id)]) {
       const stats = await fs.lstat(file).catch(() => null);
       if (stats && !stats.isDirectory()) await fs.rm(file, { force: true });

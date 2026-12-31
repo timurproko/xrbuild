@@ -68,7 +68,7 @@ test('a video id outside the store is not found', async t => {
 });
 
 test('saving an eye stages the export in the user folder, streams it and removes it; a mono clip has none to choose', async t => {
-  const calls: { input: string; eye: Eye; stagedIn: string; maxBytes?: number }[] = [];
+  const calls: { input: unknown; eye: Eye; stagedIn: string; maxBytes?: number }[] = [];
   const { base, id, service, file } = await serve(t, async (input, output, eye, _signal, maxBytes) => {
     calls.push({ input, eye, stagedIn: path.dirname(path.dirname(output)), maxBytes });
     await fs.writeFile(output, Buffer.from(`only the ${eye} eye`));
@@ -77,7 +77,7 @@ test('saving an eye stages the export in the user folder, streams it and removes
   assert.equal(left.status, 200);
   assert.match(left.headers.get('content-disposition') ?? '', new RegExp(`${id}-left\\.mp4`));
   assert.equal(await left.text(), 'only the left eye');
-  assert.deepEqual(calls.map(call => [call.input, call.eye]), [[file, 'left']]);
+  assert.deepEqual(calls.map(call => [typeof call.input, call.eye]), [['object', 'left']], 'the export is fed from the verified handle, not from a name');
   assert.ok((calls[0].maxBytes ?? 0) >= (await fs.stat(file)).size, 'the export is given the free space it may use, never less than its input');
   assert.equal(calls[0].stagedIn, service.video.store.exportRoot, 'staged beside the library, not in the shared temp folder');
   for (let waited = 0; waited < 2000 && (await fs.readdir(service.video.store.exportRoot)).length; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
@@ -100,6 +100,8 @@ test('a failed export answers with its reason and leaves nothing staged; a close
   });
   const refused = await fetch(`${base}/video-eye?id=${id}&eye=right`);
   assert.deepEqual([refused.status, (await refused.json() as { error: string }).error], [409, 'No H.264 encoder is available on this PC.']);
+  // A browser that downloads the address itself saves only an answer that is a success carrying an attachment; a refusal is neither.
+  assert.equal(refused.headers.get('content-disposition'), null);
   for (let waited = 0; waited < 2000 && (await fs.readdir(service.video.store.exportRoot)).length; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(await fs.readdir(service.video.store.exportRoot), []);
   const closed = new AbortController();
@@ -128,4 +130,11 @@ test('deleting a video removes its file and record', async t => {
   const response = await fetch(`${base}/video-delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
   assert.equal(response.status, 200);
   assert.deepEqual(await service.video.list(), []);
+});
+
+// Intent: XR2-1065 finding serve-and-export-one-playable-clip at 740ce6c: a file shorter than its playable prefix is no clip, for playback and for an eye.
+test('a clip shorter than its playable part is refused, never offered as a shorter download', async t => {
+  const { base, id, file, playable } = await serve(t);
+  await fs.truncate(file, playable - 1);
+  for (const url of [`${base}/video?id=${id}`, `${base}/video-eye?id=${id}&eye=left`]) assert.equal((await fetch(url)).status, 404, url);
 });

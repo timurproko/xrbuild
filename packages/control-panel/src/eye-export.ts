@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import { bitrateFor, type VideoFormat } from './video-formats.ts';
 
 export type Eye = 'left' | 'right';
@@ -21,7 +21,7 @@ export interface EyeExportRequest {
   height: number;
   /** Arguments that come before the host's own, so a test can stand a script in for the program. */
   prefix?: readonly string[];
-  input: string;
+  input: string | FileHandle;
   /** The bytes of `input` that are the clip: what is served to the viewer, so a saved eye never reads a cut-off tail. */
   bytes?: number;
   output: string;
@@ -46,7 +46,7 @@ export function eyeArguments(request: Pick<EyeExportRequest, 'eye' | 'input' | '
   const options: Record<string, string[]> = { _nvenc: ['-preset', 'p4'], _amf: ['-usage', 'lowlatency'], _mf: ['-hw_encoding', '1'] };
   const extra = Object.entries(options).find(([suffix]) => request.encoder.endsWith(suffix))?.[1] ?? [];
   const crop = `crop=iw/2:ih:${request.eye === 'left' ? '0' : 'iw/2'}:0`;
-  return ['-v', 'error', '-nostdin', '-n', '-i', request.bytes === undefined ? request.input : 'pipe:0', '-an', '-vf', `${crop},format=nv12`, '-c:v', request.encoder, ...extra,
+  return ['-v', 'error', '-nostdin', '-n', '-i', request.bytes === undefined ? request.input as string : 'pipe:0', '-an', '-vf', `${crop},format=nv12`, '-c:v', request.encoder, ...extra,
     '-b:v', String(bitrateFor(request.width / 2, request.height, request.format)), '-g', '30', '-bf', '0', ...(request.format === 'hevc' ? ['-tag:v', 'hvc1'] : []),
     '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', request.output];
 }
@@ -61,7 +61,7 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
     // The program may reach end of input after a failed read and still exit 0 with a shorter clip, so the export succeeds only once the
     // whole prefix was fed.
     let fed = request.bytes === undefined, readFailure = '', read = 0;
-    if (request.bytes !== undefined && child.stdin) createReadStream(request.input, { start: 0, end: request.bytes - 1 }).on('data', chunk => { read += chunk.length; }).on('end', () => { if (read !== request.bytes) readFailure = 'the file ends before its playable part does'; }).on('error', error => { readFailure = error.message; child.stdin?.destroy(); }).pipe(child.stdin).on('finish', () => { fed = true; }).on('error', () => {});
+    if (request.bytes !== undefined && child.stdin) (typeof request.input === 'string' ? createReadStream(request.input, { start: 0, end: request.bytes - 1 }) : request.input.createReadStream({ start: 0, end: request.bytes - 1, autoClose: false })).on('data', chunk => { read += chunk.length; }).on('end', () => { if (read !== request.bytes) readFailure = 'the file ends before its playable part does'; }).on('error', error => { readFailure = error.message; child.stdin?.destroy(); }).pipe(child.stdin).on('finish', () => { fed = true; }).on('error', () => {});
     let out = '';
     let settled = false;
     let ended!: () => void;

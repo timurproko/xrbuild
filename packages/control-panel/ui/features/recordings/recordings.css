@@ -75,6 +75,8 @@ button.ds-run-button.shot-camera svg { width: calc(var(--ds-header-control-icon-
 button.ds-run-button.shot-camera[data-mode="hands"] svg { width: calc(var(--ds-header-control-icon-size) * 0.75); height: calc(var(--ds-header-control-icon-size) * 0.75); }
 .ds-run-control .recorder-record { color: var(--err); }
 .ds-run-control .recorder-record[aria-pressed="true"] { background: var(--err-soft); border-color: var(--err); }
+/* The run button's shared hover paints it white; a recording stays red under the pointer. */
+.ds-run-control button.ds-run-button.recorder-record[aria-pressed="true"]:hover:not(:disabled) { color: var(--err); background: var(--err-soft); border-color: var(--err); }
 .shots:has(> .empty-note:only-child) { display: flex; flex-direction: column; }
 .shots > .empty-note:only-child { flex: 1 1 auto; margin: 0; }
 #activity-recordings-center, [id$="-recordings-center"] { justify-content: center; gap: var(--ds-space-8); }

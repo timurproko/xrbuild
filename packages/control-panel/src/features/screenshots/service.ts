@@ -1,5 +1,5 @@
 import { EyeExportError, type Eye } from '../../eye-export.ts';
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
 import { EYE_FALLBACKS, type EyeFallback } from '../../headset-eye-capture.ts';
@@ -28,7 +28,7 @@ export interface ScreenshotPorts {
   videoPollMs?: number;
   videoFreeBytes?(directory: string): Promise<number>;
   /** Re-encodes one eye of a recorded clip with the display host; absent when this build has no host to do it. */
-  exportEye?(input: string, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number, bytes?: number): Promise<void>;
+  exportEye?(input: string | FileHandle, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number, bytes?: number): Promise<void>;
 }
 
 export class ScreenshotService implements ScreenshotRoutePort {
@@ -79,7 +79,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
     return { screenshots: await this.store.list(), videos: await this.video.list(), video: this.video.status(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.busy } };
   }
 
-  exportEye(input: string, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number, bytes?: number): Promise<void> {
+  exportEye(input: string | FileHandle, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number, bytes?: number): Promise<void> {
     if (!this.ports.exportEye) throw new EyeExportError('This build cannot export one eye');
     return this.ports.exportEye(input, output, eye, signal, maxBytes, bytes);
   }

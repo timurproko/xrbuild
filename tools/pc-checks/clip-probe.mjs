@@ -52,7 +52,7 @@ const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[
 export function describeProbe(tag, clip, source, left, right, photoHalves) {
   const lines = [];
   const kept = clip.durationMs;
-  const cadence = source.widestGapMs <= 2 * FRAME_MS ? 'even' : `uneven, the widest gap is ${source.widestGapMs.toFixed(0)} ms`;
+  const cadence = source.pictures < 2 ? 'NOT PROVEN, one picture has no gap to measure' : source.widestGapMs <= 2 * FRAME_MS ? 'even' : `uneven, the widest gap is ${source.widestGapMs.toFixed(0)} ms`;
   lines.push(`${tag} decoded: the stored clip's ${source.pictures} pictures over ${((source.lastMs - source.firstMs) / 1000).toFixed(1)} s of a ${(kept / 1000).toFixed(1)} s clip, cadence ${cadence}${clip.dropped ? `, ${clip.dropped} dropped while recording` : ''}.`);
   const middle = kept / 2;
   const seek = (who, probe) => `${tag} ${who} seek: ${probe.seekedMs >= 0 ? (Math.abs(probe.seekedMs - middle) <= 1000 ? `a seek to the middle showed the picture at ${(probe.seekedMs / 1000).toFixed(1)} s` : `a seek to the middle landed at ${(probe.seekedMs / 1000).toFixed(1)} s, far from ${(middle / 1000).toFixed(1)} s`) : 'a seek to the middle showed no picture'}.`;
@@ -63,7 +63,8 @@ export function describeProbe(tag, clip, source, left, right, photoHalves) {
   if (near(L, R, 8)) lines.push(`${tag} eyes: the left and right pictures decode to the same colour, so the two eyes were not told apart.`);
   else lines.push(`${tag} eyes: the left and right pictures decode to different colours.`);
   if (!photoHalves) lines.push(`${tag} eye pixels: NOT PROVEN, not compared with a photo (none could be taken), so only the stored clip's own halves were read.`);
-  if (photoHalves) {
+  if (photoHalves && (near(L, R, 8) || near(photoHalves.left, photoHalves.right, 8))) lines.push(`${tag} eye pixels: NOT PROVEN, the two eyes are one colour, so a match with the photo cannot tell which eye is which.`);
+  else if (photoHalves) {
     const rightWay = near(L, photoHalves.left) && near(R, photoHalves.right), swapped = near(L, photoHalves.right) && near(R, photoHalves.left);
     lines.push(`${tag} eye pixels: ${rightWay ? 'each eye matches the same half of a photo taken just before' : swapped ? 'the eyes are swapped against a photo taken just before' : 'the eyes do not match a photo taken just before (the app may have changed)'}.`);
   }

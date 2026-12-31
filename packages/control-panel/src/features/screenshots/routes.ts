@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { EyeExportError } from '../../eye-export.ts';
@@ -71,7 +71,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     if (key === 'POST video-delete') {
       const record = await clip();
       if (record.id === service.video.activeId) throw new HttpError(409, 'Stop the recording before deleting it');
-      await service.video.store.remove(record);
+      await service.video.store.remove(record).catch(() => { throw new HttpError(409, 'This video could not be deleted just now; try again'); });
       sendJson(res, 200, { deleted: record.id });
       return { handled: true };
     }
@@ -92,8 +92,9 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       const record = await finished(), file = await service.video.store.openClip(record).catch(() => { throw new HttpError(404, 'That video is no longer there'); });
       const closing = () => { void file.close().catch(() => {}); };
       const onDisk = (await file.stat()).size;
-      // A clip ends where its last whole fragment does; a fragment the host was cut off in is never served.
-      const size = Math.min(onDisk, record.playableBytes ?? onDisk);
+      // A clip ends where its last whole fragment does; a fragment the host was cut off in is never served, and a file shorter than that is no clip.
+      const size = record.playableBytes ?? onDisk;
+      if (onDisk < size) { closing(); throw new HttpError(404, 'That video is no longer there'); }
       const header = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' };
       const asked = req.headers.range;
       const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };
@@ -112,25 +113,28 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       res.once('close', () => { if (!res.writableFinished) cancel.abort(); });
       if (res.destroyed) return { handled: true };
       exporting = true;
-      let input = '', out = '', budget = 0;
+      let input: FileHandle | undefined, out = '', budget = 0, bytes = 0;
       try {
-        input = await service.video.store.verifiedPath(record);
+        // The one handle that was checked to be the clip is the clip's size, the budget's input and the export's feed; its name is not opened again.
+        input = await service.video.store.openClip(record).catch(() => { throw new HttpError(404, 'That video is no longer there'); });
+        bytes = record.playableBytes ?? (await input.stat()).size;
+        if ((await input.stat()).size < bytes) throw new HttpError(404, 'That video is no longer there');
         out = await service.video.store.exportPath();
         // The re-encode is not assumed smaller than its input: what the disk can hold, less a reserve, is the export's whole budget.
         const free = await fs.statfs(service.video.store.exportRoot).then(stat => stat.bavail * stat.bsize, () => 0);
         budget = free - EXPORT_RESERVE_BYTES;
-        if (budget < (await fs.stat(input)).size) throw new HttpError(507, 'There is not enough free disk space to save one eye.');
-      } catch (error) { exporting = false; if (out) await service.video.store.releaseExport(out); throw error; }
+        if (budget < bytes) throw new HttpError(507, 'There is not enough free disk space to save one eye.');
+      } catch (error) { exporting = false; await input?.close().catch(() => {}); if (out) await service.video.store.releaseExport(out); throw error; }
       // The program's output is released only once the program has ended, which an answer given early (a program that would not stop) does not mean.
       let ended: Promise<void> | null = null;
       try {
-        await service.exportEye(input, out, eye, cancel.signal, budget, record.playableBytes);
+        await service.exportEye(input, out, eye, cancel.signal, budget, bytes);
         const staged = await service.video.store.stagedFile(out), size = (await fs.stat(staged)).size;
         res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         await pipeline(createReadStream(staged), res).catch(() => {});
       } catch (error) { if (error instanceof EyeExportError) { ended = error.closed; throw new HttpError(409, error.message); } throw error; }
       finally {
-        const release = async () => { exporting = false; await service.video.store.releaseExport(out); };
+        const release = async () => { exporting = false; await input?.close().catch(() => {}); await service.video.store.releaseExport(out); };
         if (ended) void ended.then(release); else await release();
       }
       return { handled: true };

@@ -17,6 +17,13 @@ test('a clip whose eyes match the photo halves reads as the right eyes, evenly p
   assert.match(words, /each eye matches the same half of a photo/);
 });
 
+test('one picture and eyes of one colour are not called proven', () => {
+  assert.match(describeProbe('t', clip, decoded({ pictures: 1, widestGapMs: 0 }), null, null, null).join(' '), /cadence NOT PROVEN/);
+  const grey = [90, 90, 90], flat = describeProbe('t', clip, decoded(), decoded({ first: grey }), decoded({ first: grey }), { left: grey, right: grey }).join(' ');
+  assert.match(flat, /eye pixels: NOT PROVEN/);
+  assert.doesNotMatch(flat, /matches the same half/);
+});
+
 test('swapped eyes, one colour twice, a stalled cadence and a lost seek are each named', () => {
   assert.match(describeProbe('t', clip, decoded(), decoded({ first: [18, 22, 200] }), decoded(), photo).join(' '), /eyes are swapped/);
   assert.match(describeProbe('t', clip, decoded(), decoded(), decoded(), photo).join(' '), /decode to the same colour/);
