@@ -36,7 +36,10 @@ using Microsoft::WRL::ComPtr;
 
 namespace videorec {
 
-namespace { std::atomic<int> g_injectedFirstFrameFailures{0}; }
+namespace {
+std::atomic<int> g_injectedFirstFrameFailures{0};
+std::atomic<int> g_holdFirstWrite{0};  // tests only: 1 holds the worker before its first sample, 2 says it is holding
+}
 
 namespace {
 
@@ -128,7 +131,7 @@ struct SampleRelease : IMFAsyncCallback {
 };
 
 // An NV12 pool surface as an encoder sample; the surface stays reserved until the encoder lets go of the sample.
-ComPtr<IMFSample> surfaceSample(ID3D11Texture2D* texture, Size size, LONGLONG time, const std::shared_ptr<Pool>& pool, int index, std::string* why) {
+ComPtr<IMFSample> surfaceSample(ID3D11Texture2D* texture, Size size, LONGLONG time, const std::shared_ptr<Pool>& pool, int index, std::string* why, LONGLONG duration = kFrame100ns) {
   ComPtr<IMFMediaBuffer> buffer;
   HRESULT hr = MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), texture, 0, FALSE, &buffer);
   if (FAILED(hr)) { *why = "The encoder surface could not be wrapped (" + hex(hr) + ")."; return nullptr; }
@@ -140,7 +143,7 @@ ComPtr<IMFSample> surfaceSample(ID3D11Texture2D* texture, Size size, LONGLONG ti
   release.Attach(new SampleRelease(pool, index));
   pool->add(index);
   if (FAILED(tracked->SetAllocator(release.Get(), nullptr))) { pool->drop(index); *why = "Media Foundation could not track a sample."; return nullptr; }
-  if (FAILED(sample->AddBuffer(buffer.Get())) || FAILED(sample->SetSampleTime(time)) || FAILED(sample->SetSampleDuration(kFrame100ns))) { *why = "A sample could not be filled."; return nullptr; }
+  if (FAILED(sample->AddBuffer(buffer.Get())) || FAILED(sample->SetSampleTime(time)) || FAILED(sample->SetSampleDuration(duration))) { *why = "A sample could not be filled."; return nullptr; }
   return sample;
 }
 
@@ -422,12 +425,14 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
             }
             if (last) break;
             if (retry) { ended = !stepDown("the page could not be converted"); continue; }
+            if (!job.pool) continue;  // a retry request about a size already accepted or left behind carries no picture
             std::string why;
             if (!c.failed && job.pool == pool) {
               { std::lock_guard<std::mutex> hold(c.lock); if (c.firstMs < 0) c.firstMs = job.timeMs; }
               // The converter's work was submitted on the app's context; the encoder reads the surface only once the GPU has finished it.
               const bool converted = waitConverted(c.device.Get(), job.converted.Get());
               ComPtr<IMFSample> sample = converted ? surfaceSample(pool->textures[job.index].Get(), chosen, static_cast<LONGLONG>((job.timeMs - c.firstMs) * 10000.0), pool, job.index, &why) : nullptr;
+              if (!c.proven && g_holdFirstWrite.load() == 1) for (g_holdFirstWrite = 2; g_holdFirstWrite.load() == 2;) std::this_thread::sleep_for(std::chrono::milliseconds(1));
               const HRESULT hr = sample ? sink.writer->WriteSample(sink.index, sample.Get()) : E_FAIL;
               if (SUCCEEDED(hr)) {
                 if (held >= 0) pool->drop(held);
@@ -447,10 +452,10 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
             }
             job.pool->drop(job.index);
           }
-          // A page that did not change since its last picture is held to the stop, so the clip lasts as long as it was watched.
+          // A page that did not change since its last picture is held to the stop, so the clip lasts as long as it was watched. The sink places samples by their declared durations, not their times, so the held picture is one sample that spans the gap.
           std::string why;
           if (!c.failed && held >= 0 && c.stopMs - c.lastMs > 1000.0 / kFps * 1.5) {
-            ComPtr<IMFSample> sample = surfaceSample(pool->textures[held].Get(), chosen, static_cast<LONGLONG>((c.stopMs - c.firstMs) * 10000.0), pool, held, &why);
+            ComPtr<IMFSample> sample = surfaceSample(pool->textures[held].Get(), chosen, static_cast<LONGLONG>((c.lastMs - c.firstMs) * 10000.0) + kFrame100ns, pool, held, &why, static_cast<LONGLONG>((c.stopMs - c.lastMs) * 10000.0) - kFrame100ns);
             const HRESULT hr = sample ? sink.writer->WriteSample(sink.index, sample.Get()) : E_FAIL;
             if (SUCCEEDED(hr)) { std::lock_guard<std::mutex> hold(c.lock); c.lastMs = c.stopMs; c.frames++; }
             else { std::lock_guard<std::mutex> hold(c.lock); c.failure = why.empty() ? writeFailure(hr) : why; c.failed = true; }
@@ -696,7 +701,8 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
   if (queuedMs_ >= 0 && tap.timeMs - queuedMs_ < 1000.0 / kFps * 0.9) return true;
   std::shared_ptr<Pool> pool;
   Size coded;
-  { std::lock_guard<std::mutex> hold(c.lock); pool = c.pool; coded = c.coded; }
+  // The first latched stop ends admission: pictures drawn after it are not queued, so the worker drains only what was admitted.
+  { std::lock_guard<std::mutex> hold(c.lock); if (c.closing) return true; pool = c.pool; coded = c.coded; }
   if (!pool) return true;  // the worker is stepping down to the next size
   const int slot = pool->take();
   if (slot < 0) { c.dropped++; return true; }
@@ -842,6 +848,8 @@ bool BgraWriter::finish(std::string* reason) {
 }
 
 void failNextFirstFrames(int count) { g_injectedFirstFrameFailures = count; }
+void holdFirstWrite(bool hold) { g_holdFirstWrite = hold ? 1 : 0; }
+bool firstWriteHeld() { return g_holdFirstWrite.load() == 2; }
 
 bool rowsFit(const unsigned char* base, size_t span, const unsigned char* first, ptrdiff_t pitch, int rows, size_t rowBytes) {
   if (!base || !first || rows <= 0 || rowBytes == 0 || rowBytes > span) return false;

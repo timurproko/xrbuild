@@ -127,6 +127,9 @@ class BgraWriter {
 // Tests only: the next `count` first-frame conversions (before any frame was accepted) fail as a broken converter would, so the
 // step to the next size can be exercised on hardware that would never fail by itself.
 void failNextFirstFrames(int count);
+// Tests only: holds the worker just before it writes its first picture, so a retry can be requested while that write is in flight.
+void holdFirstWrite(bool hold);
+bool firstWriteHeld();
 
 // True when `rows` rows of `rowBytes` bytes, the first at `first` and each `pitch` bytes after the one before (a negative pitch
 // walks up memory), all lie inside the `span` bytes that start at `base`: the buffer a decoder says is readable.

@@ -2191,12 +2191,62 @@ static void testVideoRecorder() {
         std::array<uint8_t, 4> pixel{};
         LONGLONG shownAt = 0;
         EXPECT(seekDecoded(stepped, 20, false, &shownAt, &pixel) && isColour(pixel, 255, 0, 0));
-        EXPECT(std::fabs(containerDurationMs(stepped) - (3000.0 + 1000.0 / 30)) < 2.0);  // the held picture is in the container's own timeline
+        // A seek well inside the hold lands on the held picture, not past the end of the stream.
+        for (const LONGLONG ms : {1500LL, 2900LL}) EXPECT(seekDecoded(stepped, ms, false, &shownAt, &pixel) && isColour(pixel, 255, 0, 0));
+        EXPECT(std::fabs(containerDurationMs(stepped) - 3000.0) < 2.0);  // the held picture is in the container's own timeline
 
         const std::wstring failed = dir + L"\\failed.mp4";
         const StillOutcome two = recordStill(device.Get(), context.Get(), page.Get(), 3840, 1080, true, failed, 2, 1000.0);
         EXPECT(two.started && !two.proven && two.ended && !two.result.recorded && !two.result.ok && !two.result.reason.empty());
         EXPECT(!std::filesystem::exists(failed));  // no size took a first frame: nothing is left behind
+        // Intent: review finding bound-native-encoding. A second first-frame failure that arrives while the first picture is still
+        // being written asks for a retry nobody needs: the accepted clip is kept and decodes, and nothing dereferences a missing job.
+        {
+          const std::wstring racing = dir + L"\\racing.mp4";
+          videorec::Recorder rec;
+          std::string reason;
+          videorec::holdFirstWrite(true);
+          EXPECT(rec.start(racing, device.Get(), 3840, 1080, true, &reason));
+          EXPECT(rec.write({device.Get(), context.Get(), page.Get(), 1000.0}, &reason));
+          for (const auto began = std::chrono::steady_clock::now(); !videorec::firstWriteHeld() && std::chrono::steady_clock::now() - began < std::chrono::seconds(20);) {
+            if (rec.takeFrameRequest()) rec.write({device.Get(), context.Get(), page.Get(), 1000.0}, &reason);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          }
+          EXPECT(videorec::firstWriteHeld());
+          videorec::failNextFirstFrames(1);
+          EXPECT(rec.write({device.Get(), context.Get(), page.Get(), 1100.0}, &reason));
+          videorec::holdFirstWrite(false);
+          for (const auto began = std::chrono::steady_clock::now(); !rec.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(20);) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          videorec::failNextFirstFrames(0);
+          EXPECT(rec.proven() && !rec.mode().paired);
+          const videorec::Result raced = rec.stop(2100.0);
+          EXPECT(raced.ok && raced.recorded && raced.frames >= 1);
+          Decoded kept;
+          EXPECT(decodeAll(racing, false, &kept) && kept.w == 3840 && !kept.stamps.empty() && isColour(kept.top.front(), 255, 0, 0));
+        }
+
+        // Intent: review finding stop-native-frame-admission. Frames the app keeps offering after Stop latched are not admitted:
+        // the clip ends at the stop time and the close completes while the page keeps repainting.
+        {
+          const std::wstring latched = dir + L"\\latched.mp4";
+          videorec::Recorder rec;
+          std::string reason;
+          videorec::holdFirstWrite(true);
+          EXPECT(rec.start(latched, device.Get(), 3840, 1080, true, &reason));
+          for (const auto began = std::chrono::steady_clock::now(); !videorec::firstWriteHeld() && std::chrono::steady_clock::now() - began < std::chrono::seconds(20);) {
+            if (rec.takeFrameRequest()) rec.write({device.Get(), context.Get(), page.Get(), 1000.0}, &reason);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          }
+          EXPECT(videorec::firstWriteHeld());
+          rec.requestStop(1100.0);
+          // The writer is busy with the first picture while the page keeps repainting; none of these is admitted.
+          for (int i = 0; i < 10; i++) EXPECT(rec.write({device.Get(), context.Get(), page.Get(), 1200.0 + i * 40.0}, &reason));
+          videorec::holdFirstWrite(false);
+          videorec::Result ended;
+          for (const auto began = std::chrono::steady_clock::now(); !rec.poll(&ended) && std::chrono::steady_clock::now() - began < std::chrono::seconds(20);) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          EXPECT(ended.ok && ended.recorded && ended.frames <= 2);
+        }
+
 
         auto small = makeTestPage(device.Get(), context.Get(), 1280, 360);
         EXPECT(small != nullptr);

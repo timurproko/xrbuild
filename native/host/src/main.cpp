@@ -1303,8 +1303,8 @@ int main() {
                 if (!plainId) {
                   // A line that names no id gets no answer; the panel's own timeout ends the request.
                 } else if (command == 'x') {
+                  // A repeated or late Stop answers nothing: each clip has one terminal answer, sent when its writer is released.
                   if (video && video->id == line) videoStop("");
-                  else videoAnswer({{"id", line}, {"event", "stopped"}, {"ok", false}, {"reason", "No video with that id is recording."}});
                 } else {
                   const std::string id = line.substr(0, comma);
                   std::string reason;
