@@ -16,15 +16,17 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
 
   // One test, both views of the Station display: the clip is recorded in 2D, then in 3D, and each is read back the same way.
   async function video() {
+    let reached = false;
     for (const [name, flat] of [['2D', true], ['3D', false]]) {
       step(`switching the display to ${name} for the video.`);
       const switched = await api(run.port, 'POST', '/api/run/view', { flat }).catch(error => ({ error: error.message }));
       if (switched.error) { results.push(`Video ${name}: not tested, this display cannot switch to ${name} (${switched.error}).`); continue; }
       const shown = await showing(!flat);
       if (!shown.ok) { results.push(`Video ${name}: not tested, the display did not reach ${name} (${shown.why}).`); continue; }
+      reached = true;
       await recordOne(name, shown.status);
     }
-    await lossAndEnd();
+    if (reached) await lossAndEnd();  // a display that never reached a view records nothing
     const idle = await api(run.port, 'GET', '/api/screenshots/list').then(list => list.video ?? { phase: 'idle' }).catch(error => ({ error: error.message }));
     results.push(idle.error ? `Video teardown: not checked (${idle.error}).` : `Video teardown: ${idle.phase === 'idle' ? 'no recording is left running' : `still ${idle.phase}`}.`);
   }
@@ -114,7 +116,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     results.push(...describeProbe(tag, clip, left, right, photoHalves));
   }
 
-  const listed = async () => (await api(run.port, 'GET', '/api/screenshots/list').catch(() => ({ videos: [] })));
+  async function listed() { return api(run.port, 'GET', '/api/screenshots/list').catch(() => ({ videos: [] })); }
 
   // Loss or resize while recording (the display changes view, so the picture changes size), then the app ending during a recording.
   async function lossAndEnd() {

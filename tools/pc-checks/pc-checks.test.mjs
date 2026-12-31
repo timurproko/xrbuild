@@ -685,7 +685,7 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
     assert.ok(!calls.some(call => call.includes('video-start')), 'nothing is recorded in a view that was not reached');
     return;
   }
-  assert.deepEqual(views, ['2D', '3D']);
+  assert.deepEqual(views, ['2D', '3D', '2D'], 'the last view change is the resize while recording');
   assert.match(text, /Video 2D: complete 6\.1 s at 1920x1080 single station; opened again by byte range\./);
   assert.match(text, /Video 2D: one view, so there is no eye to export\./);
   assert.match(text, /Video 3D: complete 6\.1 s at 3840x1080 sbs station; opened again by byte range\./);
@@ -694,6 +694,10 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
   for (const view of ['2D', '3D']) assert.match(text, new RegExp(`Video ${view} page rate: 60\\.0 fps with recording off, 57\\.0 fps with it on \\(-3\\.0 fps\\)`));
   assert.match(text, /Video 3D eyes: the left and right exports differ\./);
   assert.match(text, /Video teardown: no recording is left running\./);
+  assert.match(text, /Video resize: the clip is complete, 6\.1 s/);
+  assert.match(text, /Video app end: the clip was saved as complete, 6\.1 s; no duplicate clip; no recording is left running\./);
+  assert.match(text, /Video 3D decoded: not read \(the panel did not name the host program\)\./, 'a header-only file is never read as decoded');
+  assert.match(text, /Video 3D source: the app kept its mode and size while it was recorded\./);
 });
 
 // The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to
