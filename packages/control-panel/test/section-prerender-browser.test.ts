@@ -25,17 +25,21 @@ async function panelBehindProxy(t: Parameters<typeof temporaryDirectory>[0]) {
   const app = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
-  const seen: Seen[] = [];
+  const seen: Seen[] = [], upstreams = new Set<http.ClientRequest>();
   const proxy = http.createServer((request, response) => {
     const headers = { ...request.headers, host: `127.0.0.1:${port}`, ...(request.headers.origin ? { origin: `http://127.0.0.1:${port}` } : {}) };
     const url = new URL(request.url ?? '/', 'http://proxy');
     seen.push({ method: request.method ?? 'GET', path: url.pathname, hidden: String(request.headers['sec-purpose'] ?? '').includes('prerender'), document: request.headers['sec-fetch-dest'] === 'document', from: new URL(String(request.headers.referer ?? 'http://none/'), 'http://proxy').pathname });
-    const upstream = http.request({ host: '127.0.0.1', port, method: request.method, path: request.url, headers }, reply => { response.writeHead(reply.statusCode ?? 502, reply.headers); reply.pipe(response); });
+    const upstream = http.request({ host: '127.0.0.1', port, method: request.method, path: request.url, headers, agent: false }, reply => { response.writeHead(reply.statusCode ?? 502, reply.headers); reply.pipe(response); });
+    upstreams.add(upstream); upstream.once('close', () => upstreams.delete(upstream));
     upstream.on('error', () => response.destroy());
+    // A page that leaves mid-request (a prerender replaced by its activation) must not leave the panel a half-sent body
+    // to wait on: the panel's close() never ends while such a connection stays open.
+    response.once('close', () => upstream.destroy());
     request.pipe(upstream);
   });
   await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', () => resolve()));
-  onTeardown(t, () => { proxy.closeAllConnections(); proxy.close(); });
+  onTeardown(t, () => { proxy.closeAllConnections(); proxy.close(); for (const upstream of upstreams) upstream.destroy(); });
   return { seen, url: `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/` };
 }
 
