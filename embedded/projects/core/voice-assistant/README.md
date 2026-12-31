@@ -1,0 +1,33 @@
+# Voice Assistant
+
+A library app that turns a typed sentence into checked actions on the controls an app really shows. This first piece takes
+typed commands only; the microphone, speech recognition and language detection come later.
+
+## Using it in an app
+
+1. Add `"@app/voice-assistant": "workspace:*"` to the app's `package.json` and a `bundled:voice-assistant` entry to
+   `componentLibraries` in its `app.json`. An app without both loads none of this code.
+2. Wrap the scene in `VoiceAssistantProvider`. Register each control with `useVoiceControl({ id, kind, label, … })` and
+   each custom action with `useVoiceAction`. `@app/voice-assistant/ui-kit` has adapters for UI Kit's button, switch,
+   segmented, slider, dial, trackball, dialog and glass card.
+3. The App card shows the Voice Assistant settings; `src/settings.ts` is their one declaration and `app.json` is
+   generated from it (`gen-app-json.mts`).
+
+## How a sentence runs
+
+`parser` reads the model's function call text, `context` describes the visible controls compactly, `vocabulary` builds
+one function per control, `validator` accepts a call only for a visible, enabled control and a value inside its range,
+and `executor` runs the same handler a click calls. One sentence is one undo step; a button press cannot be taken back.
+The model (FunctionGemma 270M, half-precision weights, 570 MB) runs in a Web Worker so the page keeps drawing.
+
+## Test app and developer view
+
+`src/test-app` is a two-state app (Design and Review) made only from UI Kit's existing controls. Start the app with
+`?voice-developer` on a loopback address, or turn Developer view on in Settings, to get typed input, a log, the declared
+controls and **Replay**, which runs 120 phrases (24 intents in English, Russian, Ukrainian, Polish and German) and
+shows accuracy per language and command kind against 90% for English and 80% for the others.
+
+## Tests
+
+`pnpm test` in this project runs the parser, context, validator, assistant, settings and the typed-commands browser-level
+test. The typed-commands test needs `XRB_CORE` to point at the core checkout.

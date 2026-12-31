@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import { resolveAppSettings } from '@app/runtime';
+import { componentParameterLocked, type ComponentParameter } from '@app/runtime/core';
 import { defineFeature, type RouteContext } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
 import { projectComponentGroups } from '../../component-settings.ts';
@@ -24,7 +25,7 @@ export interface SettingsRoutePort {
   projects: string;
   service: SettingsServicePort;
   findProject(id: string): Promise<Project>;
-  componentGroups(project: Project): Promise<Array<{ id: string; values: Record<string, unknown> }>>;
+  componentGroups(project: Project): Promise<Array<{ id: string; values: Record<string, unknown>; parameters: Record<string, ComponentParameter> }>>;
   appSettings(project: Project): unknown;
   runSettingsRoute(method: string, project: Project, rest: string[], readBody: () => Promise<unknown>): Promise<unknown>;
   readProjectRunSettings(project: Project): Promise<unknown>;
@@ -120,6 +121,11 @@ export async function projectSettingsRoute(port: SettingsRoutePort, method: stri
         if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'componentSettings must be an object');
         const errors = await port.validateComponentSettings(project, values);
         if (errors.length) { sendJson(res, 400, { error: 'invalid component settings', fields: errors }); return true; }
+        // A next-start setting is read when the app starts; a run keeps the value it started with.
+        const held = (await port.componentGroups(project)).flatMap(group => Object.entries((values as Record<string, Record<string, string>>)[group.id] ?? {})
+          .filter(([name, value]) => group.parameters[name] && componentParameterLocked(group.parameters[name]) && value !== group.values[name])
+          .map(([name]) => ({ field: `componentSettings.${group.id}.${name}`, message: 'Applies at the next start; stop the app to change it' })));
+        if (held.length) { sendJson(res, 400, { error: 'component settings apply at the next start', fields: held }); return true; }
       }
       if (values === undefined && body.rendering === undefined && body.cursor === undefined && body.appSettings === undefined && body.headset === undefined) throw new HttpError(400, 'No setting to change');
       await port.setRunSettings(project, body.run, body);

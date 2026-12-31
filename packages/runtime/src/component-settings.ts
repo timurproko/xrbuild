@@ -1,12 +1,18 @@
 /** Data-only component-library contract. Safe to import during project discovery. */
 /** Shown only while each named sibling parameter has the given value (e.g. an Accent colour only for the Accent theme). */
 export type ComponentWhen = Readonly<Record<string, string>>;
+/**
+ * `next-start`: the setting is read once when the app starts, so the panel locks it while the app runs and refuses a live
+ * edit of it. Without it a setting applies at once.
+ */
+export type ComponentLock = 'next-start';
 export interface ComponentChoice {
   type: 'choice';
   label: string;
   options: readonly { value: string; label: string }[];
   default: string;
   when?: ComponentWhen;
+  lock?: ComponentLock;
 }
 /** A colour, stored as lowercase `#rrggbb`. */
 export interface ComponentColor {
@@ -14,8 +20,37 @@ export interface ComponentColor {
   label: string;
   default: string;
   when?: ComponentWhen;
+  lock?: ComponentLock;
 }
-export type ComponentParameter = ComponentChoice | ComponentColor;
+/** An on/off switch. Values stay strings like every library value: `on` or `off`. */
+export interface ComponentToggle {
+  type: 'toggle';
+  label: string;
+  default: 'on' | 'off';
+  when?: ComponentWhen;
+  lock?: ComponentLock;
+}
+/**
+ * Several of the options at once, at least one. The value is the chosen option values joined by `|` (which no option value
+ * may contain), so it stays a string on the wire and in app.json; `componentSeveralValues` reads it.
+ */
+export interface ComponentSeveral {
+  type: 'several';
+  label: string;
+  options: readonly { value: string; label: string }[];
+  default: string;
+  when?: ComponentWhen;
+  lock?: ComponentLock;
+}
+/** A sub-heading between settings of one library. It has no value, and no default. */
+export interface ComponentHeading {
+  type: 'heading';
+  label: string;
+  when?: ComponentWhen;
+}
+export type ComponentParameter = ComponentChoice | ComponentColor | ComponentToggle | ComponentSeveral | ComponentHeading;
+/** A parameter that holds a value (every kind but a heading). */
+export type ComponentValued = Exclude<ComponentParameter, ComponentHeading>;
 export interface ComponentLibrary { parameters: Record<string, ComponentParameter> }
 export interface ComponentConsumer {
   /**
@@ -38,11 +73,26 @@ export interface ComponentGroup {
   values: Record<string, string>;
 }
 const HEX = /^#[0-9a-f]{6}$/;
-/** Whether `value` is a valid value of `parameter`: a declared option, or a lowercase `#rrggbb` colour. */
+/** The option values a `several` value names, in the order written; empty for an empty string. */
+export function componentSeveralValues(value: string): string[] { return value ? value.split('|') : []; }
+/** Whether a toggle value is on. */
+export const componentToggleOn = (value: string | undefined) => value === 'on';
+/** Whether `value` is a valid value of `parameter`: a declared option, an on/off, a `|`-joined set of options, or a lowercase `#rrggbb` colour. */
 export function componentValueValid(parameter: ComponentParameter | undefined, value: unknown): value is string {
   if (!parameter || typeof value !== 'string') return false;
-  return parameter.type === 'color' ? HEX.test(value) : parameter.options.some(o => o.value === value);
+  if (parameter.type === 'heading') return false;
+  if (parameter.type === 'color') return HEX.test(value);
+  if (parameter.type === 'toggle') return value === 'on' || value === 'off';
+  if (parameter.type === 'several') {
+    const chosen = componentSeveralValues(value);
+    return chosen.length > 0 && new Set(chosen).size === chosen.length && chosen.every(one => parameter.options.some(o => o.value === one));
+  }
+  return parameter.options.some(o => o.value === value);
 }
+/** Whether a parameter holds a value; a heading only titles the settings after it. */
+export const componentParameterHasValue = (parameter: ComponentParameter): parameter is ComponentValued => parameter.type !== 'heading';
+/** Whether the setting is read at the app's start, so a run cannot change it. */
+export const componentParameterLocked = (parameter: ComponentParameter) => parameter.type !== 'heading' && parameter.lock === 'next-start';
 /** Whether a parameter is shown for the group's current values (its `when` siblings all match). */
 export function componentParameterShown(parameter: ComponentParameter, values: Readonly<Record<string, string>>): boolean {
   return Object.entries(parameter.when ?? {}).every(([name, value]) => values[name] === value);
@@ -60,11 +110,16 @@ export function componentMetadataErrors(value: ComponentMetadata): { field: stri
     const library = value.componentLibrary;
     if (!object(library) || !object(library.parameters)) fail('componentLibrary');
     else for (const [name, p] of Object.entries(library.parameters)) {
-      const declared = key(name) && object(p) && text(p.label) && (p.type === 'color'
+      const options = (o: ComponentChoice | ComponentSeveral) => Array.isArray(o.options) && !!o.options.length
+        && !o.options.some(x => !object(x) || !text(x.value) || x.value.includes('|') || !text(x.label))
+        && new Set(o.options.map(x => x.value)).size === o.options.length;
+      const lock = p?.type === 'heading' || p?.lock === undefined || p.lock === 'next-start';
+      const declared = key(name) && object(p) && text(p.label) && lock && (p.type === 'color'
         ? HEX.test(p.default)
-        : p.type === 'choice' && Array.isArray(p.options) && !!p.options.length
-          && !p.options.some(o => !object(o) || !text(o.value) || o.value.includes('|') || !text(o.label))
-          && new Set(p.options.map(o => o.value)).size === p.options.length && p.options.some(o => o.value === p.default));
+        : p.type === 'toggle' ? p.default === 'on' || p.default === 'off'
+          : p.type === 'heading' ? !('default' in p)
+            : p.type === 'several' ? options(p) && componentValueValid(p, p.default)
+              : p.type === 'choice' && options(p) && p.options.some(o => o.value === p.default));
       // `when` names other parameters of this library with one of their valid values.
       const when = p?.when === undefined || object(p.when) && Object.entries(p.when).every(([sibling, value]) =>
         sibling !== name && componentValueValid(library.parameters[sibling], value));
@@ -94,7 +149,7 @@ export function resolveComponentGroups(consumer: ComponentMetadata, libraries: R
     // A consuming app gets every setting its library declares (per app); `props` only renames scene props.
     const parameters = { ...library.componentLibrary.parameters };
     if (!Object.keys(parameters).length) return [];
-    const values = Object.fromEntries(Object.entries(parameters).map(([name, p]) => {
+    const values = Object.fromEntries(Object.entries(parameters).flatMap(([name, p]) => componentParameterHasValue(p) ? [[name, p] as const] : []).map(([name, p]) => {
       const selected = consumer.componentSettings?.[id]?.[name] ?? reference.defaults?.[name] ?? p.default;
       return [name, componentValueValid(p, selected) ? selected : p.default];
     }));

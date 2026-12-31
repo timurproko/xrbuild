@@ -54,12 +54,15 @@ export async function componentApp(root, options = {}) {
     lucide: await import(pathToFileURL(createRequire(path.join(core,'packages/ui-kit/package.json')).resolve('lucide')).href),
     ...(options.dependencies??{}),
   };
-  const cache=new Map();
+  const cache=new Map(),loading=new Map();
   async function load(name, parent=path.join(root,'src/main.tsx')) {
     if(options.aliases?.[name])name=options.aliases[name];
     if(name==='@xr-build/ui-kit-app'||name==='@app/ui-components')name=path.join(core,'embedded/projects/core/ui-kit/src/index.ts');
     const key=dependencies[name]?name:path.resolve(path.dirname(parent),name);
     if(cache.has(key))return cache.get(key);
+    // Two importers of one file load it together; one load makes one module, or each gets its own copy of its state.
+    if(loading.has(key))return loading.get(key);
+    const work=(async()=>{
     if(dependencies[name]) {
       const values=dependencies[name];const module=new SyntheticModule(Object.keys(values),function(){for(const [k,v]of Object.entries(values))this.setExport(k,v);},{context});cache.set(key,module);return module;
     }
@@ -77,6 +80,8 @@ export async function componentApp(root, options = {}) {
     // Return unlinked children: the VM links the shared graph exactly once. Recursively
     // linking here races when two app barrels import the same still-linking producer.
     cache.set(key,module);return module;
+    })();
+    loading.set(key,work);return work;
   }
   const link=module=>module.link((specifier,parent)=>load(specifier,parent.identifier));
   const module=await load(`./${options.entry??'main.tsx'}`);await link(module);await module.evaluate();await settle();

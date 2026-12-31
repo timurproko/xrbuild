@@ -162,11 +162,17 @@ export function appModel(p, rp, hands) {
     const shown = Object.entries(group.parameters).filter(([, parameter]) => Object.entries(parameter.when ?? {}).every(([sibling, wanted]) => values[sibling] === wanted));
     // A library named like the section (App) says it is the library, so the two groups read apart.
     const title = group.label.trim().toLowerCase() === 'app' ? `${group.label} (library)` : group.label;
+    // A next-start setting is read once at the app's start: it stays drawn with its value and cannot change while the app runs.
+    const running = projectRunning(p), lockedTitle = 'Stop the app to change this; it applies at the next start';
     return { id: group.id, title, fields: shown.map(([name, parameter]) => {
       const full = `componentSettings.${group.id}.${name}`;
-      return parameter.type === 'color'
-        ? { kind: 'color', label: parameter.label, name: full, value: values[name], error: state.fieldErrors[full] ?? null }
-        : { kind: 'select', select: { label: parameter.label, ...selectModel(full, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true }) } };
+      if (parameter.type === 'heading') return { kind: 'heading', label: parameter.label, name: full };
+      const disabled = parameter.lock === 'next-start' && running, hold = disabled ? lockedTitle : undefined;
+      if (parameter.type === 'color') return { kind: 'color', label: parameter.label, name: full, value: values[name], error: state.fieldErrors[full] ?? null, disabled };
+      if (parameter.type === 'toggle') return { kind: 'boolean', label: parameter.label, name: full, checked: values[name] === 'on', disabled, title: hold, error: state.fieldErrors[full] ?? null };
+      const options = parameter.options.map(option => option.value), optionLabels = Object.fromEntries(parameter.options.map(option => [option.value, option.label]));
+      const several = parameter.type === 'several';
+      return { kind: 'select', select: { label: parameter.label, ...selectModel(full, several ? (values[name] ? values[name].split('|') : []) : values[name], { options, optionLabels, raw: true, multiple: several, disabled, title: hold }) } };
     }) };
   });
   return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };

@@ -19,6 +19,12 @@ test('a name is found in text, in any case and spelling of its words', () => {
   assert.deepEqual(findNames(text, banned).map((h) => `${h.line}:${h.word}`), ['2:ACMECORP', '3:AcmeCorp', '4:WidgetPro', '4:widget-pro', '4:Widget Pro']);
 });
 
+test('a name inside a package integrity digest is not a match', () => {
+  const digest = 'integrity: sha512-fnWVljUchTro6RiCFvZXBbNhJc2NijN7oIQxbwsyL0buWJPG85v81ehlHI9fXrJsMNgTofEoWIQeClKpgxFLrg==';
+  assert.deepEqual(findNames(digest, banned), []);
+  assert.deepEqual(findNames(`${digest}\nthe ZX runtime`, banned).map((h) => `${h.line}:${h.word}`), ['2:ZX']);
+});
+
 test('a name inside a longer word is not a match', () => {
   assert.deepEqual(findNames('superacmecorpx and widgetprofile and zx81', banned), []);
 });
