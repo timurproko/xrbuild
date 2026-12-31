@@ -30,9 +30,7 @@ async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source
   const root = await temporaryDirectory(t, { prefix }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
-  const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'video-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
-  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
-  process.env.USERPROFILE = profile;
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'video-profile' }) });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());

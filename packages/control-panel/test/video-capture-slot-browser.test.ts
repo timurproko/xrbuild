@@ -28,9 +28,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   const root = await temporaryDirectory(t, { prefix: 'capture-slot' }), workspace = path.join(root, 'workspace');
   await fs.mkdir(path.join(workspace, 'projects/unsorted/sample'), { recursive: true });
   await fs.writeFile(path.join(workspace, 'projects/unsorted/sample/xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
-  const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'capture-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
-  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
-  process.env.USERPROFILE = profile;
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'capture-profile' }) });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
