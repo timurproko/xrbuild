@@ -16,6 +16,7 @@ import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
 import { controllerChoice, controllerDotOn, handDotOn, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_INPUT_LABELS, POINTER_INPUTS, pointerLook } from '../../../shared/models/headset-pointer.ts';
 import { pointerFieldSaving } from './pointer-saves.ts';
+import { dotStylePicture } from '../../../design-system/components/dot-style-picture.ts';
 import { sharedRun } from './presets.js';
 
 /**
@@ -73,14 +74,6 @@ export function pointerChoices(p, rp) {
     disabled: !!(field('handRay')?.disabled || field('controllerModels')?.disabled) };
 }
 
-/** Pictures of each dot style in the dot's colour, for the style item and its menu. */
-const DOT_SHAPES = {
-  dot: '<circle cx="12" cy="12" r="4.5" fill="{c}"/>',
-  ring: '<circle cx="12" cy="12" r="6.5" fill="none" stroke="{c}" stroke-width="2"/>',
-  'ring-dot': '<circle cx="12" cy="12" r="6.5" fill="none" stroke="{c}" stroke-width="2"/><circle cx="12" cy="12" r="2.5" fill="{c}"/>',
-};
-const dotPicture = (style, color) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${DOT_SHAPES[style].replaceAll('{c}', color)}</svg>`)}`;
-
 /**
  * The Pointer tab: the Controller switch draws the model, Ray pointer's Mode the rays and Dot's Mode the dots, each Mode
  * offering an input only while Input has it. Controller and the controller's ray come from the Run declaration, the look
@@ -106,7 +99,7 @@ export function pointerModel(p, rp) {
       mode: dot,
       style: { ...selectModel('pointerDotStyle', look.dotStyle, { disabled: dotOff || saving('pointerDotStyle'), options: POINTER_DOT_STYLES.map(style => style.value),
         optionLabels: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, style.label])), raw: true, title: `Style: ${styleName}` }),
-        icons: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, dotPicture(style.value, look.dotColor)])), label: `Dot style, ${styleName}` },
+        icons: Object.fromEntries(POINTER_DOT_STYLES.map(style => [style.value, dotStylePicture(style.value, look.dotColor)])), label: `Dot style, ${styleName}` },
       colour: colour('pointerDotColor', 'Choose dot color', look.dotColor, dotOff),
       scale: { name: 'pointerDotScale', disabled: dotOff || saving('pointerDotScale'), value: look.dotScale, min: POINTER_DOT_SCALE.min, max: POINTER_DOT_SCALE.max, step: POINTER_DOT_SCALE.step },
     },

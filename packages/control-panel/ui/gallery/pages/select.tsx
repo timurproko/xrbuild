@@ -1,10 +1,9 @@
-import { Button, Field, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';
+import { Button, dotStylePicture, Field, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';
 import { APP_ICON_FALLBACK } from '/features/apps/app-icon.ts';
 import { definePage } from '../library.ts';
 
 // A round item's options draw their own pictures; these are the Pointer tab's dot styles in a sample colour.
-const dotStyles = { dot: '<circle cx="12" cy="12" r="4.5" fill="#7cc4ff"/>', ring: '<circle cx="12" cy="12" r="6.5" fill="none" stroke="#7cc4ff" stroke-width="2"/>' };
-const dotIcons = Object.fromEntries(Object.entries(dotStyles).map(([style, shape]) => [style, `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`)}`]));
+const dotIcons = { dot: dotStylePicture('dot', '#7cc4ff'), ring: dotStylePicture('ring', '#7cc4ff') };
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 
