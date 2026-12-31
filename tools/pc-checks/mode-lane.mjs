@@ -23,7 +23,7 @@ async function sampleHold(run, document, seconds, next) {
  * keeps VR native (see the test-only meta tag the engine adds), so the lane only holds VR. Resolves to the lane's result, or to a
  * skip naming why this Quest or panel cannot run it.
  */
-export async function runHeadsetLane(run, lane, seconds, step, { api, launchHeadset, sleep, movable, context, native = false, start: first = 'vr' }) {
+export async function runHeadsetLane(run, lane, seconds, step, { api, launchHeadset, sleep, movable, context, native = false, start: first = 'vr', during = null }) {
   const other = first === 'vr' ? 'mr' : 'vr', words = { vr: 'VR', mr: 'MR' };
   const row = { id: lane.id, name: lane.starts?.length > 1 ? `${lane.name} (starts in ${words[first]})` : lane.name, lane: lane.lane, phases: [] };
   const device = await api(run.port, 'GET', `/api/headset/device?connection=${lane.connection}`);
@@ -55,7 +55,8 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
     const available = now.modeAvailable === true && !now.mrFallback;
     if (native && available) return { ...row, skipped: 'the page still offered live switching, so its VR was not native; the Quest runs an older runtime than this check.' };
     context().reading?.({ label: 'Output', lane: through, mode: first, document: drawn.frameDocument, modeAvailable: native || available, link: lane.connection, server: lane.server, ...(next.moved() ? { movedOn: true } : {}) });
-    const hold = async (name, mode) => { row.phases.push({ name, mode, ...await sampleHold(run, drawn.frameDocument, seconds, next) }); };
+    // `during` reads something of the appearance just confirmed (the eye photo test takes its photo) before the hold's samples start.
+    const hold = async (name, mode) => { const reading = during && !next.moved() ? await during(mode, name) : undefined; row.phases.push({ name, mode, ...(reading ? { reading } : {}), ...await sampleHold(run, drawn.frameDocument, seconds, next) }); };
     step(`${row.name}: holding ${words[first]} for ${seconds} s${native ? '' : `, then switching to ${words[other]} and back by itself`}. Wear the headset.`);
     await hold(native ? 'VR (native session)' : `${words[first]} (at start)`, first);
     let switches = [];

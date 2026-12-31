@@ -6,7 +6,12 @@ export const PLATFORMS = ['browser', 'desktop', 'station', 'headset'] as const;
 export const PLATFORM_LABELS: Record<string, string> = { all: 'All platforms', browser: 'Browser', desktop: 'Desktop', station: 'Station', headset: 'Headset', unknown: 'Unknown' };
 export const FORMAT_LABELS: Record<string, string> = { all: 'All formats', photo: 'Photo', hands: 'Hands', input: 'App input' };
 
-export interface Photo { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; origin: 'user' | 'workspace' }
+export interface Photo { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; origin: 'user' | 'workspace'; scene?: 'app'; mode?: 'mr' | 'vr'; mono?: string }
+/** What a photo is, for its tile and viewer: the stereo mark is never shown for a mono photo, which says why it is mono. */
+export function photoDetail(photo: Photo): string {
+  if (photo.mono) return `Photo · Mono · ${photo.mono}`;
+  return photo.scene === 'app' ? 'Photo · App scene only' : 'Photo';
+}
 export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
 export interface PhotoCapture { available: boolean; platform: string | null; busy: boolean }
 export interface HandsCapture {

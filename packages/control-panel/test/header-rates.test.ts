@@ -38,7 +38,6 @@ test('Apps and Hands idle header widgets have exactly equal computed size, spaci
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*', '*fonts.gstatic.com*'] });
     for (const theme of ['light', 'dark']) {
       await navigate(panel.url, `(${visibleRates}).length===2`);
       await evaluate(`window.xrbTheme.set(${JSON.stringify(theme)});document.fonts.ready`);

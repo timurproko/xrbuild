@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
+import { EYE_FALLBACKS, type EyeFallback } from '../../headset-eye-capture.ts';
 import type { ScreenshotRoutePort } from './contracts.ts';
 
 export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
@@ -11,7 +12,8 @@ export interface ScreenshotPorts {
   run(): ScreenshotRun;
   capturePreviewPage(): Promise<Uint8Array>;
   captureHostPage(target: string): Promise<{ stereo: boolean }>;
-  captureHeadset(target: string): Promise<void>;
+  /** Both eyes of one headset frame, written to `target` as a side-by-side PNG; or, with the reason it could not, the single system photo written to `file`. */
+  captureHeadset(target: string): Promise<{ stereo: true; mode: 'mr' | 'vr' } | { stereo: false; why: EyeFallback; file: string }>;
   openFolder(path: string, file?: string): Promise<void>;
 }
 
@@ -32,16 +34,19 @@ export class ScreenshotService implements ScreenshotRoutePort {
     const app = run.projectId.replace(/^bundled:/, 'bundled-').replaceAll('/', '-');
     let target = '';
     try {
-      const { id, target: file } = await this.store.begin(app, platform, platform === 'headset' ? 'jpg' : 'png');
+      const { id, target: file } = await this.store.begin(app, platform, 'png');
       target = file;
-      let layout: ScreenshotLayout = 'single';
+      let layout: ScreenshotLayout = 'single', scene: 'app' | undefined, mode: 'mr' | 'vr' | undefined, mono: string | undefined;
       if (platform === 'browser') await fs.writeFile(file, await this.ports.capturePreviewPage());
-      else if (platform === 'headset') await this.ports.captureHeadset(file);
+      else if (platform === 'headset') {
+        const shot = await this.ports.captureHeadset(file);
+        if (shot.stereo) { mode = shot.mode; layout = 'sbs'; scene = 'app'; } else { mono = EYE_FALLBACKS[shot.why]; target = shot.file; }
+      }
       else {
         const saved = await this.ports.captureHostPage(file);
         if (platform === 'station' && saved.stereo) layout = 'sbs';
       }
-      return await this.store.commit({ id, target: file, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now() });
+      return await this.store.commit({ id, target, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now(), ...(scene ? { scene } : {}), ...(mode ? { mode } : {}), ...(mono ? { mono } : {}) });
     } catch (error) {
       if (target) await fs.rm(target, { force: true }).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(500, (error as Error).message);

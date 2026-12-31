@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { REPO } from '../src/env.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
+import { EyeFallbackError } from '../src/headset-eye-capture.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
@@ -25,9 +26,13 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
   const runner = server.panel.runner, idle = runner.state();
   const link = new HeadsetLink({ run: null, wifi: { read: async () => null, write: async () => assert.fail('Wi-Fi setup is not part of this test') } });
   server.panel['headsetShot'] = { link, serial: 'fixture' };
-  let jpeg: Buffer;
-  // Use Chrome to encode each bundled icon as a real JPEG in place of collecting a room image from a Quest.
-  t.mock.method(link, 'captureScreenshot', async (_serial: string, file: string) => fs.writeFile(file, jpeg));
+  let png: Buffer;
+  // Use Chrome to encode each bundled icon twice side by side as a real PNG, in place of the headset page's two eyes.
+  const twoEyes = async () => ({ bytes: png, mode: 'mr' as const, separationMm: 63, width: 0, height: 0 });
+  const eyes = t.mock.method(server.panel.headsetEyes, 'request', twoEyes);
+  let jpg: Buffer;
+  // The system photo the panel took before two eyes existed, in place of the Quest's own capture over adb.
+  t.mock.method(link, 'captureScreenshot', async (_serial: string, target: string) => { await fs.writeFile(target, jpg); });
 
   const proof = process.env.XRB_PROOF_DIR;
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -59,10 +64,10 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         await evaluate(`if (${project}.getAttribute('aria-current') !== 'true') ${project}.click()`);
         await until(() => evaluate(`Boolean(${camera}?.getClientRects().length && !${camera}.disabled && document.querySelector('#run-dock button[aria-label="Stop"]'))`), `${name} run camera is enabled`);
         const icon = await fs.readFile(path.join(source, 'icon.png'), 'base64');
-        jpeg = Buffer.from(await evaluate(`(async () => {
+        png = Buffer.from(await evaluate(`(async () => {
           const image = new Image(); image.src = 'data:image/png;base64,${icon}'; await image.decode();
-          const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
-          canvas.getContext('2d').drawImage(image, 0, 0); return canvas.toDataURL('image/jpeg').split(',')[1];
+          const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth * 2; canvas.height = image.naturalHeight;
+          const context = canvas.getContext('2d'); context.drawImage(image, 0, 0); context.drawImage(image, image.naturalWidth, 0); return canvas.toDataURL('image/png').split(',')[1];
         })()`), 'base64');
         await evaluate(`if (${drawer}.getAttribute('aria-selected') !== 'true') ${drawer}.click(); ${camera}.click()`);
         const tile = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(tile => tile.querySelector('.shot-name').textContent === ${JSON.stringify(name)})`;
@@ -74,7 +79,26 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         assert.equal(await evaluate(`(${tile}).querySelector('.shot-line .state').textContent`), 'Headset');
         const shot = (await server.panel.screenshots.list()).find(shot => shot.appName === name);
         assert.ok(shot, `${name} screenshot was saved in the workspace`);
-        assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), jpeg);
+        assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), png);
+        assert.deepEqual([shot.layout, shot.scene, shot.mode], ['sbs', 'app', 'mr']);
+        // Intent (captain, XR2-980): when the app cannot give two eyes the photo still works, as mono with the case and no Stereo mark.
+        jpg = Buffer.from(await evaluate(`(async () => {
+          const image = new Image(); image.src = 'data:image/png;base64,${icon}'; await image.decode();
+          const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+          canvas.getContext('2d').drawImage(image, 0, 0); return canvas.toDataURL('image/jpeg').split(',')[1];
+        })()`), 'base64');
+        eyes.mock.mockImplementation(async () => { throw new EyeFallbackError('old-app'); });
+        await evaluate(`${camera}.click()`);
+        await until(async () => (await server.panel.screenshots.list()).some(entry => entry.appName === name && entry.mono), `${name} mono photo was saved`);
+        const mono = (await server.panel.screenshots.list()).find(entry => entry.appName === name && entry.mono)!;
+        assert.deepEqual([mono.layout, mono.scene, mono.mode, path.extname(mono.file), mono.mono], ['single', undefined, undefined, '.jpg', 'The app on the headset is older than this panel and cannot give two eyes']);
+        assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(mono)), jpg);
+        const details = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile[data-ds-tooltip-title*="Mono"]')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
+        await until(() => evaluate(`${details}.length === 1`), `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.shot-tile')].map(t => [t.dataset.dsTooltipTitle, t.getAttribute('aria-label')]))")}`);
+        assert.equal(await evaluate(`${details}[0].dataset.dsTooltipTitle`), 'Photo · Mono · The app on the headset is older than this panel and cannot give two eyes');
+        assert.equal(await evaluate(`${details}[0].querySelector('[aria-label="Stereo"]')`), null);
+        assert.equal(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}) && tile.querySelector('[aria-label="Stereo"]')).length`), 1);
+        eyes.mock.mockImplementation(twoEyes);
         if (proof) {
           await fs.mkdir(proof, { recursive: true });
           const { data } = await send('Page.captureScreenshot', { format: 'png' });

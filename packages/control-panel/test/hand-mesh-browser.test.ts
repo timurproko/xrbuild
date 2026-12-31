@@ -25,7 +25,6 @@ test('Hands post-processing autosaves independently through real profile APIs an
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
-      await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.meshReads=0;window.meshWrites=0;const originalFetch=window.fetch;window.fetch=(...args)=>{if(String(args[0]).includes('/api/hands/postprocessing')){meshReads++;if(args[1]?.method==='PUT')meshWrites++}return originalFetch(...args)};window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};if(navigator.xr)navigator.xr.requestSession=()=>{captureCalls++;throw Error('forbidden')};` });
       await navigate(`http://127.0.0.1:${port}/hands/`, `document.querySelector('[data-field="sizeFactor"]')?.value==='1' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('workspace:example/surface')`);
       assert.equal(await evaluate(`document.querySelectorAll('#hands-layer-picker').length`), 1);

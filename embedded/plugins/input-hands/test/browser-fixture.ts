@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
+import { browserArguments, browserStartupBudget, serveWebFonts, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory, onTeardown, endTestBrowser } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
@@ -27,9 +27,9 @@ const BROWSER_STEP_MS = 10000;
 export async function withBrowser(t: TestContext, url: string, ready: string, run: (browser: Browser) => Promise<void>) {
   const profile = await temporaryDirectory(t, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
-  // Start the real page in Chrome's initial tab so the first renderer navigation shares the cold-start budget.
-  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, url), { stdio: ['ignore', 'ignore', 'pipe'] });
-  let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
+  // Chrome starts on a blank tab: the real page is navigated to once the font answering is on, so its first request meets it.
+  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile, 'about:blank'), { stdio: ['ignore', 'ignore', 'pipe'] });
+  let socket: WebSocket | undefined, webFonts: ReturnType<typeof serveWebFonts> | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
   processHandle.on('error', error => launchError = error);
   processHandle.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
   const exited = new Promise<void>(resolve => processHandle.once('close', () => resolve()));
@@ -37,6 +37,7 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
   const end = (graceMs?: number) => ending ??= (async () => {
     await endTestBrowser(processHandle, { profile, ...(graceMs === undefined ? {} : { graceMs }) });
     socket?.close();
+    webFonts?.close();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]); }
     finally { if (timer) clearTimeout(timer); }
@@ -56,7 +57,7 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
       const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(startup.remaining(targetPhase)) });
       assert.ok(response.ok, `Browser debugging endpoint: HTTP ${response.status}`);
       const targets = await response.json() as BrowserTarget[];
-      debuggerUrl = targets.find(target => target.type === 'page' && target.url === url)?.webSocketDebuggerUrl;
+      debuggerUrl = targets.find(target => target.type === 'page' && target.url === 'about:blank')?.webSocketDebuggerUrl;
       if (!debuggerUrl) await delay(Math.min(100, startup.remaining(targetPhase)));
     }
     socket = new WebSocket(debuggerUrl);
@@ -121,6 +122,9 @@ export async function withBrowser(t: TestContext, url: string, ready: string, ru
       try { await action(); return await received; }
       finally { clearTimeout(timer); listeners.delete(listener); }
     };
+    webFonts = serveWebFonts(debuggerUrl!, startup.remaining('web font interception'));
+    await webFonts.ready;
+    await send('Page.navigate', { url });
     const pagePhase = `page readiness for ${url}`;
     while (!await evaluate(`location.href === ${JSON.stringify(url)} && !document.body?.classList.contains('workspace-pending') && !document.querySelector('[data-page-pending]') && (${ready})`)) {
       await delay(Math.min(100, startup.remaining(pagePhase)));
