@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { readEyeHalves } from './eye-halves.mjs';
+import { readEyeHalves, readEyeMarkers } from './eye-halves.mjs';
 
 const crc = bytes => { let c, table = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; } let v = 0xffffffff; for (const b of bytes) v = table[(v ^ b) & 255] ^ (v >>> 8); return (v ^ 0xffffffff) >>> 0; };
 const chunk = (type, body) => { const out = Buffer.alloc(12 + body.length); out.writeUInt32BE(body.length, 0); out.write(type, 4, 'latin1'); body.copy(out, 8); out.writeUInt32BE(crc(out.subarray(4, 8 + body.length)), 8 + body.length); return out; };
@@ -29,4 +29,18 @@ test('two eyes that see a marker at different places differ, and the transparent
 test('one view drawn twice reads as no difference between the eyes', () => {
   const photo = png(8, 2, x => (x % 4 === 2 ? [10, 200, 30, 255] : [0, 0, 0, 255]));
   assert.equal(readEyeHalves(photo).differing, 0);
+});
+
+// Intent (captain, XR2-980): the eye test says whether each eye drew only its own marker.
+test('a magenta box only in the left half and a cyan box only in the right half is a real left and right route', () => {
+  const photo = png(8, 2, (x, y) => y === 0 && x === 1 ? [255, 0, 255, 255] : y === 0 && x === 6 ? [0, 255, 255, 255] : [20, 20, 20, 255]);
+  const read = readEyeMarkers(photo);
+  assert.deepEqual([read.magentaLeft, read.cyanRight, read.cyanLeft, read.magentaRight], [1, 1, 0, 0]);
+  assert.match(read.verdict, /only in the left eye/);
+});
+
+test('the same box drawn in both halves, or no box, is not called a left and right route', () => {
+  const both = readEyeMarkers(png(8, 2, (x, y) => y === 0 && (x === 1 || x === 5) ? [255, 0, 255, 255] : [20, 20, 20, 255]));
+  assert.match(both.verdict, /wrong eye or only one box/);
+  assert.match(readEyeMarkers(png(8, 2, () => [20, 20, 20, 255])).verdict, /neither box was visible/);
 });

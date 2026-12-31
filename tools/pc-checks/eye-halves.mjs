@@ -48,3 +48,23 @@ export function readEyeHalves(bytes, tolerance = 8) {
   const pixels = half * height;
   return { eyeWidth: half, eyeHeight: height, differing: differing / pixels, transparentLeft: clearLeft / pixels, transparentRight: clearRight / pixels };
 }
+
+const near = (value, target) => Math.abs(value - target) <= 40;
+/**
+ * Where the two test-only eye boxes landed (EYE_MARKER_COLORS in xr-eye-capture.ts: magenta for the left eye, cyan for the right):
+ * how many pixels of each colour each half holds. A real left/right route puts magenta only in the left half and cyan only in the right.
+ */
+export function readEyeMarkers(bytes) {
+  const { width, height, rgba } = decodePng(bytes), half = Math.floor(width / 2);
+  const found = { magentaLeft: 0, cyanLeft: 0, magentaRight: 0, cyanRight: 0 };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4, r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    if (rgba[i + 3] < 255) continue;
+    const side = x < half ? 'Left' : 'Right';
+    if (near(r, 255) && near(g, 0) && near(b, 255)) found[`magenta${side}`]++;
+    else if (near(r, 0) && near(g, 255) && near(b, 255)) found[`cyan${side}`]++;
+  }
+  const routed = found.magentaLeft > 0 && found.cyanRight > 0 && found.cyanLeft === 0 && found.magentaRight === 0;
+  const seen = found.magentaLeft + found.cyanRight + found.cyanLeft + found.magentaRight > 0;
+  return { ...found, verdict: routed ? 'left box only in the left eye, right box only in the right eye' : !seen ? 'neither box was visible (the app may hide them, or it is not the app scene)' : 'a box showed in the wrong eye or only one box showed' };
+}
