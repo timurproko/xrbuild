@@ -15,7 +15,7 @@ process.env.XRB_BACKGROUND_REBUILD ||= 'off';
 
 // While Publish or Build waits for a rebuild, the Settings card below shows exactly the sections it shows otherwise:
 // the Run platform's on Run and Publish and the Build platform's on Build, never every section; the open section stays when switching tabs.
-const HEADSET_TABS = ['display', 'pointer', 'hands', 'render', 'controller'], STATION_TABS = ['main', 'display', 'mouse', 'hands', 'render'], UNKNOWN_TABS: string[] = [];
+const HEADSET_TABS = ['display', 'pointer', 'hands', 'render', 'controller'], STATION_TABS = ['other', 'display', 'mouse', 'hands', 'render'], UNKNOWN_TABS: string[] = [];
 
 test('a tab waiting for a rebuild shows the same Settings sections as otherwise', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);

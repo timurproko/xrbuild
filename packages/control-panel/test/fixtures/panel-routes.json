@@ -1267,6 +1267,12 @@
   },
   {
     "method": "POST",
+    "path": "packages/open-data-folder",
+    "feature": "packaging",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
     "path": "panel-extensions",
     "feature": "panel-extensions",
     "discovery": "sync"

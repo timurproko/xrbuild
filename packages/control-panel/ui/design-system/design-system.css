@@ -557,11 +557,8 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 .ds-code-block:empty { display: none; }
 .ds-segmented { display: flex; width: max-content; max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .ds-segmented > button { flex: none; min-height: 36px; padding: var(--ds-space-6) var(--ds-space-12); border-radius: 0; font-size: var(--ds-font-size-md); font-weight: var(--ds-font-weight-semibold); background: transparent; }
-/* In a labeled field a segmented control is as tall as an input or select, so a row of tabs is as tall as a row of fields
-   and whatever follows sits at the same place whichever control the row holds. It is built as they are, from the base
-   text's line, 8px padding and its 1px border, not held to --ds-select-h: at a fractional display scale such as 125% or
-   150% the browser draws a 1px border as one whole screen pixel, so inputs and selects come out a little shorter than
-   the token and tabs held to it would stand taller. */
+/* In a labeled field a segmented control is built as an input or select is (base text line, 8px padding, 1px border), so rows
+   match: held to --ds-select-h it stands taller at 125% or 150%, where the browser draws the border as a whole screen pixel. */
 :is(label, .ds-field-label) .ds-segmented > button { padding-block: var(--ds-space-8); line-height: calc(var(--ds-font-size-base) * var(--ds-line-height-normal)); }
 .ds-segmented > button + button { margin-left: calc(-1 * var(--ds-space-1)); }
 .ds-segmented > button:first-child { border-radius: var(--ds-radius-md) 0 0 var(--ds-radius-md); }
