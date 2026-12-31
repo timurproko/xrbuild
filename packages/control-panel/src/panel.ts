@@ -2325,6 +2325,8 @@ export class Panel {
     }
   }
   private headsetShot: { link: HeadsetLink; serial: string } | null = null;
+  /** The headset that took the last photo, kept after its run ends so a late media sync can still be read. */
+  private lastHeadsetShot: { link: HeadsetLink; serial: string } | null = null;
   private confirmedCableSerial: string | null = null;
   private cableRefresh: Promise<HeadsetStatus> | null = null;
   private readonly headsetStatusReads = new Map<HeadsetConnection, { availability: string; expiresAt: number; status: Promise<HeadsetStatus> }>();
@@ -3405,12 +3407,17 @@ export class Panel {
       captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
+        this.lastHeadsetShot = quest;
         // The Meta capture service's photo is one view, so in VR the running page draws its own scene through each eye of one
         // frame; in MR that photo is the only one holding the room.
         return takeHeadsetPhoto(this.headsetEyes, target, async file => {
-          try { await quest.link.captureScreenshot(quest.serial, file); }
+          try { return await quest.link.captureScreenshot(quest.serial, file); }
           catch (failure) { throw failure instanceof HeadsetError ? new HttpError(409, failure.message) : failure; }
         });
+      },
+      mediaSyncWindow: async ({ since, removedAfter, until }) => {
+        const quest = this.lastHeadsetShot;
+        return quest ? quest.link.readMediaSync(quest.serial, { headset: since, pcAt: 0 }, { once: true, removedAfter, until }) : null;
       },
       openFolder: async (folder, file) => {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();

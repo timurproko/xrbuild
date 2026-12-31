@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import type { Route } from '../../platform/routes.ts';
 import { defineRoute } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
+import { isHeadsetClock } from '../../headset-adb.ts';
 import type { ScreenshotRoutePort } from './contracts.ts';
 
 export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
@@ -23,6 +24,14 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return { handled: true };
     }
     if (key === 'POST capture') { sendJson(res, 200, await service.capture()); return { handled: true }; }
+    if (key === 'POST media-sync-note-ack') { await service.acknowledgeMediaSyncNote(); sendJson(res, 200, { acknowledged: true }); return { handled: true }; }
+    if (key === 'GET media-sync') {
+      const since = url.searchParams.get('since'), until = url.searchParams.get('until'), removed = url.searchParams.get('removedAfter');
+      const removedAfter = removed === null ? null : Number(removed);
+      if (!isHeadsetClock(since) || (until !== null && !isHeadsetClock(until)) || (removedAfter !== null && !(removedAfter >= 0 && removedAfter < 600))) throw new HttpError(400, 'since and until are headset clocks (epoch seconds) and removedAfter is seconds');
+      sendJson(res, 200, { mediaSync: await service.mediaSyncWindow({ since, removedAfter, until }) });
+      return { handled: true };
+    }
     if (key === 'POST delete') {
       const record = await named();
       await service.store.remove(record.id);
@@ -39,6 +48,8 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     throw new HttpError(404, 'not found');
   };
   return [defineRoute('GET', 'screenshots/list', 'screenshots', 'wait', false, handle),
+    defineRoute('GET', 'screenshots/media-sync', 'screenshots', 'wait', false, handle),
+    defineRoute('POST', 'screenshots/media-sync-note-ack', 'screenshots', 'sync', false, handle),
     defineRoute('GET', 'screenshots/image', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/capture', 'screenshots', 'sync', false, handle),
     defineRoute('POST', 'screenshots/delete', 'screenshots', 'sync', false, handle),
