@@ -131,6 +131,8 @@ export const CORE_MARKER = 'xrb-core-update';
 export const HELD_MARKER = 'xrb-update-held';
 /** Last dependency inputs successfully prepared, not the original commit of a pending update. */
 export const CORE_DEPENDENCIES_MARKER = 'xrb-core-dependencies';
+/** What Git keeps under its folder while a merge, cherry-pick, revert, rebase, sequence or bisect is unfinished. */
+const OPERATION_FILES = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START'];
 async function markerPath(dir: string, git: GitRunner, marker: string): Promise<string | null> {
   const found = await git(['rev-parse', '--git-path', marker], dir);
   return found.code === 0 ? path.resolve(dir, firstLine(found.output)) : null;
@@ -455,12 +457,20 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
       throw fail('check', 'Cannot inspect branch tracking; check Git configuration and retry Update.');
     return remote.code === 0 && merge.code === 0 && remote.output.trim() === 'origin' && merge.output.trim() === defaultRef;
   };
+  // Where Git keeps each operation's file, asked once per Update: the checkout's Git folder does not move while it runs, and
+  // every Git start can take a few hundred milliseconds on Windows. Whether each file exists is still read before every step.
+  let operationFiles: string[] | undefined;
   const ensureUnchanged = async () => {
     if (await readBranch() !== branch || await head() !== before)
       throw fail('check', 'HEAD changed during Update; finish other Git work and retry Update.');
-    for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START']) {
-      const file = await checked(['rev-parse', '--git-path', state]);
-      const exists = await fs.lstat(path.resolve(dir, file)).then(() => true, error => {
+    if (!operationFiles) {
+      // One rev-parse names every operation's file, a line each in the order asked.
+      const files = (await checked(['rev-parse', ...OPERATION_FILES.flatMap(state => ['--git-path', state])], 'check', true)).trimEnd().split('\n');
+      if (files.length !== OPERATION_FILES.length) throw fail('check', 'Cannot inspect other Git operations; inspect Git status and retry Update.');
+      operationFiles = files.map(file => path.resolve(dir, file.trim()));
+    }
+    for (const file of operationFiles) {
+      const exists = await fs.lstat(file).then(() => true, error => {
         if (error.code === 'ENOENT') return false;
         throw fail('check', 'Cannot inspect other Git operations; inspect Git status and retry Update.');
       });
