@@ -21,13 +21,31 @@ export interface PreviewLaunch {
   /** The chosen screen's label, for a refusal. */
   label?: string;
   window?: (pid: number, device: string) => Promise<PreviewWindowPlace>;
+  /** Hears the details of a refused or early-ended launch, for the panel's log (never for the page). */
+  log?: (line: string) => void;
   execute?: typeof execFile;
   start?: typeof spawn;
 }
 const WINDOW_DEADLINE_MS = 15_000;
+const END_PROFILE_BROWSERS = 'Get-CimInstance Win32_Process -Filter "Name = \'chrome.exe\'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:XRB_PREVIEW_PROFILE) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
 /** Finding the requesting browser runs PowerShell; a launch holds the panel's one-preview lock, so that step must end. */
 const LOCATE_DEADLINE_MS = 15_000;
-const misplaced = (label: string, why: string, reason: string) => new HttpError(409, `${label}: ${why}, so it was closed. Try again, or choose another monitor.`, { reason });
+const misplaced = (label: string, why: string, reason: string, log?: string) => new HttpError(409, `${label}: ${why}, so it was closed. Try again, or choose another monitor.`, { reason, ...(log ? { log } : {}) });
+
+/** What a browser that has just started tells about its own end: its last error lines and how long it lived. */
+interface StartedBrowser { startedAt: number; elevated: boolean; errors: string[] }
+const startedBrowsers = new WeakMap<ChildProcess, StartedBrowser>();
+
+/** Drive paths, the signed-in user's name and URLs are removed, so the line can be shared as it stands. */
+export function scrubbedBrowserLine(line: string, user = os.userInfo().username): string {
+  const scrubbed = line.replace(/https?:\/\/\S+/gi, '<url>').replace(/[A-Za-z]:[\\/][^\s'"]*/g, '<path>');
+  return user ? scrubbed.split(user).join('<user>') : scrubbed;
+}
+function exitDetail(child: ChildProcess, code: number | null, signal: NodeJS.Signals | null): string {
+  const info = startedBrowsers.get(child);
+  const errors = info?.errors.length ? `: ${info.errors.join(' | ')}` : '';
+  return `exit code ${code ?? `none (${signal ?? 'unknown'})`} after ${info ? Date.now() - info.startedAt : '?'} ms, elevated ${info ? (info.elevated ? 'yes' : 'no') : 'unknown'}${errors}`;
+}
 
 /** How Screenshots reads each started preview's page as a PNG, set as its browser starts. */
 const pageCaptures = new WeakMap<ChildProcess, () => Promise<Buffer>>();
@@ -66,16 +84,23 @@ export function previewWindowPlace(pid: number, device?: string, execute: typeof
 export async function launchPreviewBrowser(url: string, clientPort: number, placement: MonitorPlacement, fullscreen: boolean, launch: PreviewLaunch): Promise<ChildProcess> {
   if (!Number.isInteger(clientPort) || clientPort < 1 || clientPort > 65535) throw new Error('cannot identify the requesting browser');
   const { execute = execFile, start = spawn, window = previewWindowPlace } = launch;
-  if (placement.kind === 'primary') { const child = await openPreviewWindow(url, clientPort, null, fullscreen, execute, start); launch.started(child); return child; }
+  if (placement.kind === 'primary') {
+    const child = await openPreviewWindow(url, clientPort, null, fullscreen, execute, start); launch.started(child);
+    // Nothing on this path waits for a window, so an early end is only visible here; a forced end by Stop gives code 1.
+    child.once('close', (code, signal) => { if (code !== 1 && Date.now() - (startedBrowsers.get(child)?.startedAt ?? 0) < WINDOW_DEADLINE_MS) launch.log?.(`Browser ended before its window could be confirmed: ${exitDetail(child, code, signal)}`); });
+    return child;
+  }
   const label = launch.label ?? 'Selected monitor';
   const screen = async () => identifiedMonitors(await launch.monitors()).find(monitor => monitor.targetKey === placement.targetKey)?.device ?? null;
   const wanted = await screen();
   if (!wanted) throw monitorUnavailable(label);
   const child = await openPreviewWindow(url, clientPort, wanted, fullscreen, execute, start, () => monitorUnavailable(label));
   let exited = !child.pid; child.once('exit', () => { exited = true; });
+  // The browser's last words can arrive just after its exit; 'close' follows once its pipes are drained.
+  const closed = new Promise<string>(resolve => child.once('close', (code, signal) => resolve(exitDetail(child, code, signal))));
   launch.started(child);
   const place = exited ? null : await window(child.pid!, wanted);
-  if (exited) throw misplaced(label, 'the browser exited before its window appeared', 'preview-window-closed');
+  if (exited) throw misplaced(label, 'the browser exited before its window appeared', 'preview-window-closed', await Promise.race([closed, new Promise<string>(resolve => setTimeout(() => resolve(exitDetail(child, child.exitCode, child.signalCode)), 500).unref())]));
   if (!place?.device) throw place && 'reason' in place && place.reason === 'ambiguous'
     ? misplaced(label, 'the browser showed more than one window', 'preview-window-ambiguous')
     : misplaced(label, `the browser window did not appear within ${WINDOW_DEADLINE_MS / 1000} seconds`, 'preview-window-missing');
@@ -112,12 +137,13 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
     '  $exe = (Get-CimInstance Win32_Process -Filter "ProcessId = $p").ExecutablePath;',
     '  Add-Type -AssemblyName System.Windows.Forms;',
     '  $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { [PSCustomObject]@{ device = $_.DeviceName; primary = $_.Primary; x = $_.Bounds.X; y = $_.Bounds.Y; width = $_.Bounds.Width; height = $_.Bounds.Height } });',
-    '  [PSCustomObject]@{ executable = $exe; screens = $screens } | ConvertTo-Json -Compress -Depth 3;',
+    '  $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);',
+    '  [PSCustomObject]@{ executable = $exe; screens = $screens; elevated = $elevated } | ConvertTo-Json -Compress -Depth 3;',
     '}',
   ].join(' ');
   return new Promise((resolve, reject) => {
     execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: LOCATE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_SCREEN: device ?? '' } }, async (error, stdout) => {
-      let resolved: { executable?: string; screens?: ScreenBounds[] } | null = null;
+      let resolved: { executable?: string; screens?: ScreenBounds[]; elevated?: boolean } | null = null;
       try { resolved = JSON.parse(String(stdout ?? '').trim()); } catch { /* handled below */ }
       const executable = resolved?.executable?.trim(), box = previewScreenBox(resolved?.screens, device);
       if (error?.killed) return reject(new HttpError(409, `Finding the requesting browser took longer than ${LOCATE_DEADLINE_MS / 1000} seconds. Try again.`, { reason: 'preview-browser-timeout' }));
@@ -134,7 +160,22 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
         const engine = ENGINES[await browserEngine(executable)];
         // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
         const child = start(executable, engine.args(profile, url, { left, top, width, height }, fullscreen), { detached: true, stdio: engine.stdio, windowsHide: false });
-        child.once('exit', () => setTimeout(() => void fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(() => {}), 1_000));
+        const info: StartedBrowser = { startedAt: Date.now(), elevated: resolved?.elevated === true, errors: [] };
+        startedBrowsers.set(child, info);
+        // Read continuously so the browser never blocks on a full pipe; only the last lines are kept.
+        let partial = '';
+        const keep = (line: string) => { if (line.trim()) info.errors = [...info.errors, scrubbedBrowserLine(line.trim()).slice(0, 300)].slice(-4); };
+        (child.stderr as Readable | null)?.on('data', (chunk: Buffer) => {
+          const lines = (partial + chunk.toString('utf8')).split(/\r?\n/); partial = lines.pop() ?? '';
+          lines.forEach(keep);
+        }).on('error', () => {});
+        child.once('exit', () => {
+          keep(partial);
+          // A browser that handed its window to another process leaves that process behind with the same profile.
+          execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', END_PROFILE_BROWSERS],
+            { windowsHide: true, timeout: LOCATE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_PROFILE: profile } }, () => {});
+          setTimeout(() => void fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(() => {}), 1_000);
+        });
         pageCaptures.set(child, engine.capture(child, profile));
         resolve(child);
       } catch (launchError) { reject(launchError); }
@@ -153,9 +194,11 @@ interface PreviewEngine {
 const ENGINES: Record<BrowserEngine, PreviewEngine> = {
   chromium: {
     args: (profile, url, { left, top, width, height }, fullscreen) =>
-      [`--user-data-dir=${profile}`, '--no-first-run', '--remote-debugging-pipe', '--new-window', `--window-position=${left},${top}`, `--window-size=${width},${height}`, ...(fullscreen ? ['--kiosk'] : []), url],
-    // The two pipe handles Screenshots reads the page through (stdio 3 and 4); closing them ends the browser.
-    stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+      [`--user-data-dir=${profile}`, '--no-first-run', '--remote-debugging-pipe',
+        // Started by an administrator, Chrome relaunches itself without those rights; the copy lacks the pipe handles and exits at once.
+        '--do-not-de-elevate', '--enable-logging=stderr', '--log-level=2', '--new-window', `--window-position=${left},${top}`, `--window-size=${width},${height}`, ...(fullscreen ? ['--kiosk'] : []), url],
+    // The two pipe handles Screenshots reads the page through (stdio 3 and 4); closing them ends the browser. Stderr carries its errors.
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
     capture(child) {
       let pipe: CdpPipe | undefined;
       return () => {
