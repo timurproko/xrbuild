@@ -28,6 +28,7 @@
 #include "include/cef_process_message.h"
 #include "include/cef_request_handler.h"
 #include "mesh_page_bridge.h"
+#include "microphone_permission.h"
 #include "recorded_input_authority.h"
 #include "delivered_input.h"
 #include "recorded_input_bridge.h"
@@ -154,6 +155,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   std::shared_ptr<recordedinput::DocumentAuthority> recordedInput;
   std::shared_ptr<deliveredinput::Browser> deliveredInput;
   std::shared_ptr<recordedinput::BrowserBridge> recordedInputLane;
+  CefRefPtr<microphone::Permission> microphonePermission;
 
   bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest>, bool, bool) override {
     if (deliveredInput) deliveredInput->beforeBrowse(frame);
@@ -226,6 +228,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return microphonePermission; }
 
   void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override { rect = CefRect(0, 0, w_, h_); }
   bool GetScreenInfo(CefRefPtr<CefBrowser>, CefScreenInfo& info) override {

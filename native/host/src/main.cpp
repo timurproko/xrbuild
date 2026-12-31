@@ -561,6 +561,7 @@ int main() {
     HICON pageIconBig = nullptr, pageIconSmall = nullptr;
     CefRefPtr<HostClient> client(new HostClient(pageW, pageH));
     client->fullscreen = fullscreen;
+    client->microphonePermission = new microphone::Permission(sel.microphone, url);
     if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
         && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
       // Compiled per-kind backends: mouse needs a mono bound surface; hands reuse the app's ingress in either view.
