@@ -1,0 +1,222 @@
+// Intent: the captain's asks for the Recordings viewer. Compare: "i need to have tso directional cursor when hover on line
+// as we have to resize sidebar and i need to have hover on center arrows item and able to grag it it not draggable line
+// also not rgaggable", with each side showing only its own eye on a photo with no background and the line behind the bar.
+// Playback: "i need repeat playback toggle button enabled by default and when i click on video or hand it plays by default
+// from beginnigng currently it not plays and stay playhead in center", with times that tell the truth for a short take.
+// Dates: a tile's hint is when the recording was made, and an older one saved without its time is dated by its file.
+// Every photo and take here is made up in a disposable workspace and user folder.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { drawer, fixture, tile, type Session } from './recordings-fixture.ts';
+
+const VIEWER = `document.querySelector('dialog.shot-viewer[open]')`;
+const KEYS = { ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, Escape: 27 } as const;
+async function key({ send }: Session, name: keyof typeof KEYS) {
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: KEYS[name] });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: KEYS[name] });
+}
+/** Pixels of a picture of the page at the given points. */
+async function pixels({ send, evaluate }: Session, points: number[][]) {
+  const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+  return evaluate(`(async () => { const image = new Image(); image.src = 'data:image/png;base64,${data}'; await image.decode();
+    const c = document.createElement('canvas'); c.width = image.width; c.height = image.height; const g = c.getContext('2d'); g.drawImage(image, 0, 0);
+    return ${JSON.stringify(points)}.map(([x, y]) => [...g.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3)]); })()`) as Promise<number[][]>;
+}
+/** A colour token as the page draws it, in RGB. */
+const colour = ({ evaluate }: Session, name: string) => evaluate(`(() => { const s = document.createElement('span'); s.style.color = 'var(${name})'; document.body.append(s); const c = getComputedStyle(s).color.match(/[\\d.]+/g).slice(0, 3).map(Number); s.remove(); return c; })()`) as Promise<number[]>;
+const near = (a: number[], b: number[], by = 12) => a.every((v, i) => Math.abs(v - b[i]) <= by);
+const RED = [255, 0, 0], BLUE = [0, 0, 255];
+
+// Where Compare's picture is, where its line is drawn and the handle's centre, all read from what is drawn on screen.
+const WIPE = `(() => { const v = ${VIEWER}, w = v.querySelector('.cp-wipe').getBoundingClientRect(), l = v.querySelector('.cp-wipe-line').getBoundingClientRect(), h = v.querySelector('.cp-wipe-handle').getBoundingClientRect();
+  return { left: w.left, top: w.top, width: w.width, height: w.height, line: l.left + l.width / 2, handle: [h.left + h.width / 2, h.top + h.height / 2], title: v.querySelector('.shot-title strong').textContent, count: v.querySelector('.shot-count').textContent }; })()`;
+type Wipe = { left: number; top: number; width: number; height: number; line: number; handle: number[]; title: string; count: string };
+const share = (w: Wipe) => Math.round((w.line - w.left) / w.width * 100);
+const cursorAt = (x: number, y: number) => `getComputedStyle(document.elementFromPoint(${x}, ${y})).cursor`;
+const HANDLE_EDGE = `getComputedStyle(${VIEWER}.querySelector('.cp-wipe-handle')).borderTopColor`;
+const HANDLE_FILL = `getComputedStyle(${VIEWER}.querySelector('.cp-wipe-handle')).backgroundColor`;
+
+test('Compare\'s line and handle drag with the mouse and by touch, keep the resize cursor, never change the photo, show each eye only on its own side and pass behind the bar, and keys still move the divider', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
+  const { panel } = await fixture(t, { photos: [{ name: 'Opaque', kind: 'stereo' }, { name: 'Clear', kind: 'transparent' }] });
+  await withBrowser(async session => {
+    const { send, evaluate } = session;
+    const ui = await drawer(session, panel.url, 2);
+    const blue = await colour(session, '--ds-interactive'), page = await colour(session, '--ds-surface-page');
+    const rgb = (value: number[]) => `rgb(${value.join(', ')})`;
+    const move = (x: number, y: number, buttons = 0) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: buttons ? 'left' : 'none', buttons });
+    // A press at a point, a move in small steps through the given points as a hand does, and a release at the last one.
+    // `during` reads the page before the release.
+    const drag = async (from: number[], through: number[][], during?: () => Promise<unknown>) => {
+      await move(from[0], from[1]);
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from[0], y: from[1], button: 'left', buttons: 1, clickCount: 1 });
+      let at = from;
+      for (const to of through) {
+        for (let step = 1; step <= 6; step++) await move(at[0] + (to[0] - at[0]) * step / 6, at[1] + (to[1] - at[1]) * step / 6, 1);
+        at = to;
+      }
+      const seen = await during?.();
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1 });
+      return seen;
+    };
+    for (const name of ['Opaque', 'Clear']) {
+      await ui.press(tile(name));
+      await ui.until(`!!${VIEWER}?.querySelector('.shot-frame')`, `${name} opens`);
+      await ui.press(`${VIEWER}.querySelector('.shot-eyes [role="tab"]:nth-child(3)')`);
+      await ui.until(`!!${VIEWER}.querySelector('.cp-wipe-line')`, 'Compare opens');
+      await move(5, 500);
+      const start = await evaluate(WIPE) as Wipe;
+      assert.equal(share(start), 50, `${name}: Compare opens with the divider in the middle`);
+
+      // The line runs under the bar: inside the bar, the pixel on the line is the pixel beside it.
+      const bar = await evaluate(`(() => { const r = ${VIEWER}.querySelector('.shot-overlay').getBoundingClientRect(); return [r.top, r.bottom]; })()`) as number[];
+      assert.ok(bar[0] > start.top && bar[0] < start.top + start.height, `${name}: the bar lies over the picture's lower edge`);
+      const [onLine, beside] = await pixels(session, [[start.line, bar[0] + 3], [start.line + 24, bar[0] + 3]]);
+      assert.ok(near(onLine, beside, 3), `${name}: the line does not show through the bar: ${JSON.stringify([onLine, beside])}`);
+
+      // Over the line away from the handle, and over the handle: the sidebar's two-way resize cursor and, on the handle,
+      // the button's hover look.
+      const lineAt = [start.line, start.top + start.height * 0.2];
+      const rest = await evaluate(`[${HANDLE_EDGE}, ${HANDLE_FILL}]`) as string[];
+      await move(lineAt[0] + 10, lineAt[1]);
+      assert.equal(await evaluate(cursorAt(lineAt[0] + 10, lineAt[1])), 'col-resize', `${name}: the resize cursor shows within 10 px of the line`);
+      assert.equal(await evaluate(HANDLE_EDGE), rgb(blue), `${name}: the handle takes the button's hover edge while the pointer is on the line`);
+      await move(start.handle[0], start.handle[1]);
+      assert.equal(await evaluate(cursorAt(start.handle[0], start.handle[1])), 'col-resize', `${name}: the resize cursor shows on the handle`);
+      const hovered = await evaluate(`[${HANDLE_EDGE}, ${HANDLE_FILL}]`) as string[];
+      assert.notDeepEqual(hovered, rest, `${name}: the handle has a hover look`);
+
+      // Drag the line away from the handle to a quarter, leaving the picture over the header on the way: the divider
+      // follows the pointer's x the whole way, the cursor stays and the handle looks pressed.
+      const quarter = start.left + start.width * 0.25;
+      const during = await drag(lineAt, [[start.left + start.width * 0.4, start.top - 30], [quarter, start.top - 30]],
+        () => evaluate(`[${cursorAt(quarter, start.top - 30)}, ${HANDLE_FILL}]`)) as string[];
+      assert.equal(during[0], 'col-resize', `${name}: the resize cursor stays while the drag is over the header`);
+      assert.notDeepEqual(during[1], hovered[1], `${name}: the handle looks pressed during the drag`);
+      const dragged = await evaluate(WIPE) as Wipe;
+      assert.equal(share(dragged), 25, `${name}: dragging the line moves the divider to where the pointer went`);
+      assert.deepEqual([dragged.left, dragged.top, dragged.width, dragged.title, dragged.count], [start.left, start.top, start.width, start.title, start.count], `${name}: the drag neither pans nor changes the photo`);
+      // At a quarter: the left eye up to the line, then the right eye. The transparent photo's right eye is blue only from
+      // 40 % to 70 % of its width, so at 80 % the page shows through, never the left eye.
+      const y = start.top + start.height * 0.2;
+      const [left, middle, far] = await pixels(session, [[start.left + start.width * 0.1, y], [start.left + start.width * 0.5, y], [start.left + start.width * 0.8, y]]);
+      assert.ok(near(left, RED) && near(middle, BLUE), `${name}: the left eye before the line, the right eye after it: ${JSON.stringify([left, middle])}`);
+      assert.ok(near(far, name === 'Opaque' ? BLUE : page), `${name}: past the right eye's own picture is ${name === 'Opaque' ? 'the right eye' : 'the page, not the left eye'}: ${JSON.stringify(far)}`);
+
+      // Drag the handle to three quarters.
+      const handle = (await evaluate(WIPE) as Wipe).handle;
+      await drag(handle, [[start.left + start.width * 0.75, handle[1] + 40]]);
+      assert.equal(share(await evaluate(WIPE) as Wipe), 75, `${name}: dragging the handle moves the divider`);
+      const [still] = await pixels(session, [[start.left + start.width * 0.6, y]]);
+      assert.ok(near(still, RED), `${name}: the left eye reaches the line at three quarters: ${JSON.stringify(still)}`);
+
+      // Keys on the focused divider: Left and Right by 1 %, Home and End to the edges.
+      await evaluate(`${VIEWER}.querySelector('[role="separator"]').focus()`);
+      await key(session, 'ArrowLeft');
+      await ui.until(`${VIEWER}.querySelector('[role="separator"]').getAttribute('aria-valuenow') === '74'`, 'Left moves the divider by 1 %');
+      await key(session, 'Home');
+      await ui.until(`Math.round(${VIEWER}.querySelector('.cp-wipe-line').getBoundingClientRect().left + 1) <= Math.round(${VIEWER}.querySelector('.cp-wipe').getBoundingClientRect().left)`, 'Home moves the divider to the left edge');
+      await key(session, 'End');
+      await ui.until(`${VIEWER}.querySelector('[role="separator"]').getAttribute('aria-valuenow') === '100'`, 'End moves the divider to the right edge');
+      assert.equal(await evaluate(`${VIEWER}.querySelector('.shot-count').textContent`), start.count, `${name}: the keys on the divider do not change the photo`);
+
+      if (name === 'Opaque') {
+        // A finger drags the handle the same way, and the page does not pan.
+        await key(session, 'Home');
+        await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+        const finger = (await evaluate(WIPE) as Wipe).handle, scroll = await evaluate('[scrollX, scrollY]');
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: finger[0], y: finger[1] }] });
+        for (let step = 1; step <= 6; step++) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: finger[0] + start.width * 0.6 * step / 6, y: finger[1] + 20 * step / 6 }] });
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+        assert.equal(share(await evaluate(WIPE) as Wipe), 60, 'a touch drag moves the divider');
+        assert.deepEqual(await evaluate('[scrollX, scrollY]'), scroll, 'the touch drag does not pan the page');
+      }
+      await key(session, 'Escape');
+      await ui.until(`!${VIEWER}`, 'the viewer closes');
+    }
+  });
+});
+
+const PLAY = `${VIEWER}.querySelector('.shot-play').getAttribute('aria-label')`, REPEAT = `${VIEWER}.querySelector('[aria-label="Repeat"]').getAttribute('aria-pressed')`;
+const POSITION = `Number(${VIEWER}.querySelector('input[aria-label="Position"]').value)`, TIME = `${VIEWER}.querySelector('.shot-time').textContent`;
+// Each request the page sends to the Recorder, so a test can tell that opening a take never replays it into an app.
+const RECORDER_REQUESTS = `const nativeFetch = window.fetch; window.recorder = [];
+  window.fetch = (...args) => { const route = new URL(args[0], location.href).pathname; if (route.includes('hand-recorder/')) window.recorder.push(route.split('/').pop()); return nativeFetch(...args); };`;
+
+test('a Hands take opens playing from its start with Repeat on, Repeat on goes round and off stops at the end, the choice is kept, the arrows open the next take playing, and nothing is sent to an app', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
+  const { panel } = await fixture(t, { user: ['Pinch', 'Wave'], photos: ['Lobby'] });
+  await withBrowser(async session => {
+    const { send, evaluate } = session;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: RECORDER_REQUESTS });
+    const ui = await drawer(session, panel.url, 3);
+    await ui.press(tile('Pinch'));
+    await ui.until(`!!${VIEWER}?.querySelector('.shot-stage > .rec-skeleton') && ${PLAY} === 'Pause'`, 'Pinch opens playing');
+    assert.equal(await evaluate(REPEAT), 'true', 'Repeat is on by default');
+    // The fixture's takes last one second. Mid-take the time shows tenths of the position against 0:01.0, never 0:01.
+    const readings: [number, string][] = [];
+    for (let i = 0; i < 400 && readings.filter(([at]) => at >= 200 && at <= 800).length < 3; i++) readings.push(await evaluate(`[${POSITION}, ${TIME}]`) as [number, string]);
+    for (const [at, text] of readings.filter(([at]) => at >= 200 && at <= 800)) {
+      const shown = text.match(/^0:00\.(\d) \/ 0:01\.0$/);
+      assert.ok(shown && Math.abs(Number(shown[1]) * 100 - at) <= 150, `at ${at} ms the time reads its tenths against the take's length: ${text}`);
+    }
+    // Repeat on: after the end, play goes on from the start.
+    await ui.until(`(window.late ||= ${POSITION} >= 700) && ${POSITION} <= 300 && ${PLAY} === 'Pause'`, 'play goes round to the start');
+    // Repeat off: play stops at the end, and Play starts from the beginning.
+    await ui.press(`${VIEWER}.querySelector('[aria-label="Repeat"]')`);
+    assert.equal(await evaluate(REPEAT), 'false');
+    await ui.until(`${PLAY} === 'Play'`, 'play stops at the end');
+    assert.deepEqual(await evaluate(`[${POSITION}, ${TIME}]`), [1000, '0:01.0 / 0:01.0'], 'play stops at the end');
+    await ui.press(`${VIEWER}.querySelector('.shot-play')`);
+    assert.equal(await evaluate(PLAY), 'Pause');
+    assert.ok(await evaluate(POSITION) as number < 500, 'Play at the end starts from the beginning');
+    await key(session, 'Escape');
+    await ui.until(`!${VIEWER}`, 'the viewer closes');
+
+    // The arrows: from the photo, Previous opens Wave playing, with Repeat still off.
+    await ui.press(tile('Lobby'));
+    await ui.until(`!!${VIEWER}?.querySelector('.shot-frame')`, 'Lobby opens');
+    await ui.press(`${VIEWER}.querySelector('[aria-label="Previous recording"]')`);
+    await ui.until(`${VIEWER}?.querySelector('.shot-title strong')?.textContent === 'Wave' && ${PLAY} === 'Pause'`, 'Previous opens Wave playing');
+    assert.equal(await evaluate(REPEAT), 'false', 'Repeat stays off');
+    await ui.until(`${PLAY} === 'Play' && ${TIME} === '0:01.0 / 0:01.0'`, 'Wave plays to its end once');
+    assert.deepEqual(await evaluate(`window.recorder.filter(route => route === 'select' || route === 'play')`), [], 'the viewer never asks the Recorder to select or play a take, so nothing replays into an app');
+
+    // After a reload the choice is kept. The drawer comes back open on Recordings, as the console remembers it.
+    await session.navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await ui.until(`!!${tile('Pinch')}?.offsetParent`, 'the drawer is open again after the reload');
+    await ui.press(tile('Pinch'));
+    await ui.until(`!!${VIEWER}?.querySelector('.shot-stage > .rec-skeleton') && ${PLAY} === 'Pause'`, 'Pinch opens playing after a reload');
+    assert.equal(await evaluate(REPEAT), 'false', 'Repeat off is remembered');
+  });
+});
+
+test('a tile\'s hint is when the recording was made in local time, and an older photo or take saved without its time is dated by its file', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, takes, shots } = await fixture(t, { user: ['Old take'], photos: ['Old photo'] });
+  // Older saves without their time: the take's metadata loses createdUtc and the photo's record loses takenAt, and each
+  // file was last written at a known moment.
+  const meta = path.join(takes[0].folder, `${takes[0].id}.meta.json`), record = path.join(shots[0].folder, `${shots[0].id}.json`);
+  const untimed = JSON.parse(await fs.readFile(meta, 'utf8')), unstamped = JSON.parse(await fs.readFile(record, 'utf8'));
+  delete untimed.createdUtc; delete unstamped.takenAt;
+  await fs.writeFile(meta, JSON.stringify(untimed, null, 2) + '\n');
+  await fs.writeFile(record, JSON.stringify(unstamped));
+  await fs.utimes(takes[0].file, new Date('2026-12-30T10:00:00Z'), new Date('2026-12-30T10:00:00Z'));
+  await fs.utimes(shots[0].file, new Date('2026-11-02T14:30:00Z'), new Date('2026-11-02T14:30:00Z'));
+  await withBrowser(async session => {
+    const { send, evaluate } = session;
+    // The hints below are typed in this zone and language; Berlin is an hour ahead of UTC in November and December.
+    await send('Emulation.setTimezoneOverride', { timezoneId: 'Europe/Berlin' });
+    await send('Emulation.setLocaleOverride', { locale: 'en-US' });
+    const ui = await drawer(session, panel.url, 2);
+    const hint = (name: string) => `(${tile(name)}.getAttribute('data-tooltip') ?? '').replace(/\\s/g, ' ')`;
+    assert.deepEqual(await evaluate(`[${hint('Old take')}, ${hint('Old photo')}]`), ['Dec 30, 2026, 11:00 AM', 'Nov 2, 2026, 3:30 PM'], 'each is dated by its file');
+    assert.deepEqual(await evaluate(`[${tile('Old take')}.getAttribute('aria-label'), ${tile('Old photo')}.getAttribute('aria-label')]`), ['Old take, Desktop, Hands', 'Old photo, Station, Photo'], 'the kind stays in the accessible name');
+    await ui.hover(tile('Old photo'));
+    await ui.until(`[...document.querySelectorAll('.ds-tooltip')].some(t => t.checkVisibility() && t.textContent.replace(/\\s/g, ' ') === 'Nov 2, 2026, 3:30 PM')`, 'the tooltip shows the date');
+    assert.ok(await evaluate(`[...document.querySelectorAll('.ds-tooltip')].filter(t => t.checkVisibility()).every(t => t.textContent.trim())`), 'no tooltip shown is empty');
+  });
+});
