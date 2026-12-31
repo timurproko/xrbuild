@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-31-hands-take-end-and-red-counter/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-31-hands-take-end-and-red-counter/acceptance.md",
   "finalizedDate": "2026-12-31",
-  "specBaseSha": "4edaeb79cc1ec2c544e03edf46aa004e305f038d",
+  "specBaseSha": "d0b9e2c100406cbeeb8b1b5dae6b0f4804b9e9ce",
   "acceptanceScenarios": [
     "Pressing the pressed capture button during a Hands take saves it and leaves Record hands ready for the next take",
     "A take that ends by the time limit, the app stopping or the headset sleeping leaves the capture button ready",
@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
     "Saving a take or a photo shows Saving in the same red, then the run's own status returns"
   ],
   "archiveDigest": "92058c437b2899a1ce4351fb3210da8d23beb4f468aae64d11d533b6ac51509b",
-  "specDigest": "1c075596d857ed74437005167fcb33e82afd2d92fdc5d98da569b0760a196611",
+  "specDigest": "7e9c8ce9e3ee287ce50717de6970acfa617748f3bfd0f1db67bb0d3a7e500dbf",
   "tasksDigest": "24798aae6236225aa0d7f70929836fa06a88c9c9d29799141b6c11988f42b57c",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
