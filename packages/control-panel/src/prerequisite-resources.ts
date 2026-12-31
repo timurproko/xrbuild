@@ -376,7 +376,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (media card): design-system.css adds the ds-media-card rules and lists the card beside the sidebar list item
   // in its base and hover rules. Setup draws no media card. Only those rules change: no markers (still none), visible text,
   // imports or URLs.
-  'design-system.css': ['8e225ab10746d4ede157ae399b1919cec378ac0c4df7c4ac9f21423ad19e70b2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (timeline): design-system.css adds the ds-timeline rules and the --ds-shadow-gap token for the gap around its
+  // handles. Setup draws no timeline. Only those rules change: no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['e55337d938c555dc67dde924cd7c57f2d9b7f38add936a5b14fef776b93f3bd8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
