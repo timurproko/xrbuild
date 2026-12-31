@@ -31,7 +31,6 @@ test('autosave retains network failures, queues finished edits with source write
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   try {
     await withBrowser(async ({ navigate, evaluate, send, on }) => {
-      await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.adjustmentWrites=0;window.failApply=false;window.delayNext=false;const original=fetch;window.fetch=async(url,options)=>{if(url==='/api/hands/apply'){adjustmentWrites++;if(failApply)throw Error('Offline');}const response=await original(url,options);if(url==='/api/hands/apply'&&delayNext){delayNext=false;await new Promise(resolve=>window.releaseApply=resolve);}return response;};` });
       const origin = `http://127.0.0.1:${port}`;
       let heldEditor: { requestId: string } | undefined;

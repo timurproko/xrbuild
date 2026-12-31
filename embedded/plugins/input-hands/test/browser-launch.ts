@@ -1,4 +1,11 @@
 // Test-process browser ownership and bounded startup; never retry a failed browser.
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+// The launch rule and web font answering of the panel's test Chrome, reached through the published testing entry.
+const shared = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
+export const { serveWebFonts } = shared;
 export const BROWSER_STARTUP_MS = 60000;
 export const BROWSER_STDERR_BYTES = 8192;
 
@@ -14,15 +21,7 @@ export function browserStartupBudget(options: { now?: () => number; timeoutMs?: 
 }
 
 export function browserArguments(profile: string, url: string): string[] {
-  return ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    // Like the native host, keep ownership on elevated Windows runners instead of
-    // asking Explorer to relaunch the browser under a different token/process.
-    '--do-not-de-elevate', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-    // Chrome asks Windows 11 22H2 and later for a random local port for each TCP connection. Where Windows' flow-steering
-    // port tracker runs, as on hosted Windows Server 2025 runners, about one such connect in 16,384 fails at once with
-    // WSAENOBUFS (System log: Tcpip 4231), and Chrome ends that request with net::ERR_NO_BUFFER_SPACE.
-    // Chrome reads only its last --disable-features switch: add other features to this one.
-    '--disable-features=TcpPortRandomizationWin', url];
+  return shared.browserArguments(profile, { initialUrl: url });
 }
 
 export async function waitForBrowserPort(options: {

@@ -29,7 +29,6 @@ test('provider autosaves quietly, preserves failed choices, refreshes missing ch
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
-      await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;window.sourceWrites=0;window.failSource=false;const original=fetch;window.fetch=async(url,options)=>{if(url==='/api/hands'&&options?.method==='PUT'){sourceWrites++;if(failSource)throw Error('Offline');}const response=await original(url,options);if(String(url).startsWith('/api/hands?presetId=')&&window.pauseRead){window.pauseRead=false;await new Promise(resolve=>window.releaseRead=resolve);}return response;};if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
       await navigate(`http://127.0.0.1:${port}/hands/`, `document.querySelector('#hands-provider')?.value==='workspace:alpha/alpha'`);
       assert.equal(await evaluate(`document.querySelector('#hands-postprocessing-root').hidden`), true);
