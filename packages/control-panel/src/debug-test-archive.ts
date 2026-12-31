@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from './http.ts';
 import { plainDirectoryParents, takeExclusiveLock } from './private-storage.ts';
 import { fileStamp } from '@xr-build/pc-checks/engine';
-import { legacyDiagnosticLog } from './debug-test-diagnostics.ts';
+import { diagnosticText, legacyDiagnosticLog } from './debug-test-diagnostics.ts';
 import { parseHandTimeline } from './hand-timeline.ts';
 import { writeFolderZip } from './zip-writer.ts';
 import { isSharedResult, isTestLog, isTestTimeline, type CheckRun, type RunFile } from '../ui/shared/models/debug-tests.ts';
@@ -168,7 +168,7 @@ export class TestArchive {
     for (const entry of await fs.readdir(root, { withFileTypes: true })) {
       if (entry.isFile() && (isTestLog(entry.name) || captureName.test(entry.name) || entry.name === 'observations.txt')) files.push({ id: `local-${files.length}`, name: entry.name });
     }
-    const payload = { ...report, reference, completed: run.completed, attempts: run.attempt, observations, events };
+    const payload = { ...report, reference, ...(run.diagnostic ? { diagnostic: diagnosticText(run.diagnostic) } : {}), completed: run.completed, attempts: run.attempt, observations, events };
     const bytes = Buffer.from(JSON.stringify(payload, null, 2));
     if (bytes.length > 2*1024*1024) throw new Error('Report exceeds publication limit.');
     await atomic(path.join(this.publicRoot, run.id, 'report.json'), payload);
