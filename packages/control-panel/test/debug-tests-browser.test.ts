@@ -188,17 +188,32 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`getComputedStyle(${trash}).opacity==='1'`);
     await evaluate(`${row}.querySelector('summary').click()`);
     await wait(evaluate,`!!${row}.querySelector('pre.log')`);
-    assert.equal(await evaluate(`${row}.querySelector('.body p').textContent`),'Stopped during preparation.');
-    const report=JSON.parse(await evaluate(`${row}.querySelector('pre.log').textContent`));assert.equal(report.scope,'offline');assert.equal(report.outcome,'stopped');assert.deepEqual(report.completed,[]);
-    assert.deepEqual(await evaluate(`Array.from(${row}.querySelectorAll('[aria-label="Saved files"] li'),li=>[li.querySelector('.ds-setup-label').textContent.endsWith('.txt')?'capture':li.querySelector('.ds-setup-label').textContent,li.querySelector('.state').textContent])`),
-      [['report.json','Report'],['capture','Local only']]);
+    assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Saved files"] .state')`),false);
+    assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Copy full report"]')`),true);
+    const saved = await evaluate(`Array.from(${row}.querySelectorAll('[aria-label="Saved files"] li'), li => {
+      const name = li.querySelector('.ds-setup-label').textContent;
+      return { name, buttons: [...li.querySelectorAll('button')].map(button => button.getAttribute('aria-label')) };
+    })`) as {name:string;buttons:string[]}[];
+    assert.match(saved[0]?.name ?? '',/^pc-check-headset-package-.*\.zip$/);
+    assert.equal(saved[1]?.name,'report.json'); assert.match(saved[2]?.name ?? '',/^pc-check-headset-package-.*\.txt$/);
+    assert.equal(saved.length,3);
+    for (const {name, buttons} of saved) assert.deepEqual(buttons,[`Copy file ${name}`,`Show ${name} in Explorer`]);
+    // A forwarded request must never touch the host clipboard or announce success; rapid repeats share the pending action.
+    await send('Network.enable');
+    await send('Network.setExtraHTTPHeaders',{headers:{'X-Forwarded-For':'192.0.2.16'}});
+    await evaluate(`(() => { const copy=${button(`Copy file ${saved[0].name}`)}; copy.click(); copy.click(); })()`);
+    await wait(evaluate,`!!${button(`Download ${saved[0].name}`)}`);
+    assert.equal(await evaluate(`performance.getEntriesByName(location.origin+'/api/debug/tests/copy-file').length`),1);
+    assert.equal(await evaluate(`!!${row}.querySelector('.ds-copy-pill.is-shown')`),false);
+    assert.match(await evaluate(`${row}.querySelector('.ds-notice-row').textContent`),/only on the computer running the panel/);
+    await send('Network.setExtraHTTPHeaders',{headers:{}});
     // Delete asks first, in a dialog that keeps its dimming; Cancel keeps the result and Delete removes it.
     await evaluate(`${trash}.click()`);
     await wait(evaluate,`!!document.querySelector('dialog[aria-labelledby="test-delete-title"][open]')`);
     assert.equal(await evaluate(`document.querySelector('dialog[aria-labelledby="test-delete-title"]').matches(':modal')`),true);
     assert.match(await evaluate(`document.querySelector('dialog[aria-labelledby="test-delete-title"] .ds-dialog-description').textContent`),/^Open with Wi-Fi off · UI Kit · Headset · .+: its report and local logs will be permanently deleted\.$/);
     await evaluate(`${button('Cancel')}.click()`);
-    await wait(evaluate,`!document.querySelector('dialog[aria-labelledby="test-delete-title"]') && document.querySelectorAll('#test-results .item').length===1`);
+    await wait(evaluate,`!document.querySelector('dialog[aria-labelledby="test-delete-title"]') && document.querySelectorAll('#test-results [data-run]').length===1`);
     await evaluate(`${trash}.click()`);
     await wait(evaluate,`!!document.querySelector('dialog[aria-labelledby="test-delete-title"][open]')`);
     await evaluate(`${button('Delete')}.click()`);

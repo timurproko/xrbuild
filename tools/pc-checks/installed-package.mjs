@@ -117,7 +117,7 @@ async function until(ms, ...events) {
   finally { timer.abort(); }
 }
 
-export async function captureInstalledPackage(selected, { seconds, waitSeconds, signal, log, step, move, prepared, reading },
+export async function captureInstalledPackage(selected, { seconds, waitSeconds, signal, log, step, move, prepared, reading, includeTranscript = true },
     { env = process.env, launch = spawn, close = requestClose, knownFolder = windowsKnownFolder } = {}) {
   const childEnv = standaloneEnvironment(env);
   const pkg = await identifyPackage(selected, childEnv, signal, knownFolder);
@@ -146,7 +146,7 @@ export async function captureInstalledPackage(selected, { seconds, waitSeconds, 
   const stopped = new Promise(resolve => { resolveStop = resolve; });
   signal?.addEventListener('abort', onAbort, { once: true });
   if (signal?.aborted) onAbort();
-  createInterface({ input: child.stderr }).on('line', line => log.record(`[package stderr] ${line}`));
+  createInterface({ input: child.stderr }).on('line', line => { if (includeTranscript) log.record(`[package stderr] ${line}`); });
   createInterface({ input: child.stdout }).on('line', line => {
     if (!line.startsWith('@status ')) {
       if (!line.startsWith('@')) stdout.push(line);
@@ -211,10 +211,10 @@ export async function captureInstalledPackage(selected, { seconds, waitSeconds, 
     try {
       if (fileError) throw fileError;
       const text = readCapture(pkg, previous, observed, stdout);
-      log.record(`\nhost.log of this installed run (${pkg.file}):\n${text}\n`);
+      if (includeTranscript) log.record(`\nhost.log of this installed run (${pkg.file}):\n${text}\n`);
     } catch (error) {
       log.record(`No attributable packaged host.log: ${error.message}`);
-      if (stdout.length) log.record(`\nDiagnostic output from the launched child:\n${stdout.join('\n')}\n`);
+      if (includeTranscript && stdout.length) log.record(`\nDiagnostic output from the launched child:\n${stdout.join('\n')}\n`);
       failure ??= new Error(`Could not capture this launch's host.log: ${error.message}`);
     }
   }
