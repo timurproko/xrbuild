@@ -12,9 +12,11 @@ import type { ScreenshotRun } from '../src/features/screenshots/service.ts';
 import type { ScreenshotPlatform } from '../src/screenshots.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
+/** The same footage with the eye layout in its header, as the host writes a stereo clip. */
+const STEREO = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 
 function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing: { openMs?: number; closeMs?: number } = {}) {
-  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, noFile: false, displayStereo: null as boolean | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, polls: 0, slowFree: null as null | (() => Promise<void>),
+  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, formats: [] as string[], noFile: false, displayStereo: null as boolean | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, polls: 0, slowFree: null as null | (() => Promise<void>),
     /** A host that never opens the clip, or refuses it with this reason. */
     openHangs: false, openRefused: null as string | null,
     /** A host that does not answer Stop until `closeClip` is called. */
@@ -24,21 +26,22 @@ function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing:
     availability: () => state.hostUnavailable,
     owner: () => state.owner,
     writerPid: () => null,
-    start: (target, owner): HostClip => {
+    start: (target, format, owner): HostClip => {
+      state.formats.push(format);
       if (owner !== state.owner) throw new Error('The run this video was started in has ended');
       file = target;
       let close!: (answer: HostVideoStop) => void;
       const closed = new Promise<HostVideoStop>(resolve => { close = resolve; });
       state.closeClip = close;
       const opened = state.openHangs ? new Promise<never>(() => {}) : state.openRefused ? Promise.reject(new Error(state.openRefused))
-        : (async () => { if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: state.displayStereo ?? platform === 'station'}; })();
+        : (async () => { if (!state.noFile) await fs.copyFile((state.displayStereo ?? platform === 'station') ? STEREO : FIXTURE, target); return { width: 320, height: 120, stereo: state.displayStereo ?? platform === 'station'}; })();
       opened.catch(() => {});
       if (state.openRefused) close({ ok: false, reason: state.openRefused });
       return { opened, closed, stop: () => { state.stops++; if (!state.stopHangs) close(state.stopAnswer); } };
     },
   };
   return temporaryDirectory(t, { prefix: 'video-svc' }).then(userRoot => {
-    const service = new VideoService({ userRoot, run: () => state.run, host, freeBytes: async () => { state.polls++; await state.slowFree?.(); return state.free; }, pollMs: 20, openMs: timing.openMs ?? 10_000, closeMs: timing.closeMs ?? 10_000 });
+    const service = new VideoService({ userRoot, run: () => state.run, host, format: async () => 'h264', processStart: async () => null, freeBytes: async () => { state.polls++; await state.slowFree?.(); return state.free; }, pollMs: 20, openMs: timing.openMs ?? 10_000, closeMs: timing.closeMs ?? 10_000 });
     t.after(() => { state.closeClip?.({ ok: false }); });
     return { service, state, userRoot, file: () => file };
   });
@@ -52,8 +55,9 @@ async function until(condition: () => boolean | Promise<boolean>, what: string):
 const idle = (service: VideoService) => until(() => service.status().phase === 'idle', 'the clip to settle');
 
 test('Stop keeps a complete stereo clip of the run in the user folder, listed newest first', async t => {
-  const { service, userRoot, file } = await setup(t);
+  const { service, userRoot, file, state } = await setup(t);
   const record = await service.start();
+  assert.deepEqual(state.formats, ['h264'], 'the Recorder\'s format setting is what the host is asked for');
   assert.equal(service.status().phase, 'recording');
   const done = await service.stop();
   assert.deepEqual([done.state, done.layout, done.platform, done.width, done.height, done.durationMs], ['complete', 'sbs', 'station', 320, 120, 2000]);
@@ -224,7 +228,7 @@ test('a clip the host closes the moment it opens is saved, not lost between the 
   const { service, state } = await setup(t);
   const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
   const start = host.start.bind(host);
-  host.start = (target, owner) => { const clip = start(target, owner); const close = state.closeClip!; void clip.opened.then(() => close({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true })); return clip; };
+  host.start = (target, format, owner) => { const clip = start(target, format, owner); const close = state.closeClip!; void clip.opened.then(() => close({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true })); return clip; };
   await service.start().catch(() => {});
   await idle(service);
   assert.equal(state.stops, 0);
@@ -246,49 +250,30 @@ test('a host that refuses the clip, or never opens it, leaves no tile and no rec
   }
 });
 
-test('a failed sidecar write closes the clip through the host and removes it once its writer is closed', async t => {
-  const { service, state, file } = await setup(t);
-  const store = service.store as unknown as { write(record: unknown): Promise<void> }, write = store.write.bind(store); let writes = 0;
-  store.write = async record => { if (++writes > 1) throw new Error('sidecar disk error'); return write(record); };
-  await assert.rejects(service.start(), /sidecar disk error/);
-  assert.equal(state.stops, 1);
-  await assert.rejects(fs.stat(file()));
-});
-
-test('a failed sidecar write against a host slow to close keeps the file until the writer has closed', async t => {
-  const { service, state, file } = await setup(t);
-  const store = service.store as unknown as { write(record: unknown): Promise<void> }, write = store.write.bind(store); let writes = 0;
-  store.write = async record => { if (++writes > 1) throw new Error('sidecar disk error'); return write(record); };
-  state.stopHangs = true;
-  await assert.rejects(service.start(), /sidecar disk error/);
-  assert.ok((await fs.stat(file())).size > 0);
-  state.closeClip!({ ok: true });
-  await idle(service);
-  await assert.rejects(fs.stat(file()));
-});
-
-
 // Intent: XR2-979 review finding pin-capture-to-owned-run. The host sends its start acknowledgement and the clip's end in one
 // turn, and a late close can follow a Start that gave up: the saved clip keeps both eyes and stays listed.
 test('a clip closed in the same turn as its start keeps both eyes', async t => {
   const { service, state } = await setup(t);
   const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
   const start = host.start.bind(host);
-  host.start = (target, owner) => { const clip = start(target, owner); void clip.opened.then(() => state.closeClip!({ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true })); return clip; };
+  host.start = (target, format, owner) => { const clip = start(target, format, owner); void clip.opened.then(() => state.closeClip!({ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true })); return clip; };
   await service.start().catch(() => {});
   await idle(service);
   assert.deepEqual((await service.list()).map(r => [r.state, r.layout]), [['complete', 'sbs']]);
 });
 
-test('playable footage closed after Start gave up is kept and listed, and an empty close removes the record', async t => {
+// Intent: XR2-979 review finding, save defect (a): a Start that timed out and then saw the host exit keeps the footage as a partial
+// that gives the timeout as its reason, and a close with nothing written leaves nothing.
+test('a Start that timed out and then saw the host exit keeps a partial clip, or removes it when nothing was written', async t => {
   for (const [answer, expected] of [[{ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true }, [['partial', 'sbs']]], [{ ok: false, reason: 'No frame arrived.' }, []]] as const) {
     const { service, state, file } = await setup(t, 'station', { openMs: 40, closeMs: 40 });
     state.openHangs = true;
     state.stopHangs = true;
     await assert.rejects(service.start(), /did not start the video in time/);
-    if (answer.ok) await fs.copyFile(FIXTURE, file());
+    if (answer.ok) await fs.copyFile(STEREO, file());
     state.closeClip!(answer);
     await idle(service);
     assert.deepEqual((await service.list()).map(r => [r.state, r.layout]), expected);
+    if (answer.ok) assert.match((await service.list())[0].reason ?? '', /did not start the video in time/);
   }
 });

@@ -97,6 +97,7 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
       ended();
       if (stopped) { finish(stopped); return; }
       if (code !== 0) { finish(fail(out.trim().split(/\r?\n/).at(-1) || 'The export did not finish')); return; }
+      if (!await fs.stat(request.output).then(stats => stats.size > 0, () => false)) { finish(fail('The export did not finish')); return; }
       // The size is read once more at the end: an export can pass its budget and finish between two polls.
       const size = request.maxBytes === undefined ? 0 : await fs.stat(request.output).then(stats => stats.size, () => 0);
       if (request.maxBytes !== undefined && size > request.maxBytes) finish(fail('The saved eye grew past the free space reserved for it.')); else finish();

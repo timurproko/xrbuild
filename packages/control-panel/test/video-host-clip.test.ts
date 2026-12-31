@@ -16,7 +16,7 @@ function fixture() {
   const runner = { videoAnswered: (answer: Record<string, unknown>) => clips.answered(answer) };
   const idOf = () => /^v([0-9a-f]+),/.exec(lines.find(line => line.startsWith('v')) ?? '')![1];
   const settled = (promise: Promise<unknown>) => Promise.race([promise.then(() => true, () => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 25))]);
-  return { runner, child, stdin, lines, idOf, settled, start: () => clips.start(child as never, 'C:/clips/a.mp4') };
+  return { runner, child, stdin, lines, idOf, settled, start: () => clips.start(child as never, 'C:/clips/a.mp4', 'h264') };
 }
 
 test('an opening the host refuses rejects with its reason, closes the clip and frees the slot', async () => {
@@ -71,4 +71,18 @@ test('the host ending before a first frame rejects the opening and closes the cl
   child.emit('close', 1);
   await assert.rejects(clip.opened, /run ended before the video started/);
   assert.equal((await clip.closed).ok, false);
+});
+
+// Intent: XR2-979 FFmpeg plan: the start command carries the Recorder's video format ahead of the path, and a format the host
+// does not know is refused before anything is written to it.
+test('the start command names the format before the path, and an unknown format is never sent', async () => {
+  const { lines, idOf, start, child, stdin } = fixture();
+  start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lines[0], `v${idOf()},h264,C:/clips/a.mp4`);
+  const other = fixture();
+  assert.throws(() => new HostVideoClips().start(other.child as never, 'C:/clips/b.mp4', 'vp9' as never), /not known/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(other.lines, []);
+  void child; void stdin;
 });

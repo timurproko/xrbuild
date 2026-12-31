@@ -12,7 +12,7 @@ import { parseRange, screenshotRoutes } from '../src/features/screenshots/routes
 import { ScreenshotService } from '../src/features/screenshots/service.ts';
 import { EyeExportError, type Eye } from '../src/eye-export.ts';
 
-const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
+const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 
 test('a range header is read as bytes of the file, or refused', () => {
   assert.deepEqual(parseRange('bytes=0-99', 1000), { start: 0, end: 99 });
@@ -39,12 +39,13 @@ async function serve(t: TestContext, exportEye?: ExportStandIn) {
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const record = await service.video.store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120 });
   await fs.copyFile(FIXTURE, service.video.store.filePath(record));
-  await service.video.store.finish(record, { durationMs: 2000 });
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/screenshots`, id: record.id, service, file: service.video.store.filePath(record) };
+  const kept = await service.video.store.finish(record, {});
+  return { playable: kept!.playableBytes!, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/screenshots`, id: record.id, service, file: service.video.store.filePath(record) };
 }
 
 test('the video route serves the whole file, any byte range of it and a 416 outside it', async t => {
-  const { base, id, file } = await serve(t), whole = await fs.readFile(file);
+  const { base, id, file, playable } = await serve(t), onDisk = await fs.readFile(file), whole = onDisk.subarray(0, playable);
+  assert.ok(playable < onDisk.length, 'the seek index after the last fragment is not served');
   const all = await fetch(`${base}/video?id=${id}`);
   assert.deepEqual([all.status, all.headers.get('content-type'), all.headers.get('accept-ranges')], [200, 'video/mp4', 'bytes']);
   assert.deepEqual(Buffer.from(await all.arrayBuffer()), whole);
@@ -80,8 +81,8 @@ test('saving an eye stages the export in the user folder, streams it and removes
   assert.deepEqual(await fs.readdir(service.video.store.exportRoot), [], 'the staged export is removed once sent');
   assert.equal((await fetch(`${base}/video-eye?id=${id}&eye=middle`)).status, 400);
   const mono = await service.video.store.begin({ app: 'Cube', appName: 'Cube', platform: 'desktop', layout: 'single', width: 320, height: 120 });
-  await fs.copyFile(FIXTURE, service.video.store.filePath(mono));
-  await service.video.store.finish(mono, { durationMs: 2000 });
+  await fs.copyFile(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4'), service.video.store.filePath(mono));
+  await service.video.store.finish(mono, {});
   assert.equal((await fetch(`${base}/video-eye?id=${mono.id}&eye=left`)).status, 409);
   assert.equal(calls.length, 1, 'a mono clip never reaches the encoder');
 });
