@@ -1037,9 +1037,11 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-group-header { display: grid; gap: var(--ds-space-8); margin-bottom: var(--ds-space-8); }
 .ds-setup-group-header h4, .ds-setup-card .ds-setup-heading > .ds-setup-label { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-semibold); }
 .ds-setup-checks { display: grid; grid-auto-rows: 1fr; margin: 0; padding: 0; list-style: none; }
-.ds-setup-checks > .ds-setup-step { min-block-size: calc(var(--ds-header-control-h) + 1px); padding-block: var(--ds-space-4); align-items: center; box-sizing: border-box; }
+.ds-setup-checks > .ds-setup-step, .ds-setup-status { min-block-size: calc(var(--ds-header-control-h) + 1px); padding-block: var(--ds-space-4); align-items: center; box-sizing: border-box; }
 .ds-setup-checks > .ds-setup-step > :first-child { overflow-wrap: anywhere; }
 .ds-setup-checks > .ds-setup-step > :nth-child(2) { justify-self: end; }
+.ds-setup-status { border-bottom: 0; align-items: center; }
+.ds-setup-status > :last-child { justify-self: end; }
 .ds-setup-checks .ds-setup-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
 .ds-setup-checks > .ds-setup-step:last-child { border-bottom-color: transparent; }
 .ds-setup-choices { gap: 0; }

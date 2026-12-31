@@ -19,7 +19,7 @@ export function RunModal({ run, spec, pending, stop, next, answer }: { run: Pick
       <h3 id="test-run-title"><span className="ds-help">{spec.title}</span><strong className="ds-dialog-title">{pos < 0 ? 'Prepare test' : parts[pos].name}</strong></h3>
       <DialogCornerActions>{run.canAdvance && !run.prompt && <Button size="sm" disabled={pending} onClick={next}>Next</Button>}<Button size="sm" disabled={pending} onClick={stop}>Stop test</Button></DialogCornerActions>
     </DialogHeader>
-      <Stack><Flex gap={8} align="center"><Badge tone={blocked?"warn":"run"}>Running</Badge><span className="muted">{pos < 0 ? (run.part === 'all' ? 'All steps' : parts[0].name) : `Step ${pos+1} of ${parts.length}`}</span></Flex>
+      <Stack><div className="ds-setup-step ds-setup-status"><span className="muted">{run.part === 'all' ? 'All steps' : parts[0]?.name}</span><Badge tone={blocked?"warn":"run"}>Running</Badge></div>
       {prep && <div><span className="ds-help">Preparation · {prep.current+1} of {prep.steps.length}</span><strong>{prep.steps[prep.current]}</strong></div>}
       <p className="ds-dialog-instruction" role="status">{!failed && run.prompt?.settings && <>{run.prompt.settings}<br /></>}{message}</p>
       {prep && <><ol className="ds-setup-checks" aria-label="Preparation progress">{prep.steps.map((name,i)=><li className="ds-setup-step" key={name} aria-current={i===prep.current?'step':undefined}><span>{i+1}. {name}</span>{i<prep.current?<Badge>Done</Badge>:i===prep.current?<Badge tone={blocked?'warn':'run'}>{blocked?'Not ready':'Running'}</Badge>:null}</li>)}</ol>{blocked && <p>The selected part has not started.</p>}</>}</Stack>
