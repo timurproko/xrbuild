@@ -265,7 +265,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (chevron-left and chevron-right glyphs): two icon paths are added to the shared icon table that setup bundles.
   // Built without identifier minification, the bundles differ only by those two entries; minified, local names shift.
   // No imports, URLs or visible text change; the marker inventory stays empty.
-  'setup.mjs': ['47bd265b5a785234fb29376e0089e846b5e82643056277aced120a282ebb6464', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (both of the above together): the bundle holds the size easing and the two chevron paths, 34,247 bytes; no
+  // marker, visible text, import or URL changes.
+  'setup.mjs': ['6344817fdb915883860b9635e48ab99fde4c7db2275692bdf26d06de8e8475df', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
