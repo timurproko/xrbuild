@@ -1167,9 +1167,9 @@ int main() {
           LOGI("[host] view switch done: %s", stereo ? "3D" : "2D");
         }
       }
-      if (channel::EyeSize eye{eyeW, eyeH}; !iconRender && !viewSwitching
-          && channel::followWindowEye(presenter.clientW(), presenter.clientH(), dinfo.eye_width > 0 || dinfo.eye_height > 0, args.eyeW > 0, stereo, eye)) {
-        eyeW = eye.width, eyeH = eye.height;
+      if (channel::EyeSize windowEye{eyeW, eyeH}; !iconRender && !viewSwitching
+          && channel::followWindowEye(presenter.clientW(), presenter.clientH(), dinfo.eye_width > 0 || dinfo.eye_height > 0, args.eyeW > 0, stereo, windowEye)) {
+        eyeW = windowEye.width, eyeH = windowEye.height;
         pageW = eyeW, pageH = eyeH;
         LOGI("[host] window resized: page %dx%d", pageW, pageH);
         client->resize(pageW, pageH);
