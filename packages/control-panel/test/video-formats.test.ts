@@ -35,7 +35,7 @@ test('an unchanged GPU and driver reads the kept answer and starts no encoder; a
   assert.deepEqual(queries.slice(3), ['key', 'probe']);
 });
 
-test('a host with no FFmpeg is told as the reason, and that answer is not kept', async t => {
+test('a host with no FFmpeg is told as the reason, that answer is not kept, and a kept answer is not used once the files are gone', async t => {
   let current = gpu({ formats: [], reason: 'Video is off: FFmpeg\'s avcodec-63.dll is not beside the app.' });
   const { formats, queries, dir } = await setup(t, () => current);
   assert.deepEqual(await formats.choices(), { options: [], problem: current.reason });
@@ -43,14 +43,10 @@ test('a host with no FFmpeg is told as the reason, and that answer is not kept',
   current = gpu();
   assert.equal((await formats.choices()).options.length, 2);
   assert.deepEqual(queries, ['key', 'key', 'probe'], 'the host is not probed while its libraries are missing');
-});
-
-test('a kept answer never speaks for a PC whose encoder files have gone missing', async t => {
-  let current = gpu();
-  const { formats } = await setup(t, () => current);
-  assert.equal((await formats.choices()).options.length, 2);
-  current = gpu({ formats: [], reason: 'Video is off: FFmpeg\'s avcodec-63.dll is not beside the app.' });
-  assert.deepEqual(await formats.choices(), { options: [], problem: current.reason });
+  // A kept answer never speaks for a PC whose encoder files have gone missing since.
+  const reason = 'Video is off: FFmpeg\'s avcodec-63.dll is not beside the app.';
+  current = gpu({ formats: [], reason });
+  assert.deepEqual(await formats.choices(), { options: [], problem: reason });
 });
 
 test('another adapter, revision or encoder library of the same name is probed again', async t => {

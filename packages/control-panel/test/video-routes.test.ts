@@ -45,7 +45,7 @@ async function serve(t: TestContext, exportEye?: ExportStandIn) {
   return { playable: kept!.playableBytes!, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/screenshots`, id: record.id, service, file: service.video.store.filePath(record) };
 }
 
-test('the video route serves the whole file, any byte range of it and a 416 outside it', async t => {
+test('the video route serves the whole file, any byte range of it, a 416 outside it and a 404 for an id outside the store', async t => {
   const { base, id, file, playable } = await serve(t), onDisk = await fs.readFile(file), whole = onDisk.subarray(0, playable);
   assert.equal(playable, (await fs.stat(FIXTURE)).size, 'the clip is served with its seek index and without the cut-off fragment');
   assert.ok(playable < onDisk.length);
@@ -60,11 +60,7 @@ test('the video route serves the whole file, any byte range of it and a 416 outs
   assert.deepEqual(Buffer.from(await tail.arrayBuffer()), whole.subarray(whole.length - 100));
   const beyond = await fetch(`${base}/video?id=${id}`, { headers: { range: `bytes=${whole.length}-` } });
   assert.deepEqual([beyond.status, beyond.headers.get('content-range')], [416, `bytes */${whole.length}`]);
-});
-
-test('a video id outside the store is not found', async t => {
-  const { base } = await serve(t);
-  for (const id of ['20261230-100000-station-zzzz', '../../secret', '']) assert.equal((await fetch(`${base}/video?id=${encodeURIComponent(id)}`)).status, 404, id);
+  for (const other of ['20261230-100000-station-zzzz', '../../secret', '']) assert.equal((await fetch(`${base}/video?id=${encodeURIComponent(other)}`)).status, 404, `an id outside the store: ${other}`);
 });
 
 test('saving an eye stages the export in the user folder, streams it and removes it; a mono clip has none to choose', async t => {
@@ -127,7 +123,7 @@ test('the active clip is not played or exported and a stopped one is', async t =
 
 test('deleting a video removes its file and record', async t => {
   const { base, id, service } = await serve(t);
-  const response = await fetch(`${base}/video-delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
+  const response = await fetch(`${base}/delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
   assert.equal(response.status, 200);
   assert.deepEqual(await service.video.list(), []);
 });
@@ -137,4 +133,22 @@ test('a clip shorter than its playable part is refused, never offered as a short
   const { base, id, file, playable } = await serve(t);
   await fs.truncate(file, playable - 1);
   for (const url of [`${base}/video?id=${id}`, `${base}/video-eye?id=${id}&eye=left`]) assert.equal((await fetch(url)).status, 404, url);
+});
+
+// Intent: XR2-1065 finding serve-and-export-one-playable-clip: the handle opened for a request is closed when the request cannot go on.
+test('a playback request whose file cannot be read closes the handle it opened', async t => {
+  const { base, id, service } = await serve(t);
+  const open = service.video.store.openClip.bind(service.video.store);
+  let opened = 0, closed = 0;
+  service.video.store.openClip = async record => {
+    const handle = await open(record), close = handle.close.bind(handle), stat = handle.stat.bind(handle);
+    opened++;
+    // Only the route's own plain stat fails; the store's identity check reads the same handle with a bigint stat.
+    handle.stat = ((...args: unknown[]) => args.length ? stat(...args as []) : Promise.reject(new Error('the disk went away'))) as typeof handle.stat;
+    handle.close = async () => { closed++; await close(); };
+    return handle;
+  };
+  assert.equal((await fetch(`${base}/video?id=${id}`)).status, 404);
+  assert.ok(opened > 0);
+  assert.equal(closed, opened, 'every handle the request opened is closed');
 });

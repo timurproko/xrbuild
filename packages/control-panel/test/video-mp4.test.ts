@@ -82,9 +82,12 @@ test('the seek index after the last fragment is not part of the playable end', a
   assert.equal(found?.keepBytes, whole.indexOf(Buffer.from('mfra')) - 4);
 });
 
-test('a limit reads only the playable prefix, so a corrupt tail after it cannot stop a valid clip being saved', async t => {
+test('a limit reads only the playable prefix: a whole fragment after it is not part of the clip', async t => {
   const whole = await fs.readFile(FIXTURE), file = path.join(await folder(t), 'tail.mp4');
-  await fs.writeFile(file, Buffer.concat([whole, Buffer.from('\xff\xff\xff\xffnot a box at all', 'latin1')]));
+  // The fragment after the limit is the clip's last one again, byte for byte: a parser that ignored the limit would count five.
+  const last = whole.subarray(whole.lastIndexOf(Buffer.from('moof')) - 4, whole.indexOf(Buffer.from('mfra')) - 4);
+  await fs.writeFile(file, Buffer.concat([whole, last]));
+  assert.equal((await inspectFragments(file))?.fragments, 5);
   const found = await inspectFragments(file, whole.length);
   assert.deepEqual([found?.fragments, found?.validEnd], [4, whole.length]);
 });

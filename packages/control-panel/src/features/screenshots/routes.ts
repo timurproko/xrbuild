@@ -26,8 +26,11 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
   const handle: Route['handle'] = async ({ method, path, req, res }) => {
     const rest = path.split('/').slice(1);
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    // The request's body is read once: a photo and a video are found by the same id.
+    let given: Promise<unknown> | undefined;
+    const idOf = () => given ??= method === 'GET' ? Promise.resolve(url.searchParams.get('id')) : readJson<{ id?: unknown }>(req).then(body => body.id);
     const named = async () => {
-      const id = method === 'GET' ? url.searchParams.get('id') : (await readJson<{ id?: unknown }>(req)).id;
+      const id = await idOf();
       const record = typeof id === 'string' ? await service.store.find(id) : null;
       if (!record) throw new HttpError(404, 'That screenshot is no longer there');
       return record;
@@ -41,25 +44,34 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return { handled: true };
     }
     if (key === 'POST capture') { sendJson(res, 200, await service.capture()); return { handled: true }; }
-    if (key === 'POST delete') {
-      const record = await named();
-      await service.store.remove(record.id);
-      sendJson(res, 200, { deleted: record.id });
-      return { handled: true };
-    }
-    if (key === 'POST open-folder') {
-      const body = await readJson<{ id?: unknown }>(req);
-      const record = typeof body.id === 'string' ? await service.store.find(body.id) : null;
-      await service.openFolder(record);
-      sendJson(res, 200, { opened: true });
-      return { handled: true };
-    }
     const clip = async () => {
-      const id = method === 'GET' ? url.searchParams.get('id') : (await readJson<{ id?: unknown }>(req)).id;
+      const id = await idOf();
       const record = typeof id === 'string' ? await service.video.store.find(id, service.video.activeId) : null;
       if (!record) throw new HttpError(404, 'That video is no longer there');
       return record;
     };
+    // Delete and Show in folder take a photo's or a video's id alike; a video is found only when no photo has the id.
+    const isPhoto = async () => { const id = await idOf(); return typeof id === 'string' && !!(await service.store.find(id)); };
+    if (key === 'POST delete') {
+      if (await isPhoto()) {
+        const record = await named();
+        await service.store.remove(record.id);
+        sendJson(res, 200, { deleted: record.id });
+        return { handled: true };
+      }
+      const record = await clip();
+      if (record.id === service.video.activeId) throw new HttpError(409, 'Stop the recording before deleting it');
+      await service.video.store.remove(record).catch(() => { throw new HttpError(409, 'This video could not be deleted just now; try again'); });
+      sendJson(res, 200, { deleted: record.id });
+      return { handled: true };
+    }
+    if (key === 'POST open-folder') {
+      const id = await idOf();
+      if (typeof id === 'string' && !(await isPhoto())) await service.openVideoFolder(await clip());
+      else await service.openFolder(typeof id === 'string' ? await service.store.find(id) : null);
+      sendJson(res, 200, { opened: true });
+      return { handled: true };
+    }
     if (key === 'POST video-start') {
       const asked = (await readJson<{ format?: unknown }>(req).catch(() => ({} as { format?: unknown }))).format;
       if (asked !== undefined && !isVideoFormat(asked)) throw new HttpError(400, 'That video format is not known');
@@ -68,19 +80,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     }
     if (key === 'GET video-formats') { sendJson(res, 200, { formats: await service.videoFormats() }); return { handled: true }; }
     if (key === 'POST video-stop') { sendJson(res, 200, await service.video.stop()); return { handled: true }; }
-    if (key === 'POST video-delete') {
-      const record = await clip();
-      if (record.id === service.video.activeId) throw new HttpError(409, 'Stop the recording before deleting it');
-      await service.video.store.remove(record).catch(() => { throw new HttpError(409, 'This video could not be deleted just now; try again'); });
-      sendJson(res, 200, { deleted: record.id });
-      return { handled: true };
-    }
-    if (key === 'POST video-open-folder') {
-      const record = await clip();
-      await service.openVideoFolder(record);
-      sendJson(res, 200, { opened: true });
-      return { handled: true };
-    }
     // A clip being written is neither played nor exported: its file is still growing under the host.
     const finished = async () => {
       const record = await clip();
@@ -149,8 +148,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     defineRoute('POST', 'screenshots/video-start', 'screenshots', 'sync', false, handle),
     defineRoute('GET', 'screenshots/video-formats', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/video-stop', 'screenshots', 'sync', false, handle),
-    defineRoute('POST', 'screenshots/video-delete', 'screenshots', 'sync', false, handle),
-    defineRoute('POST', 'screenshots/video-open-folder', 'screenshots', 'independent', false, handle),
     defineRoute('GET', 'screenshots/video', 'screenshots', 'wait', false, handle),
     defineRoute('GET', 'screenshots/video-eye', 'screenshots', 'wait', false, handle)];
 }
