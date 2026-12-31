@@ -655,6 +655,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }}),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: () => panel.acquireTestCapture(),
+    outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { take?: { id: string } | null } } | undefined;
       const take = state?.capture?.take;

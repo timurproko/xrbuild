@@ -2113,6 +2113,7 @@ export class Panel {
     return this.settingsFeature.setRunSettings(p, run, body);
   }
   /** What the page says of its drawing with each poll; the Output log names it when a choice gets no answer. */
+  headsetOutputLines(since: number): { at: number; line: string }[] { return this.settingsFeature.outputLog.since(since); }
   headsetPageStatus(frameAge: string | null, hidden: string | null): void {
     const age = frameAge !== null && /^\d{1,9}$/.test(frameAge) ? Number(frameAge) : null;
     this.settingsFeature.outputLog.pageStatus(age, hidden === '1');

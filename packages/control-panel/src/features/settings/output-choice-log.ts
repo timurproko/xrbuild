@@ -15,7 +15,18 @@ export class OutputChoiceLog {
   constructor(write: (line: string) => void, now: () => number = Date.now) { this.write = write; this.now = now; }
 
   private seconds(ms: number): string { return `${(Math.max(0, ms) / 1000).toFixed(1)} s`; }
-  private line(choice: Choice, text: string): void { this.write(`[Headset] Output ${choice.mode.toUpperCase()} ${text}`); }
+  private readonly lines: { at: number; line: string }[] = [];
+
+  private emit(line: string): void {
+    this.lines.push({ at: this.now(), line });
+    if (this.lines.length > 100) this.lines.shift();
+    this.write(line);
+  }
+
+  /** The lines written since `at`, kept past the end of a run so a Debug test report can carry them. */
+  since(at: number): { at: number; line: string }[] { return this.lines.filter(entry => entry.at >= at); }
+
+  private line(choice: Choice, text: string): void { this.emit(`[Headset] Output ${choice.mode.toUpperCase()} ${text}`); }
 
   /** A newer choice replaces one still unresolved; the older one never got an answer. */
   chosen(mode: Mode, requestId: string, document: string): void {
@@ -23,7 +34,7 @@ export class OutputChoiceLog {
     this.choice = { mode, requestId, document, at: this.now() };
   }
 
-  refused(mode: Mode, reason: string): void { this.write(`[Headset] Output ${mode.toUpperCase()} refused (409): ${reason}`); }
+  refused(mode: Mode, reason: string): void { this.emit(`[Headset] Output ${mode.toUpperCase()} refused (409): ${reason}`); }
 
   pageStatus(frameAgeMs: number | null, hidden: boolean): void { this.status = { at: this.now(), frameAgeMs, hidden }; }
 
