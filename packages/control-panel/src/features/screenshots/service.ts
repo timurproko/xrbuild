@@ -43,8 +43,8 @@ export class ScreenshotService implements ScreenshotRoutePort {
         if (shot.stereo) { mode = shot.mode; layout = 'sbs'; scene = 'app'; } else { mono = EYE_FALLBACKS[shot.why]; target = shot.file; }
       }
       else {
-        const saved = await this.ports.captureHostPage(file);
-        if (platform === 'station' && saved.stereo) layout = 'sbs';
+        // Desktop and Station run the same display host, which answers whether its view was 3D (both eyes side by side).
+        if ((await this.ports.captureHostPage(file)).stereo) layout = 'sbs';
       }
       return await this.store.commit({ id, target, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now(), ...(scene ? { scene } : {}), ...(mode ? { mode } : {}), ...(mono ? { mono } : {}) });
     } catch (error) {

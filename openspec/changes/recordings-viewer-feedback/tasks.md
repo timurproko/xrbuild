@@ -1,0 +1,9 @@
+# Tasks
+
+## 1. The viewer's More options menu opens above the viewer
+
+- [x] 1.1 Make the viewer's three-dot menu the shared Popover and cover it with a browser test that presses the real button at a wide and a narrow window, saves an eye and checks Escape closes the menu before the viewer.
+
+## 2. Desktop 3D photos keep both eyes
+
+- [x] 2.1 Keep a native photo side by side whenever the display host reports a 3D view, on Desktop as on Station, and cover it with a test through the host's control pipe for Desktop 3D, Station 3D and Desktop 2D.
