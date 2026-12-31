@@ -34,8 +34,13 @@ export interface Item {
 export interface RecordingsState {
   photos: Photo[]; photoCapture: PhotoCapture; takes: Take[]; handsCapture: HandsCapture | null;
   platform: string; format: string;
+  /**
+   * Keys of the items deleted on this page, hidden from the moment Delete is confirmed. A key stays after its deletion
+   * succeeds, so a list read before the file went cannot draw it again; it leaves only when the deletion fails.
+   */
+  deleted: string[];
 }
-export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, takes: [], handsCapture: null, platform: 'all', format: 'all' };
+export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, takes: [], handsCapture: null, platform: 'all', format: 'all', deleted: [] };
 
 export function createStore() {
   let state = initial;
@@ -51,12 +56,13 @@ export const useStore = (store: Store) => useSyncExternalStore(store.subscribe, 
 
 const knownPlatform = (value: string | undefined) => PLATFORMS.includes(value as typeof PLATFORMS[number]) ? value as string : 'unknown';
 
-export function itemsOf(state: Pick<RecordingsState, 'photos' | 'takes'>): Item[] {
+export function itemsOf(state: Pick<RecordingsState, 'photos' | 'takes'> & Partial<Pick<RecordingsState, 'deleted'>>): Item[] {
   const items: Item[] = state.photos.map(photo => ({ key: `photo:${photo.id}`, type: 'photo', title: photo.appName, platform: knownPlatform(photo.platform), at: photo.takenAt, stereo: photo.layout === 'sbs', photo }));
   for (const take of state.takes) {
     items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') && !take.kinds.includes('webxr-hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || 0, stereo: false, take });
   }
-  return items.sort((a, b) => b.at - a.at || (a.key < b.key ? 1 : -1));
+  const deleted = new Set(state.deleted);
+  return items.filter(item => !deleted.has(item.key)).sort((a, b) => b.at - a.at || (a.key < b.key ? 1 : -1));
 }
 
 /** Both filters intersect; an empty library and a filter that matches nothing are told apart by the caller. */

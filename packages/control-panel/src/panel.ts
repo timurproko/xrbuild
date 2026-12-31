@@ -3424,6 +3424,13 @@ export class Panel {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
         else { await fs.mkdir(folder, { recursive: true }); this.openInShell(folder); }
       },
+      // The Recorder owns its library: it answers only for a take it lists, from its own folders.
+      takeFile: async id => {
+        try {
+          const found = await this.extensions.invoke('bundled:hand-recorder', 'file', 'POST', { id }) as { file?: unknown } | undefined;
+          return typeof found?.file === 'string' ? found.file : null;
+        } catch (error) { throw new HttpError((error as { status?: number }).status ?? 409, (error as Error).message); }
+      },
     });
   }
   get screenshots() { return this.screenshotService.store; }

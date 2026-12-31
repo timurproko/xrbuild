@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
 import { EYE_FALLBACKS, type EyeFallback } from '../../headset-eye-capture.ts';
@@ -15,6 +16,8 @@ export interface ScreenshotPorts {
   /** Both eyes of one headset frame, written to `target` as a side-by-side PNG; or, with the reason it could not, the single system photo written to `file`. */
   captureHeadset(target: string): Promise<{ stereo: true; mode: 'mr' | 'vr' } | { stereo: false; why: EyeFallback; file: string }>;
   openFolder(path: string, file?: string): Promise<void>;
+  /** The file of a Hands take the Recorder lists, or null when it lists none with this ID. */
+  takeFile(id: string): Promise<string | null>;
 }
 
 export class ScreenshotService implements ScreenshotRoutePort {
@@ -59,4 +62,10 @@ export class ScreenshotService implements ScreenshotRoutePort {
   }
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
+
+  async openTakeFolder(id: string): Promise<void> {
+    const file = await this.ports.takeFile(id);
+    if (!file) throw new HttpError(404, 'That recording is no longer there');
+    await this.ports.openFolder(path.dirname(file), file);
+  }
 }
