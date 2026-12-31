@@ -1,0 +1,43 @@
+# Dependabot version and security updates, grouped into one pull request per ecosystem and lockfile directory each month.
+# npm covers the pnpm workspaces (pnpm-lock.yaml) too: Dependabot's npm ecosystem reads pnpm lockfiles.
+# The root and embedded/ lockfiles cover every workspace package beneath them; the packager toolchain has its own
+# npm lockfile. No ignore list: every update is offered, and labels are off (labels: []).
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directories:
+      - "/"
+      - "/embedded"
+      - "/embedded/plugins/platform-headset/packager/toolchain"
+    schedule:
+      interval: monthly
+    labels: []
+    commit-message:
+      prefix: chore
+    groups:
+      npm-version-updates:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      npm-security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    labels: []
+    commit-message:
+      prefix: chore
+    groups:
+      github-actions-version-updates:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      github-actions-security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
