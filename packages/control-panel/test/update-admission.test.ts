@@ -181,8 +181,27 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
 
 // Bug seen on main CI: an Update queued during a run started when closing the panel stopped that run, after shutdown had
 // already cancelled jobs.
+// Bug seen on Windows, locally and in CI: closing left the queued Update's fetch writing core/.git, so removing the fixture
+// failed (EBUSY on .git/FETCH_HEAD, ENOTEMPTY on .git).
 test('closing the panel stops a running app without starting the Update queued behind it', { timeout: 90000 }, async t => {
   const f = await serverFixture(t), runner = f.server.panel.runner;
+  // The queued fetch waits at its first fetch until something stops it, so closing always overlaps it.
+  const fetching = gate(), held = gate(), running = new Set<Promise<unknown>>();
+  f.onCleanup(async () => { held.release(); await Promise.allSettled(running); });
+  f.server.panel.updateDeps.git = (args, cwd, opts) => {
+    const work = (async () => {
+      if (args[0] === 'fetch') {
+        fetching.release();
+        await new Promise<void>(resolve => {
+          void held.wait.then(resolve);
+          if (opts?.signal?.aborted) resolve(); else opts?.signal?.addEventListener('abort', () => resolve(), { once: true });
+        });
+      }
+      return f.runner(args, cwd, opts);
+    })();
+    running.add(work); void work.finally(() => running.delete(work)).catch(() => {});
+    return work;
+  };
   await f.core.publish(); const before = f.core.head();
   await runner.startPreview({ projectId: 'demo', projectDir: path.join(f.workspace.checkout, 'projects/demo') }, 'built', async (_url, started) => {
     const browser = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
@@ -191,7 +210,9 @@ test('closing the panel stops a running app without starting the Update queued b
   });
   const queued = await f.request('POST');
   assert.equal(queued.status, 202); assert.equal(queued.data.queued, true);
+  await fetching.wait;
   await f.server.close();
+  assert.equal(running.size, 0, 'closing ended the queued fetch\'s Git');
   assert.equal(runner.busy, false, 'closing stopped the app');
   assert.deepEqual(f.server.panel.jobs.list().map(job => job.kind), []);
   assert.equal(f.core.head(), before);

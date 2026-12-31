@@ -46,6 +46,7 @@ export class UpdateFeature implements UpdateRoutePort {
   private queuedHeldReview: string | null = null;
   private queuedRetry: NodeJS.Timeout | null = null;
   private heldReviewReads = new Set<Promise<unknown>>();
+  private readonly queuedFetches = new Set<{ work: Promise<void>; stop: AbortController }>();
   private lastIncoming: IncomingRead | null = null;
   /** The newest read that covered an offer: a later read that failed does not take the list an offer opens. */
   private listed: IncomingRead | null = null;
@@ -256,8 +257,24 @@ export class UpdateFeature implements UpdateRoutePort {
     this.queuedHeldReview = heldReviewToken ?? null;
     this.queuedReviewed = reviewed;
     this.setUpdateQueued(true);
-    this.ports.fetchSources();
+    this.fetchQueuedSources();
     return { queued: true };
+  }
+
+  /** The fetch writes into both clones' .git while the app runs, so the panel owns it until its Git exits. */
+  private fetchQueuedSources(): void {
+    // Disposal may already have collected the fetches it stops: one started now could outlive the panel's close.
+    if (this.ports.isDisposing()) return;
+    const stop = new AbortController(), fetch = { work: this.ports.fetchSources(stop.signal).catch(() => {}), stop };
+    this.queuedFetches.add(fetch);
+    void fetch.work.finally(() => this.queuedFetches.delete(fetch));
+  }
+
+  /** Stops every queued Update fetch; settles once their Git has exited, so nothing writes the clones after the panel closes. */
+  async stopFetches(): Promise<void> {
+    const fetches = [...this.queuedFetches];
+    for (const fetch of fetches) fetch.stop.abort();
+    await Promise.all(fetches.map(fetch => fetch.work));
   }
 
   startQueuedUpdate(): void {

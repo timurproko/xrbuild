@@ -37,7 +37,8 @@ export interface UpdateFeaturePorts {
   appHoldsHost(): boolean;
   quitPending(): boolean;
   desktopSetupBusy(): Promise<boolean>;
-  fetchSources(): void;
+  /** Settles once the fetch's Git has exited, also after `signal` stopped it. */
+  fetchSources(signal: AbortSignal): Promise<void>;
 }
 
 export interface UpdateActivation {
