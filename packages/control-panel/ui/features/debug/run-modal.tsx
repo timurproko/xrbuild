@@ -25,7 +25,7 @@ export function RunModal({ run, spec, pending, stop, next, answer }: { run: Dial
     </DialogHeader>
       <Stack><div className="ds-setup-step ds-setup-status"><span className="muted">{selection}</span><Badge tone={tone}>{label}</Badge></div>
       {prep && <div><span className="ds-help">Preparation · {prep.current+1} of {prep.steps.length}</span><strong>{prep.steps[prep.current]}</strong></div>}
-      <p className="ds-dialog-instruction" role="status">{message}</p>
+      <p className="ds-dialog-instruction" role="status">{!failed && run.prompt?.settings && <>{run.prompt.settings}<br /></>}{message}</p>
       {prep && <ol className="ds-setup-checks" aria-label="Preparation progress">{prep.steps.map((name,i)=><li className="ds-setup-step" key={name} aria-current={i===prep.current?'step':undefined}><span>{i+1}. {name}</span>{label === 'Done' || i<prep.current?<Badge>Done</Badge>:i===prep.current?<Badge tone={tone}>{blocked?'Not ready':label}</Badge>:null}</li>)}</ol>}</Stack>
       {run.prompt && <Stack><Flex gap={8}>{run.prompt.choices.map(option=><Button size="lg" key={option} disabled={pending} onClick={()=>answer(option)}>{option}</Button>)}
       {!run.prompt.recovery && <Button size="lg" disabled={pending} onClick={()=>setCustom(true)}>Other</Button>}</Flex>
