@@ -45,6 +45,8 @@ export class VideoService {
   readonly store: VideoStore;
   private readonly ports: VideoPorts;
   private current: Active | null = null;
+  /** Set before Start's first await, so a second press while the first still checks the disk cannot begin another clip. */
+  private reserved = false;
 
   constructor(ports: VideoPorts) { this.ports = ports; this.store = new VideoStore(ports.userRoot); }
 
@@ -62,9 +64,14 @@ export class VideoService {
 
   async start(): Promise<VideoRecord> {
     const run = this.ports.run();
-    if (this.current) throw new HttpError(409, 'A video is already being recorded');
+    if (this.current || this.reserved) throw new HttpError(409, 'A video is already being recorded');
     const reason = this.unavailable(run);
     if (reason) throw new HttpError(409, reason);
+    this.reserved = true;
+    try { return await this.begin(run); } finally { this.reserved = false; }
+  }
+
+  private async begin(run: ScreenshotRun): Promise<VideoRecord> {
     const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => Infinity);
     if (free < START_FREE_BYTES) throw new HttpError(409, 'Less than 1 GB is free where videos are kept, so recording would soon stop.');
     const app = run.projectId!.replace(/^bundled:/, 'bundled-').replaceAll('/', '-'), platform = run.platform!;
@@ -83,10 +90,10 @@ export class VideoService {
     }
     current.phase = 'recording';
     current.startedAt = Date.now();
-    current.offs.push(this.ports.host.onStopped(answer => { void this.settle(answer).catch(() => {}); }));
+    current.offs.push(this.ports.host.onStopped(answer => { void this.settle(current, answer).catch(() => {}); }));
     current.offs.push(this.ports.host.onRunEnded(() => {
       // The host answers its own shutdown first when it can; this keeps whatever is on disk when it could not.
-      setTimeout(() => { void this.settle({ ok: false, reason: 'The app ended before the recording was stopped.' }).catch(() => {}); }, this.ports.endGraceMs ?? 1500);
+      setTimeout(() => { void this.settle(current, { ok: false, reason: 'The app ended before the recording was stopped.' }).catch(() => {}); }, this.ports.endGraceMs ?? 1500);
     }));
     current.timer = setInterval(() => { void this.watchDisk(); }, this.ports.pollMs ?? 2000);
     return current.record;
@@ -104,12 +111,11 @@ export class VideoService {
     if (!current || current.phase !== 'recording') throw new HttpError(409, 'No video is being recorded');
     current.phase = 'stopping';
     const answer = await this.ports.host.stop().catch((error: Error): HostVideoStop => ({ ok: false, reason: error.message }));
-    return this.settle(reason ? { ...answer, reason } : answer);
+    return this.settle(current, reason ? { ...answer, reason } : answer);
   }
 
-  private settle(answer: HostVideoStop): Promise<VideoRecord> {
-    const current = this.current;
-    if (!current) return Promise.reject(new HttpError(409, 'No video is being recorded'));
+  /** Ends `current` only: a late answer or timer of an earlier clip never reaches the clip that replaced it. */
+  private settle(current: Active, answer: HostVideoStop): Promise<VideoRecord> {
     current.settling ??= (async () => {
       current.phase = 'saving';
       if (current.timer) clearInterval(current.timer);
@@ -119,7 +125,7 @@ export class VideoService {
         const kept = await this.store.finish(current.record, { durationMs: answer.durationMs, width: answer.width, height: answer.height, reason });
         if (!kept) throw new HttpError(409, `Nothing was recorded${answer.reason ? `: ${answer.reason}` : ''}`);
         return kept;
-      } finally { this.current = null; }
+      } finally { if (this.current === current) this.current = null; }
     })();
     return current.settling;
   }

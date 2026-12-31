@@ -1,7 +1,8 @@
 // Videos of a running app: where they are kept and what is known about each. They live in the person's own user profile
 // (`.xrbuild/recordings/video/<app>/<id>.mp4` with `<id>.json` beside it), never in a workspace, so a clip is never
-// committed by accident. A record is written when the clip starts, marked `recording`; whatever finishes it (the host's
-// answer, the run ending, the panel restarting) replaces it with `complete` or `partial` and, for a partial, the reason.
+// committed by accident. A record is written when the clip starts, marked `recording` and naming the process that writes it;
+// whatever finishes it (the host's answer, the run ending, the panel restarting) replaces it with `complete` or `partial` and,
+// for a partial, the reason. Reading never changes a file: only `finish` and the recovery of a clip whose writer is gone do.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isScreenshotPlatform, screenshotId, userProfileRoot, type ScreenshotLayout, type ScreenshotPlatform } from './screenshots.ts';
@@ -24,13 +25,19 @@ export interface VideoRecord {
   state: VideoState;
   /** Why a partial clip ends where it does. */
   reason?: string;
+  /** The panel process that writes a clip still marked `recording`. */
+  owner?: number;
 }
 
 const ID = /^[0-9]{8}-[0-9]{6}-[a-z]+-[0-9a-f]{4}$/;
 const APP = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
+
 export class VideoStore {
   readonly videoRoot: string;
+  /** Which app folder holds each known clip, so a thumbnail or a seek reads one record and never the whole library. */
+  private readonly where = new Map<string, string>();
   constructor(userRoot: string = userProfileRoot()) { this.videoRoot = path.join(path.resolve(userRoot), 'recordings', 'video'); }
 
   private appDir(app: string): string {
@@ -40,71 +47,141 @@ export class VideoStore {
   filePath(record: Pick<VideoRecord, 'app' | 'file'>): string { return path.join(this.appDir(record.app), record.file); }
   private sidecar(app: string, id: string): string { return path.join(this.appDir(app), `${id}.json`); }
 
+  /** A real directory of the library: a link, however it points, is never followed out of it. */
+  private async realDirectory(directory: string): Promise<void> {
+    const stats = await fs.lstat(directory);
+    if (!stats.isDirectory()) throw new Error('The video library holds a link where a folder belongs.');
+  }
+  private async library(app: string): Promise<string> {
+    const directory = this.appDir(app);
+    await fs.mkdir(directory, { recursive: true });
+    await this.realDirectory(this.videoRoot);
+    await this.realDirectory(directory);
+    return directory;
+  }
+  private async regularFile(file: string): Promise<string> {
+    const stats = await fs.lstat(file);
+    if (!stats.isFile()) throw new Error('That video is not a regular file.');
+    return file;
+  }
+  /** The clip's file once it is known to be a regular file in a real folder of the library; reading, serving and exporting go through it. */
+  async readablePath(record: Pick<VideoRecord, 'app' | 'file'>): Promise<string> {
+    await this.realDirectory(this.videoRoot);
+    await this.realDirectory(this.appDir(record.app));
+    return this.regularFile(this.filePath(record));
+  }
+  async folderOf(record: Pick<VideoRecord, 'app'>): Promise<string> {
+    await this.realDirectory(this.videoRoot);
+    await this.realDirectory(this.appDir(record.app));
+    return this.appDir(record.app);
+  }
+
   /** Reserves a clip: its record is written at once, so a clip the panel never finished is found and kept next time. */
-  async begin(entry: { app: string; appName: string; platform: ScreenshotPlatform; layout: ScreenshotLayout; width: number; height: number; takenAt?: number }): Promise<VideoRecord> {
-    await fs.mkdir(this.appDir(entry.app), { recursive: true });
+  async begin(entry: { app: string; appName: string; platform: ScreenshotPlatform; layout: ScreenshotLayout; width: number; height: number; takenAt?: number; owner?: number }): Promise<VideoRecord> {
+    await this.library(entry.app);
     const takenAt = entry.takenAt ?? Date.now(), id = screenshotId(entry.platform, new Date(takenAt));
-    const record: VideoRecord = { id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: entry.width, height: entry.height, takenAt, file: `${id}.mp4`, durationMs: 0, state: 'recording' };
+    const record: VideoRecord = { id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: entry.width, height: entry.height, takenAt, file: `${id}.mp4`, durationMs: 0, state: 'recording', owner: entry.owner ?? process.pid };
     await this.write(record);
     return record;
   }
 
   async write(record: VideoRecord): Promise<void> {
+    await this.library(record.app);
     const temporary = `${this.sidecar(record.app, record.id)}.tmp`;
     await fs.writeFile(temporary, JSON.stringify(record, null, 2));
     await fs.rename(temporary, this.sidecar(record.app, record.id));
+    this.where.set(record.id, record.app);
   }
 
-  /** Ends a clip: `complete`, or `partial` with the reason it stopped early. A file with no playable fragment is removed and null returned. */
+  /**
+   * Ends a clip: `complete`, or `partial` with the reason it stopped early. A file with no fragment at all is removed and
+   * null returned. A file that cannot be read is kept as it is, as a partial that says so; only a cut-short last fragment is trimmed.
+   */
   async finish(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; reason?: string }): Promise<VideoRecord | null> {
-    const file = this.filePath(record);
-    const found = await recoverFragments(file).catch(() => null);
+    let file: string;
+    try { file = await this.readablePath(record); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') { await this.remove(record); return null; }
+      return this.keep(record, `The video file could not be checked (${(error as Error).message}).`);
+    }
+    let found;
+    try { found = await recoverFragments(file); } catch (error) { return this.keep(record, outcome.reason ?? `The video file could not be checked (${(error as Error).message}).`); }
     if (!found) { await this.remove(record); return null; }
-    const done: VideoRecord = { ...record, durationMs: Math.round(outcome.durationMs && outcome.durationMs > 0 ? outcome.durationMs : found.durationMs), width: outcome.width || record.width, height: outcome.height || record.height, state: outcome.reason ? 'partial' : 'complete' };
+    const done: VideoRecord = { ...record, durationMs: Math.round(found.durationMs > 0 ? found.durationMs : outcome.durationMs ?? 0), width: found.width || outcome.width || record.width, height: found.height || outcome.height || record.height, state: outcome.reason ? 'partial' : 'complete' };
+    delete done.owner;
     if (outcome.reason) done.reason = outcome.reason; else delete done.reason;
     await this.write(done);
     return done;
   }
 
+  private async keep(record: VideoRecord, reason: string): Promise<VideoRecord> {
+    const kept: VideoRecord = { ...record, state: 'partial', reason };
+    delete kept.owner;
+    await this.write(kept);
+    return kept;
+  }
+
+  private async readRecord(app: string, id: string): Promise<VideoRecord | null> {
+    try {
+      const sidecar = await this.regularFile(this.sidecar(app, id));
+      const record = JSON.parse(await fs.readFile(sidecar, 'utf8')) as VideoRecord;
+      if (record.id !== id || record.app !== app || !isScreenshotPlatform(record.platform) || record.file !== `${id}.mp4` || !['recording', 'complete', 'partial'].includes(record.state)) return null;
+      await this.regularFile(path.join(this.appDir(app), record.file));
+      return record;
+    } catch { return null; /* a half-written, linked or hand-edited record is not listed */ }
+  }
+
   private async scan(): Promise<VideoRecord[]> {
     const found: VideoRecord[] = [];
+    try { await this.realDirectory(this.videoRoot); } catch { return found; }
     for (const app of await fs.readdir(this.videoRoot).catch(() => [] as string[])) {
       if (!APP.test(app)) continue;
+      try { await this.realDirectory(path.join(this.videoRoot, app)); } catch { continue; }
       for (const name of await fs.readdir(path.join(this.videoRoot, app)).catch(() => [] as string[])) {
         if (!name.endsWith('.json') || !ID.test(name.slice(0, -5))) continue;
-        try {
-          const record = JSON.parse(await fs.readFile(path.join(this.videoRoot, app, name), 'utf8')) as VideoRecord;
-          if (record.id !== name.slice(0, -5) || record.app !== app || !isScreenshotPlatform(record.platform) || record.file !== `${record.id}.mp4` || !['recording', 'complete', 'partial'].includes(record.state)) continue;
-          await fs.access(path.join(this.videoRoot, app, record.file));
-          found.push(record);
-        } catch { /* a half-written or hand-edited record is not listed */ }
+        const record = await this.readRecord(app, name.slice(0, -5));
+        if (record) { found.push(record); this.where.set(record.id, app); }
       }
     }
     return found;
   }
 
   /**
-   * Every clip, newest first. A clip still marked `recording` that `active` does not name was cut short (the panel or the
-   * PC stopped under it): it is kept as a partial up to its last whole fragment, or removed when it holds none.
+   * Keeps what a clip whose writer is gone had finished. A clip still marked `recording` is the writer's own until the process
+   * that owns it has ended (or is this panel and `active` does not name it): only then is it cut to its last whole fragment, or
+   * removed when it holds none.
    */
-  async list(active: string | null = null): Promise<VideoRecord[]> {
-    const records: VideoRecord[] = [];
+  async recover(active: string | null = null): Promise<void> {
     for (const record of await this.scan()) {
-      if (record.state !== 'recording') { records.push(record); continue; }
-      if (record.id === active) continue;
-      const kept = await this.finish(record, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
-      if (kept) records.push(kept);
+      if (record.state !== 'recording' || record.id === active) continue;
+      if (record.owner !== undefined && record.owner !== process.pid && alive(record.owner)) continue;
+      await this.finish(record, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
     }
+  }
+
+  /** Every finished clip, newest first. Clips still being written by another process are not listed until they finish. */
+  async list(active: string | null = null): Promise<VideoRecord[]> {
+    await this.recover(active);
+    const records = (await this.scan()).filter(record => record.state !== 'recording');
     return records.sort((a, b) => b.takenAt - a.takenAt || (a.id < b.id ? 1 : -1));
   }
 
+  /** One clip by id: its own record is read, not the library. */
   async find(id: string, active: string | null = null): Promise<VideoRecord | null> {
     if (!ID.test(id)) return null;
-    return (await this.list(active)).find(record => record.id === id) ?? null;
+    let app = this.where.get(id);
+    if (!app) { await this.scan(); app = this.where.get(id); }
+    const record = app ? await this.readRecord(app, id) : null;
+    if (!record) { this.where.delete(id); return null; }
+    if (record.state === 'recording') return record.id === active ? record : null;
+    return record;
   }
 
   async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file'>): Promise<void> {
-    await fs.rm(this.filePath(record), { force: true });
-    await fs.rm(this.sidecar(record.app, record.id), { force: true });
+    this.where.delete(record.id);
+    try { await this.realDirectory(this.appDir(record.app)); } catch { return; }
+    for (const file of [this.filePath(record), this.sidecar(record.app, record.id)]) {
+      const stats = await fs.lstat(file).catch(() => null);
+      if (stats && !stats.isDirectory()) await fs.rm(file, { force: true });
+    }
   }
 }

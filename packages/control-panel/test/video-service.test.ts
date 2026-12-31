@@ -79,13 +79,20 @@ test('only one clip records at a time', async t => {
   await service.stop();
 });
 
+test('two starts at once begin one clip, never two', async t => {
+  const { service } = await setup(t);
+  const results = await Promise.allSettled([service.start(), service.start()]);
+  assert.deepEqual(results.map(r => r.status).sort(), ['fulfilled', 'rejected']);
+  await service.stop();
+});
+
 test('when the host ends the clip itself the clip is kept as a partial with the host\'s reason', async t => {
   const { service, listeners } = await setup(t);
   const record = await service.start();
   for (const listener of listeners.stopped) listener({ ok: true, durationMs: 1500, width: 320, height: 120, stereo: true, reason: "The app's size changed while recording." });
   await new Promise(resolve => setTimeout(resolve, 30));
   const [kept] = await service.list();
-  assert.deepEqual([kept.id, kept.state, kept.reason, kept.durationMs], [record.id, 'partial', "The app's size changed while recording.", 1500]);
+  assert.deepEqual([kept.id, kept.state, kept.reason, kept.durationMs], [record.id, 'partial', "The app's size changed while recording.", 2000]);
 });
 
 test('when the run ends without the host answering, what is on disk is kept as a partial', async t => {

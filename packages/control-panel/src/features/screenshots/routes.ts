@@ -74,7 +74,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return { handled: true };
     }
     if (key === 'GET video') {
-      const record = await clip(), file = service.video.store.filePath(record), size = (await fs.stat(file)).size;
+      const record = await clip(), file = await service.video.store.readablePath(record), size = (await fs.stat(file)).size;
       const header = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' };
       const asked = req.headers.range;
       const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };
@@ -89,7 +89,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       if (record.layout !== 'sbs') throw new HttpError(409, 'This video has one view, not two eyes');
       const out = nodePath.join(os.tmpdir(), `xrb-eye-${randomUUID()}.mp4`);
       try {
-        await exportEye(service.video.store.filePath(record), out, eye);
+        await exportEye(await service.video.store.readablePath(record), out, eye);
         const size = (await fs.stat(out)).size;
         res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         await pipeline(createReadStream(out), res).catch(() => {});

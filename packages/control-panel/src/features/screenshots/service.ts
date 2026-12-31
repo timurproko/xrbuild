@@ -74,5 +74,5 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
 
-  openVideoFolder(record: VideoRecord | null): Promise<void> { return this.ports.openFolder(this.video.store.videoRoot, record ? this.video.store.filePath(record) : undefined); }
+  async openVideoFolder(record: VideoRecord | null): Promise<void> { const store = this.video.store; return this.ports.openFolder(store.videoRoot, record ? await store.readablePath(record) : undefined); }
 }

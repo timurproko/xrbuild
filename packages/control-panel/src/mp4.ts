@@ -38,7 +38,8 @@ export function children(bytes: Buffer, from: number, to: number): Box[] {
 
 const find = (bytes: Buffer, parent: Box, type: string) => children(bytes, parent.start + parent.headerSize, parent.start + parent.size).find(box => box.type === type);
 
-export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number }
+/** `trailing`: the top-level boxes after the last whole fragment; a `moof` there, or bytes past `validEnd`, is footage cut short. */
+export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; validEnd: number; trailing: string[] }
 
 /**
  * Reads the movie header's time scale and size, then adds up the sample durations of every complete `moof` + `mdat` pair.
@@ -89,15 +90,20 @@ export async function inspectFragments(file: string): Promise<Fragments | null> 
       fragments++;
       keepBytes = data.start + data.size;
     }
-    return { timescale, fragments, durationMs: timescale ? ticks * 1000 / timescale : 0, width, height, keepBytes };
+    const trailing = boxes.filter(box => box.start >= keepBytes).map(box => box.type);
+    return { timescale, fragments, durationMs: timescale ? ticks * 1000 / timescale : 0, width, height, keepBytes, validEnd: size === 0 ? 0 : boxes.length ? boxes[boxes.length - 1].start + boxes[boxes.length - 1].size : 0, trailing };
   } finally { await handle.close(); }
 }
 
-/** Drops an unfinished last fragment so the file ends on a whole box; null when no fragment is left to play. */
+/**
+ * Drops an unfinished last fragment so the file ends on a whole box. Seek data after the last fragment (`mfra`) is whole
+ * and stays. Null when no fragment is left to play; a read error is thrown, never read as "no video".
+ */
 export async function recoverFragments(file: string): Promise<Fragments | null> {
-  const found = await inspectFragments(file).catch(() => null);
+  const found = await inspectFragments(file);
   if (!found || found.fragments === 0) return null;
   const { size } = await fs.stat(file);
-  if (found.keepBytes < size) await fs.truncate(file, found.keepBytes);
+  const cutShort = found.validEnd < size || found.trailing.some(type => type === 'moof' || type === 'mdat');
+  if (cutShort) await fs.truncate(file, found.keepBytes);
   return found;
 }
