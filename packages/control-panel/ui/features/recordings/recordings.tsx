@@ -133,7 +133,7 @@ function PhotoViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
     catch (error) { fail((error as Error).message || 'Could not copy the image'); }
   };
   return (
-    <Viewer label="Photo" title={item.title} platform={item.platform} count={count} onClose={onClose} onStep={onStep}
+    <Viewer label={photo.scene === 'app' ? 'Photo · App scene only' : 'Photo'} title={item.title} platform={item.platform} count={count} onClose={onClose} onStep={onStep}
       controls={stereo ? <Segmented label="View"><SegmentedButton selected={view === 'left'} onClick={() => setView('left')}>Left</SegmentedButton><SegmentedButton selected={view === 'right'} onClick={() => setView('right')}>Right</SegmentedButton><SegmentedButton selected={view === 'compare'} onClick={() => setView('compare')}>Compare</SegmentedButton></Segmented> : null}
       actions={<ActionMenu onSave={save} onCopy={() => void copy()} saveLabels={stereo ? [{ eye: 'left', label: 'Save left eye' }, { eye: 'right', label: 'Save right eye' }] : [{ eye: 'left', label: 'Save' }]} />}>
       {view === 'compare'

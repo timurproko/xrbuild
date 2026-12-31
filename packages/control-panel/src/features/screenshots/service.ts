@@ -11,7 +11,8 @@ export interface ScreenshotPorts {
   run(): ScreenshotRun;
   capturePreviewPage(): Promise<Uint8Array>;
   captureHostPage(target: string): Promise<{ stereo: boolean }>;
-  captureHeadset(target: string): Promise<void>;
+  /** Both eyes of one headset frame, written to `target` as a side-by-side PNG. */
+  captureHeadset(target: string): Promise<{ mode: 'mr' | 'vr' }>;
   openFolder(path: string, file?: string): Promise<void>;
 }
 
@@ -32,16 +33,16 @@ export class ScreenshotService implements ScreenshotRoutePort {
     const app = run.projectId.replace(/^bundled:/, 'bundled-').replaceAll('/', '-');
     let target = '';
     try {
-      const { id, target: file } = await this.store.begin(app, platform, platform === 'headset' ? 'jpg' : 'png');
+      const { id, target: file } = await this.store.begin(app, platform, 'png');
       target = file;
-      let layout: ScreenshotLayout = 'single';
+      let layout: ScreenshotLayout = 'single', scene: 'app' | undefined, mode: 'mr' | 'vr' | undefined;
       if (platform === 'browser') await fs.writeFile(file, await this.ports.capturePreviewPage());
-      else if (platform === 'headset') await this.ports.captureHeadset(file);
+      else if (platform === 'headset') { ({ mode } = await this.ports.captureHeadset(file)); layout = 'sbs'; scene = 'app'; }
       else {
         const saved = await this.ports.captureHostPage(file);
         if (platform === 'station' && saved.stereo) layout = 'sbs';
       }
-      return await this.store.commit({ id, target: file, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now() });
+      return await this.store.commit({ id, target: file, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now(), ...(scene ? { scene } : {}), ...(mode ? { mode } : {}) });
     } catch (error) {
       if (target) await fs.rm(target, { force: true }).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(500, (error as Error).message);

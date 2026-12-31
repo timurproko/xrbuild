@@ -1,6 +1,7 @@
 // The Recorder photo and Hands check (Debug Tests only; docs/pc-checks.md): takes a photo of the running app and, where the
 // app offers a Hands recording target, a 5 s Hands recording, then reads both back from the Recordings library.
 import { randomUUID } from 'node:crypto';
+import { readEyeHalves } from './eye-halves.mjs';
 
 export async function recordingsCheck(run, { step, api, sleep, move }) {
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
@@ -12,8 +13,15 @@ export async function recordingsCheck(run, { step, api, sleep, move }) {
   const library = await api(run.port, 'GET', '/api/screenshots/list');
   const stored = library.screenshots.find(entry => entry.id === photo.id);
   const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/image?id=${encodeURIComponent(photo.id)}`);
-  const bytes = response.ok ? (await response.arrayBuffer()).byteLength : 0;
+  const image = response.ok ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0), bytes = image.byteLength;
   results.push(`Photo: ${stored ? `${stored.width}x${stored.height} ${stored.layout ?? 'single'} ${stored.platform ?? ''}`.trim() : 'not listed in Recordings'}; ${bytes > 0 ? `opened again, ${bytes} bytes` : 'could not be opened again'}.`);
+  if (stored?.platform === 'headset' && stored.layout === 'sbs') {
+    // The wearer's view is drawn once through each eye of one frame; identical halves would be one view drawn twice.
+    try {
+      const eyes = readEyeHalves(image), pct = value => `${(value * 100).toFixed(1)}%`;
+      results.push(`Headset eyes (${stored.mode ?? 'unknown'} session, ${stored.scene === 'app' ? 'app scene only' : 'source not labelled'}): ${eyes.eyeWidth}x${eyes.eyeHeight} each; the halves differ in ${pct(eyes.differing)} of pixels${eyes.differing === 0 ? ', so both eyes show the same view' : ''}; transparent ${pct(eyes.transparentLeft)} left, ${pct(eyes.transparentRight)} right.`);
+    } catch (error) { results.push(`Headset eyes: the photo could not be read back (${error.message}).`); }
+  }
   step('looking for a Hands recording target in the running app.');
   const before = await api(run.port, 'GET', recorder + 'state');
   const target = before.capture?.targets?.find(entry => entry.eligible);

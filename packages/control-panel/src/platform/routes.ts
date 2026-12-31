@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export type DiscoveryPolicy = 'independent' | 'wait' | 'wait-stale' | 'sync';
 
-const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame', '/api/headset/prepare']);
+const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame', '/api/headset/prepare', '/api/headset-eyes']);
 
 export function isPassiveRequest(pathname: string, route?: Pick<Route, 'passive'>): boolean {
   return route?.passive ?? PASSIVE_REQUESTS.has(pathname);

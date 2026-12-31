@@ -1,0 +1,115 @@
+// A still of the headset's two eyes, taken from the same XR frame: the app's own scene drawn once through each eye's view
+// into an offscreen target. Nothing the browser does not hand the page can appear in it (the room's passthrough, the
+// system's hands, menus and guardian), and the page never reads the session's opaque framebuffer or the cameras.
+import * as THREE from 'three';
+import { managedSettingsEndpoint } from './component-settings-client.ts';
+
+/** What a capture leaves out, in the words a person reads next to the photo. */
+export const EYE_CAPTURE_OMITS = ['passthrough', 'system hands and menus', 'controller rays and models', 'post effects'] as const;
+
+/** Eyes closer than this are one view drawn twice, not two views; real headsets sit near 60 mm. */
+export const MIN_EYE_SEPARATION_MM = 20;
+
+export interface EyePixels { width: number; height: number; /** RGBA, first row at the top */ data: Uint8ClampedArray }
+
+/** One eye's view as the XR frame gave it. */
+export interface EyeView { eye: 'left' | 'right'; viewport: { x: number; y: number; width: number; height: number }; matrixWorld: THREE.Matrix4; projectionMatrix: THREE.Matrix4 }
+
+type ViewCamera = THREE.Camera & { viewport: THREE.Vector4 };
+
+/** The XR array camera's two views by the eye each view names, or null when the frame has not two distinct eye views. */
+export function eyeViews(cameras: readonly ViewCamera[], labels: readonly ('left' | 'right' | 'none')[]): { left: EyeView; right: EyeView; separationMm: number } | null {
+  if (cameras.length !== 2 || labels.length !== 2) return null;
+  const at = (eye: 'left' | 'right') => labels.indexOf(eye);
+  const l = at('left'), r = at('right');
+  if (l < 0 || r < 0) return null;
+  const make = (cam: ViewCamera, eye: 'left' | 'right'): EyeView => ({ eye, viewport: { x: cam.viewport.x, y: cam.viewport.y, width: cam.viewport.z, height: cam.viewport.w }, matrixWorld: cam.matrixWorld, projectionMatrix: cam.projectionMatrix });
+  const left = make(cameras[l]!, 'left'), right = make(cameras[r]!, 'right');
+  if (left.viewport.width !== right.viewport.width || left.viewport.height !== right.viewport.height || left.viewport.width < 1 || left.viewport.height < 1) return null;
+  const separationMm = new THREE.Vector3().setFromMatrixPosition(left.matrixWorld).distanceTo(new THREE.Vector3().setFromMatrixPosition(right.matrixWorld)) * 1000;
+  return { left, right, separationMm };
+}
+
+/** Left then right, side by side, as the Recordings viewer reads a stereo still. */
+export function packEyes(left: EyePixels, right: EyePixels): EyePixels {
+  if (left.width !== right.width || left.height !== right.height) throw new Error('The two eyes are not the same size');
+  const { width, height } = left, row = width * 4, out = new Uint8ClampedArray(row * 2 * height);
+  for (let y = 0; y < height; y++) {
+    out.set(left.data.subarray(y * row, (y + 1) * row), y * row * 2);
+    out.set(right.data.subarray(y * row, (y + 1) * row), y * row * 2 + row);
+  }
+  return { width: width * 2, height, data: out };
+}
+
+/** WebGL reads rows bottom first. */
+export function topDown(read: Uint8Array, width: number, height: number): EyePixels {
+  const row = width * 4, data = new Uint8ClampedArray(read.length);
+  for (let y = 0; y < height; y++) data.set(read.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+  return { width, height, data };
+}
+
+function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeView, target: THREE.WebGLRenderTarget): EyePixels {
+  const camera = new THREE.PerspectiveCamera();
+  camera.matrixAutoUpdate = false; camera.matrixWorldAutoUpdate = false;
+  camera.matrixWorld.copy(view.matrixWorld); camera.matrixWorldInverse.copy(view.matrixWorld).invert();
+  camera.projectionMatrix.copy(view.projectionMatrix); camera.projectionMatrixInverse.copy(view.projectionMatrix).invert();
+  renderer.setRenderTarget(target);
+  renderer.clear();
+  renderer.render(scene, camera);
+  const read = new Uint8Array(target.width * target.height * 4);
+  renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, read);
+  return topDown(read, target.width, target.height);
+}
+
+/**
+ * The scene of this frame through both eyes. XR rendering is switched off for the two offscreen draws and restored. The
+ * caller sets the scene background (transparent in passthrough) and clipping planes as for the frame it just drew.
+ */
+export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }): EyePixels {
+  const { width, height } = views.left.viewport;
+  const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: true });
+  target.texture.colorSpace = THREE.SRGBColorSpace;
+  const xr = renderer.xr.enabled, previousTarget = renderer.getRenderTarget();
+  renderer.xr.enabled = false;
+  try { return packEyes(drawEye(renderer, scene, views.left, target), drawEye(renderer, scene, views.right, target)); }
+  finally { renderer.xr.enabled = xr; renderer.setRenderTarget(previousTarget); target.dispose(); }
+}
+
+export interface EyeUpload { requestId: string; mode: 'mr' | 'vr'; separationMm: number; width: number; height: number }
+
+export function eyeCaptureEndpoint(href: string): URL | null { return managedSettingsEndpoint(href, '/api/headset-eyes'); }
+
+/** The upload as the panel reads it: the capture's facts in the query, the PNG as the body. */
+export function eyeUploadUrl(endpoint: URL, upload: EyeUpload): URL {
+  const url = new URL(endpoint);
+  url.searchParams.set('request', upload.requestId); url.searchParams.set('mode', upload.mode);
+  url.searchParams.set('separationMm', upload.separationMm.toFixed(1));
+  url.searchParams.set('width', String(upload.width)); url.searchParams.set('height', String(upload.height));
+  return url;
+}
+
+export async function encodePng(pixels: EyePixels): Promise<Blob> {
+  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(pixels.width, pixels.height) : Object.assign(document.createElement('canvas'), { width: pixels.width, height: pixels.height });
+  (canvas.getContext('2d') as CanvasRenderingContext2D).putImageData(new ImageData(pixels.data as Uint8ClampedArray<ArrayBuffer>, pixels.width, pixels.height), 0, 0);
+  if ('convertToBlob' in canvas) return canvas.convertToBlob({ type: 'image/png' });
+  return new Promise((resolve, reject) => (canvas as HTMLCanvasElement).toBlob(blob => blob ? resolve(blob) : reject(new Error('The capture could not be encoded')), 'image/png'));
+}
+
+/** Why the page could not take the capture, said to the panel so the person is not left waiting for its timeout. */
+export type EyeRefusal = 'no-views' | 'same-view' | 'failed';
+
+/** Tells the panel this request will not get a capture. */
+export async function refuseEyeCapture(href: string, requestId: string, reason: EyeRefusal, send: typeof fetch = globalThis.fetch): Promise<void> {
+  const endpoint = eyeCaptureEndpoint(href);
+  if (!endpoint || typeof send !== 'function') return;
+  endpoint.searchParams.set('request', requestId); endpoint.searchParams.set('refused', reason);
+  try { await send(endpoint, { method: 'POST', credentials: 'omit', body: '', signal: AbortSignal.timeout(5_000) }); } catch { /* the panel's own timeout ends the request */ }
+}
+
+/** Sends one capture; false when the panel did not take it (the request ended or was refused). */
+export async function sendEyeCapture(href: string, upload: EyeUpload, png: Blob, send: typeof fetch = globalThis.fetch): Promise<boolean> {
+  const endpoint = eyeCaptureEndpoint(href);
+  if (!endpoint || typeof send !== 'function') return false;
+  // text/plain keeps the cross-origin POST a simple request: the panel answers no preflight on this route.
+  try { return (await send(eyeUploadUrl(endpoint, upload), { method: 'POST', credentials: 'omit', body: new Blob([png], { type: 'text/plain' }), signal: AbortSignal.timeout(15_000) })).ok; } catch { return false; }
+}

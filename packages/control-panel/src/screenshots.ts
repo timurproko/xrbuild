@@ -27,6 +27,10 @@ export interface ScreenshotRecord {
   file: string;
   /** Where it is kept: the person's user profile (new photos) or the workspace's `screenshots` folder (older ones). */
   origin: ScreenshotOrigin;
+  /** `app`: the app's own scene drawn through each eye, without the room, the system's hands and menus or controller overlays. */
+  scene?: 'app';
+  /** The headset session the app-scene photo was taken in: passthrough (`mr`) or opaque (`vr`). */
+  mode?: 'mr' | 'vr';
 }
 export type ScreenshotOrigin = 'user' | 'workspace';
 
@@ -98,11 +102,11 @@ export class ScreenshotStore {
   }
 
   /** Records the capture whose image is at `target`; the image's own header gives its size. */
-  async commit(entry: { id: string; target: string; app: string; appName: string; platform: ScreenshotPlatform; layout: ScreenshotLayout; takenAt: number }): Promise<ScreenshotRecord> {
+  async commit(entry: { id: string; target: string; app: string; appName: string; platform: ScreenshotPlatform; layout: ScreenshotLayout; takenAt: number; scene?: 'app'; mode?: 'mr' | 'vr' }): Promise<ScreenshotRecord> {
     const bytes = await fs.readFile(entry.target);
     const size = imageSize(bytes);
     if (!size) { await fs.rm(entry.target, { force: true }); throw new Error('The capture is not a PNG or JPEG image'); }
-    const stored = { id: entry.id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: size.width, height: size.height, takenAt: entry.takenAt, file: path.basename(entry.target) };
+    const stored = { id: entry.id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: size.width, height: size.height, takenAt: entry.takenAt, file: path.basename(entry.target), ...(entry.scene ? { scene: entry.scene } : {}), ...(entry.mode ? { mode: entry.mode } : {}) };
     await fs.writeFile(path.join(this.appDir(entry.app), `${entry.id}.json`), JSON.stringify(stored, null, 2));
     return { ...stored, origin: 'user' };
   }

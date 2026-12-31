@@ -59,7 +59,7 @@ Every read is a log line with its time, leg, badge, adb rows and power state. Sn
 
 ### Recorder photo and Hands
 
-**Recorder photo and Hands** runs from **Debug → Test** only; `pc-checks.cmd` does not offer it. It starts the chosen app on Desktop with its saved settings, takes a photo through the Recordings library, reads it back and logs its size, layout and platform. Where the running app offers a Hands recording target, it then records Hands for 5 seconds while you move a hand, stops, reads the take back and logs its length and how many frames opened again. An app with no Hands target logs why and skips the Hands part. It takes about 3 minutes and saves one log.
+**Recorder photo and Hands** runs from **Debug → Test** only; `pc-checks.cmd` does not offer it. It starts the chosen app on Desktop with its saved settings, takes a photo through the Recordings library, reads it back and logs its size, layout and platform. A headset photo is two eyes of one frame labelled App scene only (no passthrough, system hands, menus or controller overlay); the check also logs how far its two halves differ and how much of each is transparent, so one view drawn twice shows as no difference. Where the running app offers a Hands recording target, it then records Hands for 5 seconds while you move a hand, stops, reads the take back and logs its length and how many frames opened again. An app with no Hands target logs why and skips the Hands part. It takes about 3 minutes and saves one log.
 
 ### Live Pointer and Input
 
