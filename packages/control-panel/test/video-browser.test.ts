@@ -70,10 +70,15 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     const blue = await edge('left');
     assert.ok(blue[0] < 40 && blue[2] > 200, `the right view shows only the right eye at its left edge: ${blue}`);
 
+    // Compare keeps the one decoded <video> in place and draws the right eye from its frame, so both halves are one instant.
+    await evaluate(`(window.__clip = document.querySelector('dialog.shot-viewer video'), true)`);
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[2].click()`);
-    await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe video').length === 2`);
+    await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe video').length === 1 && !!document.querySelector('dialog.shot-viewer canvas.cp-eye-canvas')`);
+    assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video') === window.__clip`), true, 'switching to Compare does not reload the clip');
+    await until(`(() => { const c = document.querySelector('dialog.shot-viewer canvas.cp-eye-canvas'); const d = c.getContext('2d').getImageData(c.width - 2, c.height / 2, 1, 1).data; return d[2] > 200 && d[0] < 40; })()`);
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[0].click()`);
-    await until(`document.querySelectorAll('dialog.shot-viewer video').length === 1`);
+    await until(`!document.querySelector('dialog.shot-viewer canvas.cp-eye-canvas')`);
+    assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video') === window.__clip`), true, 'leaving Compare does not reload the clip either');
 
     await evaluate(`[...document.querySelectorAll('dialog.shot-viewer button')].find(b => b.textContent.trim() === 'Play').click()`);
     await until(`document.querySelector('dialog.shot-viewer video').currentTime > 0.2`);
@@ -97,5 +102,17 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await evaluate(`[...document.querySelectorAll('dialog.ask[open] button')].find(b => b.textContent.trim() === 'Delete').click()`);
     await until(`document.querySelectorAll('${tile}').length === 0`);
     assert.deepEqual(await store.list(), [], 'the clip and its sidecar are gone');
+
+    // A clip whose file cannot be read stays listed with one notice, in the tile and in the viewer; only playback is disabled.
+    const broken = await store.begin({ app: 'sample', appName: 'Sample', platform: 'desktop', layout: 'single', width: 320, height: 120 });
+    await fs.writeFile(store.filePath(broken), Buffer.alloc(4096, 7));
+    await store.finish(broken, { durationMs: 1000 });
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`document.querySelectorAll('${tile}').length === 1 && !!document.querySelector('${tile} .rec-unreadable')`);
+    await evaluate(`document.querySelector('${tile}').click()`);
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-note[role=status]')`);
+    assert.equal(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer button')].find(b => b.textContent.trim() === 'Play').disabled`), true);
+    assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').disabled`), false, 'closing stays possible');
   });
 });

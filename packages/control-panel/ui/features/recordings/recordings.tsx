@@ -382,10 +382,10 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
     if (held.current) { held.current = false; return; }
     setTaking(true);
     try {
-      if (clipRecording) { await ctx.photos.request('video-stop', { method: 'POST', body: {} }); await ctx.refresh(); }
+      if (clipRecording) { await ctx.photos.request('video-stop', { method: 'POST', body: {} }); void noteCapture('video'); await ctx.refresh(); }
       else if (handsRecording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refresh(); }
       else if (mode === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); void noteCapture('photo'); await ctx.refresh(); }
-      else if (mode === 'video') { await ctx.photos.request('video-start', { method: 'POST', body: {} }); void noteCapture('video'); await ctx.refresh(); }
+      else if (mode === 'video') { await ctx.photos.request('video-start', { method: 'POST', body: {} }); await ctx.refresh(); }
       else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); await ctx.refresh(); }
     } catch (error) { fail(error); } finally { setTaking(false); }
   };
@@ -402,8 +402,9 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
     </button>
     <ContextMenu label="Capture" className="rec-capture-menu" at={menu} onClose={() => setMenu(null)}>
       <MenuItem checked={mode === 'photo'} onClick={() => { setMenu(null); setMode('photo'); }}>Photo</MenuItem>
-      <MenuItem checked={mode === 'video'} disabled={!clip?.available} title={clip?.available ? undefined : clip?.reason ?? undefined} onClick={() => { setMenu(null); setMode('video'); }}>Video</MenuItem>
+      <MenuItem checked={mode === 'video'} disabled={!clip?.available} onClick={() => { setMenu(null); setMode('video'); }}>Video</MenuItem>
       <MenuItem checked={mode === 'hands'} disabled={!target} onClick={() => { setMenu(null); setMode('hands'); }}>Hands</MenuItem>
+      {clip && !clip.available && clip.reason ? <p className="rec-menu-note" role="note">{clip.reason}</p> : null}
     </ContextMenu>
   </>;
 }

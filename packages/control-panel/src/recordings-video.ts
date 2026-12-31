@@ -69,6 +69,7 @@ export class VideoStore {
   }
   /** Makes `directory` one level at a time, checking each level before it is entered, so a link planted at any ancestor is refused before anything is created through it. */
   private async ensureDirectory(directory: string, below: string): Promise<void> {
+    await fs.mkdir(below, { recursive: true });
     let current = below;
     for (const part of path.relative(below, directory).split(path.sep).filter(Boolean)) {
       current = path.join(current, part);
