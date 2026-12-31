@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-31-simplify-update-review/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-31-simplify-update-review/acceptance.md",
   "finalizedDate": "2026-12-31",
-  "specBaseSha": "9a0457200910d79d3f3b04c194790805507421cf",
+  "specBaseSha": "aa0fe811b86118d6828bad37400bb2b60907d57b",
   "acceptanceScenarios": [
     "While Update checks, the dialog is 430 pixels wide with a spinner, a title, one line and the corner close, and no list or buttons.",
     "A checkout with no new changes is not listed, heading included, and nothing new or a failed check is still said in the header.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "An expanded Details shows the description in the inset block with a copy button, scrolling inside its own height."
   ],
   "archiveDigest": "3a83c922484284cf7f0e9d40554a161b3ef4f695e1a0b248fa78721e5e512ea5",
-  "specDigest": "49290094c4518aa952a97373c9a65c251203fc3eb644d1ff6a3fcf9708b1de05",
+  "specDigest": "c79544c09d21a44f54706590a1bb62ddee800083017d6a9be1a19fe404da0ca8",
   "tasksDigest": "31d75b420d1686ee057d548eb79079d400815d256c273e56ce52dda2943f72c0",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
