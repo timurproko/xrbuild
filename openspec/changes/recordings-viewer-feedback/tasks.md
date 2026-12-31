@@ -23,7 +23,7 @@
 
 ## 6. The Recordings drawer's scrollbar at its right edge
 
-- [ ] 6.1 Put the Recordings drawer's scrollbar at the drawer's right edge like the page's main scrollbar, never over a tile, with the tiles lined up with the heading and the collapse arrow, fix it at the shared drawer if Jobs and Logs share the fault, and cover it with a browser test.
+- [x] 6.1 Put the Recordings drawer's scrollbar at the drawer's right edge like the page's main scrollbar, never over a tile, with the tiles lined up with the heading and the collapse arrow, fix it at the shared drawer if Jobs and Logs share the fault, and cover it with a browser test.
 
 ## 7. Each recording is one card
 

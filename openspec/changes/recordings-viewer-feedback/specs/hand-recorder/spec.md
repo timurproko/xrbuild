@@ -56,3 +56,11 @@ The full-screen viewer's header SHALL show the recording's name and its platform
 #### Scenario: Headset photo with one eye
 - **WHEN** a person opens a headset photo taken as the single system photo
 - **THEN** the line under the name says Mono and why, and nothing else
+
+### Requirement: The Recordings drawer scrolls like Jobs and Logs
+
+The Recordings drawer's tab panel SHALL be its only scroller, as for Jobs and Logs. Its scrollbar SHALL sit at the window's right edge with the page scrollbar's inset and size, never over a tile. The tiles SHALL start at the drawer title and end at the Hide chevron, and they SHALL scroll up to the toolbar line and down to the status bar, with the panel's padding above the first row and below the last.
+
+#### Scenario: Many recordings
+- **WHEN** the drawer holds more recordings than fit and a person scrolls it to the end
+- **THEN** the scrollbar sits at the window edge beside the last column, and the last row shows whole with the padding under it

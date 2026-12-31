@@ -474,6 +474,53 @@ test('the run bar camera stays on screen on every frame while an app launches an
 });
 
 // Asked for: the empty Screenshots tab says just "No recordings yet." and sits centered, as Debug's empty text does.
+// Intent: "scroll in recordings drawer need to be fixed and placed on rigth as main scrollbar". The drawer's own tab
+// panel scrolls, as Jobs and Logs do: its scrollbar sits at the window's right edge with the page scrollbar's inset,
+// never over a tile, the tiles span from the drawer title to the Hide chevron, and they scroll up to the toolbar line and
+// down to the status bar instead of being cut short inside the padding.
+test('the Recordings drawer scrolls as one panel with its scrollbar at the window edge like the page scrollbar, never over a tile', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, seed } = await fixture(t);
+  for (let i = 0; i < 14; i++) await seed('browser', 'single', 320, Date.parse('2026-12-30T10:00:00Z') + i * 60000);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const { until, frame, shot } = realInput({ evaluate, send });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    const id = 'activity-plugin-bundled-hand-recorder-recordings', tiles = `[...document.getElementById('${id}').querySelectorAll('.shots button[aria-label^="Sample"]')]`;
+    await until(`${tiles}.length === 14`);
+    await frame();
+    await shot('recordings-drawer-scroll-top');
+    await until(`!!document.querySelector('.ds-scrollbar-y[aria-controls="${id}"]:not([hidden])')`);
+    await frame();
+    const x = await evaluate(`(() => {
+      const box = e => e.getBoundingClientRect(), list = document.getElementById('${id}'), bar = box(document.querySelector('.ds-scrollbar-y[aria-controls="${id}"]'));
+      const shown = ${tiles}.map(box), root = getComputedStyle(document.documentElement);
+      return { inset: parseFloat(root.getPropertyValue('--ds-scrollbar-inset')), size: parseFloat(root.getPropertyValue('--ds-scrollbar-size')),
+        barEnd: innerWidth - bar.right, barWidth: bar.width, barLeft: bar.left, tilesRight: Math.max(...shown.map(r => r.right)), tilesLeft: Math.min(...shown.map(r => r.left)),
+        title: box(document.querySelector('.ds-console-title')).left, chevron: box(document.querySelector('.ds-console-close')).right,
+        listTop: box(list).top, listBottom: box(list).bottom, toolbarBottom: box(document.querySelector('.ds-console > .ds-tab-toolbar')).bottom, drawerBottom: box(document.querySelector('.ds-console')).bottom,
+        scrollers: [...list.querySelectorAll('*')].filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight).length };
+    })()`) as Record<string, number>;
+    const near = (a: number, b: number, what: string, slack = 1) => assert.ok(Math.abs(a - b) <= slack, `${what} ${JSON.stringify(x)}`);
+    assert.equal(x.scrollers, 0, `nothing inside the tab panel scrolls on its own ${JSON.stringify(x)}`);
+    near(x.barEnd, x.inset, 'the drawer scrollbar sits at the window right edge with the page scrollbar inset');
+    near(x.barWidth, x.size, 'the drawer scrollbar is the page scrollbar size');
+    assert.ok(x.tilesRight <= x.barLeft, `no tile runs under the drawer scrollbar ${JSON.stringify(x)}`);
+    near(x.tilesLeft, x.title, 'the tiles start at the Recordings title', 2);
+    near(x.tilesRight, x.chevron, 'the tiles end at the Hide chevron', 2);
+    near(x.listTop, x.toolbarBottom, 'the scrolled body starts at the toolbar line');
+    near(x.listBottom, x.drawerBottom, 'the scrolled body reaches the drawer bottom');
+    await evaluate(`document.getElementById('${id}').scrollTop = 1e6`);
+    await frame();
+    const end = await evaluate(`(() => { const list = document.getElementById('${id}'), pad = parseFloat(getComputedStyle(list).paddingBottom);
+      return { gap: list.getBoundingClientRect().bottom - Math.max(...${tiles}.map(e => e.getBoundingClientRect().bottom)), pad }; })()`) as { gap: number; pad: number };
+    assert.ok(end.pad > 0 && Math.abs(end.gap - end.pad) <= 1, `scrolled to the end, the last tiles sit one padding above the drawer bottom, uncut (${JSON.stringify(end)})`);
+    await shot('recordings-drawer-scroll-end');
+  });
+});
+
 test('Screenshots with none yet says No screenshots yet, centered in the tab', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel } = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {

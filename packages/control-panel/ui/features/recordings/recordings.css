@@ -1,4 +1,6 @@
-.shots { padding: var(--ds-space-8); overflow: auto; height: 100%; box-sizing: border-box; }
+/* The console's tab panel is the one scroller, as for Jobs and Logs, so its scrollbar sits at the window edge and the tiles scroll to the drawer's edges.
+   A scroller of its own here put the scrollbar inside the panel's padding, over the last column, and cut tiles off short of the toolbar and status bar. */
+.shots { flex: 1 0 auto; }
 .shot-tile { position: relative; display: flex; flex-direction: column; gap: var(--ds-space-6); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
 .shot-tile:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; border-radius: var(--ds-radius-md); }
 .shot-frame { position: relative; overflow: hidden; width: 100%; border-radius: var(--ds-radius-md); border: 1px solid var(--ds-border-default); background: var(--ds-surface-subtle); }
