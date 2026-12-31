@@ -1206,10 +1206,11 @@ test('a Firefox-based preview of any name stays owned by the panel and opens a B
   const execute = ((_file: string, _args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
     done(null, JSON.stringify({ executable, screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
   }) as any;
-  const child = Object.assign(new EventEmitter(), { pid: 43211, exitCode: 0, signalCode: null });
+  const child = Object.assign(new EventEmitter(), { pid: 43211, exitCode: null as number | null, signalCode: null });
   const start = ((executable: string, args: string[], options: unknown) => { launched = { executable, args, options: options as any }; return child; }) as any;
   const launch = { started() {}, monitors: async () => [], execute, start };
   await launchPreviewBrowser('http://127.0.0.1:5181/', 54321, { kind: 'primary' }, false, launch);
+  child.exitCode = 0;
   assert.equal(launched!.executable, executable);
   const args = launched!.args;
   assert.deepEqual(args.slice(0, 2), ['--new-instance', '--wait-for-browser']);

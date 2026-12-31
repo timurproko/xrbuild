@@ -1,8 +1,12 @@
 import type { TestContext } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
-/** A library that uses every kind a library may declare beyond choice and color: toggle, several-of, heading and a next-start lock. */
+/**
+ * A library that uses every kind a library may declare beyond choice and color: toggle, several-of, heading and a next-start
+ * lock, and that names its own settings tab.
+ */
 export const kindsLibrary = {
+  label: 'Kinds',
   parameters: {
     understanding: { type: 'heading', label: 'Understanding' },
     quiet: { type: 'toggle', label: 'Quiet mode', default: 'on' },

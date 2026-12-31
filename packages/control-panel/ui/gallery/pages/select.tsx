@@ -16,7 +16,7 @@ const appLabels = { 'sample-blue': 'Sample app', 'sample-green': 'Another app', 
 const appIcons = { 'sample-blue': '/gallery/fixtures/sample-app-blue.svg', 'sample-green': '/gallery/fixtures/sample-app-green.svg', missing: '/shared/no-such-icon.svg' };
 
 export default definePage({
-  description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. In a two-column field grid, a dropdown left alone on the last row runs the full width. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback. A swatch is a round item showing only the chosen icon, named by its button.',
+  description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. In a two-column field grid, a dropdown left alone on the last row keeps one column. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback. A swatch is a round item showing only the chosen icon, named by its button.',
   usedIn: 'Every settings form, Debug workspace and Screenshots filter (compact), Headset Run connection, Build package mode, Pointer dot style (swatch)',
   variants: [
     { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'], { controlled: true })} /> },

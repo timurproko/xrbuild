@@ -237,6 +237,14 @@ static void testChannelV2() {
   EXPECT(channel::shownEyeWidth(3840, 1920, true, false) == 1920 && channel::shownEyeWidth(7680, 1920, true, false) == 1920);
   EXPECT(channel::shownEyeWidth(1920, 1920, false, false) == 1920 && channel::shownEyeWidth(1920, 1920, false, true) == 960);
   EXPECT(channel::shownEyeWidth(0, 1920, true, false) == 1920);
+  // Reported: a desktop window resized from 1520x856 to 2364x1720 drew the page stretched, circles taller than wide. The
+  // page eye follows the window's client area unless the display, --eye-res or 3D sizes it, or the window is minimized.
+  channel::EyeSize eye{1520, 856};
+  EXPECT(channel::followWindowEye(2364, 1720, false, false, false, eye) && eye.width == 2364 && eye.height == 1720);
+  EXPECT(!channel::followWindowEye(2364, 1720, false, false, false, eye));
+  EXPECT(!channel::followWindowEye(0, 0, false, false, false, eye) && eye.width == 2364 && eye.height == 1720);
+  EXPECT(!channel::followWindowEye(1520, 856, true, false, false, eye) && !channel::followWindowEye(1520, 856, false, true, false, eye));
+  EXPECT(!channel::followWindowEye(1520, 856, false, false, true, eye) && eye.width == 2364 && eye.height == 1720);
   XrbHand hand{};
   hand.id = 7;
   XrbHandFrame f{};

@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
+import { onTeardown } from '@xr-build/test-runner/temp';
+import { freePort } from '../src/host-runner.ts';
 import { HttpError } from '../src/http.ts';
+import { JobCancelled } from '../src/jobs.ts';
 import type { UpdateFeaturePorts } from '../src/features/update/contracts.ts';
 import { reviewedCommits, UpdateFeature } from '../src/features/update/service.ts';
 import { describeCommit, readIncoming } from '../src/update-incoming.ts';
+import { createServer } from '../src/server.ts';
 import { runUpdate, type GitRunner } from '../src/update.ts';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
 
@@ -118,6 +123,82 @@ test('closing the review while it checks and opening it again reads afresh inste
   await assert.rejects(closed, /cancelled/);
   const [core] = (await reopened).repositories;
   assert.deepEqual([core!.state, core!.changes.map(change => change.pull)], ['ok', [5]]);
+});
+
+// Source: the owner's ask that a list read whose request the browser dropped leave the panel log clean, while a real
+// failure is still logged. A read that ends in an error while its dialog still waits, a cancellation the dialog did not ask
+// for included, stays a logged server error.
+test('a list read that fails while its dialog still waits answers 500 and is logged', async t => {
+  const f = await fixture(t);
+  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  onTeardown(t, () => server.close());
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  // The panel writes its log through console.log: the test keeps each line and still prints it.
+  const logged: string[] = [], print = console.log;
+  t.mock.method(console, 'log', (...line: unknown[]) => { logged.push(line.join(' ')); print(...line); });
+  for (const failure of [new Error('Could not read the checkout'), new JobCancelled()]) {
+    server.panel.updateFeature.readIncoming = async () => { throw failure; };
+    // A route that swallowed the failure would never answer; the time limit makes that a failure of its own.
+    const response = await fetch(new URL('/api/update/incoming', server.url), { method: 'POST', headers: { origin: new URL(server.url).origin }, signal: AbortSignal.timeout(10_000) });
+    assert.deepEqual([response.status, (await response.json()).error], [500, failure.message]);
+    assert.equal(logged.filter(line => line.includes(`[http] POST /api/update/incoming: Error: ${failure.message}`)).length, 1, `${failure.message}: logged once`);
+  }
+});
+
+// Source: the owner's ask that Update show only once the list it opens is read, so a click opens that list at once, and
+// the earlier ask that Update return after its job while the commits are still new.
+test('an Update that fails before it moves either checkout keeps the list read before it ready, and its offer up', async t => {
+  const f = await fixture(t);
+  const tip = await f.core.publish('shared.txt', 'two\n', 'feat(core): list the incoming changes (#41)');
+  const before = { core: f.core.head(), workspace: f.workspace.head() };
+  let offline = false;
+  const runner: GitRunner = async (args, cwd, opts) => offline && args[0] === 'fetch'
+    ? { code: 128, output: 'fatal: unable to access origin: Could not resolve host' } : f.runner(args, cwd, opts);
+  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  onTeardown(t, () => server.close());
+  server.panel.updateDeps = { git: runner, outputsReady: async () => true };
+  await server.panel.remoteUpdates.check();
+  assert.deepEqual([server.panel.remoteUpdates.status.core?.tip, server.panel.updateFeature.incoming()?.ready], [tip, true], 'the offer waited for its list');
+  offline = true;
+  const job = server.panel.updateFeature.startUpdateJob();
+  await server.panel.jobs.wait(job);
+  assert.equal(job.state, 'failed', 'origin cannot be fetched');
+  assert.deepEqual({ core: f.core.head(), workspace: f.workspace.head() }, before, 'the Update moved neither checkout');
+  assert.deepEqual([server.panel.remoteUpdates.status.available, server.panel.updateFeature.incoming()?.ready], [true, true],
+    'Update stays offered and still opens the list read before it');
+});
+
+// Source: a defect this change brought and fixed. The background list read and a held review's replan both fetch the
+// workspace's tracking ref, and Git refuses the second fetch while the first runs: the conflict review then showed "Could not
+// safely replan Update".
+test('the conflict review\'s replan stops the background list read and waits for its Git before fetching', async t => {
+  const f = await fixture(t);
+  await f.workspace.publish('shared.txt', 'two\n', 'chore(gitignore): drop rules for recordings kept outside the repo (#139)');
+  // The list read gives each Git command its stop signal; the replan's commands carry none.
+  let listing = 0;
+  const overlapped: string[] = [];
+  const runner: GitRunner = async (args, cwd, opts) => {
+    if (!opts?.signal) {
+      if (listing) overlapped.push(args.join(' '));
+      return f.runner(args, cwd, opts);
+    }
+    listing++;
+    try {
+      // Origin is slow: the list read's fetch of origin's default branch ends only when its read is stopped.
+      if (args[0] === 'fetch') await new Promise(resolve => opts.signal!.addEventListener('abort', resolve, { once: true }));
+      return await f.runner(args, cwd, opts);
+    } finally { listing--; }
+  };
+  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  onTeardown(t, () => server.close());
+  server.panel.updateDeps = { git: runner, outputsReady: async () => true };
+  // Listening starts the check XR Build runs at start, which reads the list before it offers the change.
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  for (const end = Date.now() + 20_000; !listing; await sleep(50)) if (Date.now() > end) assert.fail('the list read fetches');
+  const response = await fetch(new URL('/api/update/conflict/replan', server.url), { method: 'POST', headers: { origin: new URL(server.url).origin }, signal: AbortSignal.timeout(20_000) });
+  assert.equal(response.status, 200, 'the replan reads');
+  assert.deepEqual(overlapped, [], 'none of its Git ran while the list read fetched');
 });
 
 test('Update lands exactly the reviewed commit and leaves a later one for the next Update', async t => {
